@@ -17,7 +17,7 @@ use steelgum::scene_edit::{ObjectProperties, SceneEdit, apply_scene_edit};
 use steelgum::scene_links::{LinkedScenes, read_scene};
 
 use super::{PropertyChanges, Query, query_window_at};
-use crate::editor::{capture_game, discover_scenes, scene_sha256};
+use crate::editor::{discover_scenes, scene_sha256};
 use crate::{agent_activity, review_flags};
 
 mod play_schema;
@@ -109,15 +109,8 @@ pub(super) fn call(
             .with_context(|| format!("Playtest {} could not run", args.route.display()))?;
             Ok(serde_json::to_value(run)?)
         }),
-        PLAY_TOOL => parse(arguments).and_then(|args: PlayArgs| {
-            capture_game(
-                root()?,
-                context.state()?,
-                args.scene.as_deref(),
-                args.shots,
-                args.release,
-            )
-        }),
+        PLAY_TOOL => parse(arguments)
+            .and_then(|args| crate::game_capture::play(root()?, context.state()?, args)),
         RENDER_TOOL => {
             root().and_then(|root| crate::studio::render(root, context.state()?, arguments))
         }
@@ -177,15 +170,6 @@ fn log_activity(context: &ProjectContext, name: &str, result: Result<Value>) -> 
         value["activity_log_error"] = json!(format!("{error:#}"));
     }
     Ok(value)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PlayArgs {
-    scene: Option<PathBuf>,
-    shots: Vec<Value>,
-    #[serde(default)]
-    release: bool,
 }
 
 #[derive(Deserialize)]
@@ -492,23 +476,7 @@ pub(super) fn definitions() -> Vec<Value> {
             },
             "annotations": {"readOnlyHint": false, "idempotentHint": true, "openWorldHint": false},
         }),
-        json!({
-            "name": PLAY_TOOL,
-            "description": "Build the game and show each shot in a real game window: the player at a position, facing a direction, optionally aiming, then optionally playing a script of input actions. Returns a screenshot of each shot inline, with the real lighting, models and HUD. Use it to check how a change looks in game. A small game window opens briefly on the desktop. Builds can take minutes.",
-            "inputSchema": {
-                "type": "object", "additionalProperties": false,
-                "required": ["shots"],
-                "properties": {
-                    "scene": {"type": "string", "minLength": 1, "description": "Project-relative scene. Defaults to the starting scene."},
-                    "release": {"type": "boolean"},
-                    "shots": {
-                        "type": "array", "minItems": 1, "maxItems": 8,
-                        "items": play_schema::shot()
-                    }
-                }
-            },
-            "annotations": {"readOnlyHint": true, "openWorldHint": false},
-        }),
+        play_schema::definition(PLAY_TOOL),
         crate::studio::definition(),
         json!({
             "name": RESOLVE_FLAG_TOOL,

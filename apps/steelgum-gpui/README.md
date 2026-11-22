@@ -230,11 +230,15 @@ Project tools, which need no window:
 - `steelgum_play` for screenshots of the real game. Pass up to eight
   `shots`, each with a `name`, the player's feet `position` as `[x, z]`,
   and optional `yaw_degrees`, `pitch_degrees`, `aim`, `weapon`, `stance`,
-  `orbit`, `wait_frames` and `input`, a script of input actions to play
-  with a screenshot per step. A small game window opens briefly, and each
-  screenshot is returned inline.
-  The runner must support the capture interface in
-  [Agent interface](../../docs/agent-interface.md).
+  `orbit` (with a `height`, `focus` point or named `target`), `pose` (a
+  motion held at a `phase`, or a `strip` of frames through one cycle),
+  `wait_frames` and `input`, a script of input actions to play with a
+  screenshot per step, plus any fields the game declares, such as `view`.
+  `describe: true` returns the game's capture interface instead, and
+  `worktree` builds another Git worktree of the project. Each screenshot is
+  returned inline. A runner with capture interface version 2 renders
+  offscreen with no window; an older runner shows a small window briefly.
+  See [Agent interface](../../docs/agent-interface.md).
 - `steelgum_render` for still images of one thing in isolation, on a
   plain background with studio lighting. Pass a project-relative `asset`
   (`.glb`, `.gltf` or a preview model `.json`), or scene `objects` and

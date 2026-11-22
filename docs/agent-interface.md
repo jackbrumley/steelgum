@@ -51,7 +51,7 @@ for setup and arguments.
 | `steelgum_validate` | No | Scene, link and binding errors; coplanar warnings |
 | `steelgum_edit_object` | No | Change an object's center, size, color, solid flag or typed properties; through the open window's Undo history when it shows the scene |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. `cargo dev --playtest` runs the same operation from a shell |
-| `steelgum_play` | No | Build the game and screenshot listed views in a real game window, returned inline |
+| `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline. Version 2 runners render offscreen with no window |
 | `steelgum_render` | No | Still PNGs of one model asset or a few scene objects in isolation, rendered offscreen, returned inline |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
@@ -121,39 +121,97 @@ Bevy into an offscreen image, without a window, and saves one PNG per view
 beside the job in the state directory's capture runs. Keeping it in its own
 process keeps GPU state and renderer failures out of the MCP server.
 
-### Runner capture interface, version 1
+### Runner capture interface, version 2
 
-`steelgum_play` runs the project's Cargo runner as
-`RUNNER [--scene PATH] --capture SHOTS.json --capture-dir DIR` from the
-project root. The runner shows each shot in its normal window, saves
-`DIR/<name>.png`, prints each saved path on stdout and exits with success
-once every file exists. The shot list is:
+`steelgum_play` builds the project's Cargo runner, or the same project in
+another Git worktree given as `worktree`, then runs
+`RUNNER --capture-interface` from the project root. A version 2 runner
+prints what its capture mode accepts as JSON and exits:
 
 ```json
-{"version": 1, "shots": [
+{"version": 2, "offscreen": true,
+ "shot_fields": [{"id": "view", "label": "View", "kind": "choice",
+                  "choices": ["first_person", "third_person"]},
+                 {"id": "optic", "label": "Optic", "kind": "choice",
+                  "choices": ["optic-red-dot", "optic-holographic", "optic-2x-red-dot"]},
+                 {"id": "muzzle", "label": "Muzzle", "kind": "choice",
+                  "choices": ["suppressor", "suppressor-wide", "suppressor-box"]}],
+ "orbit_targets": ["feet", "hands", "head", "weapon"],
+ "motions": ["idle", "walk", "sprint", "crouch_idle", "crouch_walk", "prone_idle", "prone_crawl"]}
+```
+
+`shot_fields` declare extra shot fields the game reads, in the same form
+as `object_properties` (`number`, `choice` or `flag`), so Steelgum checks
+their values before running the game. They cannot redefine Steelgum's own
+fields. `steelgum::capture` owns this contract: it parses the interface,
+checks each request against it, names any unknown field or value, and
+writes the shot list. `steelgum_play` with `describe: true` returns the
+interface without taking shots.
+
+Steelgum then runs
+`RUNNER [--scene PATH] --capture SHOTS.json --capture-dir DIR`. The
+runner shows each shot, saves `DIR/<name>.png`, prints each saved path on
+stdout and exits with success once every file exists. The shot list is:
+
+```json
+{"version": 2, "offscreen": true, "shots": [
   {"name": "range", "position": [0, 5.5], "yaw_degrees": 0, "pitch_degrees": -2,
-   "aim": true, "weapon": "m4a1", "wait_frames": 45}
+   "aim": true, "weapon": "m4a1", "wait_frames": 45},
+  {"name": "third", "position": [0, 11], "view": "third_person"},
+  {"name": "feet", "position": [0, 11], "stance": "crouch",
+   "orbit": {"yaw_degrees": 60, "pitch_degrees": 15, "distance": 1.1, "target": "feet"}},
+  {"name": "gait-4", "position": [0, 11], "pose": {"motion": "walk", "phase": 0.75},
+   "orbit": {"yaw_degrees": 90, "distance": 2.6, "height": 0.9}}
 ]}
 ```
 
 `position` is the player's feet as world X and Z. Yaw 0 faces −Z and 90
 faces −X. Pitch is within ±88°. `aim` raises the weapon to the sights, and
 the optional `weapon` names a game catalogue weapon to equip first. The
-optional `orbit` (`{"yaw_degrees": 90, "pitch_degrees": 5, "distance": 2}`)
-shows the player's body from a camera circling them: yaw 0 looks at their
-front and 90 at their left side, pitch within ±80° and distance 0.5–20 m.
-Its optional `height` (0–3 m above the player's feet) sets the point the
-camera circles, for framing hands or feet up close.
-With `aim`, the body shoulders the weapon, for checking poses and holds.
-The optional `stance` is `stand` (the default), `crouch` or `prone`. The
+optional `stance` is `stand` (the default), `crouch` or `prone`. The
 first shot waits at least 240 frames while assets load.
+
+The optional `orbit` (`{"yaw_degrees": 90, "pitch_degrees": 5, "distance": 2}`)
+shows the player's body from a camera circling them: yaw 0 looks at their
+front and 90 at their left side, pitch within ±80° and distance 0.3–20 m.
+With `aim`, the body shoulders the weapon, for checking poses and holds.
+By default the camera circles a point just below the eyes. One of these
+moves it:
+
+- `height`: 0–3 m above the player's feet.
+- `focus`: a point from the player's feet along their facing, as
+  `[right, up, forward]` metres.
+- `target`: a named point from `orbit_targets`, which the game takes from
+  the drawn body, such as `feet`, `hands`, `head` or `weapon`.
+
+The optional `pose` holds a motion from `motions` at `phase`, a fraction of
+one cycle from 0 up to 1, while the player stands still. `steelgum_play`
+also takes `pose.strip`, 2–12 frames: it expands the shot into that many
+shots named `<name>-1` and onwards, at evenly spaced phases from `phase`
+through one cycle, and joins them four to a row into `<name>.png`. Frames
+after the first wait 8 frames unless the shot sets `wait_frames`. Only the
+joined strip is returned inline; the result lists each frame's path.
+
+`offscreen` asks the runner to render without a window. A Bevy runner
+builds its app without `WinitPlugin` and adds
+`steelgum_bevy::capture::OffscreenPlugin` (feature `offscreen-capture`).
+The primary `Window` entity stays with its size, so game systems that read
+it still work, but no OS window, surface or display connection is created.
+Every camera that targets the primary window renders into one image of
+that size, a timed loop at 60 frames a second replaces the window's event
+loop, and `steelgum_bevy::capture::screenshot` reads the image. This needs
+only the GPU, so it works the same on Wayland, X11 and Windows, and without
+a display. Groundsector also silences audio in capture mode.
 
 The optional `input` plays a script once the player is placed. Each step
 holds input actions from the project's `input` section for `frames` frames
 by pressing each action's first binding without modifiers, so the game reads
 them like a player's keys. `turn_degrees` turns the view over the step as
 `[yaw, pitch]`, left and up positive, and `shot` saves a screenshot when the
-step ends. The shot's own screenshot follows the script and `wait_frames`:
+step ends. The shot's own screenshot follows the script and `wait_frames`.
+A pose strip cannot play a script. To see the frame right after a shot,
+fire for one frame and save the next step's screenshot, for example
+`[{"actions": ["fire"], "frames": 1}, {"frames": 1, "shot": "fired"}]`:
 
 ```json
 {"name": "walk-and-fire", "position": [0, 5.5], "weapon": "m4a1", "input": [
@@ -161,14 +219,27 @@ step ends. The shot's own screenshot follows the script and `wait_frames`:
   {"frames": 30, "turn_degrees": [-20, 0]},
   {"actions": ["aim", "fire"], "frames": 20}
 ]}
-``` Groundsector
-implements this in `src/capture.rs`. Steelgum keeps the ten latest capture
-runs per worktree in its state directory.
+```
+
+A runner whose `--capture-interface` fails reads version 1: the same shot
+list without `offscreen`, `pose`, orbit `focus` and `target`, and game
+fields unchecked, in a visible window. `steelgum_play` says so in its
+result's `interface_note` and refuses version 2 fields by name.
+Groundsector implements version 2 in `src/capture.rs` and
+`src/capture/shots.rs`. Steelgum keeps the ten latest capture runs per
+worktree in its state directory.
+
+`worktree` must be an absolute path to the same project in another Git
+worktree of the same repository, such as one made with
+`git worktree add ../game-review COMMIT`. Steelgum does not create
+worktrees itself: games such as Groundsector find Steelgum through
+relative path dependencies, so the worktree's place on disk matters.
 
 The runner interface is the command line the editor uses to launch a game
-(`--scene PATH --playtest PATH` today). It needs a written, versioned
-contract and a shared parser so every game supports capture and scripted
-input the same way.
+(`--scene PATH --playtest PATH` today). A shared typed parser for shot
+lists would let every game read version 2 the same way; today each runner
+parses its own and `steelgum::capture` checks requests against what it
+reports.
 
 ## Tool requests
 
@@ -194,8 +265,9 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Building Groundsector's breakable training shack | Checking that the player fits through the doorway meant working out the collision half-width by hand | A clearance query: can the player's stance pass between two points, and which object blocks it |
 | 2026-11-22 | Moving the playtest job into the `steelgum` crate | Checking that callers and Groundsector still build meant a full Cargo build of each, and nothing listed which public `steelgum` items a game uses | A command that reports which `steelgum` APIs dependent games and apps call, so an agent can check a crate change without building them |
 | 2026-11-22 | Reviewing Groundsector's skeleton for weapon handling | No way to see the soldier's body from outside in a given pose and weapon, so hand, shoulder and head placement can only be judged from Blender renders or by Jack playing | Orbit and stance done in `steelgum_play`. Still needed: `inspect_asset` listing a GLB's bones |
-| 2026-11-22 | Fixing Groundsector's crouch feet | `steelgum_play` builds the shared checkout, so other agents' broken uncommitted work blocked it, and an orbit centred on the body cannot frame the feet or show a walk mid-step | `steelgum_play` that builds a given worktree or commit, an orbit framing a body part such as the feet, and a shot that holds a move animation at a fixed phase |
-| 2026-11-22 | Building Groundsector's third-person view | `steelgum_play` shots show only first person or an orbit, so the game's own third-person camera needed a hand-run `--capture` | Pass a game-defined shot `view`, such as `third_person`, through `steelgum_play` |
+| 2026-11-22 | Fixing Groundsector's crouch feet | `steelgum_play` builds the shared checkout, so other agents' broken uncommitted work blocked it, and an orbit centred on the body cannot frame the feet or show a walk mid-step | Done: `steelgum_play` `worktree`, orbit `target` and `focus`, and `pose` with `strip` |
+| 2026-11-22 | Building Groundsector's third-person view | `steelgum_play` shots show only first person or an orbit, so the game's own third-person camera needed a hand-run `--capture` | Done: game-declared shot fields through the runner capture interface, version 2 |
+| 2026-11-22 | Reviewing the soldier's body and gait through sub-agents | Each `steelgum_play` call opened a game window on the person's desktop | Done: offscreen capture in runner capture interface version 2 |
 | 2026-11-22 | Building `steelgum_render` | The MCP server refused Groundsector because its `steelgum.json` used an input binding newer than the engine checkout, and nothing reports that mismatch up front | A check, through MCP and `cargo dev`, that a game's `steelgum.json` loads with the current engine, naming each unsupported field |
 | 2026-11-22 | Showing Groundsector's real body in first person | `steelgum_play` shots pick a catalogue weapon but not its attachments, so a red dot or holographic sight on the real held weapon could only be checked in a unit test, and no shot can show the instant of a shot's muzzle and tracer | A shot `loadout` (or `attachments`) field, and a shot that fires once and screenshots the next frame |
 | 2026-11-22 | Building Groundsector's layered clothing | `steelgum_render` shows one model, so dressing a body in several garment GLBs that share its skeleton, and posing them like a game export, needed a Python script (`tools/dress_preview.py`) that fits joint transforms to a posed preview. Checking that garment layers stay apart was a hand-written clearance script. A long-running MCP session also kept its old tool list and then lost its renderer when the binary was rebuilt | `steelgum_render` accepting several skinned assets bound to one skeleton plus a pose (joint transforms, or a game-exported pose), a check that reports where one mesh comes within a given distance of or crosses another, and an MCP server that picks up a rebuilt binary |

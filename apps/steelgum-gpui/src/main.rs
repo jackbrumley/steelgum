@@ -1,5 +1,6 @@
 mod agent_activity;
 mod editor;
+mod game_capture;
 mod live_bridge;
 mod review_flags;
 mod settings;

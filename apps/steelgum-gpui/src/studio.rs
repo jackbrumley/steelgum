@@ -86,10 +86,25 @@ pub(crate) fn render(root: &Path, state: &Path, arguments: Value) -> Result<Valu
     }))
 }
 
+/// The running Steelgum executable, to start again as the render process.
+///
+/// A rebuild replaces the file while the MCP server keeps running, so on
+/// Linux `current_exe` then names a deleted path. `/proc/self/exe` still
+/// opens the running image.
+fn own_executable() -> Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        Ok(PathBuf::from("/proc/self/exe"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        std::env::current_exe().context("Could not find the Steelgum executable")
+    }
+}
+
 /// Run the render process and return its log, stopping it if it takes too long.
 fn run_child(job: &Path) -> Result<String> {
-    let executable = std::env::current_exe().context("Could not find the Steelgum executable")?;
-    let mut command = std::process::Command::new(executable);
+    let mut command = std::process::Command::new(own_executable()?);
     command
         .arg(JOB_FLAG)
         .arg(job)
@@ -164,4 +179,21 @@ fn render_job(job: &Job) -> Result<()> {
 #[cfg(not(any(target_os = "linux", windows)))]
 fn render_job(_job: &Job) -> Result<()> {
     bail!("Isolated renders need the Bevy renderer, which this platform's build does not include")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The test binary stands in for Steelgum: starting it again must work
+    /// however the running file was reached or replaced.
+    #[test]
+    fn starts_the_running_executable_again() {
+        let status = std::process::Command::new(own_executable().unwrap())
+            .arg("--list")
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
 }

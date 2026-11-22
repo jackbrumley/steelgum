@@ -1,0 +1,227 @@
+//! Collision queries over authored Steelgum scenes, backed by Rapier.
+//!
+//! Games ask spatial questions in Steelgum's terms: world positions as arrays
+//! and objects by stable ID. Rapier supplies the broad phase and the geometry,
+//! and stays behind this boundary so a game never handles Rapier handles.
+//! Rapier's `enhanced-determinism` feature keeps results identical across
+//! platforms, which headless playtests rely on.
+//!
+//! This first slice covers static scene boxes and ray queries. Character
+//! movement, rigid bodies and joints will build on the same collider set.
+
+use std::collections::HashMap;
+
+use rapier3d::prelude::{
+    Collider, ColliderBuilder, ColliderHandle, PhysicsWorld, QueryFilter, Ray, Vector,
+};
+use steelgum::{Scene, SceneObject};
+
+/// A ray's first contact with an authored object.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RayHit {
+    /// The stable ID of the object that was hit.
+    pub object_id: String,
+    /// Distance from the ray origin along the normalised direction.
+    pub distance: f32,
+    pub point: [f32; 3],
+    /// The unit surface normal at the hit, facing back towards the ray origin.
+    /// A ray that starts inside an object reports a zero normal.
+    pub normal: [f32; 3],
+}
+
+/// Colliders for a set of authored scene objects, queryable by ray.
+pub struct SceneColliders {
+    world: PhysicsWorld,
+    ids: HashMap<ColliderHandle, String>,
+}
+
+impl SceneColliders {
+    /// Colliders for every solid object in the scene.
+    pub fn solids(scene: &Scene) -> Self {
+        Self::from_objects(scene.objects().iter().filter(|object| object.solid))
+    }
+
+    /// Colliders for the chosen objects, for queries that use their own rules,
+    /// such as shots that pass through some solid objects.
+    pub fn from_objects<'a>(objects: impl IntoIterator<Item = &'a SceneObject>) -> Self {
+        let mut world = PhysicsWorld::new();
+        let mut ids = HashMap::new();
+        for object in objects {
+            let [x, y, z] = object.size.map(|size| size / 2.);
+            let [cx, cy, cz] = object.center;
+            let collider = ColliderBuilder::cuboid(x, y, z).translation(Vector::new(cx, cy, cz));
+            ids.insert(world.insert_collider(collider, None), object.id.clone());
+        }
+        // A step with no moving bodies builds the broad phase used by queries.
+        world.step();
+        Self { world, ids }
+    }
+
+    pub fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
+    /// The first object along a ray within `max_distance`.
+    ///
+    /// `skip` names objects the ray passes through, such as the shooter's own
+    /// cover. A ray that starts inside an object hits it at distance zero. A
+    /// zero or non-finite direction defines no ray and hits nothing.
+    pub fn cast_ray(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+        skip: impl Fn(&str) -> bool,
+    ) -> Option<RayHit> {
+        let ray = ray(origin, direction)?;
+        let keep = |handle: ColliderHandle, _: &Collider| !skip(&self.ids[&handle]);
+        let filter = QueryFilter::default().predicate(&keep);
+        let (handle, hit) = self
+            .world
+            .query_pipeline_with_filter(filter)
+            .cast_ray_and_get_normal(&ray, max_distance, true)?;
+        Some(self.hit(&ray, handle, hit.time_of_impact, hit.normal))
+    }
+
+    /// Every object a ray passes through within `max_distance`, nearest first.
+    ///
+    /// Penetrating shots use this to spend their budget on each object in turn.
+    pub fn ray_hits(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Vec<RayHit> {
+        let Some(ray) = ray(origin, direction) else {
+            return Vec::new();
+        };
+        let mut hits: Vec<_> = self
+            .world
+            .query_pipeline()
+            .intersect_ray(ray, max_distance, true)
+            .map(|(handle, _, hit)| self.hit(&ray, handle, hit.time_of_impact, hit.normal))
+            .collect();
+        // Sort by distance, then ID, so equal distances keep a platform-independent order.
+        hits.sort_by(|a, b| {
+            a.distance
+                .total_cmp(&b.distance)
+                .then_with(|| a.object_id.cmp(&b.object_id))
+        });
+        hits
+    }
+
+    fn hit(&self, ray: &Ray, handle: ColliderHandle, distance: f32, normal: Vector) -> RayHit {
+        let point = ray.point_at(distance);
+        RayHit {
+            object_id: self.ids[&handle].clone(),
+            distance,
+            point: [point.x, point.y, point.z],
+            normal: [normal.x, normal.y, normal.z],
+        }
+    }
+}
+
+fn ray(origin: [f32; 3], direction: [f32; 3]) -> Option<Ray> {
+    let direction = Vector::from_array(direction);
+    let length = direction.length();
+    (length.is_finite() && length > f32::EPSILON)
+        .then(|| Ray::new(Vector::from_array(origin), direction / length))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCENE: &str = r#"{"version":1,"objects":[
+      {"id":"floor","center":[0,-0.5,0],"size":[40,1,40],"color":[1,1,1],"solid":true},
+      {"id":"near-wall","center":[0,1,-5],"size":[4,2,1],"color":[1,1,1],"solid":true},
+      {"id":"far-wall","center":[0,1,-10],"size":[4,2,1],"color":[1,1,1],"solid":true},
+      {"id":"trigger","center":[0,1,-2],"size":[2,2,2],"color":[1,1,1],"solid":false}
+    ]}"#;
+
+    fn colliders() -> SceneColliders {
+        SceneColliders::solids(&Scene::from_json(SCENE).unwrap())
+    }
+
+    fn close(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4)
+    }
+
+    #[test]
+    fn builds_colliders_for_solid_objects_only() {
+        assert_eq!(colliders().len(), 3);
+    }
+
+    #[test]
+    fn a_ray_stops_at_the_nearest_solid_face_and_ignores_pass_through_objects() {
+        let hit = colliders()
+            .cast_ray([0., 1., 0.], [0., 0., -1.], 100., |_| false)
+            .unwrap();
+        assert_eq!(hit.object_id, "near-wall");
+        assert!((hit.distance - 4.5).abs() < 1e-4, "{}", hit.distance);
+        assert!(close(hit.point, [0., 1., -4.5]));
+        assert!(close(hit.normal, [0., 0., 1.]));
+    }
+
+    #[test]
+    fn skipped_objects_let_the_ray_continue() {
+        let hit = colliders()
+            .cast_ray([0., 1., 0.], [0., 0., -2.], 100., |id| id == "near-wall")
+            .unwrap();
+        assert_eq!(hit.object_id, "far-wall");
+        assert!((hit.distance - 9.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn range_limits_and_degenerate_directions_hit_nothing() {
+        let colliders = colliders();
+        assert!(
+            colliders
+                .cast_ray([0., 1., 0.], [0., 0., -1.], 4., |_| false)
+                .is_none()
+        );
+        assert!(
+            colliders
+                .cast_ray([0., 1., 0.], [0., 0., 0.], 100., |_| false)
+                .is_none()
+        );
+        assert!(
+            colliders
+                .cast_ray([0., 1., 0.], [f32::NAN, 0., -1.], 100., |_| false)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_ray_starting_inside_an_object_hits_it_at_once() {
+        let hit = colliders()
+            .cast_ray([0., 1., -5.], [0., 0., -1.], 100., |_| false)
+            .unwrap();
+        assert_eq!(hit.object_id, "near-wall");
+        assert_eq!(hit.distance, 0.);
+    }
+
+    #[test]
+    fn ray_hits_lists_every_object_nearest_first() {
+        let ids: Vec<_> = colliders()
+            .ray_hits([0., 1., 0.], [0., 0., -1.], 100.)
+            .into_iter()
+            .map(|hit| hit.object_id)
+            .collect();
+        assert_eq!(ids, ["near-wall", "far-wall"]);
+    }
+
+    #[test]
+    fn a_downward_ray_finds_the_floor() {
+        let hit = colliders()
+            .cast_ray([10., 5., 10.], [0., -1., 0.], 100., |_| false)
+            .unwrap();
+        assert_eq!(hit.object_id, "floor");
+        assert!(close(hit.point, [10., 0., 10.]));
+        assert!(close(hit.normal, [0., 1., 0.]));
+    }
+}

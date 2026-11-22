@@ -38,6 +38,16 @@ Bevy runner  ---------------------------> window and screenshot
   subprocess protocol, so it can run on a development machine without Bevy.
 - `crates/steelgum-update` owns desktop update discovery, logging and handoff
   to the installers. It has no dependency on the game or renderer.
+- `crates/steelgum-physics` answers collision queries over authored scenes
+  with Rapier, without Bevy. Games ask by world position and get stable
+  object IDs back. The first slice builds static colliders from scene boxes
+  and casts rays. Character movement, rigid bodies and joints are planned on
+  the same collider set, so games can drop their hand-written collision.
+  Groundsector's explosives already emit hits as plain data (object ID,
+  world point, unit direction, impulse in newton-seconds). After the
+  character controller, they need an impulse at a point on a dynamic body,
+  and breakable fixed joints between scene objects that report pieces no
+  longer connected to static ground.
 
 The persisted scene owns authored data. A play session owns its changing
 state. The graphical runner projects that state into Bevy's world. Replacing

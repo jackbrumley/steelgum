@@ -1,0 +1,14 @@
+[package]
+name = "steelgum-physics"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.86"
+publish = false
+description = "Collision queries over Steelgum scenes, backed by Rapier"
+
+[dependencies]
+rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
+steelgum = { path = "../steelgum" }
+
+[lints]
+workspace = true

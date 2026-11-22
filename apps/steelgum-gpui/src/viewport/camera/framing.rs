@@ -10,7 +10,7 @@ impl Orbit {
             .iter()
             .map(|object| {
                 let center = Vec3::from_array(object.center);
-                let half = Vec3::from_array(object.size) * 0.5;
+                let half = Vec3::from_array(object.world_extent()) * 0.5;
                 (center - half, center + half)
             })
             .reduce(|(min, max), (other_min, other_max)| (min.min(other_min), max.max(other_max)));

@@ -16,7 +16,8 @@ pub(super) fn resolve(view: &View, start: Vec3, end: Vec3) -> Vec3 {
         .filter(|object| view.displays_object(&object.id))
         .map(|object| {
             let center = Vec3::from_array(object.center);
-            let half = Vec3::from_array(object.size) * 0.5 + Vec3::splat(CAMERA_CLEARANCE);
+            let half =
+                Vec3::from_array(object.world_extent()) * 0.5 + Vec3::splat(CAMERA_CLEARANCE);
             (center - half, center + half)
         });
     slide(start, end, obstacles)

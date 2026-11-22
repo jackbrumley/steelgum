@@ -80,6 +80,9 @@ pub(crate) enum Piece {
         center: [f32; 3],
         size: [f32; 3],
         color: [u8; 3],
+        /// The object's authored rotation in degrees, as in the scene format.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rotation: Option<[f32; 3]>,
     },
 }
 

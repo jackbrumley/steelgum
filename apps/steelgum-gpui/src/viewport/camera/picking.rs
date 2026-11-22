@@ -24,9 +24,12 @@ pub(in crate::viewport) fn pick_ray(
         .iter()
         .filter(|object| view.displays_object(&object.id))
         .filter_map(|object| {
-            let center = Vec3::from_array(object.center);
+            // Test the ray in the box's own frame, where a rotated box is axis-aligned.
+            // The rotation keeps lengths, so the distance is the same in both frames.
+            let local_origin = Vec3::from_array(object.to_local(origin.to_array()));
+            let local_direction = Vec3::from_array(object.direction_to_local(direction.to_array()));
             let half = Vec3::from_array(object.size) * 0.5;
-            let distance = intersection(origin, direction, center - half, center + half)?;
+            let distance = intersection(local_origin, local_direction, -half, half)?;
             Some((object.id.as_str(), distance))
         })
         .min_by(|(_, left), (_, right)| left.total_cmp(right))

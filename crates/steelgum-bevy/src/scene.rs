@@ -91,6 +91,11 @@ pub fn scene_mesh(
 /// An object's authored rotation: yaw, then pitch, then roll, as the scene
 /// format defines it.
 pub fn scene_rotation(object: &SceneObject) -> Quat {
-    let [pitch, yaw, roll] = object.rotation.unwrap_or_default().map(f32::to_radians);
+    authored_rotation(object.rotation)
+}
+
+/// A scene-format rotation `[x, y, z]` in degrees as a quaternion.
+pub fn authored_rotation(rotation: Option<[f32; 3]>) -> Quat {
+    let [pitch, yaw, roll] = rotation.unwrap_or_default().map(f32::to_radians);
     Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll)
 }

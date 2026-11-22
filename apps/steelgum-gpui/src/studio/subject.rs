@@ -68,6 +68,7 @@ pub(crate) fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
                     center: object.center,
                     size: object.size,
                     color: object.color,
+                    rotation: object.rotation,
                 }),
             }
         })
@@ -156,7 +157,8 @@ mod tests {
             Piece::Box {
                 center: [0., 1., -5.],
                 size: [10., 2., 1.],
-                color: [9, 9, 9]
+                color: [9, 9, 9],
+                rotation: None,
             }
         );
         // The default anchor puts the model's origin at the bottom centre.

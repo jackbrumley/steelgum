@@ -103,7 +103,7 @@ fn focus_bounds(view: &View) -> Option<(Vec3, Vec3)> {
                 .object(id)
                 .or_else(|| view.review.before().object(id))?;
             let center = Vec3::from_array(object.center);
-            let half = Vec3::from_array(object.size) * 0.5;
+            let half = Vec3::from_array(object.world_extent()) * 0.5;
             Some((center - half, center + half))
         })
         .reduce(|(min, max), (other_min, other_max)| (min.min(other_min), max.max(other_max)))

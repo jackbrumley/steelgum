@@ -201,6 +201,7 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
                 center,
                 size,
                 color: [r, g, b],
+                rotation,
             } => {
                 let material =
                     world
@@ -214,6 +215,7 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
                     Mesh3d(cube.clone()),
                     MeshMaterial3d(material),
                     Transform::from_translation(Vec3::from_array(*center))
+                        .with_rotation(steelgum_bevy::scene::authored_rotation(*rotation))
                         .with_scale(Vec3::from_array(*size)),
                 ));
             }

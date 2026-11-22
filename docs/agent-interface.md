@@ -50,7 +50,7 @@ for setup and arguments.
 | `steelgum_scene` | No | A saved scene's objects, groups and fingerprint |
 | `steelgum_validate` | No | Scene, link and binding errors; coplanar warnings |
 | `steelgum_edit_object` | No | Change an object's center, size, color or solid flag; through the open window's Undo history when it shows the scene |
-| `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. `cargo dev --playtest` runs the same operation from a shell |
+| `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history |
 | `steelgum_play` | No | Build the game and screenshot listed views in a real game window, returned inline |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
@@ -73,18 +73,16 @@ These are plans, in rough order. Each one follows the principles above.
 | `describe` | Schemas for scenes, the manifest and game-registered object properties | Typed object properties |
 | `capture` (headless) | A scene, object, model asset or game camera preset, rendered offscreen with a given camera and lighting | An offscreen Bevy renderer outside the window |
 | `inspect_asset` | Model bounds, bones, materials, animation clips and a thumbnail | glTF loading in Steelgum |
-| `build` | Cargo build with diagnostics | Exposing `steelgum::job::CargoBuild`, which the editor and playtests already share |
-| Playtest comparison | Compare a run with the previous one for the same route | None. `steelgum::playtest::history` already reads the saved runs |
+| `build` | Cargo build with diagnostics | Moving the build job out of the editor |
+| Playtest comparison | Compare a run with the previous one for the same route | Reading the editor's run history in the command layer |
 | Scripted `play` | Drive the real game with recorded input for a number of ticks, and return frames, telemetry and game state | Feeding route input into the graphical game loop |
 | `changes` | Git status and diffs grouped like the Changes panel | Moving the grouping into the command layer |
 | `logs` | Build, game and update logs | None |
 | `edit_input` | Change an input action's default bindings, rejecting conflicts | Exposing `save_input_bindings`; see [Input actions](input-actions.md) |
 
-The playtest job lives in the `steelgum` crate (`steelgum::playtest`, with
-the shared build and process handling in `steelgum::job`). **Build Game →
-Playtests**, `steelgum_run_playtest` and `cargo dev --playtest` all call it,
-so a route builds, runs and passes the same way from each. The MCP server
-itself still ships inside the desktop binary as `steelgum --mcp`.
+`steelgum_run_playtest` calls the editor's own playtest job rather than a
+copy. Moving that job into the `steelgum` crate, beside scene validation, is
+still planned so the CLI can share it without the desktop binary.
 
 ### Runner capture interface, version 1
 
@@ -97,12 +95,13 @@ once every file exists. The shot list is:
 ```json
 {"version": 1, "shots": [
   {"name": "range", "position": [0, 5.5], "yaw_degrees": 0, "pitch_degrees": -2,
-   "aim": false, "wait_frames": 45}
+   "aim": true, "weapon": "m4a1", "wait_frames": 45}
 ]}
 ```
 
 `position` is the player's feet as world X and Z. Yaw 0 faces −Z and 90
-faces −X. Pitch is within ±88°. `aim` raises the weapon to the sights. The
+faces −X. Pitch is within ±88°. `aim` raises the weapon to the sights, and
+the optional `weapon` names a game catalogue weapon to equip first. The
 first shot waits at least 240 frames while assets load. Groundsector
 implements this in `src/capture.rs`. Steelgum keeps the ten latest capture
 runs per worktree in its state directory.
@@ -128,7 +127,6 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |
 | 2026-11-22 | Adding Groundsector CI against Steelgum `dev` | No single command checks a game project against the current engine, so the workflow repeats fmt, Clippy and test steps and their `--locked` handling | A `cargo dev verify-game <path>` command that runs fmt, Clippy, tests and scene validation for a game, for local use and game CI |
 | 2026-11-22 | Designing input actions for Groundsector | Finding every key the game reads meant grepping `KeyCode` and `MouseButton` across its source | A runner report, through MCP, of the inputs a running game reads that are not authored actions |
-| 2026-11-22 | Moving the playtest job into the `steelgum` crate | Checking that callers and Groundsector still build meant a full Cargo build of each, and nothing listed which public `steelgum` items a game uses | A command that reports which `steelgum` APIs dependent games and apps call, so an agent can check a crate change without building them |
 
 ## Editor work for agents
 

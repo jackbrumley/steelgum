@@ -40,9 +40,12 @@ Bevy runner  ---------------------------> window and screenshot
   to the installers. It has no dependency on the game or renderer.
 - `crates/steelgum-physics` answers collision queries over authored scenes
   with Rapier, without Bevy. Games ask by world position and get stable
-  object IDs back. The first slice builds static colliders from scene boxes
-  and casts rays. Character movement, rigid bodies and joints are planned on
-  the same collider set, so games can drop their hand-written collision.
+  object IDs back. It builds static colliders from scene boxes, casts rays,
+  moves colliders such as doors at runtime, and moves capsule characters
+  with sliding, step climbing, slope limits and ground snapping. Games keep
+  speed, gravity, jumping and stance, and ask whether a stance fits before
+  standing. Rigid bodies and joints are planned on the same collider set, so
+  games can drop their hand-written collision.
   Groundsector's explosives already emit hits as plain data (object ID,
   world point, unit direction, impulse in newton-seconds). After the
   character controller, they need an impulse at a point on a dynamic body,

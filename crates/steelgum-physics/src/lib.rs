@@ -6,10 +6,13 @@
 //! Rapier's `enhanced-determinism` feature keeps results identical across
 //! platforms, which headless playtests rely on.
 //!
-//! This first slice covers static scene boxes and ray queries. Character
-//! movement, rigid bodies and joints will build on the same collider set.
+//! It covers static scene boxes, ray queries and capsule character movement.
+//! Rigid bodies and joints will build on the same collider set.
 
 use std::collections::HashMap;
+
+mod character;
+pub use character::{CharacterLimits, CharacterMove, CharacterShape};
 
 use rapier3d::prelude::{
     Collider, ColliderBuilder, ColliderHandle, PhysicsWorld, QueryFilter, Ray, Vector,

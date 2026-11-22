@@ -421,6 +421,46 @@ property under **Gameplay properties**: a field for numbers (empty leaves it
 unset), one option per choice and an On/Off toggle for flags. The selected
 object's properties also appear in its read-only summary.
 
+### Destructible structures
+
+A group becomes a destructible structure, such as a shack, when it carries a
+`structure` block. Scenes with structures use scene version 4. Older scenes
+load unchanged. The editor does not author structures yet, so add the block
+to the scene file by hand.
+
+```json
+{
+  "id": "shack", "name": "Shack", "members": ["post-a", "post-b", "beam"],
+  "structure": {
+    "density": 600,
+    "glue": 20000,
+    "densities": {"beam": 800},
+    "bonds": [{"between": ["post-a", "floor"], "glue": 50000}]
+  }
+}
+```
+
+Every object in the group, nested groups included, is a piece. `density`
+is in kg/m³ and gives each piece its mass from its size. `densities`
+overrides it for single pieces. Pieces must be solid, and a structure
+cannot contain another structure.
+
+Glue comes from the boxes themselves. Pieces whose faces touch, within
+5 mm, are glued to each other. A piece that touches a solid object outside
+every structure, such as the floor or a rock, is glued to that object as an
+anchor. Boxes that meet only along an edge or at a corner are not glued.
+`glue` is the force in newtons that breaks a bond. `bonds` sets a different
+strength for one touching pair of pieces, or a piece and an anchor.
+
+Steelgum checks the block when the scene loads. Errors name the group and
+the problem: a density or glue that is not a positive number, a density for
+an object that is not a piece, a bond between objects whose faces do not
+touch, a bond listed twice, a pass-through piece or a nested structure.
+Deleting an object also removes the densities and bond strengths that name
+it. Duplicating a structure group copies its densities and the bond strengths
+between its own pieces. A move that separates a pair with a set bond
+strength is refused until the bond is removed from the file.
+
 ## Desktop UI
 
 The native editor keeps colour, spacing, typography, radii, and control sizes

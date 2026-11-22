@@ -145,6 +145,7 @@ pub(crate) fn edit(
                     "Group".into()
                 },
                 members: members.clone(),
+                structure: None,
             };
             let id = group.id.clone();
             // Hold the shared parent's place before its members leave it.
@@ -336,6 +337,9 @@ fn duplicate(
                 .iter()
                 .map(|member| renamed[member.as_str()].clone())
                 .collect(),
+            structure: original.structure.as_ref().map(|structure| {
+                crate::scene_structures::rename_pieces(structure, |id| renamed.get(id).cloned())
+            }),
         });
     }
     let id = renamed[group].clone();

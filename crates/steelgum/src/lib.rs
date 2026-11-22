@@ -17,6 +17,7 @@ pub mod scene_create;
 pub mod scene_edit;
 mod scene_groups;
 pub mod scene_links;
+pub mod scene_structures;
 mod scene_warnings;
 pub mod state;
 pub mod telemetry;
@@ -27,11 +28,13 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// Version 2 added object groups and version 3 typed object properties.
-/// Older scenes load unchanged and gain the version an edit first needs.
-const SCENE_VERSION: u32 = 3;
+/// Version 2 added object groups, version 3 typed object properties and
+/// version 4 destructible structures. Older scenes load unchanged and gain
+/// the version an edit first needs.
+const SCENE_VERSION: u32 = 4;
 const FIRST_GROUP_VERSION: u32 = 2;
 pub(crate) const FIRST_PROPERTIES_VERSION: u32 = 3;
+const FIRST_STRUCTURE_VERSION: u32 = 4;
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 128;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -73,6 +76,9 @@ pub struct SceneGroup {
     pub id: String,
     pub name: String,
     pub members: Vec<String>,
+    /// Makes the group's objects glued, destructible pieces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structure: Option<scene_structures::Structure>,
 }
 
 impl SceneObject {
@@ -139,6 +145,10 @@ pub enum SceneError {
         "group {0:?} needs a unique ID, a valid name and at least one existing object that no other group lists"
     )]
     InvalidGroup(String),
+    #[error("destructible structures need scene version {FIRST_STRUCTURE_VERSION} or later")]
+    StructuresNeedVersion,
+    #[error("structure group {group:?} is invalid: {reason}")]
+    InvalidStructure { group: String, reason: String },
 }
 
 impl Scene {
@@ -164,6 +174,11 @@ impl Scene {
         }
         if !scene.groups.is_empty() && scene.version < FIRST_GROUP_VERSION {
             return Err(SceneError::GroupsNeedVersion);
+        }
+        if scene.version < FIRST_STRUCTURE_VERSION
+            && scene.groups.iter().any(|group| group.structure.is_some())
+        {
+            return Err(SceneError::StructuresNeedVersion);
         }
 
         let mut ids = HashSet::new();
@@ -217,6 +232,7 @@ impl Scene {
                 _ => {}
             }
         }
+        scene_structures::validate(&objects)?;
         Ok(objects)
     }
 

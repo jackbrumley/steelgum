@@ -231,11 +231,13 @@ fn edit_text(source: &str, command: SceneEdit) -> Result<(String, String), Scene
         SceneEdit::Delete { id } => {
             let (start, end) = object_range(source, &scene, &id)?;
             let changed = crate::file_edit::remove_json(source, start, end);
-            if scene.group_of(&id).is_none() {
-                return Ok((changed, id));
-            }
             let mut groups = scene.groups().to_vec();
             crate::scene_groups::remove_member(&mut groups, &id);
+            // Glue settings may name the object as a piece or as an anchor.
+            crate::scene_structures::forget_object(&mut groups, &id);
+            if groups == scene.groups() {
+                return Ok((changed, id));
+            }
             Ok((crate::scene_groups::write_groups(&changed, &groups)?, id))
         }
         SceneEdit::Duplicate { id } => {

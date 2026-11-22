@@ -86,15 +86,41 @@ impl Node {
         }
     }
 
-    /// Serialize a typed value, keeping its field order and number formatting.
+    /// Serialize a typed value, keeping its field order. Whole floats are
+    /// written as integers (`5`, not `5.0`), as authored files write them.
     pub fn from_serialize(value: &impl Serialize) -> Result<Self, serde_json::Error> {
-        Self::parse(&serde_json::to_string(value)?)
+        let mut node = Self::parse(&serde_json::to_string(value)?)?;
+        node.trim_whole_numbers();
+        Ok(node)
+    }
+
+    fn trim_whole_numbers(&mut self) {
+        match self {
+            Self::Number(literal) => {
+                if let Some(whole) = literal.strip_suffix(".0") {
+                    *literal = whole.to_owned();
+                }
+            }
+            Self::Array(items) => items.iter_mut().for_each(Self::trim_whole_numbers),
+            Self::Object(entries) => entries
+                .iter_mut()
+                .for_each(|(_, value)| value.trim_whole_numbers()),
+            _ => {}
+        }
     }
 
     /// Compact JSON text.
     pub fn to_json(&self) -> String {
         let mut text = String::new();
         rewrite::render_compact(self, false, &mut text);
+        text
+    }
+
+    /// Indented JSON text: nested containers on their own lines, short flat
+    /// values on one line.
+    pub fn to_pretty(&self) -> String {
+        let mut text = String::new();
+        rewrite::render_pretty(self, "", &mut text);
         text
     }
 

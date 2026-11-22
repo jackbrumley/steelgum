@@ -103,9 +103,10 @@ impl Scene {
         let mut low = [f32::INFINITY; 3];
         let mut high = [f32::NEG_INFINITY; 3];
         for object in self.group_objects(id) {
+            let extent = object.world_extent();
             for axis in 0..3 {
-                low[axis] = low[axis].min(object.center[axis] - object.size[axis] / 2.);
-                high[axis] = high[axis].max(object.center[axis] + object.size[axis] / 2.);
+                low[axis] = low[axis].min(object.center[axis] - extent[axis] / 2.);
+                high[axis] = high[axis].max(object.center[axis] + extent[axis] / 2.);
             }
         }
         low[0].is_finite().then(|| {
@@ -145,6 +146,7 @@ pub(crate) fn edit(
                     "Group".into()
                 },
                 members: members.clone(),
+                properties: Default::default(),
                 structure: None,
             };
             let id = group.id.clone();
@@ -337,6 +339,7 @@ fn duplicate(
                 .iter()
                 .map(|member| renamed[member.as_str()].clone())
                 .collect(),
+            properties: original.properties.clone(),
             structure: original.structure.as_ref().map(|structure| {
                 crate::scene_structures::rename_pieces(structure, |id| renamed.get(id).cloned())
             }),

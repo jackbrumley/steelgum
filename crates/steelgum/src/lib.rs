@@ -21,6 +21,8 @@ pub mod scene_create;
 pub mod scene_edit;
 mod scene_groups;
 pub mod scene_links;
+pub mod scene_ops;
+mod scene_rotation;
 pub mod scene_structures;
 mod scene_warnings;
 pub mod state;
@@ -33,12 +35,13 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Version 2 added object groups, version 3 typed object properties and
-/// version 4 destructible structures. Older scenes load unchanged and gain
-/// the version an edit first needs.
+/// version 4 destructible structures, object rotation and group properties.
+/// Older scenes load unchanged and gain the version an edit first needs.
 const SCENE_VERSION: u32 = 4;
 const FIRST_GROUP_VERSION: u32 = 2;
 pub(crate) const FIRST_PROPERTIES_VERSION: u32 = 3;
-const FIRST_STRUCTURE_VERSION: u32 = 4;
+/// Structures, rotation and group properties arrived together in one version.
+pub(crate) const FIRST_STRUCTURE_ROTATION_VERSION: u32 = 4;
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 128;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -51,6 +54,11 @@ pub struct SceneObject {
     pub size: [f32; 3],
     pub color: [u8; 3],
     pub solid: bool,
+    /// Rotation in degrees about X, Y and Z: yaw about Y, then pitch about X,
+    /// then roll about Z, so a yaw adds to any rotation already authored.
+    /// `size` is measured along the rotated axes. None is unrotated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<[f32; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behavior: Option<Behavior>,
     /// Typed gameplay values, declared in the project's `object_properties`.
@@ -80,6 +88,9 @@ pub struct SceneGroup {
     pub id: String,
     pub name: String,
     pub members: Vec<String>,
+    /// Typed gameplay values for the group as a whole, such as a building's role.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub properties: std::collections::BTreeMap<String, object_properties::PropertyValue>,
     /// Makes the group's objects glued, destructible pieces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<scene_structures::Structure>,
@@ -91,10 +102,11 @@ impl SceneObject {
         self.name.as_deref().unwrap_or(&self.id)
     }
 
-    /// Tests a square footprint against the object's bounds in the XZ plane.
+    /// Tests a square footprint against the object's world bounds in the XZ plane.
     pub fn overlaps_footprint(&self, position: [f32; 2], half_width: f32) -> bool {
-        (position[0] - self.center[0]).abs() < self.size[0] / 2.0 + half_width
-            && (position[1] - self.center[2]).abs() < self.size[2] / 2.0 + half_width
+        let extent = self.world_extent();
+        (position[0] - self.center[0]).abs() < extent[0] / 2.0 + half_width
+            && (position[1] - self.center[2]).abs() < extent[2] / 2.0 + half_width
     }
 }
 
@@ -104,7 +116,7 @@ pub struct Scene {
     coplanar_overlaps: OnceLock<Vec<[usize; 2]>>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct SceneDocument {
     version: u32,
@@ -131,6 +143,12 @@ pub enum SceneError {
     InvalidName(String),
     #[error("object {0:?} must have a finite center and finite, positive size")]
     InvalidBounds(String),
+    #[error("object {0:?} needs a rotation of finite degrees")]
+    InvalidRotation(String),
+    #[error(
+        "object rotation and group properties need scene version {FIRST_STRUCTURE_ROTATION_VERSION} or later"
+    )]
+    RotationNeedsVersion,
     #[error("trigger {0:?} needs a different, solid target and a finite positive lift")]
     InvalidDoorTrigger(String),
     #[error(
@@ -142,14 +160,16 @@ pub enum SceneError {
     #[error("object properties need scene version {FIRST_PROPERTIES_VERSION} or later")]
     PropertiesNeedVersion,
     #[error(
-        "object {0:?} has invalid properties: keys must be stable IDs and values finite numbers, true or false, or short text"
+        "{0:?} has invalid properties: keys must be stable IDs and values finite numbers, true or false, or short text"
     )]
     InvalidProperties(String),
     #[error(
         "group {0:?} needs a unique ID, a valid name and at least one existing object that no other group lists"
     )]
     InvalidGroup(String),
-    #[error("destructible structures need scene version {FIRST_STRUCTURE_VERSION} or later")]
+    #[error(
+        "destructible structures need scene version {FIRST_STRUCTURE_ROTATION_VERSION} or later"
+    )]
     StructuresNeedVersion,
     #[error("structure group {group:?} is invalid: {reason}")]
     InvalidStructure { group: String, reason: String },
@@ -179,7 +199,7 @@ impl Scene {
         if !scene.groups.is_empty() && scene.version < FIRST_GROUP_VERSION {
             return Err(SceneError::GroupsNeedVersion);
         }
-        if scene.version < FIRST_STRUCTURE_VERSION
+        if scene.version < FIRST_STRUCTURE_ROTATION_VERSION
             && scene.groups.iter().any(|group| group.structure.is_some())
         {
             return Err(SceneError::StructuresNeedVersion);
@@ -204,6 +224,14 @@ impl Scene {
             {
                 return Err(SceneError::InvalidBounds(object.id.clone()));
             }
+            if let Some(rotation) = object.rotation {
+                if scene.version < FIRST_STRUCTURE_ROTATION_VERSION {
+                    return Err(SceneError::RotationNeedsVersion);
+                }
+                if !rotation.iter().all(|degrees| degrees.is_finite()) {
+                    return Err(SceneError::InvalidRotation(object.id.clone()));
+                }
+            }
             if !object.properties.is_empty() {
                 if scene.version < FIRST_PROPERTIES_VERSION {
                     return Err(SceneError::PropertiesNeedVersion);
@@ -214,6 +242,16 @@ impl Scene {
             }
         }
         scene_groups::validate(&scene.groups, &ids)?;
+        for group in &scene.groups {
+            if !group.properties.is_empty() {
+                if scene.version < FIRST_STRUCTURE_ROTATION_VERSION {
+                    return Err(SceneError::RotationNeedsVersion);
+                }
+                if !object_properties::well_formed(&group.properties) {
+                    return Err(SceneError::InvalidProperties(group.id.clone()));
+                }
+            }
+        }
         let objects = Self::new(scene);
         for object in objects.objects() {
             match &object.behavior {

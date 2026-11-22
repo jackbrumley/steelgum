@@ -79,6 +79,7 @@ pub fn create_scene(
                 size: [0.6, 0.18, 0.6],
                 color: [240, 204, 107],
                 solid: false,
+                rotation: None,
                 behavior: None,
                 properties: std::collections::BTreeMap::new(),
             });

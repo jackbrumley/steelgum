@@ -71,9 +71,9 @@ pub enum PropertyError {
     InvalidRange(String),
     #[error("choice property {0:?} needs unique, valid choices")]
     InvalidChoices(String),
-    #[error("object {object:?} sets undeclared property {property:?}")]
+    #[error("{object:?} sets undeclared property {property:?}")]
     Undeclared { object: String, property: String },
-    #[error("object {object:?} sets {property:?} to {value}, but {expected}")]
+    #[error("{object:?} sets {property:?} to {value}, but {expected}")]
     InvalidValue {
         object: String,
         property: String,
@@ -127,18 +127,27 @@ pub fn validate_object(
     definitions: &[PropertyDefinition],
     object: &SceneObject,
 ) -> Result<(), PropertyError> {
-    for (property, value) in &object.properties {
+    validate_values(definitions, &object.id, &object.properties)
+}
+
+/// Check the values an object or group carries against the declarations.
+pub fn validate_values(
+    definitions: &[PropertyDefinition],
+    owner: &str,
+    properties: &BTreeMap<String, PropertyValue>,
+) -> Result<(), PropertyError> {
+    for (property, value) in properties {
         let definition = definitions
             .iter()
             .find(|definition| &definition.id == property)
             .ok_or_else(|| PropertyError::Undeclared {
-                object: object.id.clone(),
+                object: owner.to_owned(),
                 property: property.clone(),
             })?;
         let expected = expected_value(&definition.kind, value).err();
         if let Some(expected) = expected {
             return Err(PropertyError::InvalidValue {
-                object: object.id.clone(),
+                object: owner.to_owned(),
                 property: property.clone(),
                 value: describe(value),
                 expected,
@@ -172,7 +181,7 @@ pub fn expected_value(kind: &PropertyKind, value: &PropertyValue) -> Result<(), 
     }
 }
 
-/// Check every object in a scene against the declarations.
+/// Check every object and group in a scene against the declarations.
 pub fn validate_scene(
     definitions: &[PropertyDefinition],
     scene: &Scene,
@@ -180,7 +189,11 @@ pub fn validate_scene(
     scene
         .objects()
         .iter()
-        .try_for_each(|object| validate_object(definitions, object))
+        .try_for_each(|object| validate_object(definitions, object))?;
+    scene
+        .groups()
+        .iter()
+        .try_for_each(|group| validate_values(definitions, &group.id, &group.properties))
 }
 
 /// The scene-level rules that need no declarations: valid keys and plain values.

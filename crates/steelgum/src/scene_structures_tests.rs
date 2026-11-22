@@ -66,6 +66,7 @@ fn edges_and_gaps_do_not_glue() {
         size: [1.; 3],
         color: [0; 3],
         solid: true,
+        rotation: None,
         behavior: None,
         properties: BTreeMap::new(),
     };
@@ -152,6 +153,32 @@ fn pieces_of_another_structure_are_not_anchors() {
             layout.bonds
         );
     }
+}
+
+#[test]
+fn rotated_pieces_are_rejected_and_rotated_objects_do_not_anchor() {
+    let source = shack(r#"{"density": 1, "glue": 1}"#);
+    let turned_beam = source.replace(
+        r#""size": [2.2, 0.2, 0.2], "color": [9, 9, 9], "solid": true"#,
+        r#""size": [2.2, 0.2, 0.2], "color": [9, 9, 9], "solid": true, "rotation": [0, 10, 0]"#,
+    );
+    let error = Scene::from_json(&turned_beam).unwrap_err().to_string();
+    assert!(error.contains("piece \"beam\" is rotated"), "{error}");
+
+    let turned_floor = source.replace(
+        r#""size": [20, 1, 20], "color": [9, 9, 9], "solid": true"#,
+        r#""size": [20, 1, 20], "color": [9, 9, 9], "solid": true, "rotation": [0, 45, 0]"#,
+    );
+    let scene = Scene::from_json(&turned_floor).unwrap();
+    let [layout] = scene.structures().try_into().unwrap();
+    assert!(
+        layout
+            .bonds
+            .iter()
+            .all(|bond| matches!(bond.other, BondEnd::Piece(_))),
+        "{:?}",
+        layout.bonds
+    );
 }
 
 #[test]

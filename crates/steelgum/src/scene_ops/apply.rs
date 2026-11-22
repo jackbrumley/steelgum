@@ -1,0 +1,425 @@
+//! How each scene operation changes the scene text.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{DEFAULT_COLOR, PropertyChanges, SceneOp};
+use crate::json_text::{Node, Numbers, rewrite};
+use crate::object_properties::PropertyValue;
+use crate::scene_edit::{SceneEdit, SceneEditError, edit_text};
+use crate::scene_groups::GroupEdit;
+use crate::scene_rotation::{wrap_degrees, yaw_about};
+use crate::{
+    Behavior, FIRST_PROPERTIES_VERSION, FIRST_STRUCTURE_ROTATION_VERSION, Scene, SceneDocument,
+    SceneError, SceneObject, valid_id, valid_name,
+};
+
+pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), SceneEditError> {
+    match op {
+        SceneOp::CreateObject {
+            id,
+            name,
+            center,
+            size,
+            color,
+            solid,
+            rotation,
+            behavior,
+            properties,
+            group,
+        } => typed(source, |document| {
+            fresh_id(document, &id)?;
+            check_name(&id, name.as_deref())?;
+            document.objects.push(SceneObject {
+                id: id.clone(),
+                name,
+                center,
+                size,
+                color: color.unwrap_or(DEFAULT_COLOR),
+                solid: solid.unwrap_or(true),
+                rotation,
+                behavior,
+                properties,
+            });
+            if let Some(group) = group {
+                group_mut(document, &group)?.members.push(id.clone());
+            }
+            Ok(id)
+        }),
+        SceneOp::DuplicateObject {
+            id,
+            new_id,
+            name,
+            offset,
+        } => {
+            let shift = object(source, &id)?.size[0] + 0.25;
+            let (text, copy) = edit_text(source, SceneEdit::Duplicate { id })?;
+            typed(&text, |document| {
+                let copy = match new_id {
+                    Some(new_id) => rename_id(document, &copy, new_id)?,
+                    None => copy,
+                };
+                let object = object_mut(document, &copy)?;
+                if let Some(offset) = offset {
+                    object.center[0] -= shift;
+                    add(&mut object.center, offset);
+                }
+                if name.is_some() {
+                    check_name(&copy, name.as_deref())?;
+                    object.name = name;
+                }
+                Ok(copy)
+            })
+        }
+        SceneOp::SetObject {
+            id,
+            name,
+            center,
+            size,
+            color,
+            solid,
+            rotation,
+            behavior,
+            properties,
+        } => typed(source, |document| {
+            check_name(&id, name.as_deref())?;
+            let object = object_mut(document, &id)?;
+            object.name = name.or(object.name.take());
+            object.center = center.unwrap_or(object.center);
+            object.size = size.unwrap_or(object.size);
+            object.color = color.unwrap_or(object.color);
+            object.solid = solid.unwrap_or(object.solid);
+            if let Some(rotation) = rotation {
+                object.rotation = rotation;
+            }
+            if let Some(behavior) = behavior {
+                object.behavior = behavior;
+            }
+            apply_properties(&mut object.properties, properties);
+            Ok(id)
+        }),
+        SceneOp::DeleteObject { id } => edit_text(source, SceneEdit::Delete { id }),
+        SceneOp::CreateGroup {
+            id,
+            name,
+            members,
+            parent,
+            properties,
+        } => {
+            let (text, created) =
+                edit_text(source, SceneEdit::Group(GroupEdit::Create { members }))?;
+            let (text, created) = match parent {
+                Some(parent) => {
+                    let (text, _) = edit_text(
+                        &text,
+                        SceneEdit::Group(GroupEdit::Assign {
+                            members: vec![created.clone()],
+                            group: Some(parent),
+                        }),
+                    )?;
+                    (text, created)
+                }
+                None => (text, created),
+            };
+            typed(&text, |document| {
+                let id = match id {
+                    Some(id) => rename_id(document, &created, id)?,
+                    None => created,
+                };
+                if let Some(name) = name {
+                    check_name(&id, Some(&name))?;
+                    group_mut(document, &id)?.name = name;
+                }
+                group_mut(document, &id)?.properties = properties;
+                Ok(id)
+            })
+        }
+        SceneOp::SetGroup {
+            id,
+            name,
+            properties,
+        } => typed(source, |document| {
+            check_name(&id, name.as_deref())?;
+            let group = group_mut(document, &id)?;
+            if let Some(name) = name {
+                group.name = name;
+            }
+            apply_properties(&mut group.properties, properties);
+            Ok(id)
+        }),
+        SceneOp::Assign { members, group } => edit_text(
+            source,
+            SceneEdit::Group(GroupEdit::Assign { members, group }),
+        ),
+        SceneOp::Ungroup { group } => {
+            edit_text(source, SceneEdit::Group(GroupEdit::Ungroup { group }))
+        }
+        SceneOp::DeleteGroup { group } => {
+            let scene = Scene::from_json(source)?;
+            if scene.group(&group).is_none() {
+                return Err(SceneEditError::MissingGroup(group));
+            }
+            let doomed: BTreeSet<String> = scene
+                .group_objects(&group)
+                .into_iter()
+                .map(|object| object.id.clone())
+                .collect();
+            typed(source, |document| {
+                document
+                    .objects
+                    .retain(|object| !doomed.contains(&object.id));
+                let mut groups = std::mem::take(&mut document.groups);
+                for id in doomed.iter().chain([&group]) {
+                    crate::scene_groups::remove_member(&mut groups, id);
+                }
+                groups.retain(|candidate| !scene.is_within(&candidate.id, &group));
+                document.groups = groups;
+                Ok(group.clone())
+            })
+        }
+        SceneOp::DuplicateGroup {
+            group,
+            offset,
+            name,
+        } => {
+            let scene = Scene::from_json(source)?;
+            let (_, size) = scene
+                .group_bounds(&group)
+                .ok_or_else(|| SceneEditError::MissingGroup(group.clone()))?;
+            let (text, copy) = edit_text(source, SceneEdit::Group(GroupEdit::Duplicate { group }))?;
+            let text = match offset {
+                Some(mut offset) => {
+                    offset[0] -= size[0] + 0.25;
+                    apply_op(
+                        &text,
+                        SceneOp::Move {
+                            ids: vec![copy.clone()],
+                            offset,
+                        },
+                    )?
+                    .0
+                }
+                None => text,
+            };
+            match name {
+                Some(name) => apply_op(
+                    &text,
+                    SceneOp::SetGroup {
+                        id: copy,
+                        name: Some(name),
+                        properties: BTreeMap::new(),
+                    },
+                ),
+                None => Ok((text, copy)),
+            }
+        }
+        SceneOp::Move { ids, offset } => {
+            if !offset.iter().all(|value| value.is_finite()) {
+                return Err(SceneEditError::Batch("the offset must be finite".into()));
+            }
+            let moved = objects_of(source, &ids)?;
+            typed(source, |document| {
+                for object in document
+                    .objects
+                    .iter_mut()
+                    .filter(|object| moved.contains(&object.id))
+                {
+                    add(&mut object.center, offset);
+                }
+                Ok(ids[0].clone())
+            })
+        }
+        SceneOp::Rotate {
+            ids,
+            yaw_degrees,
+            pivot,
+        } => {
+            if !yaw_degrees.is_finite()
+                || pivot.is_some_and(|pivot| !pivot.iter().all(|v| v.is_finite()))
+            {
+                return Err(SceneEditError::Batch(
+                    "the yaw and pivot must be finite".into(),
+                ));
+            }
+            let turned = objects_of(source, &ids)?;
+            let scene = Scene::from_json(source)?;
+            let pivot = pivot.unwrap_or_else(|| {
+                let (low, high) = scene
+                    .objects()
+                    .iter()
+                    .filter(|object| turned.contains(&object.id))
+                    .fold(
+                        ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]),
+                        |(low, high), object| {
+                            let extent = object.world_extent();
+                            let half = [extent[0] / 2., extent[2] / 2.];
+                            let at = [object.center[0], object.center[2]];
+                            (
+                                [low[0].min(at[0] - half[0]), low[1].min(at[1] - half[1])],
+                                [high[0].max(at[0] + half[0]), high[1].max(at[1] + half[1])],
+                            )
+                        },
+                    );
+                [(low[0] + high[0]) / 2., (low[1] + high[1]) / 2.]
+            });
+            typed(source, |document| {
+                for object in document
+                    .objects
+                    .iter_mut()
+                    .filter(|object| turned.contains(&object.id))
+                {
+                    object.center = yaw_about(object.center, pivot, yaw_degrees);
+                    let [pitch, yaw, roll] = object.rotation.unwrap_or_default();
+                    object.rotation = Some([pitch, wrap_degrees(yaw + yaw_degrees), roll]);
+                }
+                Ok(ids[0].clone())
+            })
+        }
+    }
+}
+
+/// Edit the typed scene and write back only what changed.
+fn typed(
+    source: &str,
+    edit: impl FnOnce(&mut SceneDocument) -> Result<String, SceneEditError>,
+) -> Result<(String, String), SceneEditError> {
+    let scene = Scene::from_json(source)?;
+    let mut document = scene.document;
+    let id = edit(&mut document)?;
+    let needs = if document
+        .objects
+        .iter()
+        .any(|object| object.rotation.is_some())
+        || document
+            .groups
+            .iter()
+            .any(|group| !group.properties.is_empty() || group.structure.is_some())
+    {
+        FIRST_STRUCTURE_ROTATION_VERSION
+    } else if document
+        .objects
+        .iter()
+        .any(|object| !object.properties.is_empty())
+    {
+        FIRST_PROPERTIES_VERSION
+    } else {
+        document.version
+    };
+    document.version = document.version.max(needs);
+    let node = Node::from_serialize(&document).map_err(SceneError::from)?;
+    let text = rewrite(source, &node, Numbers::F32).map_err(SceneError::from)?;
+    Ok((text, id))
+}
+
+fn add(center: &mut [f32; 3], offset: [f32; 3]) {
+    for (value, offset) in center.iter_mut().zip(offset) {
+        *value += offset;
+    }
+}
+
+fn apply_properties(target: &mut BTreeMap<String, PropertyValue>, changes: PropertyChanges) {
+    for (key, value) in changes {
+        match value {
+            Some(value) => target.insert(key, value),
+            None => target.remove(&key),
+        };
+    }
+}
+
+fn check_name(id: &str, name: Option<&str>) -> Result<(), SceneEditError> {
+    match name {
+        Some(name) if !valid_name(name) => Err(SceneError::InvalidName(id.to_owned()).into()),
+        _ => Ok(()),
+    }
+}
+
+fn fresh_id(document: &SceneDocument, id: &str) -> Result<(), SceneEditError> {
+    if !valid_id(id) {
+        return Err(SceneError::InvalidId(id.to_owned()).into());
+    }
+    let taken = document.objects.iter().any(|object| object.id == id)
+        || document.groups.iter().any(|group| group.id == id);
+    if taken {
+        return Err(SceneError::DuplicateId(id.to_owned()).into());
+    }
+    Ok(())
+}
+
+fn object(source: &str, id: &str) -> Result<SceneObject, SceneEditError> {
+    Scene::from_json(source)?
+        .object(id)
+        .cloned()
+        .ok_or_else(|| SceneEditError::MissingObject(id.to_owned()))
+}
+
+fn object_mut<'a>(
+    document: &'a mut SceneDocument,
+    id: &str,
+) -> Result<&'a mut SceneObject, SceneEditError> {
+    document
+        .objects
+        .iter_mut()
+        .find(|object| object.id == id)
+        .ok_or_else(|| SceneEditError::MissingObject(id.to_owned()))
+}
+
+fn group_mut<'a>(
+    document: &'a mut SceneDocument,
+    id: &str,
+) -> Result<&'a mut crate::SceneGroup, SceneEditError> {
+    document
+        .groups
+        .iter_mut()
+        .find(|group| group.id == id)
+        .ok_or_else(|| SceneEditError::MissingGroup(id.to_owned()))
+}
+
+/// Give a just-created object or group the caller's ID, updating references.
+fn rename_id(
+    document: &mut SceneDocument,
+    from: &str,
+    to: String,
+) -> Result<String, SceneEditError> {
+    fresh_id(document, &to)?;
+    for object in &mut document.objects {
+        if object.id == from {
+            object.id.clone_from(&to);
+        }
+        if let Some(Behavior::OpenDoorOnEnter { target, .. }) = &mut object.behavior
+            && target == from
+        {
+            target.clone_from(&to);
+        }
+    }
+    for group in &mut document.groups {
+        if group.id == from {
+            group.id.clone_from(&to);
+        }
+        for member in &mut group.members {
+            if member == from {
+                member.clone_from(&to);
+            }
+        }
+    }
+    Ok(to)
+}
+
+/// Every object the IDs name, directly or inside a named group.
+fn objects_of(source: &str, ids: &[String]) -> Result<BTreeSet<String>, SceneEditError> {
+    if ids.is_empty() {
+        return Err(SceneEditError::NoObjects);
+    }
+    let scene = Scene::from_json(source)?;
+    let mut objects = BTreeSet::new();
+    for id in ids {
+        if scene.object(id).is_none() && scene.group(id).is_none() {
+            return Err(SceneEditError::MissingObject(id.clone()));
+        }
+        objects.extend(
+            scene
+                .group_objects(id)
+                .into_iter()
+                .map(|object| object.id.clone()),
+        );
+    }
+    Ok(objects)
+}

@@ -18,10 +18,19 @@ mod support;
 pub use character::{CharacterLimits, CharacterMove, CharacterShape};
 pub use structures::{Blast, BrokenBond, ImpulseError, PieceState, STEP_SECONDS};
 
+use rapier3d::math::Rotation;
 use rapier3d::prelude::{
     Collider, ColliderBuilder, ColliderHandle, PhysicsWorld, QueryFilter, Ray, Vector,
 };
 use steelgum::{Scene, SceneObject};
+
+/// An authored rotation as Rapier's scaled axis, composed in the scene
+/// format's order: yaw about Y, then pitch about X, then roll about Z.
+fn scaled_axis(rotation: Option<[f32; 3]>) -> Vector {
+    let [pitch, yaw, roll] = rotation.unwrap_or_default().map(f32::to_radians);
+    let turn = |axis: Vector, angle: f32| Rotation::from_scaled_axis(axis * angle);
+    (turn(Vector::Y, yaw) * turn(Vector::X, pitch) * turn(Vector::Z, roll)).to_scaled_axis()
+}
 
 /// A ray's first contact with an authored object.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,8 +106,9 @@ impl SceneColliders {
         };
         for object in objects {
             let [x, y, z] = object.size.map(|size| size / 2.);
-            let collider =
-                ColliderBuilder::cuboid(x, y, z).translation(Vector::from_array(object.center));
+            let collider = ColliderBuilder::cuboid(x, y, z)
+                .translation(Vector::from_array(object.center))
+                .rotation(scaled_axis(object.rotation));
             let handle = colliders.world.insert_collider(collider, None);
             colliders.index(handle, &object.id);
         }
@@ -255,6 +265,23 @@ mod tests {
 
     fn close(a: [f32; 3], b: [f32; 3]) -> bool {
         a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4)
+    }
+
+    #[test]
+    fn a_pitched_roof_collides_along_its_slope() {
+        let roof = Scene::from_json(
+            r#"{"version":4,"objects":[{"id":"roof","center":[0,2,0],"size":[4,0.2,4],
+                "color":[1,1,1],"solid":true,"rotation":[0,0,45]}]}"#,
+        )
+        .unwrap();
+        let hit = SceneColliders::solids(&roof)
+            .cast_ray([1., 10., 0.], [0., -1., 0.], 100., |_| false)
+            .unwrap();
+        // The top face is 0.1 above the centre along the tilted normal.
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let height = 2. + (0.1 + half) / half;
+        assert!(close(hit.point, [1., height, 0.]), "{:?}", hit.point);
+        assert!(close(hit.normal, [-half, half, 0.]), "{:?}", hit.normal);
     }
 
     #[test]

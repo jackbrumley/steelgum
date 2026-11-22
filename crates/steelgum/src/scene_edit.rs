@@ -40,6 +40,8 @@ pub enum SceneEditError {
     InvalidProperty(#[from] crate::object_properties::PropertyError),
     #[error("could not read the project's object property declarations: {0}")]
     Manifest(String),
+    #[error("{0}")]
+    Batch(String),
 }
 
 pub type RenameError = SceneEditError;
@@ -202,7 +204,10 @@ pub fn delete_object(
     .map(drop)
 }
 
-fn edit_text(source: &str, command: SceneEdit) -> Result<(String, String), SceneEditError> {
+pub(crate) fn edit_text(
+    source: &str,
+    command: SceneEdit,
+) -> Result<(String, String), SceneEditError> {
     let scene = Scene::from_json(source)?;
     match command {
         SceneEdit::Rename { id, name } => {
@@ -223,6 +228,7 @@ fn edit_text(source: &str, command: SceneEdit) -> Result<(String, String), Scene
                 size: [1.; 3],
                 color: [131, 162, 202],
                 solid: true,
+                rotation: None,
                 behavior: None,
                 properties: BTreeMap::new(),
             };
@@ -383,7 +389,7 @@ fn box_center(scene: &Scene, target: [f32; 3]) -> Option<[f32; 3]> {
     })
 }
 
-fn edit_scene<T>(
+pub(crate) fn edit_scene<T>(
     worktree: &Path,
     scene_path: &Path,
     expected: &str,

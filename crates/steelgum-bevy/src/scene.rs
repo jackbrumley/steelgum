@@ -83,6 +83,14 @@ pub fn scene_mesh(
             ..default()
         })),
         Transform::from_translation(Vec3::from_array(object.center))
+            .with_rotation(scene_rotation(object))
             .with_scale(Vec3::from_array(object.size)),
     )
+}
+
+/// An object's authored rotation: yaw, then pitch, then roll, as the scene
+/// format defines it.
+pub fn scene_rotation(object: &SceneObject) -> Quat {
+    let [pitch, yaw, roll] = object.rotation.unwrap_or_default().map(f32::to_radians);
+    Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll)
 }

@@ -376,7 +376,7 @@ pub(super) fn render_compact(node: &Node, spaced: bool, out: &mut String) {
 const INLINE_LIMIT: usize = 100;
 
 /// Multi-line layout for nested containers; short flat values stay on one line.
-fn render_pretty(node: &Node, indent: &str, out: &mut String) {
+pub(super) fn render_pretty(node: &Node, indent: &str, out: &mut String) {
     let flat = |node: &Node| match node {
         Node::Array(items) => items.iter().all(|item| !is_container(item)),
         Node::Object(entries) => entries.iter().all(|(_, value)| match value {

@@ -8,10 +8,26 @@ impl Scene {
     pub fn coplanar_overlaps(&self) -> impl ExactSizeIterator<Item = [&SceneObject; 2]> {
         self.coplanar_overlaps
             .get_or_init(|| {
-                let bounds: Vec<_> = self.objects().iter().map(box_bounds).collect();
+                // Faces of a rotated box are off the world axes, so this
+                // axis-aligned check leaves rotated boxes out.
+                let bounds: Vec<_> = self
+                    .objects()
+                    .iter()
+                    .map(|object| (!object.is_rotated()).then(|| box_bounds(object)))
+                    .collect();
                 let mut overlaps = Vec::new();
-                for (index, left) in bounds.iter().enumerate() {
-                    for (right_index, right) in bounds.iter().enumerate().skip(index + 1) {
+                fn present(
+                    (index, bounds): (usize, &Option<[AxisBounds; 3]>),
+                ) -> Option<(usize, &[AxisBounds; 3])> {
+                    bounds.as_ref().map(|bounds| (index, bounds))
+                }
+                for (index, left) in bounds.iter().enumerate().filter_map(present) {
+                    for (right_index, right) in bounds
+                        .iter()
+                        .enumerate()
+                        .skip(index + 1)
+                        .filter_map(present)
+                    {
                         let faces = shared_faces(left, right);
                         if faces.is_empty() {
                             continue;
@@ -20,6 +36,7 @@ impl Scene {
                         let supports: Vec<_> = bounds
                             .iter()
                             .enumerate()
+                            .filter_map(present)
                             .filter(|(other, _)| *other != index && *other != right_index)
                             .map(|(_, bounds)| bounds)
                             .collect();

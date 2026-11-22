@@ -147,6 +147,14 @@ fn layout<'a>(
                 object.id
             ));
         }
+        // Glue is found between axis-aligned box faces, so a turned piece would
+        // bond in the wrong places.
+        if object.is_rotated() {
+            return Err(format!(
+                "piece {:?} is rotated; structure pieces must be unrotated",
+                object.id
+            ));
+        }
         let density = structure
             .densities
             .get(&object.id)
@@ -199,7 +207,11 @@ fn bonds(
     let anchors: Vec<&SceneObject> = scene
         .objects()
         .iter()
-        .filter(|object| object.solid && !in_structure.contains(object.id.as_str()))
+        // Contact is measured between unrotated boxes, so a rotated object
+        // does not anchor a structure.
+        .filter(|object| {
+            object.solid && !object.is_rotated() && !in_structure.contains(object.id.as_str())
+        })
         .collect();
     let mut bonds = Vec::new();
     for (index, piece) in objects.iter().enumerate() {

@@ -492,6 +492,17 @@ pub(super) fn definitions() -> Vec<Value> {
                                 "pitch_degrees": {"type": "number", "minimum": -88, "maximum": 88},
                                 "aim": {"type": "boolean", "description": "Raise the weapon to the sights."},
                                 "weapon": {"type": "string", "minLength": 1, "description": "Game catalogue weapon to equip for this shot, such as m4a1."},
+                                "orbit": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": ["yaw_degrees", "distance"],
+                                    "description": "Show the player's body from a camera circling them instead of their own view. Yaw 0 looks at their front, 90 at their left side; with aim, the body shoulders the weapon.",
+                                    "properties": {
+                                        "yaw_degrees": {"type": "number"},
+                                        "pitch_degrees": {"type": "number", "minimum": -80, "maximum": 80},
+                                        "distance": {"type": "number", "minimum": 0.5, "maximum": 20}
+                                    }
+                                },
                                 "wait_frames": {"type": "integer", "minimum": 1, "description": "Frames before the screenshot. Default 45; the first shot waits at least 240 while assets load."}
                             }
                         }

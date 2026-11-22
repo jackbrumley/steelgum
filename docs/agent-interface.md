@@ -102,6 +102,10 @@ once every file exists. The shot list is:
 `position` is the player's feet as world X and Z. Yaw 0 faces −Z and 90
 faces −X. Pitch is within ±88°. `aim` raises the weapon to the sights, and
 the optional `weapon` names a game catalogue weapon to equip first. The
+optional `orbit` (`{"yaw_degrees": 90, "pitch_degrees": 5, "distance": 2}`)
+shows the player's body from a camera circling them: yaw 0 looks at their
+front and 90 at their left side, pitch within ±80° and distance 0.5–20 m.
+With `aim`, the body shoulders the weapon, for checking poses and holds. The
 first shot waits at least 240 frames while assets load. Groundsector
 implements this in `src/capture.rs`. Steelgum keeps the ten latest capture
 runs per worktree in its state directory.

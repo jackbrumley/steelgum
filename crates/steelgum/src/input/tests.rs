@@ -1,0 +1,403 @@
+use std::collections::HashSet;
+use std::path::Path;
+
+use super::*;
+use crate::project::{ProjectError, ProjectManifest, save_input_bindings};
+
+const INPUT: &str = r#"{
+  "contexts": [
+    {"id": "gameplay", "label": "Gameplay"},
+    {"id": "on-foot", "label": "On foot", "parent": "gameplay"},
+    {"id": "seated", "label": "In a vehicle", "parent": "gameplay"},
+    {"id": "menu", "label": "Menus"}
+  ],
+  "actions": [
+    {"id": "fire", "label": "Fire", "context": "gameplay", "bindings": ["MouseLeft"]},
+    {"id": "jump", "label": "Jump", "context": "on-foot", "bindings": ["Space"]},
+    {"id": "crouch", "label": "Crouch", "context": "on-foot", "bindings": ["KeyC"]},
+    {"id": "sprint", "label": "Sprint", "context": "on-foot", "bindings": ["ShiftLeft", "ShiftRight"]},
+    {"id": "move-left", "label": "Move left", "context": "on-foot", "bindings": ["KeyA"]},
+    {"id": "move-right", "label": "Move right", "context": "on-foot", "bindings": ["KeyD"]},
+    {"id": "observe", "label": "Observe", "context": "seated", "bindings": ["KeyC"]},
+    {"id": "menu-next", "label": "Next item", "context": "menu", "bindings": ["ArrowDown", "Tab"]},
+    {"id": "menu-previous", "label": "Previous item", "context": "menu", "bindings": ["ArrowUp", "Shift+Tab"]}
+  ]
+}"#;
+
+fn config() -> InputConfig {
+    serde_json::from_str(INPUT).expect("valid input JSON")
+}
+
+fn map() -> InputMap {
+    InputMap::new(config()).expect("valid input map")
+}
+
+fn binding(text: &str) -> Binding {
+    text.parse().expect("valid binding")
+}
+
+#[derive(Default)]
+struct Keys {
+    held: HashSet<Input>,
+    pressed_now: HashSet<Input>,
+}
+
+impl Keys {
+    fn press(&mut self, name: &str) {
+        let input = Input::from_name(name).expect("known input");
+        self.held.insert(input);
+        self.pressed_now.insert(input);
+    }
+
+    fn release(&mut self, name: &str) {
+        self.held
+            .remove(&Input::from_name(name).expect("known input"));
+    }
+
+    fn next_frame(&mut self) {
+        self.pressed_now.clear();
+    }
+}
+
+impl InputSource for Keys {
+    fn pressed(&self, input: Input) -> bool {
+        self.held.contains(&input)
+    }
+
+    fn just_pressed(&self, input: Input) -> bool {
+        self.pressed_now.contains(&input)
+    }
+}
+
+#[test]
+fn bindings_round_trip_in_canonical_order() {
+    assert_eq!(binding("Shift+Ctrl+KeyS").to_string(), "Ctrl+Shift+KeyS");
+    assert_eq!(
+        binding("MouseRight").input,
+        Input::Mouse(MouseButton::Right)
+    );
+    assert_eq!(binding("Super+F5").modifiers, Modifiers::SUPER);
+    for name in KEY_NAMES {
+        assert_eq!(binding(name).to_string(), *name);
+    }
+}
+
+#[test]
+fn rejects_unreadable_bindings_with_the_text() {
+    for (text, reason) in [
+        ("KeyWW", "unknown input"),
+        ("", "unknown input"),
+        ("Hyper+KeyA", "unknown modifier"),
+        ("Shift+Shift+KeyA", "repeats a modifier"),
+        ("Ctrl+ShiftLeft", "modifier key"),
+    ] {
+        let error = text.parse::<Binding>().expect_err(text);
+        assert_eq!(error.text, text);
+        assert!(error.reason.contains(reason), "{text}: {}", error.reason);
+    }
+}
+
+#[test]
+fn reports_invalid_declarations_with_their_ids() {
+    let cases = [
+        (
+            r#""bindings": ["Space"]"#,
+            r#""bindings": ["Space", "Space"]"#,
+            "lists binding Space twice",
+        ),
+        (
+            r#""context": "seated""#,
+            r#""context": "boat""#,
+            r#"names undeclared context "boat""#,
+        ),
+        (
+            r#""id": "crouch""#,
+            r#""id": "jump""#,
+            r#""jump" is declared twice"#,
+        ),
+        (
+            r#""parent": "gameplay"}"#,
+            r#""parent": "menu"}"#,
+            r#"parent "menu", which is not declared before it"#,
+        ),
+        (
+            r#""bindings": ["KeyC"]}"#,
+            r#""bindings": ["KeyA"]}"#,
+            r#"triggers both "crouch" and "move-left""#,
+        ),
+        (
+            r#""label": "Fire""#,
+            r#""label": " ""#,
+            r#"input action "fire" needs"#,
+        ),
+    ];
+    for (from, to, expected) in cases {
+        let text = INPUT.replacen(from, to, 1);
+        let config: InputConfig = serde_json::from_str(&text).expect("well-formed JSON");
+        let error = config.validate().expect_err(expected).to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+    let unknown_key = INPUT.replacen("\"KeyD\"", "\"KeyDD\"", 1);
+    let error = serde_json::from_str::<InputConfig>(&unknown_key).expect_err("unknown key");
+    assert!(error.to_string().contains("KeyDD"), "{error}");
+}
+
+#[test]
+fn shared_keys_are_allowed_in_contexts_that_are_never_live_together() {
+    let map = map();
+    let crouch = map.action("crouch").expect("crouch");
+    let observe = map.action("observe").expect("observe");
+    let on_foot = map.context("on-foot").expect("on foot");
+    let seated = map.context("seated").expect("seated");
+    let fire = map.action("fire").expect("fire");
+    assert!(map.is_live(crouch, on_foot) && !map.is_live(crouch, seated));
+    assert!(map.is_live(observe, seated) && !map.is_live(observe, on_foot));
+    assert!(map.is_live(fire, on_foot) && map.is_live(fire, seated));
+}
+
+#[test]
+fn manifest_reports_input_errors_with_the_file() {
+    let manifest = |input: &str| {
+        format!(
+            r#"{{"version":1,"name":"Game","scene":"room.json","runner":null,"assets":null,"input":{input}}}"#
+        )
+    };
+    let parsed = ProjectManifest::parse(Path::new("steelgum.json"), manifest(INPUT).as_bytes())
+        .expect("valid manifest");
+    assert_eq!(parsed.input, Some(config()));
+    let conflicting = INPUT.replacen("\"MouseLeft\"", "\"Space\"", 1);
+    let error = ProjectManifest::parse(
+        Path::new("steelgum.json"),
+        manifest(&conflicting).as_bytes(),
+    )
+    .expect_err("conflict");
+    assert!(matches!(error, ProjectError::Input { .. }));
+    assert_eq!(
+        error.to_string(),
+        r#"invalid input actions in steelgum.json: binding Space triggers both "fire" and "jump", whose contexts can be live together"#
+    );
+}
+
+#[test]
+fn actions_follow_their_bindings_and_the_live_context() {
+    let map = map();
+    let jump = map.action("jump").expect("jump");
+    let fire = map.action("fire").expect("fire");
+    let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
+    let mut keys = Keys::default();
+
+    keys.press("Space");
+    keys.press("MouseLeft");
+    state.update(&map, &keys);
+    assert!(state.pressed(jump) && state.just_pressed(jump) && state.pressed(fire));
+
+    keys.next_frame();
+    state.update(&map, &keys);
+    assert!(state.pressed(jump) && !state.just_pressed(jump));
+
+    state.set_context(map.context("seated").expect("context"));
+    state.update(&map, &keys);
+    assert!(!state.pressed(jump) && state.just_released(jump));
+    assert!(state.pressed(fire), "a parent context's action stays live");
+
+    state.release_all();
+    assert!(!state.pressed(fire) && state.just_released(fire));
+}
+
+#[test]
+fn a_tap_within_one_frame_still_counts() {
+    let map = map();
+    let crouch = map.action("crouch").expect("crouch");
+    let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
+    let mut keys = Keys::default();
+    keys.press("KeyC");
+    keys.release("KeyC");
+    state.update(&map, &keys);
+    assert!(state.just_pressed(crouch) && !state.pressed(crouch));
+}
+
+#[test]
+fn a_chord_takes_precedence_over_its_plain_key() {
+    let map = map();
+    let next = map.action("menu-next").expect("next");
+    let previous = map.action("menu-previous").expect("previous");
+    let mut state = ActionState::new(&map, map.context("menu").expect("context"));
+    let mut keys = Keys::default();
+
+    keys.press("ShiftRight");
+    keys.press("Tab");
+    state.update(&map, &keys);
+    assert!(state.just_pressed(previous) && !state.pressed(next));
+
+    keys.next_frame();
+    keys.release("ShiftRight");
+    state.update(&map, &keys);
+    assert!(state.just_released(previous));
+    assert!(state.pressed(next) && !state.just_pressed(next));
+}
+
+#[test]
+fn a_held_input_does_not_trigger_an_action_that_becomes_live() {
+    let mut config = config();
+    config.actions[0].bindings = vec![binding("Escape")];
+    config.actions[7].bindings = vec![binding("Escape")];
+    let map = InputMap::new(config).expect("valid map");
+    let fire = map.action("fire").expect("fire");
+    let next = map.action("menu-next").expect("next");
+    let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
+    let mut keys = Keys::default();
+    keys.press("Escape");
+    state.update(&map, &keys);
+    assert!(state.just_pressed(fire));
+
+    state.set_context(map.context("menu").expect("context"));
+    keys.next_frame();
+    state.update(&map, &keys);
+    assert!(state.pressed(next) && !state.just_pressed(next));
+}
+
+#[test]
+fn modifiers_do_not_block_plain_bindings_without_a_chord() {
+    let map = map();
+    let sprint = map.action("sprint").expect("sprint");
+    let right = map.action("move-right").expect("right");
+    let left = map.action("move-left").expect("left");
+    let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
+    let mut keys = Keys::default();
+    keys.press("ShiftLeft");
+    keys.press("KeyD");
+    state.update(&map, &keys);
+    assert!(state.pressed(sprint) && state.pressed(right));
+    assert_eq!(state.axis(left, right), 1.0);
+}
+
+#[test]
+fn rebinding_rejects_conflicts_and_keeps_the_map() {
+    let mut map = map();
+    let jump = map.action("jump").expect("jump");
+    let error = map
+        .rebind(jump, vec![binding("KeyC")])
+        .expect_err("conflict");
+    assert_eq!(
+        error,
+        InputMapError::Conflict {
+            binding: binding("KeyC"),
+            first: "crouch".into(),
+            second: "jump".into(),
+        }
+    );
+    assert_eq!(map.bindings(jump), [binding("Space")]);
+    map.rebind(jump, vec![binding("KeyJ"), binding("Ctrl+Space")])
+        .expect("free bindings");
+    assert!(!map.is_default(jump));
+    map.reset(jump);
+    assert!(map.is_default(jump));
+}
+
+#[test]
+fn player_bindings_swap_keys_and_report_what_they_skip() {
+    let mut map = map();
+    let mut player = PlayerBindings::default();
+    let saved = [
+        ("jump", vec!["KeyC"]),
+        ("crouch", vec!["Space"]),
+        ("fire", vec!["KeyA"]),
+        ("dance", vec!["KeyK"]),
+        ("move-left", vec!["Shift+Nope"]),
+    ];
+    for (action, bindings) in saved {
+        player.actions.insert(
+            action.into(),
+            bindings.into_iter().map(Into::into).collect(),
+        );
+    }
+    let issues = map.apply_player_bindings(&player);
+    assert_eq!(map.bindings(map.action("jump").unwrap()), [binding("KeyC")]);
+    assert_eq!(
+        map.bindings(map.action("crouch").unwrap()),
+        [binding("Space")]
+    );
+    assert!(map.is_default(map.action("fire").unwrap()));
+    assert!(map.is_default(map.action("move-left").unwrap()));
+    let issues: Vec<_> = issues.iter().map(ToString::to_string).collect();
+    assert_eq!(issues.len(), 3, "{issues:?}");
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.contains("unknown action \"dance\""))
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.contains("\"move-left\"") && issue.contains("Shift+Nope"))
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.contains("\"fire\"") && issue.contains("KeyA"))
+    );
+
+    let changed = map.player_bindings();
+    assert_eq!(
+        changed.actions.keys().collect::<Vec<_>>(),
+        ["crouch", "jump"]
+    );
+}
+
+#[test]
+fn player_bindings_save_and_load_outside_the_project() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let path = folder.path().join("settings/input-bindings.json");
+    assert_eq!(PlayerBindings::load(&path).expect("missing is fine"), None);
+    let mut map = map();
+    map.rebind(map.action("jump").unwrap(), Vec::new())
+        .expect("unbind");
+    let player = map.player_bindings();
+    player.save(&path).expect("save");
+    let loaded = PlayerBindings::load(&path).expect("load").expect("saved");
+    assert_eq!(loaded, player);
+    assert_eq!(loaded.actions["jump"], Vec::<String>::new());
+
+    std::fs::write(&path, r#"{"version":2,"actions":{}}"#).expect("write");
+    let error = PlayerBindings::load(&path).expect_err("future version");
+    assert!(
+        error.to_string().contains("unsupported version 2"),
+        "{error}"
+    );
+}
+
+#[test]
+fn editing_default_bindings_checks_revision_and_conflicts() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let manifest = format!(
+        r#"{{"version": 1, "name": "Game", "scene": "room.json", "runner": null, "assets": null, "input": {INPUT}}}"#
+    );
+    std::fs::write(folder.path().join("steelgum.json"), manifest).expect("write");
+    let root = folder.path();
+
+    let stale = save_input_bindings(root, "jump", &[binding("KeyJ")], &[binding("KeyK")]);
+    assert!(matches!(stale, Err(ProjectError::Stale)));
+    let conflict = save_input_bindings(root, "jump", &[binding("Space")], &[binding("KeyC")]);
+    assert!(matches!(conflict, Err(ProjectError::Input { .. })));
+    let unknown = save_input_bindings(root, "dance", &[], &[binding("KeyK")]);
+    assert!(
+        unknown
+            .expect_err("unknown")
+            .to_string()
+            .contains("\"dance\"")
+    );
+
+    let receipt =
+        save_input_bindings(root, "jump", &[binding("Space")], &[binding("KeyJ")]).expect("saved");
+    let saved = ProjectManifest::discover(root)
+        .expect("valid")
+        .expect("manifest");
+    let input = saved.input.expect("input");
+    let jump = input
+        .actions
+        .iter()
+        .find(|action| action.id == "jump")
+        .expect("jump");
+    assert_eq!(jump.bindings, [binding("KeyJ")]);
+    assert!(receipt.after.contains("\"KeyJ\"") && receipt.before.contains("\"Space\""));
+}

@@ -451,6 +451,10 @@ Settings**. The game decides when and how to apply them. **Play Session →
 Live State** presents scalar values the runner publishes through its existing
 HUD telemetry channel.
 
+Games declare named input actions with default key and mouse bindings in an
+`input` section, and read actions instead of keys. Players rebind them in a
+settings file outside the project. See [Input actions](input-actions.md).
+
 ### Viewport renderer
 
 Bevy is the editor viewport's only renderer. It draws the authored scene with

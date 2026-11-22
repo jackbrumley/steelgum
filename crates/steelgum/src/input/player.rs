@@ -1,0 +1,191 @@
+//! The player's binding changes, stored in a settings file outside the project.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use super::{ActionId, Binding, BindingError, InputMap, InputMapError};
+
+const PLAYER_BINDINGS_VERSION: u32 = 1;
+
+/// Bindings the player changed, keyed by action ID. Actions not listed use
+/// the project's defaults. An empty list unbinds the action.
+///
+/// Bindings stay as text here so one unreadable entry, for example after a
+/// game update removed an action, does not discard the rest of the file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlayerBindings {
+    version: u32,
+    pub actions: BTreeMap<String, Vec<String>>,
+}
+
+impl Default for PlayerBindings {
+    fn default() -> Self {
+        Self {
+            version: PLAYER_BINDINGS_VERSION,
+            actions: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum PlayerBindingsError {
+    #[error("could not read player bindings {path}: {source}")]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("could not parse player bindings {path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error(
+        "player bindings {path} have unsupported version {version}, expected {PLAYER_BINDINGS_VERSION}"
+    )]
+    UnsupportedVersion { path: PathBuf, version: u32 },
+    #[error("could not save player bindings {path}: {source}")]
+    Write {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+}
+
+/// A saved change that could not be applied. The action keeps its default.
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
+pub enum PlayerBindingIssue {
+    #[error("player bindings name unknown action {0:?}")]
+    UnknownAction(String),
+    #[error("player bindings for {action:?} were ignored: {error}")]
+    InvalidBinding { action: String, error: BindingError },
+    #[error("player bindings for {action:?} were ignored: {error}")]
+    Rejected {
+        action: String,
+        error: InputMapError,
+    },
+}
+
+impl PlayerBindings {
+    /// Read saved bindings, or `None` if the player has not changed any yet.
+    pub fn load(path: &Path) -> Result<Option<Self>, PlayerBindingsError> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => {
+                return Err(PlayerBindingsError::Read {
+                    path: path.to_owned(),
+                    source,
+                });
+            }
+        };
+        Self::parse(path, &text).map(Some)
+    }
+
+    pub fn parse(path: &Path, text: &str) -> Result<Self, PlayerBindingsError> {
+        let bindings: Self =
+            serde_json::from_str(text).map_err(|source| PlayerBindingsError::Parse {
+                path: path.to_owned(),
+                source,
+            })?;
+        if bindings.version != PLAYER_BINDINGS_VERSION {
+            return Err(PlayerBindingsError::UnsupportedVersion {
+                path: path.to_owned(),
+                version: bindings.version,
+            });
+        }
+        Ok(bindings)
+    }
+
+    /// Write the file atomically, creating its folder if needed.
+    pub fn save(&self, path: &Path) -> Result<(), PlayerBindingsError> {
+        let write_error = |source| PlayerBindingsError::Write {
+            path: path.to_owned(),
+            source,
+        };
+        let folder = path
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::create_dir_all(folder).map_err(write_error)?;
+        let text =
+            serde_json::to_string_pretty(self).map_err(|source| PlayerBindingsError::Parse {
+                path: path.to_owned(),
+                source,
+            })?;
+        let mut file = tempfile::NamedTempFile::new_in(folder).map_err(write_error)?;
+        file.write_all(text.as_bytes()).map_err(write_error)?;
+        file.write_all(b"\n").map_err(write_error)?;
+        file.persist(path)
+            .map_err(|error| write_error(error.error))?;
+        Ok(())
+    }
+}
+
+impl InputMap {
+    /// Start from the authored defaults and apply the player's changes.
+    ///
+    /// Changes are applied together, so a player can swap two keys. A change
+    /// that names an unknown action, cannot be parsed or still conflicts is
+    /// skipped and reported, and that action keeps its default.
+    pub fn apply_player_bindings(&mut self, player: &PlayerBindings) -> Vec<PlayerBindingIssue> {
+        for index in 0..self.bindings.len() {
+            self.reset(ActionId(index));
+        }
+        let mut issues = Vec::new();
+        let mut changed = Vec::new();
+        for (id, texts) in &player.actions {
+            let Ok(action) = self.action(id) else {
+                issues.push(PlayerBindingIssue::UnknownAction(id.clone()));
+                continue;
+            };
+            match texts.iter().map(|text| text.parse()).collect() {
+                Ok(bindings) => {
+                    self.bindings[action.0] = bindings;
+                    changed.push(action.0);
+                }
+                Err(error) => issues.push(PlayerBindingIssue::InvalidBinding {
+                    action: id.clone(),
+                    error,
+                }),
+            }
+        }
+        // Each pass reverts one change, so this ends once no change conflicts.
+        while let Some((position, error)) = changed
+            .iter()
+            .enumerate()
+            .find_map(|(position, &index)| self.check_action(index).err().map(|e| (position, e)))
+        {
+            let index = changed.remove(position);
+            self.reset(ActionId(index));
+            issues.push(PlayerBindingIssue::Rejected {
+                action: self.authored.actions[index].id.clone(),
+                error,
+            });
+        }
+        issues
+    }
+
+    /// The player's changes from the authored defaults, ready to save.
+    pub fn player_bindings(&self) -> PlayerBindings {
+        let actions = self
+            .actions()
+            .filter(|(action, _)| !self.is_default(*action))
+            .map(|(action, authored)| {
+                let texts = self
+                    .bindings(action)
+                    .iter()
+                    .map(Binding::to_string)
+                    .collect();
+                (authored.id.clone(), texts)
+            })
+            .collect();
+        PlayerBindings {
+            version: PLAYER_BINDINGS_VERSION,
+            actions,
+        }
+    }
+}

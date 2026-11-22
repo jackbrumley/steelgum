@@ -22,7 +22,7 @@ pub use screen::{
 #[path = "project_controls.rs"]
 mod controls;
 use controls::edit_manifest;
-pub use controls::{save_day_cycle, save_game_setting};
+pub use controls::{save_day_cycle, save_game_setting, save_input_bindings};
 
 pub const MANIFEST_FILE: &str = "steelgum.json";
 
@@ -48,6 +48,8 @@ pub struct ProjectManifest {
     pub game_settings: Vec<crate::game_settings::GameSetting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rendering: Option<Arc<crate::rendering::ProjectRendering>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<crate::input::InputConfig>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -90,6 +92,11 @@ pub enum ProjectError {
     },
     #[error("invalid {path}: {reason}")]
     Invalid { path: PathBuf, reason: &'static str },
+    #[error("invalid input actions in {path}: {source}")]
+    Input {
+        path: PathBuf,
+        source: crate::input::InputMapError,
+    },
     #[error("could not save {path}: {source}")]
     Write {
         path: PathBuf,
@@ -194,6 +201,12 @@ impl ProjectManifest {
         crate::gameplay_bindings::validate_declarations(path, &manifest.gameplay_bindings)?;
         if let Some(rendering) = &manifest.rendering {
             rendering.validate(path)?;
+        }
+        if let Some(input) = &manifest.input {
+            input.validate().map_err(|source| ProjectError::Input {
+                path: path.to_owned(),
+                source,
+            })?;
         }
         Ok(manifest)
     }

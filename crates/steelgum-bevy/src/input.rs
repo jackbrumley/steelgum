@@ -1,0 +1,384 @@
+//! Authored input actions for Bevy runners.
+//!
+//! [`InputActionsPlugin`] resolves the project's actions from Bevy's keyboard
+//! and mouse state in `PreUpdate`. Game systems read [`InputActions`] by
+//! action handle instead of checking a `KeyCode`.
+
+use bevy::{
+    input::{InputSystems, mouse::MouseButton},
+    prelude::*,
+};
+use steelgum::input::{
+    ActionId, ActionState, Binding, ContextId, Input, InputMap, InputSource, Key, Modifiers,
+    MouseButton as AuthoredButton,
+};
+
+/// Adds [`InputActions`] and updates it every frame after Bevy reads input.
+pub struct InputActionsPlugin {
+    actions: InputActions,
+}
+
+impl InputActionsPlugin {
+    pub fn new(map: InputMap, context: ContextId) -> Self {
+        Self {
+            actions: InputActions::new(map, context),
+        }
+    }
+}
+
+/// The `PreUpdate` set that resolves actions. Order a system that chooses
+/// the live context before it, and systems that read actions after it.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, SystemSet)]
+pub struct InputActionsSystems;
+
+impl Plugin for InputActionsPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(self.actions.clone())
+            .configure_sets(PreUpdate, InputActionsSystems.after(InputSystems))
+            .add_systems(PreUpdate, update_input_actions.in_set(InputActionsSystems));
+    }
+}
+
+/// The bindings in effect and which actions are pressed this frame.
+#[derive(Clone, Resource)]
+pub struct InputActions {
+    map: InputMap,
+    state: ActionState,
+}
+
+impl InputActions {
+    pub fn new(map: InputMap, context: ContextId) -> Self {
+        let state = ActionState::new(&map, context);
+        Self { map, state }
+    }
+
+    pub fn map(&self) -> &InputMap {
+        &self.map
+    }
+
+    /// The map to rebind. Changes apply from the next frame.
+    pub fn map_mut(&mut self) -> &mut InputMap {
+        &mut self.map
+    }
+
+    pub fn context(&self) -> ContextId {
+        self.state.context()
+    }
+
+    /// Choose the live context. Actions outside it release on the next frame.
+    pub fn set_context(&mut self, context: ContextId) {
+        self.state.set_context(context);
+    }
+
+    pub fn pressed(&self, action: ActionId) -> bool {
+        self.state.pressed(action)
+    }
+
+    pub fn just_pressed(&self, action: ActionId) -> bool {
+        self.state.just_pressed(action)
+    }
+
+    pub fn just_released(&self, action: ActionId) -> bool {
+        self.state.just_released(action)
+    }
+
+    pub fn axis(&self, negative: ActionId, positive: ActionId) -> f32 {
+        self.state.axis(negative, positive)
+    }
+
+    /// Release every action, for example when the window loses focus.
+    pub fn release_all(&mut self) {
+        self.state.release_all();
+    }
+}
+
+fn update_input_actions(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut actions: ResMut<InputActions>,
+) {
+    let actions = &mut *actions;
+    let source = BevyInput {
+        keys: &keys,
+        mouse: &mouse,
+    };
+    actions.state.update(&actions.map, &source);
+}
+
+struct BevyInput<'a> {
+    keys: &'a ButtonInput<KeyCode>,
+    mouse: &'a ButtonInput<MouseButton>,
+}
+
+impl InputSource for BevyInput<'_> {
+    fn pressed(&self, input: Input) -> bool {
+        match input {
+            Input::Key(key) => self.keys.pressed(key_code(key)),
+            Input::Mouse(button) => self.mouse.pressed(mouse_button(button)),
+        }
+    }
+
+    fn just_pressed(&self, input: Input) -> bool {
+        match input {
+            Input::Key(key) => self.keys.just_pressed(key_code(key)),
+            Input::Mouse(button) => self.mouse.just_pressed(mouse_button(button)),
+        }
+    }
+}
+
+/// The binding the player is pressing, for a rebinding screen.
+///
+/// Returns a key or mouse button pressed this frame with the modifiers held.
+/// A modifier key on its own, such as `ShiftLeft` for sprint, is returned when
+/// it is released without another input.
+pub fn pressed_binding(
+    keys: &ButtonInput<KeyCode>,
+    mouse: &ButtonInput<MouseButton>,
+) -> Option<Binding> {
+    let modifier_keys: Vec<_> = Key::all().take(8).map(key_code).collect();
+    let pressed = keys
+        .get_just_pressed()
+        .filter(|code| !modifier_keys.contains(code))
+        .find_map(|code| key_from_code(*code).map(Input::Key))
+        .or_else(|| {
+            mouse
+                .get_just_pressed()
+                .find_map(|button| authored_button(*button).map(Input::Mouse))
+        });
+    if let Some(input) = pressed {
+        let modifiers = [
+            (
+                Modifiers::CTRL,
+                [KeyCode::ControlLeft, KeyCode::ControlRight],
+            ),
+            (Modifiers::ALT, [KeyCode::AltLeft, KeyCode::AltRight]),
+            (Modifiers::SHIFT, [KeyCode::ShiftLeft, KeyCode::ShiftRight]),
+            (Modifiers::SUPER, [KeyCode::SuperLeft, KeyCode::SuperRight]),
+        ]
+        .into_iter()
+        .filter(|(_, codes)| keys.any_pressed(*codes))
+        .fold(Modifiers::NONE, |held, (modifier, _)| held.with(modifier));
+        return Some(Binding { modifiers, input });
+    }
+    let others_held = keys.get_pressed().any(|code| !modifier_keys.contains(code))
+        || mouse.get_pressed().next().is_some();
+    if others_held {
+        return None;
+    }
+    keys.get_just_released()
+        .find(|code| modifier_keys.contains(code))
+        .and_then(|code| key_from_code(*code))
+        .map(|key| Binding::new(Input::Key(key)))
+}
+
+pub fn key_code(key: Key) -> KeyCode {
+    KEY_CODES[key.index()]
+}
+
+pub fn key_from_code(code: KeyCode) -> Option<Key> {
+    KEY_CODES
+        .iter()
+        .position(|known| *known == code)
+        .and_then(|index| Key::all().nth(index))
+}
+
+pub fn mouse_button(button: AuthoredButton) -> MouseButton {
+    match button {
+        AuthoredButton::Left => MouseButton::Left,
+        AuthoredButton::Right => MouseButton::Right,
+        AuthoredButton::Middle => MouseButton::Middle,
+        AuthoredButton::Back => MouseButton::Back,
+        AuthoredButton::Forward => MouseButton::Forward,
+    }
+}
+
+fn authored_button(button: MouseButton) -> Option<AuthoredButton> {
+    Some(match button {
+        MouseButton::Left => AuthoredButton::Left,
+        MouseButton::Right => AuthoredButton::Right,
+        MouseButton::Middle => AuthoredButton::Middle,
+        MouseButton::Back => AuthoredButton::Back,
+        MouseButton::Forward => AuthoredButton::Forward,
+        MouseButton::Other(_) => return None,
+    })
+}
+
+/// Bevy key codes in `steelgum::input::KEY_NAMES` order. A test checks that
+/// each entry's name matches.
+const KEY_CODES: [KeyCode; 104] = {
+    use bevy::input::keyboard::KeyCode::*;
+    [
+        ShiftLeft,
+        ShiftRight,
+        ControlLeft,
+        ControlRight,
+        AltLeft,
+        AltRight,
+        SuperLeft,
+        SuperRight,
+        KeyA,
+        KeyB,
+        KeyC,
+        KeyD,
+        KeyE,
+        KeyF,
+        KeyG,
+        KeyH,
+        KeyI,
+        KeyJ,
+        KeyK,
+        KeyL,
+        KeyM,
+        KeyN,
+        KeyO,
+        KeyP,
+        KeyQ,
+        KeyR,
+        KeyS,
+        KeyT,
+        KeyU,
+        KeyV,
+        KeyW,
+        KeyX,
+        KeyY,
+        KeyZ,
+        Digit0,
+        Digit1,
+        Digit2,
+        Digit3,
+        Digit4,
+        Digit5,
+        Digit6,
+        Digit7,
+        Digit8,
+        Digit9,
+        Backquote,
+        Backslash,
+        BracketLeft,
+        BracketRight,
+        Comma,
+        Equal,
+        IntlBackslash,
+        Minus,
+        Period,
+        Quote,
+        Semicolon,
+        Slash,
+        Backspace,
+        CapsLock,
+        Enter,
+        Space,
+        Tab,
+        Escape,
+        Delete,
+        End,
+        Home,
+        Insert,
+        PageDown,
+        PageUp,
+        ArrowDown,
+        ArrowLeft,
+        ArrowRight,
+        ArrowUp,
+        NumLock,
+        Numpad0,
+        Numpad1,
+        Numpad2,
+        Numpad3,
+        Numpad4,
+        Numpad5,
+        Numpad6,
+        Numpad7,
+        Numpad8,
+        Numpad9,
+        NumpadAdd,
+        NumpadDecimal,
+        NumpadDivide,
+        NumpadEnter,
+        NumpadMultiply,
+        NumpadSubtract,
+        F1,
+        F2,
+        F3,
+        F4,
+        F5,
+        F6,
+        F7,
+        F8,
+        F9,
+        F10,
+        F11,
+        F12,
+        PrintScreen,
+        ScrollLock,
+        Pause,
+    ]
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use steelgum::input::{InputConfig, KEY_NAMES};
+
+    #[test]
+    fn key_codes_match_the_authored_key_names() {
+        assert_eq!(KEY_CODES.len(), KEY_NAMES.len());
+        for (code, name) in KEY_CODES.iter().zip(KEY_NAMES) {
+            assert_eq!(format!("{code:?}"), *name);
+        }
+        for key in Key::all() {
+            assert_eq!(key_from_code(key_code(key)), Some(key));
+        }
+    }
+
+    #[test]
+    fn plugin_resolves_actions_from_bevy_input() {
+        let config: InputConfig = serde_json::from_str(
+            r#"{"contexts":[{"id":"play","label":"Play"}],
+                "actions":[{"id":"jump","label":"Jump","context":"play","bindings":["Space","MouseRight"]}]}"#,
+        )
+        .expect("valid input");
+        let map = InputMap::new(config).expect("valid map");
+        let jump = map.action("jump").expect("jump");
+        let context = map.context("play").expect("play");
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins(InputActionsPlugin::new(map, context));
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
+        app.update();
+        let actions = app.world().resource::<InputActions>();
+        assert!(actions.pressed(jump) && actions.just_pressed(jump));
+
+        let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        mouse.clear();
+        mouse.release(MouseButton::Right);
+        app.update();
+        assert!(app.world().resource::<InputActions>().just_released(jump));
+    }
+
+    #[test]
+    fn captures_a_chord_for_rebinding() {
+        let mut keys = ButtonInput::<KeyCode>::default();
+        let mouse = ButtonInput::<MouseButton>::default();
+        keys.press(KeyCode::ShiftLeft);
+        assert_eq!(pressed_binding(&keys, &mouse), None);
+        keys.clear();
+        keys.press(KeyCode::Tab);
+        assert_eq!(
+            pressed_binding(&keys, &mouse).map(|binding| binding.to_string()),
+            Some("Shift+Tab".into())
+        );
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::ShiftLeft);
+        keys.clear();
+        keys.release(KeyCode::ShiftLeft);
+        assert_eq!(
+            pressed_binding(&keys, &mouse).map(|binding| binding.to_string()),
+            Some("ShiftLeft".into())
+        );
+    }
+}

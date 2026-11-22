@@ -1,0 +1,152 @@
+# Input actions
+
+Games read named actions such as `jump` or `fire` rather than physical keys.
+The project manifest declares each action and its default bindings. The
+player can rebind actions, and those changes are stored outside the project.
+Steelgum validates the declarations when the manifest loads. The
+`steelgum_project` MCP tool returns them with the rest of the manifest.
+
+## Authored actions
+
+`steelgum.json` takes an optional `input` section:
+
+```json
+"input": {
+  "contexts": [
+    {"id": "gameplay", "label": "Gameplay"},
+    {"id": "on-foot", "label": "On foot", "parent": "gameplay"},
+    {"id": "seated", "label": "In a vehicle", "parent": "gameplay"},
+    {"id": "menu", "label": "Menus"}
+  ],
+  "actions": [
+    {"id": "fire", "label": "Fire", "context": "gameplay", "bindings": ["MouseLeft"]},
+    {"id": "jump", "label": "Jump", "context": "on-foot", "bindings": ["Space"]},
+    {"id": "crouch", "label": "Crouch", "context": "on-foot", "bindings": ["KeyC"]},
+    {"id": "observe", "label": "Observe", "context": "seated", "bindings": ["KeyC"]},
+    {"id": "sprint", "label": "Sprint", "context": "on-foot", "bindings": ["ShiftLeft", "ShiftRight"]},
+    {"id": "menu-next", "label": "Next item", "context": "menu", "bindings": ["ArrowDown", "Tab"]},
+    {"id": "menu-previous", "label": "Previous item", "context": "menu", "bindings": ["ArrowUp", "Shift+Tab"]}
+  ]
+}
+```
+
+- **Action IDs** are stable IDs, like scene object IDs. Games and saved player
+  bindings refer to an action by its ID. The label is the name a controls
+  screen shows.
+- **Bindings** name a physical input. Keys use the W3C `code` names, which
+  identify a key's position regardless of keyboard layout: `KeyW`, `Digit1`,
+  `Space`, `ShiftLeft`, `ArrowUp`, `F5`, `Numpad0`. Mouse buttons are
+  `MouseLeft`, `MouseRight`, `MouseMiddle`, `MouseBack` and `MouseForward`.
+  A binding can require modifiers, written before the input: `Ctrl+KeyS`,
+  `Shift+Tab`. `Ctrl`, `Alt`, `Shift` and `Super` each accept the left or
+  right key. An action has up to four bindings. An empty list leaves the
+  action unbound.
+- **Contexts** group actions that are live together. The game chooses one live
+  context at a time. Actions in that context and in its parents are live. A
+  context's parent must be declared before it.
+
+Validation rejects, with the IDs involved:
+
+- unknown key or modifier names, and a modifier combined with a modifier key
+- duplicate or invalid action and context IDs, and empty labels
+- an action that names an undeclared context, or a parent declared later
+- more than four bindings, or the same binding listed twice in one action
+- the same binding on two actions whose contexts can be live together. The
+  same key may appear in contexts that never overlap, such as `KeyC` for
+  crouch on foot and observe in a vehicle.
+
+The `input` section is optional and additive, so existing version 1 manifests
+load unchanged and the manifest version stays 1.
+
+## Resolving actions
+
+A binding with modifiers takes precedence over a binding of the same input
+with fewer modifiers. Holding Shift and pressing Tab triggers
+`menu-previous` and not `menu-next`. Without such a chord, held modifiers do
+not block a plain binding, so sprint with Shift still moves with `KeyW`.
+
+An action is pressed while any of its bindings is held. `just_pressed` is
+true in the frame one of its inputs goes down, including a press and release
+within one frame. `just_released` is true in the frame it stops. Changing the
+live context releases actions that leave it. An input that is already held
+when its action becomes live presses the action without `just_pressed`, so
+the Escape that opens a menu does not also trigger the menu's Escape action.
+
+## Rust API
+
+The `steelgum::input` module is independent of Bevy:
+
+- `InputConfig::validate()` checks the authored section. `ProjectManifest`
+  calls it at load and reports `ProjectError::Input` with the file path.
+- `InputMap::new(config)` validates and starts from the defaults.
+  `map.action("jump")` and `map.context("on-foot")` return handles, and fail
+  on an unknown ID. Resolve them once at startup.
+- `InputMap::rebind(action, bindings)` rejects a conflict and leaves the map
+  unchanged. `reset(action)` restores the default.
+- `ActionState::update(&map, &source)` resolves actions from any
+  `InputSource`. Tests and scripted playtests can supply their own source.
+- `PlayerBindings` loads and saves the player's changes.
+  `InputMap::apply_player_bindings` applies them and `player_bindings()`
+  produces them.
+- `steelgum::project::save_input_bindings(root, action, expected, updated)`
+  edits an action's default bindings in `steelgum.json`. It rejects a stale
+  revision or a conflict before writing. Editor and MCP tools call this
+  operation.
+
+`steelgum-bevy` provides the runner side behind its `input-actions` feature:
+
+```rust
+use steelgum::input::InputMap;
+use steelgum_bevy::input::{InputActions, InputActionsPlugin};
+
+let map = InputMap::new(manifest.input.clone().expect("the game declares input"))?;
+let jump = map.action("jump")?;
+let on_foot = map.context("on-foot")?;
+app.add_plugins(InputActionsPlugin::new(map, on_foot));
+
+fn movement(actions: Res<InputActions>, ids: Res<MyActionIds>) {
+    if actions.just_pressed(ids.jump) { /* ... */ }
+}
+```
+
+The plugin updates `InputActions` in the `InputActionsSystems` set in
+`PreUpdate`, after Bevy reads input. A game that derives the live context
+from its own state, such as whether a menu is open, calls `set_context` in a
+system ordered before that set, and reads actions after it. `release_all`
+releases everything, for example when the window loses focus. `map_mut`
+rebinds. For a controls screen, `pressed_binding` reports the key or button
+the player just pressed with the modifiers held.
+
+## Player bindings
+
+The player's changes are play settings, not project data. The game chooses
+the file, normally in its per-user configuration folder, and it never enters
+the game repository:
+
+```json
+{
+  "version": 1,
+  "actions": {
+    "crouch": ["Space"],
+    "jump": ["KeyC"]
+  }
+}
+```
+
+Only changed actions are listed, and an empty list unbinds an action. On
+load, all changes apply together, so a player can swap two keys. A change
+that names an unknown action, has an unreadable binding, or still conflicts
+is skipped and returned as a `PlayerBindingIssue`, and that action keeps its
+default. The game should log or show these issues. A file with an unsupported
+version fails to load with an error.
+
+## Planned
+
+- An MCP tool to edit default bindings through `save_input_bindings`, and an
+  editor panel that lists actions by context and highlights conflicts.
+- Gamepad buttons and analog axes, mouse wheel steps and mouse motion as
+  bindable inputs. Movement and look currently read pairs of digital actions
+  or raw mouse motion.
+- Scripted playtests and the planned `play` tool driving actions by ID
+  instead of keys.
+- HUD prompts that show an action's current binding.

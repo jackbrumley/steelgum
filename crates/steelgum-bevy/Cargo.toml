@@ -13,6 +13,10 @@ steelgum = { path = "../steelgum", optional = true }
 default = ["fps-overlay"]
 fps-overlay = ["bevy/2d_bevy_render", "bevy/default_font"]
 scene-rendering = ["bevy/3d_bevy_render", "dep:steelgum"]
+input-actions = ["bevy/keyboard", "bevy/mouse", "dep:steelgum"]
+
+[dev-dependencies]
+serde_json = "1"
 
 [lints.rust]
 unsafe_code = "forbid"

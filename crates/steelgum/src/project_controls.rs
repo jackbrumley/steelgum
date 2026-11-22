@@ -2,7 +2,11 @@ use super::{
     MANIFEST_FILE, ManifestEditReceipt, ProjectError, ProjectManifest, RawValue,
     resolve_project_path,
 };
-use crate::{day_cycle::DayCycle, game_settings::GameSetting};
+use crate::{
+    day_cycle::DayCycle,
+    game_settings::GameSetting,
+    input::{Binding, InputMapError},
+};
 use serde::Serialize;
 use std::{collections::BTreeMap, path::Path};
 
@@ -60,6 +64,43 @@ pub fn save_game_setting(
             replace_section(path, original, "game_settings", &settings)?,
             (),
         ))
+    })
+    .map(|(_, receipt)| receipt)
+}
+
+/// Replace one action's default bindings in the displayed manifest revision.
+///
+/// The edit is rejected as stale if the action's bindings on disk no longer
+/// match `expected`, and as invalid if the new bindings conflict.
+pub fn save_input_bindings(
+    root: &Path,
+    action: &str,
+    expected: &[Binding],
+    updated: &[Binding],
+) -> Result<ManifestEditReceipt, ProjectError> {
+    edit_manifest(root, |path, original, manifest| {
+        let invalid = |source| ProjectError::Input {
+            path: path.to_owned(),
+            source,
+        };
+        let mut input = manifest
+            .input
+            .clone()
+            .ok_or_else(|| invalid(InputMapError::UnknownActionId(action.to_owned())))?;
+        let entry = input
+            .actions
+            .iter_mut()
+            .find(|entry| entry.id == action)
+            .ok_or_else(|| invalid(InputMapError::UnknownActionId(action.to_owned())))?;
+        if entry.bindings != expected {
+            return Err(ProjectError::Stale);
+        }
+        if updated == expected {
+            return Ok((original.to_owned(), ()));
+        }
+        entry.bindings = updated.to_vec();
+        input.validate().map_err(invalid)?;
+        Ok((replace_section(path, original, "input", &input)?, ()))
     })
     .map(|(_, receipt)| receipt)
 }

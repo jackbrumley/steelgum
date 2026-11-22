@@ -5,5 +5,7 @@ mod fps;
 #[cfg(feature = "fps-overlay")]
 pub use fps::FpsOverlayPlugin;
 
+#[cfg(feature = "input-actions")]
+pub mod input;
 #[cfg(feature = "scene-rendering")]
 pub mod scene;

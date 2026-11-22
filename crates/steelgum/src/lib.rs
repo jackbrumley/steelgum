@@ -5,6 +5,7 @@ pub mod day_cycle;
 mod file_edit;
 pub mod game_settings;
 pub mod gameplay_bindings;
+pub mod input;
 pub mod pause_menu;
 pub mod project;
 pub mod rendering;

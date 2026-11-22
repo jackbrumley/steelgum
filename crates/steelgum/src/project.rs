@@ -46,6 +46,9 @@ pub struct ProjectManifest {
     pub gameplay_bindings: Vec<GameplayBinding>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub game_settings: Vec<crate::game_settings::GameSetting>,
+    /// Typed properties the game reads from scene objects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub object_properties: Vec<crate::object_properties::PropertyDefinition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rendering: Option<Arc<crate::rendering::ProjectRendering>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,6 +99,11 @@ pub enum ProjectError {
     Input {
         path: PathBuf,
         source: crate::input::InputMapError,
+    },
+    #[error("invalid object properties in {path}: {source}")]
+    ObjectProperties {
+        path: PathBuf,
+        source: crate::object_properties::PropertyError,
     },
     #[error("could not save {path}: {source}")]
     Write {
@@ -208,6 +216,12 @@ impl ProjectManifest {
                 source,
             })?;
         }
+        crate::object_properties::validate_definitions(&manifest.object_properties).map_err(
+            |source| ProjectError::ObjectProperties {
+                path: path.to_owned(),
+                source,
+            },
+        )?;
         Ok(manifest)
     }
 }

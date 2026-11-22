@@ -392,6 +392,34 @@ over the viewport, between the preview bar and the selection bar.
 Gameplay bindings still name single objects.
 Undo and Redo cover group edits like any other scene edit.
 
+### Typed object properties
+
+Games declare the gameplay properties their objects can carry in an
+`object_properties` list in `steelgum.json`. Each entry has a stable `id`, a
+`label`, an optional `description`, and a `kind`: `number` with `min`, `max`
+and an optional `unit`, `choice` with a list of `choices`, or `flag`.
+
+```json
+"object_properties": [
+  {"id": "cover", "label": "Cover material", "kind": "choice", "choices": ["screen", "partition", "shield"]},
+  {"id": "resistance", "label": "Resistance", "kind": "number", "min": 0.1, "max": 40, "unit": "rating"}
+]
+```
+
+A scene object carries values in its `properties` map, such as
+`"properties": {"cover": "shield", "resistance": 12}`. The values replace
+meaning that games previously encoded in object IDs, so the editor, MCP
+tools and validation can see and check it. Scenes with properties use scene
+version 3. An edit that first adds properties raises an older scene to
+version 3 and keeps the rest of its text.
+
+Steelgum checks the declarations when the manifest loads, the scene shape
+when a scene loads, and every value against its declaration when an edit
+saves and in `steelgum_validate`. Errors name the object, the property and
+the allowed values. `steelgum_edit_object` sets a property with a value and
+removes it with `null`. The editor's Properties form keeps an object's typed
+properties when it saves other changes; editing them in the form is planned.
+
 ## Desktop UI
 
 The native editor keeps colour, spacing, typography, radii, and control sizes

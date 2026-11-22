@@ -82,8 +82,8 @@ fn rejects_groups_in_version_one_and_unknown_versions() {
     ));
     assert!(Scene::from_json(&grouped.replace("\"version\": 1", "\"version\": 2")).is_ok());
     assert!(matches!(
-        Scene::from_json(&VERSION_ONE.replace("\"version\": 1", "\"version\": 3")),
-        Err(SceneError::UnsupportedVersion(3))
+        Scene::from_json(&VERSION_ONE.replace("\"version\": 1", "\"version\": 4")),
+        Err(SceneError::UnsupportedVersion(4))
     ));
 }
 

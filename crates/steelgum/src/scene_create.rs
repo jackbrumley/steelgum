@@ -80,6 +80,7 @@ pub fn create_scene(
                 color: [240, 204, 107],
                 solid: false,
                 behavior: None,
+                properties: std::collections::BTreeMap::new(),
             });
             format!("{}\n", scene.to_json()?)
         }

@@ -49,7 +49,7 @@ for setup and arguments.
 | `steelgum_project` | No | Manifest, scene files and playtest routes |
 | `steelgum_scene` | No | A saved scene's objects, groups and fingerprint |
 | `steelgum_validate` | No | Scene, link and binding errors; coplanar warnings |
-| `steelgum_edit_object` | No | Change an object's center, size, color or solid flag; through the open window's Undo history when it shows the scene |
+| `steelgum_edit_object` | No | Change an object's center, size, color, solid flag or typed properties; through the open window's Undo history when it shows the scene |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history |
 | `steelgum_play` | No | Build the game and screenshot listed views in a real game window, returned inline |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |

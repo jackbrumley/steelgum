@@ -7,6 +7,7 @@ pub mod game_settings;
 pub mod gameplay_bindings;
 pub mod input;
 pub mod job;
+pub mod object_properties;
 pub mod pause_menu;
 pub mod playtest;
 pub mod project;
@@ -26,10 +27,11 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// Version 2 added object groups. Version 1 scenes load unchanged and gain
-/// version 2 when an edit first adds a group.
-const SCENE_VERSION: u32 = 2;
+/// Version 2 added object groups and version 3 typed object properties.
+/// Older scenes load unchanged and gain the version an edit first needs.
+const SCENE_VERSION: u32 = 3;
 const FIRST_GROUP_VERSION: u32 = 2;
+pub(crate) const FIRST_PROPERTIES_VERSION: u32 = 3;
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 128;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -44,6 +46,9 @@ pub struct SceneObject {
     pub solid: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behavior: Option<Behavior>,
+    /// Typed gameplay values, declared in the project's `object_properties`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub properties: std::collections::BTreeMap<String, object_properties::PropertyValue>,
 }
 
 /// A renderer-independent behavior definition attached to an authored object.
@@ -124,6 +129,12 @@ pub enum SceneError {
     InvalidSceneExit(String),
     #[error("groups need scene version {FIRST_GROUP_VERSION} or later")]
     GroupsNeedVersion,
+    #[error("object properties need scene version {FIRST_PROPERTIES_VERSION} or later")]
+    PropertiesNeedVersion,
+    #[error(
+        "object {0:?} has invalid properties: keys must be stable IDs and values finite numbers, true or false, or short text"
+    )]
+    InvalidProperties(String),
     #[error(
         "group {0:?} needs a unique ID, a valid name and at least one existing object that no other group lists"
     )]
@@ -173,6 +184,14 @@ impl Scene {
                     .all(|value| value.is_finite() && *value > 0.0)
             {
                 return Err(SceneError::InvalidBounds(object.id.clone()));
+            }
+            if !object.properties.is_empty() {
+                if scene.version < FIRST_PROPERTIES_VERSION {
+                    return Err(SceneError::PropertiesNeedVersion);
+                }
+                if !object_properties::well_formed(&object.properties) {
+                    return Err(SceneError::InvalidProperties(object.id.clone()));
+                }
             }
         }
         scene_groups::validate(&scene.groups, &ids)?;

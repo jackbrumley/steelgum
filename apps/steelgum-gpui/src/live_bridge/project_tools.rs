@@ -244,14 +244,26 @@ fn validate(root: &Path) -> Result<Value> {
     };
     for path in discover_scenes(root, &manifest.scene, &manifest.scene)? {
         match read_scene(root, &path) {
-            Ok(file) => warnings.extend(file.scene.rendered_coplanar_overlaps(hidden).map(|[a, b]| {
-                json!({
-                    "scene": path,
-                    "kind": "coplanar_faces",
-                    "objects": [a.id, b.id],
-                    "message": "These boxes share an outward face on the same plane and can flicker.",
-                })
-            })),
+            Ok(file) => {
+                if let Err(error) = steelgum::object_properties::validate_scene(
+                    &manifest.object_properties,
+                    &file.scene,
+                ) {
+                    errors.push(json!({
+                        "scene": path,
+                        "kind": "object_properties",
+                        "message": error.to_string(),
+                    }));
+                }
+                warnings.extend(file.scene.rendered_coplanar_overlaps(hidden).map(|[a, b]| {
+                    json!({
+                        "scene": path,
+                        "kind": "coplanar_faces",
+                        "objects": [a.id, b.id],
+                        "message": "These boxes share an outward face on the same plane and can flicker.",
+                    })
+                }))
+            }
             Err(error) => errors.push(json!({"scene": path, "message": error.to_string()})),
         }
     }
@@ -286,6 +298,9 @@ struct EditArgs {
     size: Option<[f32; 3]>,
     color: Option<[u8; 3]>,
     solid: Option<bool>,
+    #[serde(default)]
+    properties:
+        std::collections::BTreeMap<String, Option<steelgum::object_properties::PropertyValue>>,
 }
 
 /// Edit through the open window when it shows this scene, otherwise write the file.
@@ -295,10 +310,11 @@ fn edit_object(root: &Path, state: &Path, args: EditArgs) -> Result<Value> {
         size: args.size,
         color: args.color,
         solid: args.solid,
+        properties: args.properties,
     };
     ensure!(
         !changes.is_empty(),
-        "Supply at least one of center, size, color, or solid"
+        "Supply at least one of center, size, color, solid, or properties"
     );
     let live = query_window_at(
         state,
@@ -412,7 +428,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": EDIT_TOOL,
-            "description": "Change an object's center, size, color, or solid flag in a saved scene. Pass the working_sha256 from steelgum_scene; a changed file is rejected. If an open Steelgum window shows the scene, the edit goes through it and enters its Undo history; otherwise the file is written directly.",
+            "description": "Change an object's center, size, color, solid flag or typed properties in a saved scene. Pass the working_sha256 from steelgum_scene; a changed file is rejected. If an open Steelgum window shows the scene, the edit goes through it and enters its Undo history; otherwise the file is written directly.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["scene", "expected_sha256", "object_id"],
@@ -423,7 +439,12 @@ pub(super) fn definitions() -> Vec<Value> {
                     "center": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                     "size": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 3, "maxItems": 3},
                     "color": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},
-                    "solid": {"type": "boolean"}
+                    "solid": {"type": "boolean"},
+                    "properties": {
+                        "type": "object",
+                        "description": "Typed property changes, keyed by property ID from steelgum_project's object_properties. A value sets the property; null removes it.",
+                        "additionalProperties": {"type": ["number", "string", "boolean", "null"]}
+                    }
                 }
             },
             "annotations": {"readOnlyHint": false, "idempotentHint": true, "openWorldHint": false},
@@ -511,7 +532,8 @@ mod tests {
         std::fs::create_dir_all(root.join("scenes"))?;
         std::fs::write(
             root.join("steelgum.json"),
-            r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null}"#,
+            r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+                "object_properties":[{"id":"cover","label":"Cover","kind":"choice","choices":["screen","shield"]}]}"#,
         )?;
         std::fs::write(root.join("scenes/room.json"), SCENE)?;
         let root = root.canonicalize()?;
@@ -559,8 +581,25 @@ mod tests {
         let stale = run(&context, EDIT_TOOL, edit).unwrap_err().to_string();
         assert!(stale.contains("changed since it was read"), "{stale}");
 
+        let fresh = edited["working_sha256"].clone();
+        let typed = |value: Value| {
+            json!({"scene": "scenes/room.json", "expected_sha256": fresh,
+                   "object_id": "wall-north", "properties": {"cover": value}})
+        };
+        let wrong = run(&context, EDIT_TOOL, typed(json!("glass")))
+            .unwrap_err()
+            .to_string();
+        assert!(wrong.contains("one of screen, shield"), "{wrong}");
+        let set = run(&context, EDIT_TOOL, typed(json!("shield")))?;
+        assert_eq!(set["after"]["properties"]["cover"], "shield");
+        assert_eq!(run(&context, VALIDATE_TOOL, json!({}))?["valid"], true);
+
         let activity = agent_activity::recent(context.state()?, context.root()?, 5)?;
-        assert_eq!(activity.len(), 1, "only the successful edit is logged");
+        assert_eq!(
+            activity.len(),
+            2,
+            "only the two successful edits are logged"
+        );
         assert_eq!(activity[0].summary, "Edited wall-north in scenes/room.json");
         Ok(())
     }

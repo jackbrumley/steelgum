@@ -14,6 +14,9 @@ use anyhow::{Context as _, Result, bail, ensure};
 use gpui::Task;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use std::collections::BTreeMap;
+
+use steelgum::object_properties::PropertyValue;
 use steelgum::scene_edit::ObjectProperties;
 use tempfile::{NamedTempFile, TempDir};
 
@@ -63,11 +66,18 @@ pub(crate) struct PropertyChanges {
     pub(crate) size: Option<[f32; 3]>,
     pub(crate) color: Option<[u8; 3]>,
     pub(crate) solid: Option<bool>,
+    /// Typed property changes: a value sets the property and null removes it.
+    #[serde(default)]
+    pub(crate) properties: BTreeMap<String, Option<PropertyValue>>,
 }
 
 impl PropertyChanges {
     pub(crate) fn is_empty(&self) -> bool {
-        self.center.is_none() && self.size.is_none() && self.color.is_none() && self.solid.is_none()
+        self.center.is_none()
+            && self.size.is_none()
+            && self.color.is_none()
+            && self.solid.is_none()
+            && self.properties.is_empty()
     }
 
     pub(crate) fn apply(&self, properties: &mut ObjectProperties) {
@@ -75,6 +85,12 @@ impl PropertyChanges {
         properties.size = self.size.unwrap_or(properties.size);
         properties.color = self.color.unwrap_or(properties.color);
         properties.solid = self.solid.unwrap_or(properties.solid);
+        for (key, value) in &self.properties {
+            match value {
+                Some(value) => properties.properties.insert(key.clone(), value.clone()),
+                None => properties.properties.remove(key),
+            };
+        }
     }
 }
 

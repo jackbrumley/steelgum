@@ -1,0 +1,273 @@
+//! Typed gameplay properties on scene objects.
+//!
+//! A game declares the properties its objects can carry in `steelgum.json`,
+//! such as a cover material or a resistance rating. Objects then carry values
+//! in their `properties` map instead of encoding meaning in their IDs, so the
+//! editor, MCP tools and validation can see and check them.
+
+use std::collections::{BTreeMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::{Scene, SceneObject, valid_id};
+
+pub const MAX_OBJECT_PROPERTIES: usize = 64;
+const MAX_LABEL_LENGTH: usize = 48;
+const MAX_DESCRIPTION_LENGTH: usize = 240;
+const MAX_TEXT_LENGTH: usize = 128;
+
+/// A property value. Its kind must match the property's declaration.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum PropertyValue {
+    Flag(bool),
+    Number(f64),
+    Text(String),
+}
+
+/// One entry of `object_properties` in `steelgum.json`.
+///
+/// Unknown fields are rejected by `PropertyKind`, which receives every field
+/// this struct does not name; serde cannot combine that with
+/// `deny_unknown_fields` here.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct PropertyDefinition {
+    pub id: String,
+    pub label: String,
+    /// What the property means to the game, for the editor and agents.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(flatten)]
+    pub kind: PropertyKind,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PropertyKind {
+    Number {
+        min: f64,
+        max: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+    },
+    Choice {
+        choices: Vec<String>,
+    },
+    Flag,
+}
+
+#[derive(Clone, Debug, Error, PartialEq)]
+pub enum PropertyError {
+    #[error("object_properties declares more than {MAX_OBJECT_PROPERTIES} properties")]
+    TooMany,
+    #[error(
+        "object property {0:?} needs a stable ID, a label of 1 to {MAX_LABEL_LENGTH} characters and a description of at most {MAX_DESCRIPTION_LENGTH}"
+    )]
+    InvalidDefinition(String),
+    #[error("object property {0:?} is declared twice")]
+    Duplicate(String),
+    #[error("number property {0:?} needs a finite min below its max")]
+    InvalidRange(String),
+    #[error("choice property {0:?} needs unique, valid choices")]
+    InvalidChoices(String),
+    #[error("object {object:?} sets undeclared property {property:?}")]
+    Undeclared { object: String, property: String },
+    #[error("object {object:?} sets {property:?} to {value}, but {expected}")]
+    InvalidValue {
+        object: String,
+        property: String,
+        value: String,
+        expected: String,
+    },
+}
+
+/// Check the declarations in `steelgum.json`.
+pub fn validate_definitions(definitions: &[PropertyDefinition]) -> Result<(), PropertyError> {
+    if definitions.len() > MAX_OBJECT_PROPERTIES {
+        return Err(PropertyError::TooMany);
+    }
+    let mut seen = HashSet::new();
+    for definition in definitions {
+        let id = &definition.id;
+        let label = definition.label.chars().count();
+        if !valid_id(id)
+            || label == 0
+            || label > MAX_LABEL_LENGTH
+            || definition.description.chars().count() > MAX_DESCRIPTION_LENGTH
+        {
+            return Err(PropertyError::InvalidDefinition(id.clone()));
+        }
+        if !seen.insert(id) {
+            return Err(PropertyError::Duplicate(id.clone()));
+        }
+        match &definition.kind {
+            PropertyKind::Number { min, max, .. } => {
+                if !(min.is_finite() && max.is_finite() && min < max) {
+                    return Err(PropertyError::InvalidRange(id.clone()));
+                }
+            }
+            PropertyKind::Choice { choices } => {
+                let unique: HashSet<_> = choices.iter().collect();
+                if choices.is_empty()
+                    || unique.len() != choices.len()
+                    || !choices.iter().all(|choice| valid_id(choice))
+                {
+                    return Err(PropertyError::InvalidChoices(id.clone()));
+                }
+            }
+            PropertyKind::Flag => {}
+        }
+    }
+    Ok(())
+}
+
+/// Check one object's values against the declarations.
+pub fn validate_object(
+    definitions: &[PropertyDefinition],
+    object: &SceneObject,
+) -> Result<(), PropertyError> {
+    for (property, value) in &object.properties {
+        let definition = definitions
+            .iter()
+            .find(|definition| &definition.id == property)
+            .ok_or_else(|| PropertyError::Undeclared {
+                object: object.id.clone(),
+                property: property.clone(),
+            })?;
+        let expected = match (&definition.kind, value) {
+            (PropertyKind::Number { min, max, .. }, PropertyValue::Number(number))
+                if (*min..=*max).contains(number) =>
+            {
+                None
+            }
+            (PropertyKind::Number { min, max, .. }, _) => {
+                Some(format!("it must be a number from {min} to {max}"))
+            }
+            (PropertyKind::Choice { choices }, PropertyValue::Text(text))
+                if choices.contains(text) =>
+            {
+                None
+            }
+            (PropertyKind::Choice { choices }, _) => {
+                Some(format!("it must be one of {}", choices.join(", ")))
+            }
+            (PropertyKind::Flag, PropertyValue::Flag(_)) => None,
+            (PropertyKind::Flag, _) => Some("it must be true or false".to_owned()),
+        };
+        if let Some(expected) = expected {
+            return Err(PropertyError::InvalidValue {
+                object: object.id.clone(),
+                property: property.clone(),
+                value: describe(value),
+                expected,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Check every object in a scene against the declarations.
+pub fn validate_scene(
+    definitions: &[PropertyDefinition],
+    scene: &Scene,
+) -> Result<(), PropertyError> {
+    scene
+        .objects()
+        .iter()
+        .try_for_each(|object| validate_object(definitions, object))
+}
+
+/// The scene-level rules that need no declarations: valid keys and plain values.
+pub(crate) fn well_formed(properties: &BTreeMap<String, PropertyValue>) -> bool {
+    properties.len() <= MAX_OBJECT_PROPERTIES
+        && properties.iter().all(|(key, value)| {
+            valid_id(key)
+                && match value {
+                    PropertyValue::Number(number) => number.is_finite(),
+                    PropertyValue::Text(text) => {
+                        !text.is_empty() && text.chars().count() <= MAX_TEXT_LENGTH
+                    }
+                    PropertyValue::Flag(_) => true,
+                }
+        })
+}
+
+fn describe(value: &PropertyValue) -> String {
+    match value {
+        PropertyValue::Flag(flag) => flag.to_string(),
+        PropertyValue::Number(number) => number.to_string(),
+        PropertyValue::Text(text) => format!("{text:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn definitions() -> Vec<PropertyDefinition> {
+        serde_json::from_str(
+            r#"[
+              {"id": "cover", "label": "Cover material", "kind": "choice", "choices": ["screen", "partition", "shield"]},
+              {"id": "resistance", "label": "Resistance", "kind": "number", "min": 0.1, "max": 40, "unit": "rating"},
+              {"id": "target", "label": "Practice target", "kind": "flag"}
+            ]"#,
+        )
+        .unwrap()
+    }
+
+    fn object(properties: &str) -> SceneObject {
+        serde_json::from_str(&format!(
+            r#"{{"id":"panel","center":[0,1,0],"size":[1,2,0.1],"color":[9,9,9],"solid":true,"properties":{properties}}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn accepts_declared_values_of_the_right_kind() {
+        let definitions = definitions();
+        validate_definitions(&definitions).unwrap();
+        validate_object(
+            &definitions,
+            &object(r#"{"cover":"shield","resistance":12,"target":true}"#),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn rejects_undeclared_out_of_range_and_wrong_kinds_by_name() {
+        let definitions = definitions();
+        for (properties, fragment) in [
+            (r#"{"colour":"red"}"#, "undeclared property \"colour\""),
+            (r#"{"resistance":90}"#, "number from 0.1 to 40"),
+            (r#"{"cover":"glass"}"#, "one of screen, partition, shield"),
+            (r#"{"target":"yes"}"#, "true or false"),
+        ] {
+            let error = validate_object(&definitions, &object(properties))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("\"panel\""), "{error}");
+            assert!(error.contains(fragment), "{error}");
+        }
+    }
+
+    #[test]
+    fn rejects_bad_declarations() {
+        let bad = |json: &str| {
+            validate_definitions(&serde_json::from_str::<Vec<PropertyDefinition>>(json).unwrap())
+                .unwrap_err()
+        };
+        assert_eq!(
+            bad(r#"[{"id":"a","label":"A","kind":"flag"},{"id":"a","label":"B","kind":"flag"}]"#),
+            PropertyError::Duplicate("a".into())
+        );
+        assert_eq!(
+            bad(r#"[{"id":"r","label":"R","kind":"number","min":5,"max":1}]"#),
+            PropertyError::InvalidRange("r".into())
+        );
+        assert_eq!(
+            bad(r#"[{"id":"c","label":"C","kind":"choice","choices":[]}]"#),
+            PropertyError::InvalidChoices("c".into())
+        );
+    }
+}

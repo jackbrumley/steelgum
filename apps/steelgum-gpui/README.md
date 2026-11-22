@@ -208,7 +208,9 @@ Project tools, which need no window:
   from the starting scene, invalid gameplay bindings, and coplanar face
   warnings.
 - `steelgum_edit_object` for changing an object's `center`, `size`,
-  `color`, or `solid` flag in a saved scene. Pass the scene's
+  `color`, `solid` flag, or typed `properties` in a saved scene. Properties
+  are keyed by the IDs in the manifest's `object_properties`; a value sets
+  one and `null` removes it. Pass the scene's
   `working_sha256` as `expected_sha256`. A changed file is rejected. If an
   open window shows that worktree and scene, the edit goes through the window
   and enters its Undo history as an agent edit. Otherwise the file is written

@@ -1,5 +1,6 @@
 //! Validated edits of authored scene properties.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -8,6 +9,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 use thiserror::Error;
 
+use crate::object_properties::PropertyValue;
 use crate::{Behavior, Scene, SceneError, SceneObject, valid_name};
 
 pub use crate::scene_groups::GroupEdit;
@@ -34,6 +36,10 @@ pub enum SceneEditError {
     InvalidScene(#[from] SceneError),
     #[error(transparent)]
     InvalidLink(#[from] crate::scene_links::LinkError),
+    #[error(transparent)]
+    InvalidProperty(#[from] crate::object_properties::PropertyError),
+    #[error("could not read the project's object property declarations: {0}")]
+    Manifest(String),
 }
 
 pub type RenameError = SceneEditError;
@@ -45,6 +51,8 @@ pub struct ObjectProperties {
     pub color: [u8; 3],
     pub solid: bool,
     pub behavior: Option<Behavior>,
+    /// Typed gameplay values. An edit replaces the whole map.
+    pub properties: BTreeMap<String, PropertyValue>,
 }
 
 impl From<&SceneObject> for ObjectProperties {
@@ -55,6 +63,7 @@ impl From<&SceneObject> for ObjectProperties {
             color: object.color,
             solid: object.solid,
             behavior: object.behavior.clone(),
+            properties: object.properties.clone(),
         }
     }
 }
@@ -93,6 +102,13 @@ pub fn apply_scene_edit(
     expected: &str,
     command: SceneEdit,
 ) -> Result<SceneEditReceipt, SceneEditError> {
+    // Typed values are checked against the project's declarations before writing.
+    let checked_properties = match &command {
+        SceneEdit::Properties { id, properties } if !properties.properties.is_empty() => {
+            Some(id.clone())
+        }
+        _ => None,
+    };
     let destination = match &command {
         SceneEdit::Properties { properties, .. } => match &properties.behavior {
             Some(Behavior::EnterScene { scene, arrival }) => Some((scene.clone(), arrival.clone())),
@@ -102,6 +118,17 @@ pub fn apply_scene_edit(
     };
     let (after, object_id) = edit_scene(worktree, scene_path, expected, |source| {
         let (changed, id) = edit_text(source, command)?;
+        if let Some(object_id) = &checked_properties {
+            let definitions = crate::project::ProjectManifest::discover(worktree)
+                .map_err(|error| SceneEditError::Manifest(error.to_string()))?
+                .map(|manifest| manifest.object_properties)
+                .unwrap_or_default();
+            let scene = Scene::from_json(&changed)?;
+            let object = scene
+                .object(object_id)
+                .ok_or_else(|| SceneEditError::MissingObject(object_id.clone()))?;
+            crate::object_properties::validate_object(&definitions, object)?;
+        }
         if let Some((destination, arrival)) = destination {
             let target = if destination == scene_path {
                 Scene::from_json(&changed)?
@@ -197,6 +224,7 @@ fn edit_text(source: &str, command: SceneEdit) -> Result<(String, String), Scene
                 color: [131, 162, 202],
                 solid: true,
                 behavior: None,
+                properties: BTreeMap::new(),
             };
             Ok((append_object(source, &object)?, object.id))
         }
@@ -237,12 +265,14 @@ fn edit_text(source: &str, command: SceneEdit) -> Result<(String, String), Scene
                 color,
                 solid,
                 behavior,
+                properties,
             } = properties;
             object.center = center;
             object.size = size;
             object.color = color;
             object.solid = solid;
             object.behavior = behavior;
+            object.properties = properties;
             if scene.object(&id) == Some(&object) {
                 return Ok((source.to_owned(), id));
             }
@@ -250,10 +280,34 @@ fn edit_text(source: &str, command: SceneEdit) -> Result<(String, String), Scene
             let replacement = serde_json::to_string(&object).map_err(SceneError::from)?;
             let mut changed = source.to_owned();
             changed.replace_range(start..end, &replacement);
+            if !object.properties.is_empty() {
+                changed = raise_version(&changed, crate::FIRST_PROPERTIES_VERSION)?;
+            }
             Ok((changed, id))
         }
         SceneEdit::Group(edit) => crate::scene_groups::edit(source, &scene, edit),
     }
+}
+
+/// Raise the scene's `version` to at least `minimum`, keeping all other text.
+fn raise_version(source: &str, minimum: u32) -> Result<String, SceneEditError> {
+    #[derive(Deserialize)]
+    struct Version<'a> {
+        #[serde(borrow)]
+        version: &'a RawValue,
+    }
+    let layout: Version<'_> = serde_json::from_str(source).map_err(SceneError::from)?;
+    let current: u32 = serde_json::from_str(layout.version.get()).map_err(SceneError::from)?;
+    if current >= minimum {
+        return Ok(source.to_owned());
+    }
+    let start = layout.version.get().as_ptr().addr() - source.as_ptr().addr();
+    let mut changed = source.to_owned();
+    changed.replace_range(
+        start..start + layout.version.get().len(),
+        &minimum.to_string(),
+    );
+    Ok(changed)
 }
 
 /// The first free `prefix-N` ID. Objects and groups share one ID space.
@@ -502,6 +556,54 @@ mod tests {
             Err(SceneEditError::Stale)
         ));
         assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), external);
+    }
+
+    #[test]
+    fn typed_properties_raise_the_scene_version_and_must_match_the_declarations() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let path = Path::new("room.json");
+        std::fs::write(root.join(path), ORIGINAL).unwrap();
+        std::fs::write(
+            root.join("steelgum.json"),
+            r#"{"version":1,"name":"Test","scene":"room.json","runner":null,"assets":null,
+                "object_properties":[{"id":"cover","label":"Cover","kind":"choice","choices":["screen","shield"]}]}"#,
+        )
+        .unwrap();
+        let plate = Scene::from_json(ORIGINAL).unwrap();
+        let mut properties = ObjectProperties::from(plate.object("plate").unwrap());
+        properties
+            .properties
+            .insert("cover".into(), PropertyValue::Text("glass".into()));
+        let edit = |properties: ObjectProperties| {
+            apply_scene_edit(
+                root,
+                path,
+                ORIGINAL,
+                SceneEdit::Properties {
+                    id: "plate".into(),
+                    properties,
+                },
+            )
+        };
+        let error = edit(properties.clone()).err().unwrap().to_string();
+        assert!(error.contains("one of screen, shield"), "{error}");
+        assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), ORIGINAL);
+
+        properties
+            .properties
+            .insert("cover".into(), PropertyValue::Text("shield".into()));
+        let receipt = edit(properties).unwrap();
+        assert!(
+            receipt.after.starts_with("{\"version\":3,"),
+            "{}",
+            receipt.after
+        );
+        let saved = Scene::from_json(&receipt.after).unwrap();
+        assert_eq!(
+            saved.object("plate").unwrap().properties["cover"],
+            PropertyValue::Text("shield".into())
+        );
     }
 
     #[test]

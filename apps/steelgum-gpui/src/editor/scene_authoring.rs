@@ -89,6 +89,8 @@ impl Draft {
             color: [r, g, b],
             solid: self.solid,
             behavior,
+            // The form does not edit typed properties yet, so keep them unchanged.
+            properties: self.original.properties.clone(),
         })
     }
 }

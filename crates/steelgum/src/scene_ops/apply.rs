@@ -269,7 +269,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                     .iter_mut()
                     .filter(|object| turned.contains(&object.id))
                 {
-                    object.center = yaw_about(object.center, pivot, yaw_degrees);
+                    object.center = yaw_about(object.center, pivot, yaw_degrees).map(tidy);
                     let [pitch, yaw, roll] = object.rotation.unwrap_or_default();
                     object.rotation = Some([pitch, wrap_degrees(yaw + yaw_degrees), roll]);
                 }
@@ -314,8 +314,14 @@ fn typed(
 
 fn add(center: &mut [f32; 3], offset: [f32; 3]) {
     for (value, offset) in center.iter_mut().zip(offset) {
-        *value += offset;
+        *value = tidy(*value + offset);
     }
+}
+
+/// Round a computed coordinate to 0.01 mm, so `-48.975 + 1.95` is written
+/// as `-47.025` rather than the nearest `f32`, `-47.024998`.
+fn tidy(value: f32) -> f32 {
+    ((f64::from(value) * 1e5).round() / 1e5) as f32
 }
 
 fn apply_properties(target: &mut BTreeMap<String, PropertyValue>, changes: PropertyChanges) {

@@ -1,4 +1,4 @@
-//! Scene and camera data supplied to the preview renderers.
+//! Scene and camera data supplied to the Bevy viewport and scene exports.
 use steelgum::{SceneObject, rendering::RenderEnvironment};
 
 use super::{

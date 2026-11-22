@@ -1,7 +1,5 @@
 mod agent_activity;
 mod editor;
-#[cfg(all(test, target_os = "linux"))]
-mod libgodot_probe;
 mod live_bridge;
 mod review_flags;
 mod settings;

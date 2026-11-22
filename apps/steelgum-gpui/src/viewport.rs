@@ -21,12 +21,8 @@ mod camera;
 pub(crate) mod external;
 #[cfg(any(target_os = "linux", windows))]
 mod frame;
-#[cfg(target_os = "linux")]
-pub(crate) mod godot;
 #[cfg(any(target_os = "linux", windows))]
 mod navigation;
-#[cfg(any(target_os = "linux", windows))]
-mod software;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EditMode {
@@ -97,7 +93,6 @@ impl Drop for TransformCommit {
 #[derive(Clone)]
 pub(crate) struct View {
     pub quality: crate::settings::ViewportQuality,
-    pub renderer: crate::settings::PreviewRenderer,
     pub review: Arc<SceneReview>,
     pub project_root: Option<std::path::PathBuf>,
     pub rendering: Option<Arc<steelgum::rendering::ProjectRendering>>,
@@ -223,10 +218,6 @@ impl Viewport {
     }
 
     pub fn capture(&self, expected: &View) -> anyhow::Result<PendingScreenshot> {
-        anyhow::ensure!(
-            expected.renderer == crate::settings::PreviewRenderer::Bevy,
-            "Choose Bevy before capturing the viewport."
-        );
         #[cfg(any(target_os = "linux", windows))]
         {
             self.surface.capture(expected)
@@ -239,10 +230,6 @@ impl Viewport {
     }
 
     pub fn capture_framed(&self, view: &View) -> anyhow::Result<PendingScreenshot> {
-        anyhow::ensure!(
-            view.renderer == crate::settings::PreviewRenderer::Bevy,
-            "Choose Bevy before capturing the viewport."
-        );
         #[cfg(any(target_os = "linux", windows))]
         {
             self.surface.capture_framed(view)
@@ -368,7 +355,6 @@ mod tests {
             render_scene: None,
             project_root: None,
             environment: None,
-            renderer: Default::default(),
             before: false,
             selection: Some("plate".to_owned()),
             highlighted: Vec::new(),

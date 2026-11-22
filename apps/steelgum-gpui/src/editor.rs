@@ -279,7 +279,6 @@ impl ReviewWindow {
             rendering,
             render_scene,
             environment: self.preview_lighting(),
-            renderer: self.settings.viewport.renderer,
             before: self.before,
             selection: self.selected.clone(),
             highlighted: self.highlighted_objects(),

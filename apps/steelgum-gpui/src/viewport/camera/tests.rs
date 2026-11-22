@@ -11,7 +11,6 @@ pub(super) fn demo_view(top_down: bool) -> View {
         render_scene: None,
         project_root: None,
         environment: None,
-        renderer: Default::default(),
         before: false,
         selection: None,
         highlighted: Vec::new(),

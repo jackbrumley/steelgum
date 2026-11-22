@@ -13,7 +13,6 @@ impl ReviewWindow {
     pub(in crate::editor) fn viewport_edit_mode(&self) -> Option<EditMode> {
         (self.tool == Some(Tool::Objects)
             && !self.before
-            && self.settings.viewport.renderer == crate::settings::PreviewRenderer::Bevy
             && self.project.source.is_some()
             && !self.settings.viewport.quality.hide_editor_overlays)
             .then_some(self.definitions.edit_mode)
@@ -92,7 +91,6 @@ impl ReviewWindow {
     pub(super) fn scene(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let screen = self.screen_preview();
         let previewing_screen = screen.is_some();
-        let software = self.settings.viewport.renderer != crate::settings::PreviewRenderer::Bevy;
         let hint = self
             .hovered_tool
             .filter(|tool| {
@@ -269,7 +267,7 @@ impl ReviewWindow {
                             )
                         },
                     )
-                    .when(self.settings.viewport.show_fps && !software, |bar| {
+                    .when(self.settings.viewport.show_fps, |bar| {
                         bar.child(
                             div()
                                 .w(px(63.))

@@ -41,7 +41,6 @@ impl ReviewWindow {
     }
 
     pub(super) fn close_properties(&mut self) {
-        self.project_controls.renderer_menu_index = None;
         self.pending_deletion = None;
         if let Some(tool) = self.tool.take() {
             if tool == Tool::SceneDraft {

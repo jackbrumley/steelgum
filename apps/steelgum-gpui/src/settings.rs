@@ -133,7 +133,6 @@ impl InspectionZoom {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub(crate) struct ViewportSettings {
-    pub renderer: PreviewRenderer,
     pub quality: ViewportQuality,
     pub look: LookSettings,
     pub movement_speed: MovementSpeed,
@@ -151,28 +150,6 @@ impl Default for ViewportSettings {
             camera_collision: false,
             inspection_zoom: InspectionZoom::default(),
             show_fps: true,
-            renderer: PreviewRenderer::default(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum PreviewRenderer {
-    #[default]
-    Bevy,
-    Software,
-    #[cfg(target_os = "linux")]
-    Godot,
-}
-
-impl PreviewRenderer {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Bevy => "Bevy",
-            Self::Software => "Software preview (experimental)",
-            #[cfg(target_os = "linux")]
-            Self::Godot => "Godot 4.6 (experimental)",
         }
     }
 }
@@ -286,7 +263,6 @@ mod tests {
                 camera_collision: true,
                 inspection_zoom: InspectionZoom::Six,
                 show_fps: false,
-                renderer: PreviewRenderer::Software,
             },
             agents: AgentSettings { mcp_enabled: true },
         };
@@ -306,6 +282,22 @@ mod tests {
         assert!(viewport.show_fps);
         assert!(!viewport.quality.flat_lighting && !viewport.quality.show_grid);
         assert!(!Settings::agent_access(&path)?.mcp_enabled);
+        Ok(())
+    }
+
+    #[test]
+    fn retired_renderer_choice_keeps_the_other_settings() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("settings.json");
+        // Earlier versions saved a preview renderer. Bevy is now the only one.
+        std::fs::write(
+            &path,
+            r#"{"viewport":{"renderer":"godot","show_fps":false},"agents":{"mcp_enabled":true}}"#,
+        )?;
+        let (settings, notice) = Settings::load(&path)?;
+        assert!(notice.is_none());
+        assert!(!settings.viewport.show_fps);
+        assert!(settings.agents.mcp_enabled);
         Ok(())
     }
 

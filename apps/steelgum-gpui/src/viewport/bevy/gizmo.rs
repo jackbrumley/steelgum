@@ -468,7 +468,6 @@ mod tests {
             render_scene: None,
             project_root: None,
             environment: None,
-            renderer: Default::default(),
             before: false,
             selection: Some("plate".into()),
             highlighted: Vec::new(),

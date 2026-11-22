@@ -26,7 +26,6 @@ pub(in crate::editor) struct ProjectControls {
     preview: Option<(SceneLocation, f32)>,
     playback: Option<Instant>,
     speed: usize,
-    pub(super) renderer_menu_index: Option<usize>,
     environment: Option<EnvironmentDraft>,
     setting: Option<SettingDraft>,
 }

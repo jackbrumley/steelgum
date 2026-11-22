@@ -562,6 +562,3 @@ fn capture_viewport_frame(
         std::thread::sleep(Duration::from_millis(8));
     }
 }
-
-#[path = "software_viewport_tests.rs"]
-mod software_viewport;

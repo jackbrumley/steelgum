@@ -253,31 +253,10 @@ GPUI's wgpu device, and GPUI samples the resulting GPU texture. Linux uses
 GPUI's normal wgpu renderer. The Windows experiment requests a wgpu renderer
 for its Win32 window and that integration needs a native runtime check.
 
-### Comparing renderers
+### Play and scene export
 
-The **Preview renderer** menu lives under **Settings → Viewport**.
-**Software preview** shares the Bevy viewport's look, orbit, pan, selection,
-and keyboard camera controls. Geometry editing and capture use Bevy.
-
-**Godot 4.6 (experimental)** renders inside the Steelgum viewport on Linux.
-It uses the Viewport render scale, with a 2048-pixel limit on the longest
-side. While the camera moves, it renders at a reduced resolution with a
-960-pixel limit. It restores the configured resolution and 2× multisample
-antialiasing when the camera settles.
 **Play** and **Play Scene** use the renderer provided by the project's
 declared game runner.
-
-For a local development build, place the LibGodot host and shared library at
-`libgodot/host` and `libgodot/libgodot.so` beside the Steelgum executable.
-`STEELGUM_LIBGODOT_HOST` and `STEELGUM_LIBGODOT` override those paths. See
-[the LibGodot probe instructions](../../tools/libgodot-probe/README.md) for
-building the host.
-
-**Settings → Debug → Open separate Godot window** opens the displayed scene revision, camera, and
-lighting in a separate Godot window. Put a Godot 4 executable named
-`godot4` or `godot` on PATH, or set `STEELGUM_GODOT` to its path before
-launching Steelgum. Use WASD to move, Shift to move faster, left drag to
-look, Alt + left drag to orbit, and middle drag to pan.
 
 **Settings → Debug → Export scene as GLB…** saves the displayed geometry and
 materials with the camera and lighting metadata. Open it through an O3DE

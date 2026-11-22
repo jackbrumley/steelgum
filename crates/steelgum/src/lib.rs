@@ -6,7 +6,6 @@ mod file_edit;
 pub mod game_settings;
 pub mod gameplay_bindings;
 pub mod pause_menu;
-pub mod preview;
 pub mod project;
 pub mod rendering;
 pub mod review;

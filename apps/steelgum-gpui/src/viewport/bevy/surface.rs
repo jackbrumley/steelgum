@@ -27,8 +27,6 @@ type SurfaceBounds = (gpui::Bounds<gpui::Pixels>, f32);
 #[derive(Default)]
 pub(in crate::viewport) struct Surface {
     worker: Rc<RefCell<Option<Worker>>>,
-    #[cfg(target_os = "linux")]
-    godot: Rc<crate::viewport::godot::Preview>,
     paused: Rc<Cell<bool>>,
     presented: Rc<RefCell<Option<Arc<Frame>>>>,
     notifications: Notifications,
@@ -235,14 +233,6 @@ impl Surface {
         settings: ViewportSettings,
         select: impl Fn(ViewportEvent) + 'static,
     ) -> AnyElement {
-        use crate::settings::PreviewRenderer;
-        let software = view.renderer != PreviewRenderer::Bevy;
-        #[cfg(target_os = "linux")]
-        let godot = (view.renderer == PreviewRenderer::Godot).then(|| Rc::clone(&self.godot));
-        #[cfg(target_os = "linux")]
-        if godot.is_none() {
-            self.godot.stop();
-        }
         let worker = self.worker.clone();
         let error = self.error.clone();
         let orbit = self.orbit.clone();
@@ -265,90 +255,67 @@ impl Surface {
         #[cfg(all(test, target_os = "linux"))]
         let bounds_storage = self.bounds.clone();
         let paused = self.paused.clone();
-        let canvas = if software {
-            let record = move |bounds: gpui::Bounds<gpui::Pixels>, scale| {
-                surface_size.set(physical_size(bounds.size, scale));
-                #[cfg(all(test, target_os = "linux"))]
-                bounds_storage.set(Some((bounds, scale)));
-            };
-            #[cfg(target_os = "linux")]
-            if let Some(godot) = &godot {
-                godot.element(view, orbit.clone(), paused, ready, record)
-            } else {
-                crate::viewport::software::element(view, orbit.clone(), record)
+        let canvas = gpu_canvas(move |gpu| {
+            if paused.get() || error.borrow().is_some() {
+                return;
             }
-            #[cfg(not(target_os = "linux"))]
-            crate::viewport::software::element(view, orbit.clone(), record)
-        } else {
-            gpu_canvas(move |gpu| {
-                if paused.get() || error.borrow().is_some() {
-                    return;
-                }
-                let pixels = gpu.bounds().size;
-                let scale = gpu.scale_factor();
-                #[cfg(all(test, target_os = "linux"))]
-                bounds_storage.set(Some((gpu.bounds(), scale)));
-                let size = physical_size(pixels, scale);
-                surface_size.set(size);
-                let mut frame = view.clone();
-                let mut worker = worker.borrow_mut();
-                let gesture = handle_drag.borrow();
-                if let Some((_, gesture)) = gesture
-                    .as_ref()
-                    .filter(|(start, _)| start.same_transform_context(&frame))
-                {
-                    frame.preview = preview.get();
-                    frame.active_handle = Some(gesture.handle());
-                } else {
-                    frame.preview = pending.for_frame(&frame);
-                    if frame.preview.is_none() {
-                        frame.active_handle = pointer.get().and_then(|position| {
-                            let previous = presented.borrow().as_ref().and_then(|shown| {
-                                let displayed = &shown.request;
-                                (displayed.orbit == orbit.get()
-                                    && displayed.viewport_size == size
-                                    && displayed.view.preview.is_none()
-                                    && displayed.view.same_transform_context(&frame))
-                                .then_some(displayed.view.active_handle)
-                                .flatten()
-                            });
-                            gizmo::hovered_handle(
-                                &frame,
-                                orbit.get(),
-                                size,
-                                position,
-                                scale,
-                                previous,
-                            )
+            let pixels = gpu.bounds().size;
+            let scale = gpu.scale_factor();
+            #[cfg(all(test, target_os = "linux"))]
+            bounds_storage.set(Some((gpu.bounds(), scale)));
+            let size = physical_size(pixels, scale);
+            surface_size.set(size);
+            let mut frame = view.clone();
+            let mut worker = worker.borrow_mut();
+            let gesture = handle_drag.borrow();
+            if let Some((_, gesture)) = gesture
+                .as_ref()
+                .filter(|(start, _)| start.same_transform_context(&frame))
+            {
+                frame.preview = preview.get();
+                frame.active_handle = Some(gesture.handle());
+            } else {
+                frame.preview = pending.for_frame(&frame);
+                if frame.preview.is_none() {
+                    frame.active_handle = pointer.get().and_then(|position| {
+                        let previous = presented.borrow().as_ref().and_then(|shown| {
+                            let displayed = &shown.request;
+                            (displayed.orbit == orbit.get()
+                                && displayed.viewport_size == size
+                                && displayed.view.preview.is_none()
+                                && displayed.view.same_transform_context(&frame))
+                            .then_some(displayed.view.active_handle)
+                            .flatten()
                         });
+                        gizmo::hovered_handle(&frame, orbit.get(), size, position, scale, previous)
+                    });
+                }
+            }
+            let worker = match &mut *worker {
+                Some(worker) => worker,
+                slot @ None => match Worker::start(gpu, ready.clone()) {
+                    Ok(worker) => slot.insert(worker),
+                    Err(failure) => {
+                        let message = format!("Viewport could not start: {failure:#}");
+                        eprintln!("{message}");
+                        *error.borrow_mut() = Some(message);
+                        let _ = ready.try_send(());
+                        return;
                     }
-                }
-                let worker = match &mut *worker {
-                    Some(worker) => worker,
-                    slot @ None => match Worker::start(gpu, ready.clone()) {
-                        Ok(worker) => slot.insert(worker),
-                        Err(failure) => {
-                            let message = format!("Viewport could not start: {failure:#}");
-                            eprintln!("{message}");
-                            *error.borrow_mut() = Some(message);
-                            let _ = ready.try_send(());
-                            return;
-                        }
-                    },
-                };
-                worker.request(FrameRequest {
-                    view: frame,
-                    viewport_size: size,
-                    orbit: orbit.get(),
-                });
-                if let Some(frame) = worker.latest() {
-                    gpu.paint_texture(frame.image.handle.clone(), Corners::default(), 1.0, false);
-                    *presented.borrow_mut() = Some(frame);
-                }
-            })
-            .size_full()
-            .into_any_element()
-        };
+                },
+            };
+            worker.request(FrameRequest {
+                view: frame,
+                viewport_size: size,
+                orbit: orbit.get(),
+            });
+            if let Some(frame) = worker.latest() {
+                gpu.paint_texture(frame.image.handle.clone(), Corners::default(), 1.0, false);
+                *presented.borrow_mut() = Some(frame);
+            }
+        })
+        .size_full()
+        .into_any_element();
         let drag = self.drag.clone();
         let orbit = self.orbit.clone();
         let preview = self.preview.clone();
@@ -387,9 +354,7 @@ impl Surface {
                         return;
                     }
                     let presented = presented.borrow();
-                    let shown = (!software)
-                        .then(|| visible_request(&presented, &input_view, size.get()))
-                        .flatten();
+                    let shown = visible_request(&presented, &input_view, size.get());
                     if button == SurfaceButton::Left
                         && !orbit_drag
                         && let Some(shown) = shown
@@ -421,9 +386,10 @@ impl Surface {
                                 let point = if top_down {
                                     None
                                 } else {
-                                    (software || shown.is_some())
-                                        .then(|| pick_surface(view, camera, size.get(), position))
-                                        .flatten()
+                                    shown
+                                        .and_then(|_| {
+                                            pick_surface(view, camera, size.get(), position)
+                                        })
                                         .map(|(_, point)| point)
                                         .or_else(|| {
                                             view.selected_transform()
@@ -525,19 +491,8 @@ impl Surface {
                             && !gesture.exceeds_click_threshold(position, input.scale)
                         {
                             let presented = presented.borrow();
-                            let camera = if software {
-                                #[cfg(target_os = "linux")]
-                                let shown = godot.as_ref().map_or_else(
-                                    || Some(orbit.get()),
-                                    |godot| godot.displayed_camera(&input_view),
-                                );
-                                #[cfg(not(target_os = "linux"))]
-                                let shown = Some(orbit.get());
-                                shown.map(|camera| (&input_view, camera))
-                            } else {
-                                visible_request(&presented, &input_view, size.get())
-                                    .map(|frame| (&frame.view, frame.orbit))
-                            };
+                            let camera = visible_request(&presented, &input_view, size.get())
+                                .map(|frame| (&frame.view, frame.orbit));
                             if let Some((view, camera)) = camera {
                                 select(ViewportEvent::Select {
                                     id: pick_object(view, camera, size.get(), position)
@@ -569,7 +524,7 @@ impl Surface {
             .borrow()
             .clone()
             .or_else(|| self.worker.borrow().as_ref().and_then(Worker::error));
-        if !software && let Some(message) = failure {
+        if let Some(message) = failure {
             return div()
                 .size_full()
                 .p(SPACE_4)

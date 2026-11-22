@@ -1,16 +1,12 @@
-use std::{cell::Cell, rc::Rc};
-
-use gpui::{AnyElement, Context, Div, Pixels, canvas, deferred, div, prelude::*};
+use gpui::{AnyElement, Context, Div, Pixels, div, prelude::*};
 
 use super::{ReviewWindow, Tool, matches_entry};
 use crate::settings::{
-    InspectionZoom, LookDirection, LookSensitivity, MovementSpeed, PreviewRenderer, RenderScale,
-    Settings, Shadows, ViewportSettings,
+    InspectionZoom, LookDirection, LookSensitivity, MovementSpeed, RenderScale, Settings, Shadows,
+    ViewportSettings,
 };
-use crate::ui::tokens::{
-    ACCENT, BORDER, PANEL, RADIUS_CONTROL, SELECTED, SPACE_1, SPACE_2, SPACE_3, TEXT,
-};
-use crate::ui::{Icon, action, note, sidebar_action, sidebar_item, sidebar_scroll_list};
+use crate::ui::tokens::{SPACE_1, SPACE_2, SPACE_3};
+use crate::ui::{action, note, sidebar_item, sidebar_scroll_list};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::editor) enum SettingsPage {
@@ -53,13 +49,6 @@ impl SettingsPage {
     }
 }
 
-const RENDERERS: &[(&str, PreviewRenderer)] = &[
-    ("renderer-bevy", PreviewRenderer::Bevy),
-    ("renderer-software", PreviewRenderer::Software),
-    #[cfg(target_os = "linux")]
-    ("renderer-godot", PreviewRenderer::Godot),
-];
-
 impl ReviewWindow {
     pub(super) fn settings_navigation(&self, height: Pixels, cx: &mut Context<Self>) -> AnyElement {
         let query = self.child_query(Tool::Settings);
@@ -79,7 +68,6 @@ impl ReviewWindow {
         if !SettingsPage::matching(&self.child_query(Tool::Settings)).any(|item| item == page) {
             self.search.clear();
         }
-        self.project_controls.renderer_menu_index = None;
         self.menu_open = true;
         self.navigation_scroll.scroll_to_bottom();
         self.show_tool(Tool::SettingsPage(page));
@@ -136,7 +124,6 @@ impl ReviewWindow {
             .items_start()
             .gap(SPACE_3)
             .child(note("Applies to the editor viewport across projects. Play uses the project's game runner."))
-            .child(self.preview_renderer_menu(cx))
             .child(choices(
                 "Movement Speed (units/sec)",
                 current.movement_speed,
@@ -286,170 +273,9 @@ impl ReviewWindow {
                 )),
             )
             .child(
-                action("renderer-godot-window", "Open separate Godot window", false)
-                    .on_click(cx.listener(|view, _, _, cx| view.open_godot_preview(cx))),
-            )
-            .child(
                 action("renderer-export-o3de", "Export scene as GLB…", false)
                     .on_click(cx.listener(|view, _, _, cx| view.export_atom_preview(cx))),
             )
-    }
-
-    fn preview_renderer_menu(&self, cx: &mut Context<Self>) -> Div {
-        let current = self.settings.viewport.renderer;
-        let active = self.project_controls.renderer_menu_index;
-        let current_index = RENDERERS
-            .iter()
-            .position(|(_, renderer)| *renderer == current)
-            .unwrap_or_default();
-        let bounds = Rc::new(Cell::<Option<gpui::Bounds<Pixels>>>::new(None));
-        let record = Rc::clone(&bounds);
-        let trigger = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(SPACE_2)
-            .w_full()
-            .child(div().truncate().child(current.label()))
-            .child(Icon::ChevronDown.element(TEXT));
-
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap(SPACE_1)
-            .child(note("Preview renderer"))
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .child(
-                        action("choose-preview-renderer", trigger, active.is_some())
-                            .w_full()
-                            .aria_label(format!("Preview renderer: {}", current.label()))
-                            .aria_expanded(active.is_some())
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                let index = &mut view.project_controls.renderer_menu_index;
-                                *index = if index.is_some() {
-                                    None
-                                } else {
-                                    Some(current_index)
-                                };
-                                cx.notify();
-                            }))
-                            .on_key_down(cx.listener(
-                                move |view, event: &gpui::KeyDownEvent, _, cx| {
-                                    let index = &mut view.project_controls.renderer_menu_index;
-                                    match event.keystroke.key.as_str() {
-                                        "down" => {
-                                            *index = Some(index.map_or(current_index, |i| {
-                                                (i + 1) % RENDERERS.len()
-                                            }))
-                                        }
-                                        "up" => {
-                                            *index = Some(index.map_or(current_index, |i| {
-                                                (i + RENDERERS.len() - 1) % RENDERERS.len()
-                                            }))
-                                        }
-                                        "escape" if index.is_some() => *index = None,
-                                        "enter" if index.is_some() => {
-                                            let renderer =
-                                                RENDERERS[index.take().unwrap_or_default()].1;
-                                            view.select_preview_renderer(renderer, cx);
-                                        }
-                                        _ => return,
-                                    }
-                                    cx.stop_propagation();
-                                    cx.notify();
-                                },
-                            )),
-                    )
-                    .child(
-                        canvas(
-                            |_, _, _| (),
-                            move |bounds, (), _, _| record.set(Some(bounds)),
-                        )
-                        .absolute()
-                        .inset_0(),
-                    )
-                    .when_some(active, |anchor, active| {
-                        anchor.child(
-                            deferred(self.renderer_options(active, bounds, cx)).with_priority(1),
-                        )
-                    }),
-            )
-            .when(current == PreviewRenderer::Software, |menu| {
-                menu.child(note(
-                    "Interactive box and lighting preview. Use Bevy for transforms and capture.",
-                ))
-            })
-    }
-
-    fn renderer_options(
-        &self,
-        active: usize,
-        trigger: Rc<Cell<Option<gpui::Bounds<Pixels>>>>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let current = self.settings.viewport.renderer;
-        div()
-            .id("preview-renderer-options")
-            .role(gpui::accesskit::Role::Menu)
-            .absolute()
-            .top_full()
-            .left_0()
-            .right_0()
-            .mt(SPACE_1)
-            .occlude()
-            .bg(PANEL)
-            .border_1()
-            .border_color(BORDER)
-            .rounded(RADIUS_CONTROL)
-            .flex()
-            .flex_col()
-            .p(SPACE_1)
-            .on_mouse_down_out(
-                cx.listener(move |view, event: &gpui::MouseDownEvent, _, cx| {
-                    if trigger
-                        .get()
-                        .is_none_or(|bounds| !bounds.contains(&event.position))
-                    {
-                        view.project_controls.renderer_menu_index = None;
-                        cx.notify();
-                    }
-                }),
-            )
-            .children(
-                RENDERERS
-                    .iter()
-                    .enumerate()
-                    .map(|(index, &(id, renderer))| {
-                        let selected = current == renderer;
-                        let row = div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(SPACE_2)
-                            .w_full()
-                            .child(renderer.label())
-                            .when(selected, |row| row.child(Icon::Check.element(ACCENT)));
-                        sidebar_action(id, row, selected)
-                            .role(gpui::accesskit::Role::MenuItem)
-                            .tab_stop(false)
-                            .when(index == active, |row| row.bg(SELECTED))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.select_preview_renderer(renderer, cx);
-                            }))
-                    }),
-            )
-    }
-
-    fn select_preview_renderer(&mut self, renderer: PreviewRenderer, cx: &mut Context<Self>) {
-        self.project_controls.renderer_menu_index = None;
-        let mut next = self.settings.viewport;
-        next.renderer = renderer;
-        self.save_viewport_settings(next, cx);
-        cx.notify();
     }
 
     fn save_viewport_settings(&mut self, viewport: ViewportSettings, cx: &mut Context<Self>) {
@@ -506,5 +332,3 @@ fn choices<T: Copy + PartialEq + 'static, const N: usize>(
 }
 
 mod agents;
-#[cfg(test)]
-mod tests;

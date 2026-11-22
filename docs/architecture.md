@@ -454,22 +454,17 @@ Settings**. The game decides when and how to apply them. **Play Session →
 Live State** presents scalar values the runner publishes through its existing
 HUD telemetry channel.
 
-### Preview renderer compatibility
+### Viewport renderer
 
-**Settings → Viewport → Preview renderer** offers Bevy, a software
-reference preview, and a Linux LibGodot experiment. The renderers use the
-same authored scene, editor camera, and evaluated environment. Steelgum owns navigation,
-object picking, and the camera's position, rotation, projection, and clip
-planes. The camera uses a right-handed world with local −Z forward and +Y
-up. Bevy translates the camera into Bevy components and publishes a GPU
-texture to GPUI. The reference preview uses the same camera to project and
-shade authored box faces in Rust and hands polygons to GPUI. Bevy provides
-geometry editing, capture, grids, and shadows. Preview choice is local to
-Steelgum.
+Bevy is the editor viewport's only renderer. It draws the authored scene with
+the editor camera and evaluated environment. Steelgum owns navigation, object
+picking, and the camera's position, rotation, projection, and clip planes.
+The camera uses a right-handed world with local −Z forward and +Y up. Bevy
+translates the camera into Bevy components and publishes a GPU texture to
+GPUI. Bevy provides geometry editing, capture, grids, and shadows.
 
-**Settings → Debug** contains the separate Godot 4 preview window and GLB
-export. The separate window uses its own camera input. The GLB is an
-interchange asset for testing in tools such as O3DE's Atom renderer.
+**Settings → Debug → Export scene as GLB…** writes the displayed scene and
+camera as an interchange asset for testing in other tools.
 
 ### Fixed-pose preview models
 
@@ -481,8 +476,7 @@ as fractions of the object's size. The default is bottom center
 picking, selection, and editing bounds.
 
 The Bevy viewport loads these baked meshes as indexed triangles with positions,
-normals, linear vertex colours, roughness, and metallic values. Software and
-Godot previews continue to display the authored boxes. Groundsector bakes its
+normals, linear vertex colours, roughness, and metallic values. Groundsector bakes its
 Training Lane soldier uniforms, gear, and initial poses from the running game's
 mesh and pose code, and keeps animation and hit reactions in the game.
 
@@ -503,22 +497,9 @@ preview meshes. Let the Bevy viewport load the same glTF meshes and textures
 as the runner so artists can inspect imported materials and model placement
 after a save.
 
-### Further renderer integration
-
-The Linux LibGodot preview uses a persistent native worker. Steelgum sends
-scene, camera, size, and environment snapshots and presents the worker's
-RGBA frames inside GPUI. It requires a compatible host and LibGodot shared
-library. Measure the cost of frame transfer before committing to a
-platform-specific GPU-sharing path. The same acceptance test can evaluate
-an Atom host later.
+### Bevy upgrades
 
 On a Bevy upgrade, update the pinned Bevy versions, `steelgum-bevy`, and
 GPUI/WGPU interop as a coordinated change. Run the headless scene and game
 tests, build and link the desktop app, and exercise camera navigation,
-picking, texture presentation and capture in the native viewport. Compare the
-same saved camera and lighting in both preview backends.
-
-Godot is MIT licensed and redistributions carry its license notice. O3DE
-offers Apache-2.0 or MIT terms, with separate notices for third-party
-components. A future adapter for either engine needs an explicit integration
-and redistribution review. The reference preview adds no external engine.
+picking, texture presentation and capture in the native viewport.

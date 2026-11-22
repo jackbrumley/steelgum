@@ -7,7 +7,9 @@ use bevy::{
 use steelgum::{SceneObject, rendering::RenderEnvironment};
 
 mod grid;
+mod model;
 pub use grid::{EnclosureGuide, enclosure_grid};
+pub use model::{ModelPart, static_model_parts};
 
 pub struct SceneLighting {
     pub background: ClearColor,

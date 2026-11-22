@@ -1,18 +1,9 @@
 use std::{collections::HashMap, path::Path};
 
 use anyhow::{Context, Result};
-use bevy::{
-    asset::RenderAssetUsages,
-    ecs as bevy_ecs,
-    mesh::{Indices, PrimitiveTopology},
-    prelude::*,
-};
-use steelgum::{
-    SceneObject,
-    project::resolve_project_path,
-    rendering::model::{MeshPart, StaticModel},
-};
-use steelgum_bevy::scene::SceneMesh;
+use bevy::{ecs as bevy_ecs, prelude::*};
+use steelgum::{SceneObject, project::resolve_project_path, rendering::model::StaticModel};
+use steelgum_bevy::scene::{ModelPart, SceneMesh, static_model_parts};
 
 use super::View;
 
@@ -25,12 +16,10 @@ impl Anchor {
     }
 }
 
-type Part = (Mesh3d, MeshMaterial3d<StandardMaterial>);
-
 #[derive(Default)]
 pub(super) struct Models<'a> {
     objects: HashMap<&'a str, (&'a Path, Anchor)>,
-    assets: HashMap<&'a Path, Vec<Part>>,
+    assets: HashMap<&'a Path, Vec<ModelPart>>,
 }
 
 pub(super) fn load<'a>(world: &mut World, view: &'a View, unlit: bool) -> Models<'a> {
@@ -87,53 +76,19 @@ impl Models<'_> {
     }
 }
 
-fn load_asset(world: &mut World, root: &Path, asset: &Path, unlit: bool) -> Result<Vec<Part>> {
+fn load_asset(world: &mut World, root: &Path, asset: &Path, unlit: bool) -> Result<Vec<ModelPart>> {
     let path = resolve_project_path(root, asset)?;
     let model = Context::with_context(StaticModel::read(&path), || {
         format!("Reading {}", path.display())
     })?;
-    Ok(merge_materials(model.parts)
-        .into_iter()
-        .map(|part| {
-            let mesh = Mesh::new(
-                PrimitiveTopology::TriangleList,
-                RenderAssetUsages::default(),
+    Ok(
+        world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+            static_model_parts(
+                model,
+                &mut meshes,
+                &mut world.resource_mut::<Assets<StandardMaterial>>(),
+                unlit,
             )
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, part.positions)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, part.normals)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, part.colors)
-            .with_inserted_indices(Indices::U32(part.indices));
-            let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
-            let material = world
-                .resource_mut::<Assets<StandardMaterial>>()
-                .add(StandardMaterial {
-                    perceptual_roughness: part.roughness,
-                    metallic: part.metallic,
-                    unlit,
-                    ..default()
-                });
-            (Mesh3d(mesh), MeshMaterial3d(material))
-        })
-        .collect())
-}
-
-fn merge_materials(parts: Vec<MeshPart>) -> Vec<MeshPart> {
-    let mut merged: Vec<MeshPart> = Vec::new();
-    for part in parts {
-        if let Some(target) = merged
-            .iter_mut()
-            .find(|target| target.roughness == part.roughness && target.metallic == part.metallic)
-        {
-            let first = target.positions.len() as u32;
-            target.positions.extend(part.positions);
-            target.normals.extend(part.normals);
-            target.colors.extend(part.colors);
-            target
-                .indices
-                .extend(part.indices.into_iter().map(|index| index + first));
-        } else {
-            merged.push(part);
-        }
-    }
-    merged
+        }),
+    )
 }

@@ -9,7 +9,7 @@ mod binding;
 mod player;
 mod state;
 
-pub use binding::{Binding, BindingError, Input, KEY_NAMES, Key, Modifiers, MouseButton};
+pub use binding::{Binding, BindingError, Input, KEY_NAMES, Key, Modifiers, MouseButton, Wheel};
 pub use player::{PlayerBindingIssue, PlayerBindings, PlayerBindingsError};
 pub use state::{ActionState, InputSource};
 

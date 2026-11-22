@@ -1,4 +1,5 @@
-//! Physical inputs and their text form, such as `KeyW`, `MouseLeft` or `Shift+Tab`.
+//! Physical inputs and their text form, such as `KeyW`, `MouseLeft`, `WheelDown`
+//! or `Shift+Tab`.
 //!
 //! Key names are the W3C UI Events `code` values, which name a physical key
 //! position independently of the keyboard layout. Bevy's `KeyCode` variants use
@@ -179,11 +180,37 @@ impl MouseButton {
     }
 }
 
+/// A mouse wheel direction. Each wheel step is a press and release within one
+/// frame: it triggers `just_pressed` and is never held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Wheel {
+    /// Away from the player.
+    Up,
+    /// Towards the player.
+    Down,
+}
+
+impl Wheel {
+    const ALL: [(Self, &'static str); 2] = [(Self::Up, "WheelUp"), (Self::Down, "WheelDown")];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .find(|(_, known)| *known == name)
+            .map(|(wheel, _)| *wheel)
+    }
+
+    pub fn name(self) -> &'static str {
+        Self::ALL[self as usize].1
+    }
+}
+
 /// One digital input a binding listens to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Input {
     Key(Key),
     Mouse(MouseButton),
+    Wheel(Wheel),
 }
 
 impl Input {
@@ -191,12 +218,14 @@ impl Input {
         Key::from_name(name)
             .map(Self::Key)
             .or_else(|| MouseButton::from_name(name).map(Self::Mouse))
+            .or_else(|| Wheel::from_name(name).map(Self::Wheel))
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Key(key) => key.name(),
             Self::Mouse(button) => button.name(),
+            Self::Wheel(wheel) => wheel.name(),
         }
     }
 }
@@ -278,7 +307,7 @@ impl std::str::FromStr for Binding {
         let input = parts.pop().unwrap_or_default();
         let input = Input::from_name(input).ok_or_else(|| {
             error(
-                "names an unknown input; use a key code such as KeyW or Space, or MouseLeft, MouseRight, MouseMiddle, MouseBack or MouseForward",
+                "names an unknown input; use a key code such as KeyW or Space, or MouseLeft, MouseRight, MouseMiddle, MouseBack, MouseForward, WheelUp or WheelDown",
             )
         })?;
         let mut modifiers = Modifiers::NONE;

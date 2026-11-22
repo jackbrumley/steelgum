@@ -1,16 +1,19 @@
 //! Authored input actions for Bevy runners.
 //!
-//! [`InputActionsPlugin`] resolves the project's actions from Bevy's keyboard
-//! and mouse state in `PreUpdate`. Game systems read [`InputActions`] by
-//! action handle instead of checking a `KeyCode`.
+//! [`InputActionsPlugin`] resolves the project's actions from Bevy's keyboard,
+//! mouse button and mouse wheel state in `PreUpdate`. Game systems read
+//! [`InputActions`] by action handle instead of checking a `KeyCode`.
 
 use bevy::{
-    input::{InputSystems, mouse::MouseButton},
+    input::{
+        InputSystems,
+        mouse::{AccumulatedMouseScroll, MouseButton, MouseScrollUnit},
+    },
     prelude::*,
 };
 use steelgum::input::{
     ActionId, ActionState, Binding, ContextId, Input, InputMap, InputSource, Key, Modifiers,
-    MouseButton as AuthoredButton,
+    MouseButton as AuthoredButton, Wheel,
 };
 
 /// Adds [`InputActions`] and updates it every frame after Bevy reads input.
@@ -44,12 +47,17 @@ impl Plugin for InputActionsPlugin {
 pub struct InputActions {
     map: InputMap,
     state: ActionState,
+    wheel: WheelTravel,
 }
 
 impl InputActions {
     pub fn new(map: InputMap, context: ContextId) -> Self {
         let state = ActionState::new(&map, context);
-        Self { map, state }
+        Self {
+            map,
+            state,
+            wheel: WheelTravel::default(),
+        }
     }
 
     pub fn map(&self) -> &InputMap {
@@ -95,19 +103,55 @@ impl InputActions {
 fn update_input_actions(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
+    scroll: Res<AccumulatedMouseScroll>,
     mut actions: ResMut<InputActions>,
 ) {
     let actions = &mut *actions;
     let source = BevyInput {
         keys: &keys,
         mouse: &mouse,
+        wheel: actions.wheel.step(&scroll),
     };
     actions.state.update(&actions.map, &source);
+}
+
+/// Pixels of smooth scrolling, as touchpads report it, that make one step.
+const PIXELS_PER_WHEEL_STEP: f32 = 50.;
+
+/// Wheel travel towards the next step, so fractional and pixel scrolling
+/// still step once per notch-sized movement.
+#[derive(Clone, Copy, Debug, Default)]
+struct WheelTravel(f32);
+
+impl WheelTravel {
+    /// The step this frame's scroll completes. At most one step fires per
+    /// frame and travel beyond it is dropped, so a fast flick cannot queue
+    /// steps for later frames. Reversing direction starts a new step.
+    fn step(&mut self, scroll: &AccumulatedMouseScroll) -> Option<Wheel> {
+        let steps = match scroll.unit {
+            MouseScrollUnit::Line => scroll.delta.y,
+            MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_WHEEL_STEP,
+        };
+        if steps == 0. {
+            return None;
+        }
+        if self.0 * steps < 0. {
+            self.0 = 0.;
+        }
+        self.0 += steps;
+        if self.0.abs() < 1. {
+            return None;
+        }
+        let wheel = if self.0 > 0. { Wheel::Up } else { Wheel::Down };
+        self.0 = self.0.fract();
+        Some(wheel)
+    }
 }
 
 struct BevyInput<'a> {
     keys: &'a ButtonInput<KeyCode>,
     mouse: &'a ButtonInput<MouseButton>,
+    wheel: Option<Wheel>,
 }
 
 impl InputSource for BevyInput<'_> {
@@ -115,6 +159,8 @@ impl InputSource for BevyInput<'_> {
         match input {
             Input::Key(key) => self.keys.pressed(key_code(key)),
             Input::Mouse(button) => self.mouse.pressed(mouse_button(button)),
+            // A wheel step is a press and release within one frame.
+            Input::Wheel(_) => false,
         }
     }
 
@@ -122,18 +168,20 @@ impl InputSource for BevyInput<'_> {
         match input {
             Input::Key(key) => self.keys.just_pressed(key_code(key)),
             Input::Mouse(button) => self.mouse.just_pressed(mouse_button(button)),
+            Input::Wheel(wheel) => self.wheel == Some(wheel),
         }
     }
 }
 
 /// The binding the player is pressing, for a rebinding screen.
 ///
-/// Returns a key or mouse button pressed this frame with the modifiers held.
-/// A modifier key on its own, such as `ShiftLeft` for sprint, is returned when
-/// it is released without another input.
+/// Returns a key, mouse button or wheel direction used this frame with the
+/// modifiers held. A modifier key on its own, such as `ShiftLeft` for sprint,
+/// is returned when it is released without another input.
 pub fn pressed_binding(
     keys: &ButtonInput<KeyCode>,
     mouse: &ButtonInput<MouseButton>,
+    scroll: &AccumulatedMouseScroll,
 ) -> Option<Binding> {
     let modifier_keys: Vec<_> = Key::all().take(8).map(key_code).collect();
     let pressed = keys
@@ -144,6 +192,10 @@ pub fn pressed_binding(
             mouse
                 .get_just_pressed()
                 .find_map(|button| authored_button(*button).map(Input::Mouse))
+        })
+        .or_else(|| {
+            let y = scroll.delta.y;
+            (y != 0.).then_some(Input::Wheel(if y > 0. { Wheel::Up } else { Wheel::Down }))
         });
     if let Some(input) = pressed {
         let modifiers = [
@@ -344,6 +396,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseScroll>()
             .add_plugins(InputActionsPlugin::new(map, context));
 
         app.world_mut()
@@ -361,23 +414,86 @@ mod tests {
     }
 
     #[test]
+    fn plugin_fires_one_step_per_wheel_notch() {
+        let config: InputConfig = serde_json::from_str(
+            r#"{"contexts":[{"id":"play","label":"Play"}],
+                "actions":[{"id":"next","label":"Next","context":"play","bindings":["WheelDown"]},
+                           {"id":"previous","label":"Previous","context":"play","bindings":["WheelUp"]}]}"#,
+        )
+        .expect("valid input");
+        let map = InputMap::new(config).expect("valid map");
+        let next = map.action("next").expect("next");
+        let previous = map.action("previous").expect("previous");
+        let context = map.context("play").expect("play");
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .add_plugins(InputActionsPlugin::new(map, context));
+        let scroll = |app: &mut App, unit, y| {
+            *app.world_mut().resource_mut::<AccumulatedMouseScroll>() = AccumulatedMouseScroll {
+                unit,
+                delta: Vec2::new(0., y),
+            };
+            app.update();
+            let actions = app.world().resource::<InputActions>();
+            (actions.just_pressed(next), actions.just_pressed(previous))
+        };
+
+        // Notches on consecutive frames each step; a still frame does not.
+        assert_eq!(scroll(&mut app, MouseScrollUnit::Line, -1.), (true, false));
+        assert_eq!(scroll(&mut app, MouseScrollUnit::Line, -3.), (true, false));
+        assert_eq!(scroll(&mut app, MouseScrollUnit::Line, 0.), (false, false));
+        assert_eq!(scroll(&mut app, MouseScrollUnit::Line, 1.), (false, true));
+        // Smooth scrolling steps once it has travelled a notch.
+        assert_eq!(
+            scroll(&mut app, MouseScrollUnit::Pixel, -30.),
+            (false, false)
+        );
+        assert_eq!(
+            scroll(&mut app, MouseScrollUnit::Pixel, -30.),
+            (true, false)
+        );
+        // Reversing starts a fresh step instead of cancelling travel.
+        assert_eq!(
+            scroll(&mut app, MouseScrollUnit::Pixel, -30.),
+            (false, false)
+        );
+        assert_eq!(
+            scroll(&mut app, MouseScrollUnit::Pixel, 30.),
+            (false, false)
+        );
+        assert_eq!(scroll(&mut app, MouseScrollUnit::Pixel, 30.), (false, true));
+    }
+
+    #[test]
     fn captures_a_chord_for_rebinding() {
         let mut keys = ButtonInput::<KeyCode>::default();
         let mouse = ButtonInput::<MouseButton>::default();
+        let still = AccumulatedMouseScroll::default();
         keys.press(KeyCode::ShiftLeft);
-        assert_eq!(pressed_binding(&keys, &mouse), None);
+        assert_eq!(pressed_binding(&keys, &mouse, &still), None);
         keys.clear();
         keys.press(KeyCode::Tab);
         assert_eq!(
-            pressed_binding(&keys, &mouse).map(|binding| binding.to_string()),
+            pressed_binding(&keys, &mouse, &still).map(|binding| binding.to_string()),
             Some("Shift+Tab".into())
+        );
+        keys.clear();
+        let down = AccumulatedMouseScroll {
+            unit: MouseScrollUnit::Line,
+            delta: Vec2::new(0., -1.),
+        };
+        assert_eq!(
+            pressed_binding(&keys, &mouse, &down).map(|binding| binding.to_string()),
+            Some("Shift+WheelDown".into())
         );
         let mut keys = ButtonInput::<KeyCode>::default();
         keys.press(KeyCode::ShiftLeft);
         keys.clear();
         keys.release(KeyCode::ShiftLeft);
         assert_eq!(
-            pressed_binding(&keys, &mouse).map(|binding| binding.to_string()),
+            pressed_binding(&keys, &mouse, &still).map(|binding| binding.to_string()),
             Some("ShiftLeft".into())
         );
     }

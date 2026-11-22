@@ -37,6 +37,7 @@ Steelgum validates the declarations when the manifest loads. The
   identify a key's position regardless of keyboard layout: `KeyW`, `Digit1`,
   `Space`, `ShiftLeft`, `ArrowUp`, `F5`, `Numpad0`. Mouse buttons are
   `MouseLeft`, `MouseRight`, `MouseMiddle`, `MouseBack` and `MouseForward`.
+  The mouse wheel is `WheelUp` (away from the player) and `WheelDown`.
   A binding can require modifiers, written before the input: `Ctrl+KeyS`,
   `Shift+Tab`. `Ctrl`, `Alt`, `Shift` and `Super` each accept the left or
   right key. An action has up to four bindings. An empty list leaves the
@@ -67,7 +68,11 @@ not block a plain binding, so sprint with Shift still moves with `KeyW`.
 
 An action is pressed while any of its bindings is held. `just_pressed` is
 true in the frame one of its inputs goes down, including a press and release
-within one frame. `just_released` is true in the frame it stops. Changing the
+within one frame. `just_released` is true in the frame it stops. Each mouse
+wheel step is such a press and release: it triggers `just_pressed` once and
+never holds the action. Bevy runners fire at most one step per frame, so a
+fast flick moves one step. Smooth scrolling, as touchpads report it, steps
+once per 50 pixels of travel, and reversing direction starts a new step. Changing the
 live context releases actions that leave it. An input that is already held
 when its action becomes live presses the action without `just_pressed`, so
 the Escape that opens a menu does not also trigger the menu's Escape action.
@@ -114,8 +119,8 @@ The plugin updates `InputActions` in the `InputActionsSystems` set in
 from its own state, such as whether a menu is open, calls `set_context` in a
 system ordered before that set, and reads actions after it. `release_all`
 releases everything, for example when the window loses focus. `map_mut`
-rebinds. For a controls screen, `pressed_binding` reports the key or button
-the player just pressed with the modifiers held.
+rebinds. For a controls screen, `pressed_binding` reports the key, button or
+wheel direction the player just used with the modifiers held.
 
 ## Player bindings
 
@@ -144,8 +149,7 @@ version fails to load with an error.
 
 - An MCP tool to edit default bindings through `save_input_bindings`, and an
   editor panel that lists actions by context and highlights conflicts.
-- Gamepad buttons and analog axes, mouse wheel steps and mouse motion as
-  bindable inputs. Movement and look currently read pairs of digital actions
+- Gamepad buttons and analog axes and mouse motion as bindable inputs. Movement and look currently read pairs of digital actions
   or raw mouse motion.
 - Scripted playtests and the planned `play` tool driving actions by ID
   instead of keys.

@@ -77,6 +77,8 @@ fn bindings_round_trip_in_canonical_order() {
         Input::Mouse(MouseButton::Right)
     );
     assert_eq!(binding("Super+F5").modifiers, Modifiers::SUPER);
+    assert_eq!(binding("WheelDown").input, Input::Wheel(Wheel::Down));
+    assert_eq!(binding("Shift+WheelUp").to_string(), "Shift+WheelUp");
     for name in KEY_NAMES {
         assert_eq!(binding(name).to_string(), *name);
     }
@@ -214,6 +216,46 @@ fn a_tap_within_one_frame_still_counts() {
     keys.release("KeyC");
     state.update(&map, &keys);
     assert!(state.just_pressed(crouch) && !state.pressed(crouch));
+}
+
+#[test]
+fn each_wheel_step_triggers_its_action_once() {
+    let config: InputConfig = serde_json::from_str(
+        r#"{"contexts":[{"id":"play","label":"Play"}],
+            "actions":[
+              {"id":"next","label":"Next","context":"play","bindings":["WheelDown"]},
+              {"id":"zoom","label":"Zoom","context":"play","bindings":["Ctrl+WheelUp"]}]}"#,
+    )
+    .expect("valid input JSON");
+    let map = InputMap::new(config).expect("valid input map");
+    let next = map.action("next").expect("next");
+    let zoom = map.action("zoom").expect("zoom");
+    let mut state = ActionState::new(&map, map.context("play").expect("context"));
+    let mut keys = Keys::default();
+    let wheel = |keys: &mut Keys, name: &str| {
+        keys.pressed_now
+            .insert(Input::from_name(name).expect("known input"));
+    };
+
+    // A step is a press and release within one frame, so steps on
+    // consecutive frames each trigger the action.
+    for _ in 0..2 {
+        wheel(&mut keys, "WheelDown");
+        state.update(&map, &keys);
+        assert!(state.just_pressed(next) && !state.pressed(next));
+        keys.next_frame();
+    }
+    state.update(&map, &keys);
+    assert!(!state.just_pressed(next) && !state.just_released(next));
+
+    wheel(&mut keys, "WheelUp");
+    state.update(&map, &keys);
+    assert!(!state.just_pressed(zoom), "the chord needs Ctrl held");
+    keys.next_frame();
+    keys.press("ControlLeft");
+    wheel(&mut keys, "WheelUp");
+    state.update(&map, &keys);
+    assert!(state.just_pressed(zoom));
 }
 
 #[test]

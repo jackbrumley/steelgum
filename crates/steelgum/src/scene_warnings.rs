@@ -12,7 +12,21 @@ impl Scene {
                 let mut overlaps = Vec::new();
                 for (index, left) in bounds.iter().enumerate() {
                     for (right_index, right) in bounds.iter().enumerate().skip(index + 1) {
-                        if shares_face_area(left, right) {
+                        let faces = shared_faces(left, right);
+                        if faces.is_empty() {
+                            continue;
+                        }
+                        // Any other drawn box can cover the shared face, solid or not.
+                        let supports: Vec<_> = bounds
+                            .iter()
+                            .enumerate()
+                            .filter(|(other, _)| *other != index && *other != right_index)
+                            .map(|(_, bounds)| bounds)
+                            .collect();
+                        let visible = faces
+                            .into_iter()
+                            .any(|face| !resting_face_hidden(face, left, right, &supports));
+                        if visible {
                             overlaps.push([index, right_index]);
                         }
                     }
@@ -53,18 +67,55 @@ fn box_bounds(object: &SceneObject) -> [AxisBounds; 3] {
     })
 }
 
-fn shares_face_area(left: &[AxisBounds; 3], right: &[AxisBounds; 3]) -> bool {
-    let mut aligned_face = false;
-    for (a, b) in left.iter().zip(right) {
+/// A face on one axis: `high` is the face whose outward normal points along +axis.
+#[derive(Clone, Copy)]
+struct Face {
+    axis: usize,
+    high: bool,
+}
+
+/// The faces of two overlapping boxes that lie on the same plane with the same
+/// outward normal. Opposing faces can meet at an internal join without
+/// competing for the same rendered pixels, so they are not listed.
+fn shared_faces(left: &[AxisBounds; 3], right: &[AxisBounds; 3]) -> Vec<Face> {
+    let mut faces = Vec::new();
+    for (axis, (a, b)) in left.iter().zip(right).enumerate() {
         let tolerance = a.rounding + b.rounding;
         if a.high.min(b.high) - a.low.max(b.low) <= tolerance {
-            return false;
+            return Vec::new();
         }
-        // Compare matching outward normals. Opposing faces can meet at an
-        // internal join without competing for the same rendered pixels.
-        aligned_face |= (a.low - b.low).abs().min((a.high - b.high).abs()) <= tolerance;
+        if (a.low - b.low).abs() <= tolerance {
+            faces.push(Face { axis, high: false });
+        }
+        if (a.high - b.high).abs() <= tolerance {
+            faces.push(Face { axis, high: true });
+        }
     }
-    aligned_face
+    faces
+}
+
+/// Bottom faces that rest on another box's top face over the whole shared
+/// area point into that box, so they cannot be seen or flicker.
+fn resting_face_hidden(
+    face: Face,
+    left: &[AxisBounds; 3],
+    right: &[AxisBounds; 3],
+    supports: &[&[AxisBounds; 3]],
+) -> bool {
+    const UP: usize = 1;
+    if face.axis != UP || face.high {
+        return false;
+    }
+    let plane = left[UP].low;
+    supports.iter().any(|support| {
+        let tolerance = support[UP].rounding + left[UP].rounding + right[UP].rounding;
+        (support[UP].high - plane).abs() <= tolerance
+            && [0, 2].into_iter().all(|axis| {
+                let low = left[axis].low.max(right[axis].low);
+                let high = left[axis].high.min(right[axis].high);
+                support[axis].low <= low + tolerance && support[axis].high >= high - tolerance
+            })
+    })
 }
 
 #[cfg(test)]
@@ -107,6 +158,28 @@ mod tests {
         ] {
             assert!(scene.coplanar_overlaps().next().is_none());
         }
+    }
+
+    #[test]
+    fn bottoms_resting_on_a_solid_floor_cannot_flicker_but_tops_can() {
+        let scene = |pad_height: f32| {
+            Scene::from_json(
+                &serde_json::json!({
+                    "version": 1,
+                    "objects": [
+                        {"id": "floor", "center": [0, -0.5, 0], "size": [40, 1, 40], "color": [1, 1, 1], "solid": false},
+                        {"id": "pad", "center": [0, pad_height / 2., 0], "size": [4, pad_height, 4], "color": [2, 2, 2], "solid": false},
+                        {"id": "stripe", "center": [1, 0.01, 0], "size": [4, 0.02, 0.2], "color": [3, 3, 3], "solid": false}
+                    ]
+                })
+                .to_string(),
+            )
+            .unwrap()
+        };
+        // The pad and stripe share only the floor plane, facing down into the floor.
+        assert_eq!(scene(0.05).coplanar_overlaps().len(), 0);
+        // With equal heights their top faces also coincide, which can flicker.
+        assert_eq!(scene(0.02).coplanar_overlaps().len(), 1);
     }
 
     #[test]

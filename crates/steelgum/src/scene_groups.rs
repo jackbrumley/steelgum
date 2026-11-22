@@ -225,19 +225,16 @@ pub(crate) fn edit(
                 .position(|candidate| candidate.id == group)
                 .ok_or_else(|| missing_group(&group))?;
             let removed = groups.remove(index);
-            match groups
+            if let Some(parent) = groups
                 .iter_mut()
                 .find(|candidate| candidate.members.contains(&group))
             {
-                Some(parent) => {
-                    let at = parent
-                        .members
-                        .iter()
-                        .position(|member| *member == group)
-                        .expect("parent lists the group");
-                    parent.members.splice(at..=at, removed.members);
-                }
-                None => {}
+                let at = parent
+                    .members
+                    .iter()
+                    .position(|member| *member == group)
+                    .expect("parent lists the group");
+                parent.members.splice(at..=at, removed.members);
             }
             Ok((write_groups(source, &groups)?, group))
         }

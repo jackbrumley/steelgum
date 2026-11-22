@@ -296,7 +296,10 @@ fn nests_groups_and_moves_them_as_one() {
     let inner = scene.group(GroupEdit::Create {
         members: vec![target.clone(), pad.clone()],
     });
-    assert_eq!(scene.scene().group(&all).unwrap().members, [inner.clone()]);
+    assert_eq!(
+        scene.scene().group(&all).unwrap().members,
+        std::slice::from_ref(&inner)
+    );
 
     // Ungrouping hands the members to the parent.
     scene.group(GroupEdit::Ungroup { group: inner });

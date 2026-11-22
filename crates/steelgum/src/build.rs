@@ -36,9 +36,9 @@ fn restricted_cargo(
         .args(["--cpu-list", &cpus, "nice", "-n", "10"])
         .arg(cargo);
     if available == 1 {
-        println!("Desktop build: one logical CPU available, using one job at lower priority.");
+        eprintln!("Desktop build: one logical CPU available, using one job at lower priority.");
     } else {
-        println!("Desktop build: at most {jobs} of {available} logical CPUs, at lower priority.");
+        eprintln!("Desktop build: at most {jobs} of {available} logical CPUs, at lower priority.");
     }
     Ok(command)
 }
@@ -49,7 +49,7 @@ fn restricted_cargo(
     jobs: usize,
     available: usize,
 ) -> Result<Command, Box<dyn Error>> {
-    println!("Desktop build: {jobs} Cargo jobs for {available} logical CPUs.");
+    eprintln!("Desktop build: {jobs} Cargo jobs for {available} logical CPUs.");
     Ok(Command::new(cargo))
 }
 

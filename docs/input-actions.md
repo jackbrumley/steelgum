@@ -147,8 +147,10 @@ version fails to load with an error.
 
 ## Planned
 
-- An MCP tool to edit default bindings through `save_input_bindings`, and an
-  editor panel that lists actions by context and highlights conflicts.
+- An editor panel that lists actions by context and highlights conflicts.
+  Agents already add actions and change default bindings with
+  `steelgum_edit_document` on `steelgum.json`, which rejects a conflicting
+  binding before writing.
 - Gamepad buttons and analog axes and mouse motion as bindable inputs. Movement and look currently read pairs of digital actions
   or raw mouse motion.
 - Scripted playtests and the planned `play` tool driving actions by ID

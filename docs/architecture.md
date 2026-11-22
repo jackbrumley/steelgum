@@ -332,9 +332,9 @@ request directory. A stdio MCP adapter exposes the same status, object list,
 and capture commands as the live CLI. A viewport capture copies the displayed
 texture. An object capture submits a separate framed render to the worker and
 leaves the displayed texture in place. The
-MCP move operation checks the open worktree, scene path, and working-text
-fingerprint, then applies the same validated edit and undo receipt as
-the scene properties editor.
+MCP scene edits check the open worktree, scene path, and working-text
+fingerprint, then apply the same validated batch and undo receipt as the
+editor.
 
 ### Object groups
 
@@ -423,12 +423,33 @@ property under **Gameplay properties**: a field for numbers (empty leaves it
 unset), one option per choice and an On/Off toggle for flags. The selected
 object's properties also appear in its read-only summary.
 
+### Scene version 4
+
+Scene version 4 adds three things: an optional object `rotation`, typed
+group `properties` and destructible `structure` blocks on groups. Older
+scenes load unchanged. The first batch edit that needs any of them raises
+the scene to version 4 and keeps the rest of its text.
+
+### Object rotation and group properties
+
+An object's `rotation` is `[x, y, z]` in degrees, applied as yaw about Y,
+then pitch about X, then roll about Z (Bevy's `EulerRot::YXZ`). `size` is
+measured along the rotated axes, so a pitched roof panel is one box with
+`"rotation": [0, 0, 30]`. Rapier colliders, the Bevy scene mesh, viewport
+picking, group bounds and footprints follow the rotation. Rotating a group
+about the vertical axis adds to each member's yaw. The coplanar face check
+skips rotated boxes, and the viewport outline and resize handles still draw
+the unrotated box.
+
+A group can carry typed `properties`, checked against the same
+`object_properties` declarations as objects.
+
 ### Destructible structures
 
 A group becomes a destructible structure, such as a shack, when it carries a
-`structure` block. Scenes with structures use scene version 4. Older scenes
-load unchanged. The editor does not author structures yet, so add the block
-to the scene file by hand.
+`structure` block. The editor and the scene batch operations do not author
+structures yet, so add the block to the scene file by hand and set
+`"version": 4`.
 
 ```json
 {
@@ -445,19 +466,20 @@ to the scene file by hand.
 Every object in the group, nested groups included, is a piece. `density`
 is in kg/m³ and gives each piece its mass from its size. `densities`
 overrides it for single pieces. Pieces must be solid, and a structure
-cannot contain another structure.
+cannot contain another structure. Pieces must be unrotated, because glue is
+found between axis-aligned faces.
 
 Glue comes from the boxes themselves. Pieces whose faces touch, within
 5 mm, are glued to each other. A piece that touches a solid object outside
 every structure, such as the floor or a rock, is glued to that object as an
-anchor. Boxes that meet only along an edge or at a corner are not glued.
+anchor. A rotated object is never an anchor. Boxes that meet only along an edge or at a corner are not glued.
 `glue` is the force in newtons that breaks a bond. `bonds` sets a different
 strength for one touching pair of pieces, or a piece and an anchor.
 
 Steelgum checks the block when the scene loads. Errors name the group and
 the problem: a density or glue that is not a positive number, a density for
 an object that is not a piece, a bond between objects whose faces do not
-touch, a bond listed twice, a pass-through piece or a nested structure.
+touch, a bond listed twice, a pass-through or rotated piece, or a nested structure.
 Deleting an object also removes the densities and bond strengths that name
 it. Duplicating a structure group copies its densities and the bond strengths
 between its own pieces. A move that separates a pair with a set bond
@@ -490,6 +512,42 @@ the weight a supported piece carries and the torque of an off-centre push.
 Rigid contact makes landing forces brief and large: two 75 kg blocks set
 down from 2 cm load their glue to about 12 kN. Set glue well above the
 weight a bond carries.
+
+### Batched scene edits
+
+`steelgum::scene_ops` applies a list of operations to one scene revision:
+create, duplicate, change and delete objects, and create, assign, ungroup,
+delete, duplicate, move and rotate groups. It validates the whole result,
+including typed properties and scene exits, then writes once, and rejects
+the write if the file changed since it was read. Unchanged objects keep
+their exact text. The open window applies a batch as one undoable edit.
+
+### Data documents
+
+Besides scenes, tools edit three kinds of JSON document: `steelgum.json`,
+playtest routes in `playtests/`, and game data the game registers under
+`data_documents` in `steelgum.json`:
+
+```json
+"data_documents": [
+  {"id": "arsenal", "label": "Arsenal catalogue", "path": "assets/arsenal/catalogue.json",
+   "schema": "assets/arsenal/catalogue.schema.json",
+   "check": ["cargo", "run", "--quiet", "--", "--check-catalogue", "{file}"]},
+  {"id": "missions", "label": "Missions", "folder": "missions"}
+]
+```
+
+An entry names one file (`path`) or a folder of `.json` files (`folder`).
+`steelgum::documents::edit` applies a JSON Patch to the revision the caller
+read, or creates a new file, then checks the result before it writes:
+`steelgum.json` must load, a route's scene and named objects must exist,
+the document must match the game's JSON Schema, and the game's `check`
+command must succeed on a candidate copy whose path replaces `{file}`. The
+command runs from the project folder with the same trust as the project's
+Cargo runner. Only the changed values' text changes. The schema checker
+supports draft 2020-12's structural and numeric keywords and local `$ref`s;
+a schema that uses any other keyword, such as `pattern`, is rejected rather
+than partly checked.
 
 ## Desktop UI
 

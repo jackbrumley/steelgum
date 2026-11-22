@@ -49,7 +49,10 @@ for setup and arguments.
 | `steelgum_project` | No | Manifest, scene files and playtest routes |
 | `steelgum_scene` | No | A saved scene's objects, groups and fingerprint |
 | `steelgum_validate` | No | Scene, link and binding errors; coplanar warnings |
-| `steelgum_edit_object` | No | Change an object's center, size, color, solid flag or typed properties; through the open window's Undo history when it shows the scene |
+| `steelgum_edit_object` | No | Change an object's center, size, color, solid flag or typed properties; a one-operation `steelgum_edit_scene` batch |
+| `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, validated as a whole and written once; through the open window's Undo history when it shows the scene |
+| `steelgum_documents` | No | List the editable JSON documents, or read one (or one JSON Pointer inside it) with its sha256 |
+| `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route or registered game data, or create a route or folder document; checked by Steelgum's rules, the game's schema and the game's check command before writing |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. `cargo dev --playtest` runs the same operation from a shell |
 | `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline. Version 2 runners render offscreen with no window |
 | `steelgum_render` | No | Still PNGs of one model asset or a few scene objects in isolation, rendered offscreen, returned inline |
@@ -70,7 +73,10 @@ These are plans, in rough order. Each one follows the principles above.
 
 | Tool | Purpose | Depends on |
 |---|---|---|
-| `apply_edits` | A batch of scene and manifest edits, applied all-or-nothing against a base revision, returning the diff and validation errors | Generalising the editor's edit commands |
+| `apply_edits` | One all-or-nothing change across several files, such as a scene batch and the `steelgum.json` entries that name its objects | `steelgum_edit_scene` and `steelgum_edit_document`, which each cover one file |
+| `rename_id` | Rename an object or group ID and every reference to it: groups, door targets, `steelgum.json` and registered data | `apply_edits` |
+| `import_asset` | Copy a GLB, audio file or texture into the assets folder, check it loads, and report bounds, bones and clips | glTF loading in Steelgum |
+| Authoring CLI | `steelgum --edit-scene` and `steelgum --edit-document`, so scripts such as Groundsector's preview baker stop rewriting `steelgum.json` themselves | None. The commands exist in `steelgum::scene_ops` and `steelgum::documents` |
 | `describe` | Schemas for scenes, the manifest and game-registered object properties | Typed object properties |
 | `capture` (headless) | A whole scene or a game camera preset, rendered offscreen with the scene's own lighting | `steelgum_render`'s offscreen renderer, extended to scene lighting |
 | `inspect_asset` | Model bounds, bones, materials, animation clips and a thumbnail | glTF loading in Steelgum |
@@ -79,7 +85,31 @@ These are plans, in rough order. Each one follows the principles above.
 | Scripted `play` telemetry | Return game state and telemetry alongside the frames of a scripted `steelgum_play` shot | A game state report in the runner interface |
 | `changes` | Git status and diffs grouped like the Changes panel | Moving the grouping into the command layer |
 | `logs` | Build, game and update logs | None |
-| `edit_input` | Change an input action's default bindings, rejecting conflicts | Exposing `save_input_bindings`; see [Input actions](input-actions.md) |
+
+
+### Authoring through tools
+
+The goal is that an agent working on a game edits Rust with file tools and
+everything else through Steelgum. An audit of Groundsector's history on
+2026-11-22 listed what agents still edited by hand.
+
+| Data | Hand edits seen | Tool |
+|---|---|---|
+| Scene objects: add, duplicate, delete, nudge | Bulk adds of near-identical targets, armory items and cover sets; a 63-box shack | `steelgum_edit_scene` |
+| Pitched roofs and angled panels | Roofs and gables built from stepped boxes | `rotation` in scene version 4 |
+| Groups: create, nest, move | Groups listed by hand, including a 63-member group | `steelgum_edit_scene` (`create_group`, `assign`, `move`, `rotate`, `duplicate_group`) |
+| Typed properties on objects and groups | `role`, `cover`, `resistance` set on 53 objects in one commit | `steelgum_edit_scene` (`set_object`, `set_group`) |
+| Behaviors: doors and scene exits | Written once per scene | `steelgum_edit_scene` (`behavior`) |
+| `steelgum.json`: input actions, screens, object property declarations, game settings, gameplay bindings, preview models, editor-only objects, rendering | The most edited file: 12 commits | `steelgum_edit_document` on `steelgum.json`; the whole manifest, including binding conflicts, is checked before writing |
+| Playtest routes | Created once, edited rarely | `steelgum_edit_document` (create `playtests/NAME.json`); a game can register a schema for the `playtests` folder |
+| Game data, such as Groundsector's arsenal catalogue | Hand-tuned hand frames, sight anchors and icons; checked only by `cargo test` | `steelgum_edit_document` once the game registers it under `data_documents`. Groundsector embeds the catalogue with `include_str!`, so it needs a `--check-catalogue FILE` command for the check to see the candidate |
+| Capture shot lists | Passed to `steelgum_play`, never saved | None needed |
+| Asset imports: GLBs, audio, textures | Made by Blender scripts and copied in | Planned: `import_asset` |
+| IDs repeated across files | Preview models, editor-only objects, gameplay bindings and catalogue IDs kept in step by hand | Deleting an object warns about `steelgum.json` entries that name it. Planned: `rename_id` and `apply_edits` |
+
+Still missing from the editor: manifest and data document edits do not
+enter the open window's Undo history, and rotation has no field in the
+Properties form, so a rotated box shows an unrotated outline and handles.
 
 The playtest job lives in the `steelgum` crate (`steelgum::playtest`, with
 the shared build and process handling in `steelgum::job`). **Build Game →
@@ -259,8 +289,8 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |
 | 2026-11-22 | Adding Groundsector CI against Steelgum `dev` | No single command checks a game project against the current engine, so the workflow repeats fmt, Clippy and test steps and their `--locked` handling | A `cargo dev verify-game <path>` command that runs fmt, Clippy, tests and scene validation for a game, for local use and game CI |
 | 2026-11-22 | Designing input actions for Groundsector | Finding every key the game reads meant grepping `KeyCode` and `MouseButton` across its source | A runner report, through MCP, of the inputs a running game reads that are not authored actions |
-| 2026-11-22 | Building Groundsector's breakable training shack | MCP can edit an existing object but cannot add objects or groups, so 63 pieces and the `shack` group went in through a generated JSON edit | `steelgum_add_objects` and `steelgum_edit_group` that validate the whole edit and write it with the stale-revision check |
-| 2026-11-22 | Building Groundsector's breakable training shack | Scene objects are axis-aligned boxes with no rotation, so the pitched roof had to be stepped and the door could only stand fully open | An optional object rotation (yaw, or a full quaternion) in the scene format, honoured by rendering, collision, shots and coplanar checks |
+| 2026-11-22 | Building Groundsector's breakable training shack | MCP can edit an existing object but cannot add objects or groups, so 63 pieces and the `shack` group went in through a generated JSON edit | Done: `steelgum_edit_scene` batches that create objects and groups, validated as a whole and written with the stale-revision check |
+| 2026-11-22 | Building Groundsector's breakable training shack | Scene objects are axis-aligned boxes with no rotation, so the pitched roof had to be stepped and the door could only stand fully open | Done: object `rotation` in scene version 4, honoured by rendering, collision and picking. The coplanar check skips rotated boxes, and structure pieces must stay unrotated |
 | 2026-11-22 | Building Groundsector's breakable training shack | The attached MCP server was an older build: it lacked `steelgum_render` and refused Groundsector's `steelgum.json`, so a fresh server had to be started by hand against a worktree | An MCP server that notices a rebuilt binary and restarts, or reports its build and the tools it is missing |
 | 2026-11-22 | Building Groundsector's breakable training shack | Checking that the player fits through the doorway meant working out the collision half-width by hand | A clearance query: can the player's stance pass between two points, and which object blocks it |
 | 2026-11-22 | Moving the playtest job into the `steelgum` crate | Checking that callers and Groundsector still build meant a full Cargo build of each, and nothing listed which public `steelgum` items a game uses | A command that reports which `steelgum` APIs dependent games and apps call, so an agent can check a crate change without building them |
@@ -268,6 +298,8 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Fixing Groundsector's crouch feet | `steelgum_play` builds the shared checkout, so other agents' broken uncommitted work blocked it, and an orbit centred on the body cannot frame the feet or show a walk mid-step | Done: `steelgum_play` `worktree`, orbit `target` and `focus`, and `pose` with `strip` |
 | 2026-11-22 | Building Groundsector's third-person view | `steelgum_play` shots show only first person or an orbit, so the game's own third-person camera needed a hand-run `--capture` | Done: game-declared shot fields through the runner capture interface, version 2 |
 | 2026-11-22 | Reviewing the soldier's body and gait through sub-agents | Each `steelgum_play` call opened a game window on the person's desktop | Done: offscreen capture in runner capture interface version 2 |
+| 2026-11-22 | Building the MCP authoring tools | Checking the new tools against Groundsector meant copying the game folder by hand, because a scene or document edit writes the files it is given | A `dry_run` flag on `steelgum_edit_scene` and `steelgum_edit_document` that returns the new text and checks without writing |
+| 2026-11-22 | Auditing Groundsector's hand-edited data | Finding what agents changed meant reading `git log -p` for each file | A tool that finds every reference to an object ID across scenes, `steelgum.json` and registered data |
 | 2026-11-22 | Building `steelgum_render` | The MCP server refused Groundsector because its `steelgum.json` used an input binding newer than the engine checkout, and nothing reports that mismatch up front | A check, through MCP and `cargo dev`, that a game's `steelgum.json` loads with the current engine, naming each unsupported field |
 | 2026-11-22 | Showing Groundsector's real body in first person | `steelgum_play` shots pick a catalogue weapon but not its attachments, so a red dot or holographic sight on the real held weapon could only be checked in a unit test, and no shot can show the instant of a shot's muzzle and tracer | Done: Groundsector's declared `optic` and `muzzle` shot fields; the frame after a shot is a one-frame `fire` input step followed by a step with `shot` |
 | 2026-11-22 | Building Groundsector's layered clothing | `steelgum_render` shows one model, so dressing a body in several garment GLBs that share its skeleton, and posing them like a game export, needed a Python script (`tools/dress_preview.py`) that fits joint transforms to a posed preview. Checking that garment layers stay apart was a hand-written clearance script. A long-running MCP session also kept its old tool list and then lost its renderer when the binary was rebuilt | `steelgum_render` accepting several skinned assets bound to one skeleton plus a pose (joint transforms, or a game-exported pose), a check that reports where one mesh comes within a given distance of or crosses another, and an MCP server that picks up a rebuilt binary |

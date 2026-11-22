@@ -223,6 +223,22 @@ Project tools, which need no window:
   open window shows that worktree and scene, the edit goes through the window
   and enters its Undo history as an agent edit. Otherwise the file is written
   directly, and an open window on another scene refreshes from disk.
+- `steelgum_edit_scene` for a batch of scene operations against one
+  `working_sha256`: create, duplicate, change and delete objects (including
+  `rotation` and `behavior`), and create, assign, ungroup, delete,
+  duplicate, move and rotate groups. The batch is validated as a whole and
+  written once, through the window's Undo history when it shows the scene.
+  The result lists created, changed and deleted IDs, and warns about
+  `steelgum.json` entries that still name a deleted object.
+- `steelgum_documents` lists the JSON documents tools can edit:
+  `steelgum.json`, the routes in `playtests/` and the game's registered
+  `data_documents`. Pass `document` to read one with its `sha256`, and
+  `pointer` to read one part, such as `/weapons/id=m4a1`.
+- `steelgum_edit_document` applies a JSON Patch to a document's `sha256`
+  revision, or creates a route or folder document from `initial`. It
+  supports RFC 6902 operations plus `upsert` and `merge`. The result must
+  pass Steelgum's checks, the game's JSON Schema and the game's check
+  command before it is written.
 - `steelgum_run_playtest` for building the game and running one route from
   `playtests/`. It uses the same build, run and evaluation as **Build Game →
   Playtests**, and saves the result to that route's **History**. Pass

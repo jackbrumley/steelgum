@@ -236,9 +236,15 @@ fn validate(root: &Path) -> Result<Value> {
     let manifest = manifest(root)?;
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
+    let rendering = manifest.rendering.clone();
+    let hidden = |id: &str| {
+        rendering
+            .as_deref()
+            .is_some_and(|rendering| rendering.editor_only(id))
+    };
     for path in discover_scenes(root, &manifest.scene, &manifest.scene)? {
         match read_scene(root, &path) {
-            Ok(file) => warnings.extend(file.scene.coplanar_overlaps().map(|[a, b]| {
+            Ok(file) => warnings.extend(file.scene.rendered_coplanar_overlaps(hidden).map(|[a, b]| {
                 json!({
                     "scene": path,
                     "kind": "coplanar_faces",

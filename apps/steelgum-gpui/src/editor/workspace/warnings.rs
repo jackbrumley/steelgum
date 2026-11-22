@@ -12,10 +12,19 @@ impl ReviewWindow {
         &self,
         query: String,
     ) -> impl Iterator<Item = [&SceneObject; 2]> {
+        let rendering = self
+            .project
+            .manifest
+            .as_ref()
+            .and_then(|manifest| manifest.rendering.clone());
         self.project
             .review
             .after()
-            .coplanar_overlaps()
+            .rendered_coplanar_overlaps(move |id| {
+                rendering
+                    .as_deref()
+                    .is_some_and(|rendering| rendering.editor_only(id))
+            })
             .filter(move |objects| {
                 matches_entry(Z_FIGHTING, "", &query)
                     || objects
@@ -35,14 +44,7 @@ impl ReviewWindow {
         sidebar_scroll_list("scene-warnings", max_height)
             .when(results.is_empty(), |panel| {
                 panel.child(sidebar_note(
-                    if self
-                        .project
-                        .review
-                        .after()
-                        .coplanar_overlaps()
-                        .next()
-                        .is_none()
-                    {
+                    if self.matching_warnings(String::new()).next().is_none() {
                         "No warnings in this scene."
                     } else {
                         "No matching warnings."

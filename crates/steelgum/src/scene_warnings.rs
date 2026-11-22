@@ -22,6 +22,16 @@ impl Scene {
             .iter()
             .map(|pair| pair.map(|index| &self.objects()[index]))
     }
+
+    /// Coplanar pairs where both objects are drawn in play. Objects the game
+    /// never renders, such as editor-only markers, cannot flicker in play.
+    pub fn rendered_coplanar_overlaps<'a>(
+        &'a self,
+        hidden: impl Fn(&str) -> bool + 'a,
+    ) -> impl Iterator<Item = [&'a SceneObject; 2]> + 'a {
+        self.coplanar_overlaps()
+            .filter(move |pair| pair.iter().all(|object| !hidden(&object.id)))
+    }
 }
 
 struct AxisBounds {
@@ -97,5 +107,15 @@ mod tests {
         ] {
             assert!(scene.coplanar_overlaps().next().is_none());
         }
+    }
+
+    #[test]
+    fn hidden_objects_cannot_flicker_in_play() {
+        let scene = pair([-6., 1.6, 0.], [0.3, 3.2, 12.]);
+        assert_eq!(scene.rendered_coplanar_overlaps(|_| false).count(), 1);
+        assert_eq!(
+            scene.rendered_coplanar_overlaps(|id| id == "west").count(),
+            0
+        );
     }
 }

@@ -107,7 +107,7 @@ impl ReviewWindow {
                             Tool::Changes => self
                                 .changed_file_count()
                                 .max(self.project.review.changes().len()),
-                            Tool::Warnings => self.project.review.after().coplanar_overlaps().len(),
+                            Tool::Warnings => self.matching_warnings(String::new()).count(),
                             _ => 0,
                         };
                         let expanded = self.expanded_tool == Some(tool);

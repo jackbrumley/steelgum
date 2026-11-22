@@ -53,6 +53,9 @@ pub struct ProjectManifest {
     pub rendering: Option<Arc<crate::rendering::ProjectRendering>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<crate::input::InputConfig>,
+    /// Game data files that tools may edit through validated patches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data_documents: Vec<crate::documents::DataDocument>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -105,6 +108,8 @@ pub enum ProjectError {
         path: PathBuf,
         source: crate::object_properties::PropertyError,
     },
+    #[error("invalid {path}: {reason}")]
+    Declaration { path: PathBuf, reason: String },
     #[error("could not save {path}: {source}")]
     Write {
         path: PathBuf,
@@ -216,6 +221,12 @@ impl ProjectManifest {
                 source,
             })?;
         }
+        crate::documents::validate_declarations(&manifest.data_documents).map_err(|reason| {
+            ProjectError::Declaration {
+                path: path.to_owned(),
+                reason,
+            }
+        })?;
         crate::object_properties::validate_definitions(&manifest.object_properties).map_err(
             |source| ProjectError::ObjectProperties {
                 path: path.to_owned(),

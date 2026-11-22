@@ -3,6 +3,7 @@
 pub mod build;
 pub mod capture;
 pub mod day_cycle;
+pub mod documents;
 mod file_edit;
 pub mod game_settings;
 pub mod gameplay_bindings;

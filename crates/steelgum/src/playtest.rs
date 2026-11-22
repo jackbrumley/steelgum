@@ -158,6 +158,52 @@ pub fn project_runner(worktree: &Path) -> Result<Executable, PlaytestError> {
     }))
 }
 
+fn check_door_pair(route: &Path, info: &RouteInfo) -> Result<(), PlaytestError> {
+    ensure(
+        info.expected_trigger.is_empty() == info.expected_door.is_empty(),
+        || {
+            format!(
+                "{} must declare both expected_trigger and expected_door together",
+                route.display()
+            )
+        },
+    )
+}
+
+/// The scene a route plays: its `scene`, or `scenes/` and the route's file name.
+fn route_scene(route: &Path, scene: Option<PathBuf>) -> Result<PathBuf, PlaytestError> {
+    match scene {
+        Some(scene) => Ok(scene),
+        None => Ok(Path::new("scenes").join(
+            route
+                .file_name()
+                .ok_or_else(|| PlaytestError::Invalid("Playtest route has no filename".into()))?,
+        )),
+    }
+}
+
+/// Check a route before it is saved: its scene must load, and the objects a
+/// door route names must exist in it. The game's runner owns the other fields.
+pub fn validate_route(root: &Path, route: &Path, text: &str) -> Result<(), PlaytestError> {
+    let info: RouteInfo = serde_json::from_str(text).map_err(|source| PlaytestError::Parse {
+        path: route.to_owned(),
+        source,
+    })?;
+    check_door_pair(route, &info)?;
+    let scene = route_scene(route, info.scene.clone())?;
+    let file = crate::scene_links::read_scene(root, &scene)?;
+    for id in [&info.expected_trigger, &info.expected_door] {
+        ensure(id.is_empty() || file.scene.object(id).is_some(), || {
+            format!(
+                "{} names {id:?}, which {} does not contain",
+                route.display(),
+                scene.display()
+            )
+        })?;
+    }
+    Ok(())
+}
+
 pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>, PlaytestError> {
     std::fs::read(path).map_err(|source| PlaytestError::Read {
         path: path.to_owned(),
@@ -200,24 +246,11 @@ pub fn run(
             path: route.to_owned(),
             source,
         })?;
+    check_door_pair(route, &info)?;
     let legacy_door_route = !info.expected_trigger.is_empty();
-    let names_door = !info.expected_door.is_empty();
-    ensure(legacy_door_route == names_door, || {
-        format!(
-            "{} must declare both expected_trigger and expected_door together",
-            route.display()
-        )
-    })?;
     let original_route_sha256 = fingerprint(&route_bytes);
     drop(route_bytes);
-    let scene = match info.scene {
-        Some(scene) => scene,
-        None => Path::new("scenes").join(
-            route
-                .file_name()
-                .ok_or_else(|| PlaytestError::Invalid("Playtest route has no filename".into()))?,
-        ),
-    };
+    let scene = route_scene(route, info.scene.clone())?;
     let scene_file = resolve_project_path(worktree, &scene)?;
     let Some(executable) = runner.prepare(release, control)? else {
         return Ok(None);

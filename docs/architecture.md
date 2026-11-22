@@ -417,8 +417,10 @@ Steelgum checks the declarations when the manifest loads, the scene shape
 when a scene loads, and every value against its declaration when an edit
 saves and in `steelgum_validate`. Errors name the object, the property and
 the allowed values. `steelgum_edit_object` sets a property with a value and
-removes it with `null`. The editor's Properties form keeps an object's typed
-properties when it saves other changes; editing them in the form is planned.
+removes it with `null`. **Objects → Edit Properties** lists every declared
+property under **Gameplay properties**: a field for numbers (empty leaves it
+unset), one option per choice and an On/Off toggle for flags. The selected
+object's properties also appear in its read-only summary.
 
 ## Desktop UI
 

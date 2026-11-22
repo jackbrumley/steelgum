@@ -13,6 +13,8 @@ use crate::viewport::TransformCommit;
 
 #[path = "scene_exit_edit.rs"]
 mod exit_edit;
+#[path = "scene_property_fields.rs"]
+mod property_fields;
 #[path = "scene_history.rs"]
 mod scene_history;
 const FIELDS: [&str; 4] = [
@@ -49,15 +51,16 @@ struct Draft {
     exit: Option<exit_edit::ExitDraft>,
     target: Option<String>,
     picking_target: bool,
+    typed: property_fields::TypedFields,
     issue: Option<String>,
 }
 
 impl Draft {
-    fn properties(&self) -> Result<ObjectProperties, &'static str> {
+    fn properties(&self) -> Result<ObjectProperties, String> {
         let center = parse_vector(self.fields[0].text())?;
         let size = parse_vector(self.fields[1].text())?;
         if size.iter().any(|value| *value <= 0.) {
-            return Err("Size must be positive on all three axes.");
+            return Err("Size must be positive on all three axes.".into());
         }
         let text = self.fields[2].text().trim().trim_start_matches('#');
         let value = u32::from_str_radix(text, 16)
@@ -89,8 +92,11 @@ impl Draft {
             color: [r, g, b],
             solid: self.solid,
             behavior,
-            // The form does not edit typed properties yet, so keep them unchanged.
-            properties: self.original.properties.clone(),
+            properties: {
+                let mut properties = self.original.properties.clone();
+                self.typed.apply(&mut properties)?;
+                properties
+            },
         })
     }
 }
@@ -134,6 +140,7 @@ impl ReviewWindow {
                 } else {
                     "Collision · Pass through"
                 }))
+                .child(self.typed_property_summary(object))
                 .when_some(object.behavior.as_ref(), |pane, behavior| match behavior {
                     Behavior::OpenDoorOnEnter { target, lift } => {
                         pane.child(note(format!("On player enter · Open {target} by {lift}")))
@@ -311,6 +318,7 @@ impl ReviewWindow {
                 })
                 .child(field(3, cx))
             })
+            .child(self.typed_property_fields(draft, window, cx))
             .child(self.scene_exit_controls(draft, cx))
             .when_some(draft.issue.as_deref(), |pane, issue| {
                 pane.child(note(issue.to_owned()))
@@ -369,6 +377,11 @@ impl ReviewWindow {
             exit: exit_edit::ExitDraft::from_behavior(object.behavior.as_ref()),
             target,
             picking_target: false,
+            typed: property_fields::TypedFields::new(
+                self.object_property_definitions(),
+                object,
+                cx,
+            ),
             issue: None,
         });
         cx.notify();
@@ -416,7 +429,7 @@ impl ReviewWindow {
         let properties = match draft.properties() {
             Ok(properties) => properties,
             Err(issue) => {
-                draft.issue = Some(issue.into());
+                draft.issue = Some(issue);
                 cx.notify();
                 return;
             }

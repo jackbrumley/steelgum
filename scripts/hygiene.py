@@ -11,7 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 SOFT_LIMIT = 600
 HARD_LIMIT = 1_000
-SOURCE_EXTENSIONS = {".rs", ".py", ".sh", ".ps1", ".mjs", ".tcl"}
+SOURCE_EXTENSIONS = {".rs", ".py", ".sh", ".ps1", ".mjs"}
 
 
 def source_sizes():

@@ -24,18 +24,7 @@ project setup, and the local agent interface.
 
 ## Run the Door Game examples
 
-Play the visual prototype from a graphical terminal with Rust and Tcl/Tk
-(`wish`).
-
-```sh
-cargo run -p door-game -- --preview
-```
-
-Use WASD or the arrow keys to move, Space to watch the game play itself, and
-R to restart. The room, timer and goal status come from the Rust simulation.
-[See the prototype in action](docs/assets/door-game-preview.png).
-
-To run the same game rules without opening a window:
+To run the game rules without opening a window:
 
 ```sh
 cargo run -p door-game -- --demo

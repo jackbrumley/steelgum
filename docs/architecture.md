@@ -33,9 +33,6 @@ Bevy runner  ---------------------------> window and screenshot
   handles native input, display and capture. Its manifest is separate so
   headless Cargo operations do not resolve the graphics dependency graph.
   Bevy 0.20.1 is the first integration. Use upstream as a dependency.
-- `apps/door-game-preview` draws an isometric developer preview with Tcl/Tk.
-  It gets the scene and live state from the same Rust game using a local
-  subprocess protocol, so it can run on a development machine without Bevy.
 - `crates/steelgum-update` owns desktop update discovery, logging and handoff
   to the installers. It has no dependency on the game or renderer.
 - `crates/steelgum-physics` answers collision queries over authored scenes

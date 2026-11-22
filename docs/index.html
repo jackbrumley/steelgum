@@ -46,9 +46,9 @@
   <main class="page">
     <section class="install" id="source-build" aria-labelledby="source-heading">
       <h2 id="source-heading">Run the prototype</h2>
-      <p class="install-hint">Steelgum is in development. From the source checkout, run the playable prototype with Rust and Tcl/Tk (<code>wish</code>):</p>
-      <pre class="install-code-block"><code>cargo run -p door-game -- --preview</code></pre>
-      <p class="install-note">Use the arrow keys or WASD to move, or press Space to watch the automated playthrough.</p>
+      <p class="install-hint">Steelgum is in development. From the source checkout, run the playable prototype with Rust and a graphics adapter:</p>
+      <pre class="install-code-block"><code>cargo run --manifest-path apps/door-game-bevy/Cargo.toml</code></pre>
+      <p class="install-note">Use the arrow keys or WASD to move, R to restart, and Esc to quit.</p>
       <a class="manual-btn" href="https://github.com/jackbrumley/steelgum">Source and build instructions</a>
     </section>
 
@@ -76,16 +76,8 @@
       <ul>
         <li>Edit a room in JSON and review changes in Git.</li>
         <li>Play the room yourself or replay the same game rules automatically.</li>
-        <li>Inspect the result from the Rust CLI or the graphical preview.</li>
+        <li>Inspect the result from the Rust CLI or the Bevy runner.</li>
       </ul>
-    </section>
-
-    <section class="shots">
-      <h2>Door Game</h2>
-      <figure>
-        <img src="assets/door-game-preview.png" alt="Door Game preview with an overhead view of the room, the open door, and the player at the goal." width="960" height="650" loading="lazy" style="max-width: 100%; height: auto;" />
-        <figcaption>The scripted playthrough reaches the goal in the 2D preview.</figcaption>
-      </figure>
     </section>
 
     <footer class="site-footer">

@@ -1,10 +1,8 @@
-mod preview;
-
 use std::{env, error::Error, io};
 
 use door_game::DoorGame;
 
-const USAGE: &str = "Usage: door-game --demo [scene.json] | --inspect [scene.json] | --preview [scene.json] | --version";
+const USAGE: &str = "Usage: door-game --demo [scene.json] | --inspect [scene.json] | --version";
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -21,14 +19,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("door-game {}", env!("CARGO_PKG_VERSION"));
         }
         None | Some("--help" | "-h") if path.is_none() => println!("{USAGE}"),
-        Some("--preview") => preview::launch(path.as_deref())?,
-        Some("--preview-session") => {
-            let mut game = match path {
-                Some(path) => DoorGame::load_scene(path)?,
-                None => DoorGame::demo_scene()?,
-            };
-            preview::session(&mut game, io::stdin().lock(), io::stdout().lock())?;
-        }
         Some("--demo" | "--inspect") => {
             let mut game = if let Some(path) = path {
                 DoorGame::load_scene(path)?

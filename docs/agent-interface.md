@@ -101,6 +101,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Groundsector armory playtest feedback | Each interactable (armory, kit stations, benches, rover) draws its own prompt in game code | Authored interaction prompts: a HUD prompt bound to an object and an input action, previewed in the editor |
 | 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | A live tool that runs an editor command by ID and returns the window state |
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |
+| 2026-11-22 | Adding Groundsector CI against Steelgum `dev` | No single command checks a game project against the current engine, so the workflow repeats fmt, Clippy and test steps and their `--locked` handling | A `cargo dev verify-game <path>` command that runs fmt, Clippy, tests and scene validation for a game, for local use and game CI |
 
 ## Editor work for agents
 

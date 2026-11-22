@@ -1,25 +1,23 @@
 //! Object groups in the Objects list and the Properties pane.
 
-use std::collections::HashSet;
-
 use gpui::{
     AnyElement, ClickEvent, Context, FocusHandle, KeyDownEvent, SharedString, Window, div,
     prelude::*,
 };
-use steelgum::Scene;
 use steelgum::scene_edit::{GroupEdit, SceneEdit};
 
 use super::definitions::scene_authoring::parse_vector;
-use super::object_rename::object_label;
-use super::workspace::matches_entry;
 use super::{ReviewWindow, Tool};
+use crate::ui::tokens::ACCENT;
 use crate::ui::tokens::{SPACE_1, SPACE_2, TYPE_CONTROL, WEIGHT_HEADING};
 use crate::ui::{LineInput, action, note, sidebar_folder_item, sidebar_item, sidebar_row};
 
-/// Fold state and the position draft for groups. Groups start folded.
+mod outline;
+
+/// Fold state and the position draft for groups.
 #[derive(Default)]
 pub(super) struct GroupState {
-    expanded: HashSet<String>,
+    folds: outline::GroupFolds,
     position: Option<PositionDraft>,
 }
 
@@ -30,85 +28,15 @@ struct PositionDraft {
     issue: Option<String>,
 }
 
-/// One row in the Objects list.
-pub(super) struct ObjectEntry {
-    pub(super) id: String,
-    pub(super) kind: EntryKind,
-}
-
-pub(super) enum EntryKind {
-    Group { expanded: bool, depth: usize },
-    Object { depth: usize },
-}
+pub(super) use outline::EntryKind;
 
 impl ReviewWindow {
-    /// The Objects list rows in scene order. Each top-level group appears at
-    /// its first object and lists its members, nested groups included, while
-    /// expanded. A group also expands while a search matches inside it or
-    /// while something inside it is selected.
-    pub(super) fn object_entries(&self) -> Vec<ObjectEntry> {
-        let scene = self.scene_revision();
-        let query = self.child_query(Tool::Objects);
-        let mut entries = Vec::new();
-        let mut listed = HashSet::new();
-        for object in scene.objects() {
-            let mut top = object.id.as_str();
-            while let Some(parent) = scene.group_of(top) {
-                top = &parent.id;
-            }
-            if listed.insert(top) {
-                self.push_entry(scene, top, 0, &query, &mut entries);
-            }
-        }
-        entries
-    }
-
-    fn push_entry(
+    pub(super) fn group_row(
         &self,
-        scene: &Scene,
         id: &str,
-        depth: usize,
-        query: &str,
-        entries: &mut Vec<ObjectEntry>,
-    ) {
-        if scene.object(id).is_some() {
-            if matches_item(scene, id, query) {
-                entries.push(ObjectEntry {
-                    id: id.to_owned(),
-                    kind: EntryKind::Object { depth },
-                });
-            }
-            return;
-        }
-        let Some(group) = scene.group(id) else {
-            return;
-        };
-        if !matches_item(scene, id, query) {
-            return;
-        }
-        let selected_inside = self
-            .selected_items()
-            .iter()
-            .any(|item| item != id && scene.is_within(item, id));
-        let expanded = !query.is_empty() || self.groups.expanded.contains(id) || selected_inside;
-        entries.push(ObjectEntry {
-            id: id.to_owned(),
-            kind: EntryKind::Group { expanded, depth },
-        });
-        if expanded {
-            // A group whose own name matches shows everything inside it.
-            let query = if matches_entry(&group.name, &group.id, query) {
-                ""
-            } else {
-                query
-            };
-            for member in &group.members {
-                self.push_entry(scene, member, depth + 1, query, entries);
-            }
-        }
-    }
-
-    pub(super) fn group_row(&self, id: &str, expanded: bool, cx: &mut Context<Self>) -> AnyElement {
+        (expanded, holds_selection): (bool, bool),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(group) = self.scene_revision().group(id) else {
             return div().into_any_element();
         };
@@ -131,22 +59,30 @@ impl ReviewWindow {
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        .when(holds_selection && !active, |name| name.text_color(ACCENT))
                         .child(group.name.clone()),
                 )
                 .child(note(group.members.len().to_string()).flex_none()),
             active,
             cx.listener(move |view, _: &ClickEvent, _, cx| {
-                if !view.groups.expanded.remove(&toggle) {
-                    view.groups.expanded.insert(toggle.clone());
-                }
+                let key = view.fold_scene();
+                view.groups.folds.toggle(&key, &toggle);
                 cx.notify();
             }),
         )
         .tooltip(crate::ui::text_tooltip(format!(
-            "{} · {} objects",
+            "{} · {} objects{}",
             group.name,
-            group.members.len()
+            group.members.len(),
+            if holds_selection {
+                " · holds the selection"
+            } else {
+                ""
+            }
         )))
+        .when(holds_selection, |row| {
+            row.aria_description("Holds the selection")
+        })
         .tab_stop(self.menu_open)
         .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
             view.show_tool(Tool::Objects);
@@ -568,21 +504,4 @@ impl ReviewWindow {
 
 fn vector([x, y, z]: [f32; 3]) -> String {
     format!("{x}, {y}, {z}")
-}
-
-/// True when an object or group, or anything inside the group, matches the search.
-fn matches_item(scene: &Scene, id: &str, query: &str) -> bool {
-    if query.is_empty() {
-        return true;
-    }
-    if let Some(object) = scene.object(id) {
-        return matches_entry(&object_label(object), &object.id, query);
-    }
-    scene.group(id).is_some_and(|group| {
-        matches_entry(&group.name, &group.id, query)
-            || group
-                .members
-                .iter()
-                .any(|member| matches_item(scene, member, query))
-    })
 }

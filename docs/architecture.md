@@ -363,7 +363,13 @@ keeps every object's text.
 
 The Objects list shows each top-level group at its first object, folded by
 default, with nested groups indented inside it. Click the arrow to fold or
-unfold a group. Selecting something inside a group or searching unfolds it.
+unfold a group. Selecting something inside a group unfolds the groups
+around it once. You can then fold any group, including one that holds the
+selection, and it stays folded. Its name turns the accent colour to show the
+selection is inside. Selecting an item again reveals it. A search unfolds
+groups while it matches inside them. **Expand All** and **Collapse All** sit
+above the list when the scene has groups. Each scene keeps its fold state
+for the session.
 Shift+click objects or groups in the list, or objects in the viewport, to
 add them to the selection or remove them. Ctrl stays free for the fly
 camera. With several items selected, use **Group → Group Selected** or

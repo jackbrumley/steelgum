@@ -147,7 +147,8 @@ impl ReviewWindow {
             self.review_draft = Default::default();
         }
         self.clear_changed_file();
-        self.reveal_selected_object();
+        // An explicit selection shows the item even in a group folded around it.
+        self.reveal_selection(true);
         cx.notify();
     }
 

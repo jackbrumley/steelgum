@@ -197,9 +197,14 @@ impl ReviewWindow {
             })
             .children(self.object_entries().into_iter().map(|entry| {
                 let (row, depth) = match entry.kind {
-                    EntryKind::Group { expanded, depth } => {
-                        (self.group_row(&entry.id, expanded, cx), depth)
-                    }
+                    EntryKind::Group {
+                        expanded,
+                        holds_selection,
+                        depth,
+                    } => (
+                        self.group_row(&entry.id, (expanded, holds_selection), cx),
+                        depth,
+                    ),
                     EntryKind::Object { depth } => (self.object_row(&entry.id, None, cx), depth),
                 };
                 div()
@@ -209,6 +214,9 @@ impl ReviewWindow {
             }));
         sidebar_list()
             .when_some(self.add_box_button(cx), |pane, button| pane.child(button))
+            .when_some(self.fold_controls(cx), |pane, controls| {
+                pane.child(controls)
+            })
             .child(list)
             .into_any_element()
     }
@@ -342,18 +350,6 @@ impl ReviewWindow {
             self.project.review.before()
         } else {
             self.project.review.after()
-        }
-    }
-
-    pub(in crate::editor) fn reveal_selected_object(&self) {
-        if self.tool == Some(Tool::Objects)
-            && let Some(id) = self.selected.as_deref()
-            && let Some(index) = self
-                .object_entries()
-                .iter()
-                .position(|entry| entry.id == id)
-        {
-            self.objects_scroll.scroll_to_item(index);
         }
     }
 

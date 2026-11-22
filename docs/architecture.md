@@ -363,8 +363,11 @@ version 1 file to version 2 and keeps every object's text.
 
 The Objects list shows each group at its first member, folded by default.
 Click the arrow to fold or unfold it. Selecting a member or searching
-unfolds the group. Select an object and use **Group → New Group** or
-**Add to** to group it, or **Remove from Group** to take it out. A
+unfolds the group. Shift+click objects in the list or the viewport to add
+them to the selection or remove them. Ctrl stays free for the fly camera.
+With several objects selected, use **Group → Group Selected** or **Add to**.
+With one object selected, use **New Group** or **Add to**, and **Remove from
+Group** to take objects out. Each of these is one undoable edit. A
 selected group lists its members and offers **Move Group**, which moves
 every member so the group's bounds centre lands on the entered position,
 **Duplicate Group**, **Ungroup** and **Rename**. Duplicating a group copies
@@ -372,7 +375,8 @@ its members beside it and points door triggers inside the group at the
 copied doors. Duplicating a grouped object adds the copy to the same group.
 Deleting the last member removes the group.
 
-The viewport does not yet outline a selected group or drag it as one item.
+The viewport outlines every selected object and every member of a selected
+group. It does not yet drag a group as one item.
 Gameplay bindings still name single objects.
 Undo and Redo cover group edits like any other scene edit.
 

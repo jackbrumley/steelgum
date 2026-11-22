@@ -29,7 +29,7 @@ impl ReviewWindow {
             return;
         }
         match event {
-            ViewportEvent::Select(id) => self.select_from_viewport(id, cx),
+            ViewportEvent::Select { id, extend } => self.select_from_viewport(id, extend, cx),
             ViewportEvent::Transform(frame, commit) => {
                 if self.tool != Some(Tool::Objects)
                     || !frame.same_transform_context(&self.viewport_view())
@@ -152,7 +152,7 @@ impl ReviewWindow {
                 .items_center()
                 .justify_center()
                 .child(note("The selected object is missing from this revision."))
-                .on_click(cx.listener(|view, _, _, cx| view.select_from_viewport(None, cx)))
+                .on_click(cx.listener(|view, _, _, cx| view.select_from_viewport(None, false, cx)))
                 .into_any_element()
         } else {
             let entity = cx.weak_entity();

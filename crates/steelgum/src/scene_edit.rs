@@ -20,6 +20,8 @@ pub enum SceneEditError {
     MissingObject(String),
     #[error("group {0:?} is missing from the working scene")]
     MissingGroup(String),
+    #[error("select at least one object")]
+    NoObjects,
     #[error("the scene changed on disk. Refresh the scene and try again")]
     Stale,
     #[error("could not access the scene at {path}: {source}")]

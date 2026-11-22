@@ -13,11 +13,11 @@ use crate::{
 /// An edit to the groups in one scene.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GroupEdit {
-    /// Start a new group that holds one object, taking it out of any other group.
-    Create { object: String },
-    /// Move an object into a group, or out of its group with `None`.
+    /// Start a new group from one or more objects, taking them out of other groups.
+    Create { objects: Vec<String> },
+    /// Move objects into a group, or out of their groups with `None`.
     Assign {
-        object: String,
+        objects: Vec<String>,
         group: Option<String>,
     },
     /// Move every member by the same offset.
@@ -85,11 +85,10 @@ pub(crate) fn edit(
     let missing_group = |id: &str| SceneEditError::MissingGroup(id.to_owned());
     let mut groups = scene.groups().to_vec();
     match command {
-        GroupEdit::Create { object } => {
-            let member = scene
-                .object(&object)
-                .ok_or_else(|| SceneEditError::MissingObject(object.clone()))?;
-            let name = format!("{} group", member.display_name());
+        GroupEdit::Create { objects } => {
+            let objects = existing(scene, objects)?;
+            let first = scene.object(&objects[0]).expect("checked object");
+            let name = format!("{} group", first.display_name());
             let group = SceneGroup {
                 id: unique_id(scene, "group"),
                 name: if valid_name(&name) {
@@ -97,30 +96,45 @@ pub(crate) fn edit(
                 } else {
                     "Group".into()
                 },
-                members: vec![object.clone()],
+                members: objects.clone(),
             };
-            remove_member(&mut groups, &object);
+            for object in &objects {
+                remove_member(&mut groups, object);
+            }
             let id = group.id.clone();
             groups.push(group);
             Ok((write_groups(source, &groups)?, id))
         }
-        GroupEdit::Assign { object, group } => {
-            if scene.object(&object).is_none() {
-                return Err(SceneEditError::MissingObject(object));
+        GroupEdit::Assign { objects, group } => {
+            let objects = existing(scene, objects)?;
+            if let Some(group) = &group
+                && scene.group(group).is_none()
+            {
+                return Err(missing_group(group));
             }
-            if scene.group_of(&object).map(|current| &current.id) == group.as_ref() {
-                return Ok((source.to_owned(), object));
+            let selected = group.clone().unwrap_or_else(|| objects[0].clone());
+            // Objects already in the target stay put, so the target never empties.
+            let moving: Vec<String> = objects
+                .into_iter()
+                .filter(|object| {
+                    scene.group_of(object).map(|current| &current.id) != group.as_ref()
+                })
+                .collect();
+            if moving.is_empty() {
+                return Ok((source.to_owned(), selected));
             }
-            remove_member(&mut groups, &object);
-            if let Some(group) = group {
+            for object in &moving {
+                remove_member(&mut groups, object);
+            }
+            if let Some(group) = &group {
                 groups
                     .iter_mut()
-                    .find(|candidate| candidate.id == group)
-                    .ok_or_else(|| missing_group(&group))?
+                    .find(|candidate| &candidate.id == group)
+                    .ok_or_else(|| missing_group(group))?
                     .members
-                    .push(object.clone());
+                    .extend(moving);
             }
-            Ok((write_groups(source, &groups)?, object))
+            Ok((write_groups(source, &groups)?, selected))
         }
         GroupEdit::Move { group, offset } => {
             if !offset.iter().all(|value| value.is_finite()) {
@@ -159,6 +173,22 @@ pub(crate) fn edit(
             Ok((write_groups(source, &groups)?, group))
         }
     }
+}
+
+/// The requested objects without repeats, each checked to exist.
+fn existing(scene: &Scene, objects: Vec<String>) -> Result<Vec<String>, SceneEditError> {
+    let mut seen = HashSet::new();
+    let objects: Vec<String> = objects
+        .into_iter()
+        .filter(|object| seen.insert(object.clone()))
+        .collect();
+    if objects.is_empty() {
+        return Err(SceneEditError::NoObjects);
+    }
+    if let Some(missing) = objects.iter().find(|object| scene.object(object).is_none()) {
+        return Err(SceneEditError::MissingObject(missing.clone()));
+    }
+    Ok(objects)
 }
 
 /// Copy a group's members side by side and keep door triggers pointed inside the copy.

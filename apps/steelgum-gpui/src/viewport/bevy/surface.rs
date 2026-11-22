@@ -510,7 +510,7 @@ impl Surface {
                             && start.selected_transform() != Some(transform)
                         {
                             let commit = pending.stage(start.clone(), transform);
-                            select(ViewportEvent::Transform(start, commit));
+                            select(ViewportEvent::Transform(Box::new(start), commit));
                         }
                         return;
                     }
@@ -539,10 +539,11 @@ impl Surface {
                                     .map(|frame| (&frame.view, frame.orbit))
                             };
                             if let Some((view, camera)) = camera {
-                                select(ViewportEvent::Select(
-                                    pick_object(view, camera, size.get(), position)
+                                select(ViewportEvent::Select {
+                                    id: pick_object(view, camera, size.get(), position)
                                         .map(str::to_owned),
-                                ));
+                                    extend: modifiers.shift,
+                                });
                             }
                         }
                     }

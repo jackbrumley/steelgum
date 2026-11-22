@@ -59,6 +59,7 @@ impl ReviewWindow {
 
     pub(in crate::editor) fn deselect_object(&mut self) {
         self.scene_event_marker = None;
+        self.extra_selection.clear();
         if self.selected.take().is_none() {
             return;
         }
@@ -103,7 +104,11 @@ impl ReviewWindow {
         cx.notify();
     }
 
-    fn select_from_viewport(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+    fn select_from_viewport(&mut self, id: Option<String>, extend: bool, cx: &mut Context<Self>) {
+        if extend && id.is_none() {
+            // A Shift+click on empty space keeps the selection.
+            return;
+        }
         let Some(id) = id else {
             if matches!(self.tool, Some(Tool::Objects | Tool::Changes)) {
                 self.close_properties();
@@ -123,11 +128,16 @@ impl ReviewWindow {
         } else {
             Tool::Objects
         });
-        self.select_object(id, cx);
+        if extend {
+            self.toggle_selection(id, cx);
+        } else {
+            self.select_object(id, cx);
+        }
     }
 
     pub(super) fn select_object(&mut self, id: String, cx: &mut Context<Self>) {
         self.scene_event_marker = None;
+        self.extra_selection.clear();
         if self.selected.as_ref() != Some(&id) {
             if self.focus {
                 self.viewport.reset_pan();

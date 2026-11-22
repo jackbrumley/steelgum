@@ -14,6 +14,7 @@ pub(super) fn demo_view(top_down: bool) -> View {
         renderer: Default::default(),
         before: false,
         selection: None,
+        highlighted: Vec::new(),
         focus: false,
         top_down,
         edit_mode: None,

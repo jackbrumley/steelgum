@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::*;
-use crate::scene_edit::{SceneEdit, apply_scene_edit};
+use crate::scene_edit::{SceneEdit, SceneEditError, apply_scene_edit};
 
 const VERSION_ONE: &str = r#"{
   "version": 1,
@@ -54,7 +54,7 @@ fn version_one_scenes_load_and_gain_version_two_with_their_first_group() {
 
     let mut scene = Fixture::new();
     let group = scene.group(GroupEdit::Create {
-        object: "plate".into(),
+        objects: vec!["plate".into()],
     });
     assert_eq!(group, "group-1");
     assert!(scene.text.contains("\"version\": 2"));
@@ -118,10 +118,10 @@ fn rejects_invalid_groups() {
 fn assigns_moves_renames_and_ungroups() {
     let mut scene = Fixture::new();
     let group = scene.group(GroupEdit::Create {
-        object: "plate".into(),
+        objects: vec!["plate".into()],
     });
     scene.group(GroupEdit::Assign {
-        object: "stand".into(),
+        objects: vec!["stand".into()],
         group: Some(group.clone()),
     });
     let loaded = scene.scene();
@@ -146,7 +146,7 @@ fn assigns_moves_renames_and_ungroups() {
     assert_eq!(scene.scene().group(&group).unwrap().name, "Target");
 
     scene.group(GroupEdit::Assign {
-        object: "plate".into(),
+        objects: vec!["plate".into()],
         group: None,
     });
     assert_eq!(scene.scene().group(&group).unwrap().members, ["stand"]);
@@ -160,11 +160,11 @@ fn assigns_moves_renames_and_ungroups() {
 fn duplicates_a_group_beside_the_original_and_keeps_internal_door_targets() {
     let mut scene = Fixture::new();
     let group = scene.group(GroupEdit::Create {
-        object: "plate".into(),
+        objects: vec!["plate".into()],
     });
     for object in ["stand", "pad"] {
         scene.group(GroupEdit::Assign {
-            object: object.into(),
+            objects: vec![object.into()],
             group: Some(group.clone()),
         });
     }
@@ -194,7 +194,7 @@ fn duplicates_a_group_beside_the_original_and_keeps_internal_door_targets() {
 fn deleting_or_duplicating_a_member_keeps_groups_valid() {
     let mut scene = Fixture::new();
     let group = scene.group(GroupEdit::Create {
-        object: "stand".into(),
+        objects: vec!["stand".into()],
     });
     let copy = scene.apply(SceneEdit::Duplicate { id: "stand".into() });
     assert_eq!(
@@ -207,11 +207,46 @@ fn deleting_or_duplicating_a_member_keeps_groups_valid() {
     assert!(loaded.group(&group).is_none());
     // A new box never reuses a group ID.
     let id = scene.group(GroupEdit::Create {
-        object: "plate".into(),
+        objects: vec!["plate".into()],
     });
     assert_eq!(id, "group-1");
     let added = scene.apply(SceneEdit::AddBox {
         target: [10., 0., 10.],
     });
     assert_eq!(added, "box-1");
+}
+
+#[test]
+fn groups_several_objects_in_one_edit() {
+    let mut scene = Fixture::new();
+    let group = scene.group(GroupEdit::Create {
+        objects: vec!["plate".into(), "stand".into(), "plate".into()],
+    });
+    let loaded = scene.scene();
+    assert_eq!(loaded.group(&group).unwrap().members, ["plate", "stand"]);
+
+    let other = scene.group(GroupEdit::Create {
+        objects: vec!["pad".into()],
+    });
+    // Moving every member out of the first group removes it.
+    scene.group(GroupEdit::Assign {
+        objects: vec!["plate".into(), "stand".into()],
+        group: Some(other.clone()),
+    });
+    let loaded = scene.scene();
+    assert!(loaded.group(&group).is_none());
+    assert_eq!(
+        loaded.group(&other).unwrap().members,
+        ["pad", "plate", "stand"]
+    );
+
+    let receipt = apply_scene_edit(
+        &scene.root,
+        Path::new("room.json"),
+        &scene.text,
+        SceneEdit::Group(GroupEdit::Create {
+            objects: Vec::new(),
+        }),
+    );
+    assert!(matches!(receipt, Err(SceneEditError::NoObjects)));
 }

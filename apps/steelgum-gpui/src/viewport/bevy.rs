@@ -210,6 +210,7 @@ impl Renderer {
                     .and_then(|old| grid::tile(old, self.orbit, self.size));
         let selection_changed = self.displayed.as_ref().is_some_and(|old| {
             view.selection != old.selection
+                || view.highlighted != old.highlighted
                 || view.edit_mode != old.edit_mode
                 || view.preview != old.preview
                 || view.active_handle != old.active_handle
@@ -468,6 +469,18 @@ fn update_outline(world: &mut World, view: &View, orbit: Orbit, size: [u32; 2]) 
         let material = world.resource::<GuideMaterials>().target.clone();
         let center = Vec3::from_array(position) + Vec3::Y * 0.22;
         guide_cube(world, center, Vec3::new(0.22, 0.34, 0.22), &material);
+    }
+    let outline = world.resource::<OutlineMaterial>().0.clone();
+    for object in view
+        .highlighted
+        .iter()
+        .filter_map(|id| view.scene().object(id))
+    {
+        let bounds = TransformPreview {
+            center: object.center,
+            size: object.size,
+        };
+        box_outline(world, bounds, outline.clone(), 0.026);
     }
     let Some(object) = view
         .selection

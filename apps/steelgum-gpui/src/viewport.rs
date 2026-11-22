@@ -47,8 +47,13 @@ pub(crate) struct TransformPreview {
 }
 
 pub(crate) enum ViewportEvent {
-    Select(Option<String>),
-    Transform(View, TransformCommit),
+    /// A click on an object, or on empty space with `None`. `extend` is true
+    /// when Shift adds the object to the selection or removes it.
+    Select {
+        id: Option<String>,
+        extend: bool,
+    },
+    Transform(Box<View>, TransformCommit),
 }
 
 #[derive(Clone, Default)]
@@ -100,6 +105,9 @@ pub(crate) struct View {
     pub environment: Option<steelgum::rendering::RenderEnvironment>,
     pub before: bool,
     pub selection: Option<String>,
+    /// Other objects outlined with the selection: the rest of a multiple
+    /// selection, or the members of a selected group.
+    pub highlighted: Vec<String>,
     pub focus: bool,
     pub top_down: bool,
     pub edit_mode: Option<EditMode>,
@@ -363,6 +371,7 @@ mod tests {
             renderer: Default::default(),
             before: false,
             selection: Some("plate".to_owned()),
+            highlighted: Vec::new(),
             focus: false,
             top_down: false,
             edit_mode: Some(EditMode::Move),

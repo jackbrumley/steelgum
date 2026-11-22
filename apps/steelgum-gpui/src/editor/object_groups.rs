@@ -279,20 +279,109 @@ impl ReviewWindow {
         Some(pane.into_any_element())
     }
 
-    /// Group controls for a selected object: join, leave or start a group.
-    pub(super) fn object_group_controls(
-        &self,
-        id: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    /// The selected objects, primary first. Groups are not part of it.
+    pub(super) fn selected_objects(&self) -> Vec<String> {
+        let scene = self.scene_revision();
+        self.selected
+            .iter()
+            .chain(self.extra_selection.iter())
+            .filter(|id| scene.object(id).is_some())
+            .cloned()
+            .collect()
+    }
+
+    /// Objects the viewport outlines besides the primary selection.
+    pub(super) fn highlighted_objects(&self) -> Vec<String> {
+        let scene = self.scene_revision();
+        match self.selected.as_deref().and_then(|id| scene.group(id)) {
+            Some(group) => group.members.clone(),
+            None => self.extra_selection.clone(),
+        }
+    }
+
+    /// Shift+click: add an object to the selection, or remove it if selected.
+    pub(super) fn toggle_selection(&mut self, id: String, cx: &mut Context<Self>) {
+        let scene = self.scene_revision();
+        let is_object = |id: &str| scene.object(id).is_some();
+        // Only objects form a multiple selection. A group or nothing starts fresh.
+        let Some(current) = self.selected.clone().filter(|current| is_object(current)) else {
+            return self.select_object(id, cx);
+        };
+        if !is_object(&id) {
+            return self.select_object(id, cx);
+        }
+        if current == id {
+            match self.extra_selection.pop() {
+                Some(next) => self.selected = Some(next),
+                None => self.deselect_object(),
+            }
+        } else if let Some(index) = self.extra_selection.iter().position(|extra| *extra == id) {
+            self.extra_selection.remove(index);
+        } else {
+            self.extra_selection.push(current);
+            self.selected = Some(id);
+        }
+        self.clear_scene_draft();
+        self.rename = None;
+        self.reveal_selected_object();
+        cx.notify();
+    }
+
+    /// Properties for several selected objects.
+    pub(super) fn selection_details(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let objects = self.selected_objects();
+        if objects.len() < 2 {
+            return None;
+        }
+        let scene = self.scene_revision();
+        let pane = div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_1)
+            .child(
+                div()
+                    .text_size(TYPE_CONTROL)
+                    .child(format!("{} objects selected", objects.len())),
+            )
+            .child(note("Shift+click adds or removes an object."))
+            .children(
+                objects
+                    .iter()
+                    .filter_map(|id| scene.object(id))
+                    .map(|object| {
+                        let select = object.id.clone();
+                        sidebar_item(
+                            SharedString::from(format!("selected-{}", object.id)),
+                            object_label(object),
+                            false,
+                        )
+                        .on_click(cx.listener(
+                            move |view, _: &ClickEvent, _, cx| {
+                                view.select_object(select.clone(), cx);
+                            },
+                        ))
+                    }),
+            )
+            .when_some(self.object_group_controls(cx), |pane, controls| {
+                pane.child(controls)
+            });
+        Some(pane.into_any_element())
+    }
+
+    /// Group controls for the selected objects: join, leave or start a group.
+    pub(super) fn object_group_controls(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.before
             || self.tool != Some(Tool::Objects)
             || self.project.review.working_text().is_none()
         {
             return None;
         }
+        let objects = self.selected_objects();
+        if objects.is_empty() {
+            return None;
+        }
         let scene = self.project.review.after();
-        scene.object(id)?;
+        let several = objects.len() > 1;
         let pane = div().mt(SPACE_2).flex().flex_col().gap(SPACE_1).child(
             div()
                 .font_weight(WEIGHT_HEADING)
@@ -300,18 +389,24 @@ impl ReviewWindow {
                 .child("Group"),
         );
         let assign = |group: Option<String>| {
-            let object = id.to_owned();
+            let objects = objects.clone();
             cx.listener(move |view: &mut Self, _: &ClickEvent, _, cx| {
                 view.queue_scene_edit(
                     SceneEdit::Group(GroupEdit::Assign {
-                        object: object.clone(),
+                        objects: objects.clone(),
                         group: group.clone(),
                     }),
                     cx,
                 );
             })
         };
-        if let Some(group) = scene.group_of(id) {
+        let groups: Vec<_> = objects.iter().map(|id| scene.group_of(id)).collect();
+        let shared = groups[0].filter(|first| {
+            groups
+                .iter()
+                .all(|group| group.is_some_and(|group| group.id == first.id))
+        });
+        if let Some(group) = shared {
             let select = group.id.clone();
             return Some(
                 pane.child(note(group.name.clone()))
@@ -333,20 +428,31 @@ impl ReviewWindow {
                     .into_any_element(),
             );
         }
-        let create = id.to_owned();
+        let create = objects.clone();
         let pane = pane
-            .child(note("Not in a group"))
+            .when(!several, |pane| {
+                pane.child(note(
+                    groups[0].map_or_else(|| "Not in a group".to_owned(), |g| g.name.clone()),
+                ))
+            })
             .child(
-                action("new-group", "New Group", false).on_click(cx.listener(
-                    move |view, _, _, cx| {
-                        view.queue_scene_edit(
-                            SceneEdit::Group(GroupEdit::Create {
-                                object: create.clone(),
-                            }),
-                            cx,
-                        );
+                action(
+                    "new-group",
+                    if several {
+                        "Group Selected"
+                    } else {
+                        "New Group"
                     },
-                )),
+                    false,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.queue_scene_edit(
+                        SceneEdit::Group(GroupEdit::Create {
+                            objects: create.clone(),
+                        }),
+                        cx,
+                    );
+                })),
             )
             .when(!scene.groups().is_empty(), |pane| {
                 pane.child(note("Add to"))

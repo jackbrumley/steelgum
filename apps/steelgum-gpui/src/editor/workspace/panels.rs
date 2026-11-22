@@ -220,7 +220,10 @@ impl ReviewWindow {
             .selected
             .as_deref()
             .and_then(|id| self.group_details(id, window, cx));
+        let several = self.selection_details(cx);
+        let multiple = several.is_some();
         let grouped = group.is_some();
+        let selection = selection.filter(|_| !multiple);
         div()
             .flex_none()
             .border_t_1()
@@ -265,10 +268,9 @@ impl ReviewWindow {
                     |pane, bindings| pane.child(bindings),
                 )
                 .child(self.scene_authoring_panel(object, window, cx))
-                .when_some(
-                    self.object_group_controls(&object.id, cx),
-                    |pane, controls| pane.child(controls),
-                )
+                .when_some(self.object_group_controls(cx), |pane, controls| {
+                    pane.child(controls)
+                })
                 .when_some(self.rename_field(&object.id, window, cx), |pane, input| {
                     pane.child(input)
                 })
@@ -297,7 +299,8 @@ impl ReviewWindow {
                 .child(self.review_request_control(cx))
             })
             .when_some(group, |pane, group| pane.child(group))
-            .when(selection.is_none() && !grouped, |pane| {
+            .when_some(several, |pane, several| pane.child(several))
+            .when(selection.is_none() && !grouped && !multiple, |pane| {
                 let other = if self.before {
                     self.project.review.after()
                 } else {
@@ -372,7 +375,8 @@ impl ReviewWindow {
         } else {
             Tool::Changes
         };
-        let active = self.tool == Some(tool) && self.selected.as_deref() == Some(&id);
+        let active = self.tool == Some(tool)
+            && (self.selected.as_deref() == Some(&id) || self.extra_selection.contains(&id));
         let tooltip = detail
             .as_ref()
             .map_or_else(|| title.clone(), |detail| format!("{title} · {detail}"));
@@ -392,9 +396,13 @@ impl ReviewWindow {
         )
         .tooltip(crate::ui::text_tooltip(tooltip))
         .tab_stop(self.menu_open)
-        .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
+        .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
             view.show_tool(tool);
-            view.select_object(id.clone(), cx);
+            if editable && event.modifiers().shift {
+                view.toggle_selection(id.clone(), cx);
+            } else {
+                view.select_object(id.clone(), cx);
+            }
             if editable {
                 view.objects_focus.focus(window, cx);
             }

@@ -471,6 +471,7 @@ mod tests {
             renderer: Default::default(),
             before: false,
             selection: Some("plate".into()),
+            highlighted: Vec::new(),
             focus: true,
             top_down,
             edit_mode: Some(EditMode::Resize),

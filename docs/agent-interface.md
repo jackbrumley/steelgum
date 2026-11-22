@@ -197,6 +197,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Fixing Groundsector's crouch feet | `steelgum_play` builds the shared checkout, so other agents' broken uncommitted work blocked it, and an orbit centred on the body cannot frame the feet or show a walk mid-step | `steelgum_play` that builds a given worktree or commit, an orbit framing a body part such as the feet, and a shot that holds a move animation at a fixed phase |
 | 2026-11-22 | Building Groundsector's third-person view | `steelgum_play` shots show only first person or an orbit, so the game's own third-person camera needed a hand-run `--capture` | Pass a game-defined shot `view`, such as `third_person`, through `steelgum_play` |
 | 2026-11-22 | Building `steelgum_render` | The MCP server refused Groundsector because its `steelgum.json` used an input binding newer than the engine checkout, and nothing reports that mismatch up front | A check, through MCP and `cargo dev`, that a game's `steelgum.json` loads with the current engine, naming each unsupported field |
+| 2026-11-22 | Showing Groundsector's real body in first person | `steelgum_play` shots pick a catalogue weapon but not its attachments, so a red dot or holographic sight on the real held weapon could only be checked in a unit test, and no shot can show the instant of a shot's muzzle and tracer | A shot `loadout` (or `attachments`) field, and a shot that fires once and screenshots the next frame |
 
 ## Editor work for agents
 

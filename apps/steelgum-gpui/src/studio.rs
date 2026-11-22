@@ -1,0 +1,167 @@
+//! Isolated still renders of one model asset or a few scene objects, for the
+//! `steelgum_render` MCP tool.
+//!
+//! The MCP server validates the request and resolves the subject from the
+//! project, then starts this executable again with `--render-job JOB.json`.
+//! That short-lived process renders offscreen with Bevy, without a window,
+//! and writes one PNG per view. A separate process keeps GPU state and any
+//! renderer failure out of the long-running MCP server.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use steelgum::job::{JobControl, spawn, wait};
+
+mod camera;
+#[cfg(any(target_os = "linux", windows))]
+mod render;
+mod request;
+mod schema;
+mod subject;
+
+use camera::Bounds;
+use request::{DEFAULT_BACKGROUND, DEFAULT_SIZE, Job, RenderArgs};
+pub(crate) use schema::definition;
+
+pub(crate) const TOOL: &str = "steelgum_render";
+/// The hidden command line flag that runs one render job.
+pub(crate) const JOB_FLAG: &str = "--render-job";
+const JOB_FILE: &str = "render-job.json";
+const RESULT_FILE: &str = "render-result.json";
+const RENDER_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// What the render process reports back besides the images.
+#[derive(Deserialize, Serialize)]
+struct Outcome {
+    bounds: Bounds,
+}
+
+/// Validate a `steelgum_render` call, render it in a child process and list the images.
+pub(crate) fn render(root: &Path, state: &Path, arguments: Value) -> Result<Value> {
+    let args: RenderArgs = serde_json::from_value(arguments)?;
+    request::validate(&args)?;
+    let pieces = subject::pieces(root, &args)?;
+    let directory = crate::editor::capture_directory(state, root)?;
+    let job = Job {
+        root: root.to_owned(),
+        directory: directory.clone(),
+        pieces,
+        views: args.views,
+        focus: args.focus,
+        size: args.size.unwrap_or(DEFAULT_SIZE),
+        background: args.background.unwrap_or(DEFAULT_BACKGROUND),
+        show_bounds: args.show_bounds,
+    };
+    let job_path = directory.join(JOB_FILE);
+    std::fs::write(&job_path, serde_json::to_vec_pretty(&job)?)?;
+    let log = run_child(&job_path)?;
+    let outcome: Outcome = serde_json::from_slice(
+        &std::fs::read(directory.join(RESULT_FILE)).context("The renderer wrote no result")?,
+    )?;
+    let captures: Vec<_> = job
+        .views
+        .iter()
+        .map(|view| {
+            let path = directory.join(format!("{}.png", view.name));
+            json!({"name": view.name, "png_path": path, "saved": path.is_file()})
+        })
+        .collect();
+    let bounds = outcome.bounds;
+    Ok(json!({
+        "captures": captures,
+        "directory": directory,
+        "bounds": {
+            "min": bounds.min,
+            "max": bounds.max,
+            "center": bounds.center(),
+            "size": bounds.size(),
+        },
+        "log": crate::editor::tail(&log, 20),
+    }))
+}
+
+/// Run the render process and return its log, stopping it if it takes too long.
+fn run_child(job: &Path) -> Result<String> {
+    let executable = std::env::current_exe().context("Could not find the Steelgum executable")?;
+    let mut command = std::process::Command::new(executable);
+    command
+        .arg(JOB_FLAG)
+        .arg(job)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = spawn(&mut command).context("Could not start the renderer")?;
+    let mut pipe = child.stderr.take().context("Renderer log unavailable")?;
+    let reader = std::thread::spawn(move || {
+        use std::io::Read as _;
+        let mut text = String::new();
+        pipe.read_to_string(&mut text).map(|_| text)
+    });
+    let control = JobControl::default();
+    let (finished, timer) = mpsc::channel::<()>();
+    let watchdog = control.clone();
+    std::thread::spawn(move || {
+        if timer.recv_timeout(RENDER_TIMEOUT) == Err(mpsc::RecvTimeoutError::Timeout) {
+            watchdog.cancel();
+        }
+    });
+    let status = wait(&mut child, &control)?;
+    let _ = finished.send(());
+    let log = reader
+        .join()
+        .map_err(|_| anyhow::anyhow!("Renderer log reader stopped"))??;
+    match status {
+        None => bail!(
+            "The renderer took longer than {} s and was stopped\n{}",
+            RENDER_TIMEOUT.as_secs(),
+            crate::editor::tail(&log, 40)
+        ),
+        Some(status) if !status.success() => bail!(
+            "The renderer exited with {status}\n{}",
+            crate::editor::tail(&log, 40)
+        ),
+        Some(_) => Ok(log),
+    }
+}
+
+/// The render process: `steelgum --render-job JOB.json`.
+pub(crate) fn run_job(arguments: &[OsString]) -> Result<()> {
+    let [path] = arguments else {
+        bail!("Usage: steelgum {JOB_FLAG} JOB.json");
+    };
+    let path = PathBuf::from(path);
+    let job: Job = serde_json::from_slice(
+        &std::fs::read(&path).with_context(|| format!("Could not read {}", path.display()))?,
+    )
+    .with_context(|| format!("{} is not a render job", path.display()))?;
+    render_job(&job)
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn render_job(job: &Job) -> Result<()> {
+    let rendered = render::render(job)?;
+    for shot in &rendered.shots {
+        let path = job.directory.join(format!("{}.png", shot.name));
+        std::fs::write(&path, &shot.png)
+            .with_context(|| format!("Could not write {}", path.display()))?;
+    }
+    let outcome = Outcome {
+        bounds: rendered.bounds,
+    };
+    std::fs::write(
+        job.directory.join(RESULT_FILE),
+        serde_json::to_vec_pretty(&outcome)?,
+    )?;
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn render_job(_job: &Job) -> Result<()> {
+    bail!("Isolated renders need the Bevy renderer, which this platform's build does not include")
+}

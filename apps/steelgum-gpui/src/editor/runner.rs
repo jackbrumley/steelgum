@@ -20,7 +20,7 @@ mod telemetry;
 pub(super) use telemetry::SessionTelemetry;
 pub(super) mod scene_timeline;
 
-pub(crate) use agent_playtest::capture_game;
+pub(crate) use agent_playtest::{capture_directory, capture_game, tail};
 pub(super) use playtests::Playtests;
 
 enum Completion {

@@ -13,7 +13,7 @@ use steelgum::project::resolve_project_path;
 /// The shot list format the runner reads with `--capture`. See docs/agent-interface.md.
 const SHOT_LIST_VERSION: u32 = 1;
 const MAX_SHOTS: usize = 8;
-/// Agent capture runs kept per worktree in the state directory.
+/// Agent capture runs, from the game or the isolated renderer, kept per worktree in the state directory.
 const KEEP_CAPTURE_RUNS: usize = 10;
 
 /// Build the game, show each shot in a real game window, and return the screenshots.
@@ -96,7 +96,7 @@ pub(crate) fn capture_game(
     }))
 }
 
-fn capture_directory(state: &Path, worktree: &Path) -> Result<PathBuf> {
+pub(crate) fn capture_directory(state: &Path, worktree: &Path) -> Result<PathBuf> {
     let key = format!(
         "{:x}",
         Sha256::digest(worktree.as_os_str().as_encoded_bytes())
@@ -117,7 +117,7 @@ fn capture_directory(state: &Path, worktree: &Path) -> Result<PathBuf> {
     Ok(directory)
 }
 
-fn tail(text: &str, lines: usize) -> String {
+pub(crate) fn tail(text: &str, lines: usize) -> String {
     let all: Vec<_> = text.lines().collect();
     all[all.len().saturating_sub(lines)..].join("\n")
 }

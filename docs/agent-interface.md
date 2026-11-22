@@ -52,6 +52,7 @@ for setup and arguments.
 | `steelgum_edit_object` | No | Change an object's center, size, color, solid flag or typed properties; through the open window's Undo history when it shows the scene |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. `cargo dev --playtest` runs the same operation from a shell |
 | `steelgum_play` | No | Build the game and screenshot listed views in a real game window, returned inline |
+| `steelgum_render` | No | Still PNGs of one model asset or a few scene objects in isolation, rendered offscreen, returned inline |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
 | `steelgum_status` | Yes | Open project, selection, build state |
@@ -71,7 +72,7 @@ These are plans, in rough order. Each one follows the principles above.
 |---|---|---|
 | `apply_edits` | A batch of scene and manifest edits, applied all-or-nothing against a base revision, returning the diff and validation errors | Generalising the editor's edit commands |
 | `describe` | Schemas for scenes, the manifest and game-registered object properties | Typed object properties |
-| `capture` (headless) | A scene, object, model asset or game camera preset, rendered offscreen with a given camera and lighting | An offscreen Bevy renderer outside the window |
+| `capture` (headless) | A whole scene or a game camera preset, rendered offscreen with the scene's own lighting | `steelgum_render`'s offscreen renderer, extended to scene lighting |
 | `inspect_asset` | Model bounds, bones, materials, animation clips and a thumbnail | glTF loading in Steelgum |
 | `build` | Cargo build with diagnostics | Exposing `steelgum::job::CargoBuild`, which the editor and playtests already share |
 | Playtest comparison | Compare a run with the previous one for the same route | None. `steelgum::playtest::history` already reads the saved runs |
@@ -85,6 +86,40 @@ the shared build and process handling in `steelgum::job`). **Build Game →
 Playtests**, `steelgum_run_playtest` and `cargo dev --playtest` all call it,
 so a route builds, runs and passes the same way from each. The MCP server
 itself still ships inside the desktop binary as `steelgum --mcp`.
+
+### Isolated renders
+
+`steelgum_render` shows one thing with nothing around it: a model asset, or
+a few scene objects or groups by stable ID. It draws on a plain background
+with a key, fill and rim light that follow the camera, and no scene, HUD or
+motion. Scene objects use the preview model `steelgum.json` binds to them,
+or their box. Posed bodies work through preview model JSON, such as
+Groundsector's `groundsector --export-body-previews DIR` output.
+
+```json
+{"asset": "assets/base-body/previews/male-aim-m4a1.json",
+ "views": [
+   {"name": "whole", "ortho": "left"},
+   {"name": "hands", "orbit": {"yaw_degrees": 110, "pitch_degrees": 10, "distance": 0.7},
+    "focus": [-0.1, 1.48, 0.4]}
+ ]}
+```
+
+Views use world axes, as in `steelgum_play`: orbit yaw 0 and `front` look
+from −Z toward +Z, which shows the front of a subject facing −Z, and yaw 90
+and `left` look from −X. Positive pitch looks down. Check which way an asset
+faces in a fitted view first: Groundsector's body previews face +Z, so their
+front is at yaw 180. An orbit without `distance`, or an ortho view without `frame`,
+fits the subject. `focus` defaults to the centre of the subject's bounds,
+which the result returns, so a fitted view can aim the close-ups that follow.
+`size` defaults to 768 × 768 pixels, and `show_bounds` draws the bounding
+box and world axes. Images over 1 MiB are returned by path only.
+
+The MCP server checks the request and resolves the subject, then runs
+`steelgum --render-job JOB.json`. That short-lived process renders with
+Bevy into an offscreen image, without a window, and saves one PNG per view
+beside the job in the state directory's capture runs. Keeping it in its own
+process keeps GPU state and renderer failures out of the MCP server.
 
 ### Runner capture interface, version 1
 
@@ -147,7 +182,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Reviewing Groundsector's training lane | Gameplay meaning lives in object ID prefixes, which tools cannot validate | Typed object properties with `describe` and `apply_edits` |
 | 2026-11-22 | Building Groundsector's in-game controls screen | Capture shots cannot open a menu or screen, so the new screen could only be checked by a simulated-input test | Capture shots that name a menu screen or game overlay to show |
 | 2026-11-22 | Adding typed property fields to the Properties form | `steelgum_capture` grabs only the 3D viewport, so an agent cannot see the editor's panels to check a UI change | A live capture of the whole editor window, or of one named panel |
-| 2026-11-22 | Generating Groundsector's base bodies | No way to view a GLB or check its skeleton through Steelgum, so previews were rendered with a Blender script | `inspect_asset` with a thumbnail, bone list and bounds (already planned) |
+| 2026-11-22 | Generating Groundsector's base bodies | No way to view a GLB or check its skeleton through Steelgum, so previews were rendered with a Blender script | Views and bounds done: `steelgum_render`. Still needed: `inspect_asset` with a bone list |
 | 2026-11-22 | Groundsector armory playtest feedback | Each interactable (armory, kit stations, benches, rover) draws its own prompt in game code | Authored interaction prompts: a HUD prompt bound to an object and an input action, previewed in the editor |
 | 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | A live tool that runs an editor command by ID and returns the window state |
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |

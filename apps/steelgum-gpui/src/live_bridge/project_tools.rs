@@ -30,6 +30,7 @@ pub(super) const FLAGS_TOOL: &str = "steelgum_flags";
 pub(super) const RESOLVE_FLAG_TOOL: &str = "steelgum_resolve_flag";
 pub(super) const RUN_PLAYTEST_TOOL: &str = "steelgum_run_playtest";
 pub(super) const PLAY_TOOL: &str = "steelgum_play";
+pub(super) const RENDER_TOOL: &str = crate::studio::TOOL;
 
 /// The project folder and local state that headless tools act on.
 pub(crate) struct ProjectContext {
@@ -117,6 +118,9 @@ pub(super) fn call(
                 args.release,
             )
         }),
+        RENDER_TOOL => {
+            root().and_then(|root| crate::studio::render(root, context.state()?, arguments))
+        }
         _ => return None,
     })
     .map(|result| log_activity(context, name, result))
@@ -149,6 +153,10 @@ fn log_activity(context: &ProjectContext, name: &str, result: Result<Value>) -> 
         ),
         PLAY_TOOL => format!(
             "Captured {} game view(s)",
+            value["captures"].as_array().map_or(0, Vec::len)
+        ),
+        RENDER_TOOL => format!(
+            "Rendered {} isolated view(s)",
             value["captures"].as_array().map_or(0, Vec::len)
         ),
         RUN_PLAYTEST_TOOL => format!(
@@ -501,6 +509,7 @@ pub(super) fn definitions() -> Vec<Value> {
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         }),
+        crate::studio::definition(),
         json!({
             "name": RESOLVE_FLAG_TOOL,
             "description": "Mark a review flag as handled, with a short note saying what changed.",

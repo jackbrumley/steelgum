@@ -3,6 +3,7 @@ mod editor;
 mod live_bridge;
 mod review_flags;
 mod settings;
+mod studio;
 mod ui;
 mod updates;
 mod viewport;
@@ -29,6 +30,12 @@ fn main() -> Result<()> {
         .is_some_and(|argument| argument == "--agent")
     {
         return editor::agent::run(&arguments[1..]);
+    }
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == studio::JOB_FLAG)
+    {
+        return studio::run_job(&arguments[1..]);
     }
     if arguments
         .first()

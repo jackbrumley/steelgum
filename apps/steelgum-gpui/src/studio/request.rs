@@ -1,0 +1,302 @@
+//! The `steelgum_render` arguments and the job they become, without a renderer.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use anyhow::{Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+
+pub(crate) const MAX_VIEWS: usize = 8;
+pub(crate) const DEFAULT_SIZE: [u32; 2] = [768, 768];
+const SIZE_RANGE: std::ops::RangeInclusive<u32> = 64..=1280;
+/// A mid grey that keeps both dark and light parts readable.
+pub(crate) const DEFAULT_BACKGROUND: [u8; 3] = [118, 122, 128];
+pub(crate) const MAX_PITCH: f32 = 89.;
+pub(crate) const DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 0.05..=200.;
+pub(crate) const FRAME_RANGE: std::ops::RangeInclusive<f32> = 0.01..=200.;
+
+/// What the agent asked for.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RenderArgs {
+    pub(crate) asset: Option<PathBuf>,
+    pub(crate) scene: Option<PathBuf>,
+    #[serde(default)]
+    pub(crate) objects: Vec<String>,
+    #[serde(default)]
+    pub(crate) groups: Vec<String>,
+    pub(crate) views: Vec<View>,
+    pub(crate) focus: Option<[f32; 3]>,
+    pub(crate) size: Option<[u32; 2]>,
+    pub(crate) background: Option<[u8; 3]>,
+    #[serde(default)]
+    pub(crate) show_bounds: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct View {
+    pub(crate) name: String,
+    pub(crate) orbit: Option<Orbit>,
+    pub(crate) ortho: Option<Side>,
+    /// Height of an orthographic view in metres.
+    pub(crate) frame: Option<f32>,
+    /// This view's look-at point, replacing the call's focus.
+    pub(crate) focus: Option<[f32; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Orbit {
+    pub(crate) yaw_degrees: f32,
+    #[serde(default)]
+    pub(crate) pitch_degrees: f32,
+    /// Metres from the focus; omitted, the camera fits the subject.
+    pub(crate) distance: Option<f32>,
+}
+
+/// A fixed orthographic direction, named for the side of a −Z-facing subject it shows.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Side {
+    Front,
+    Back,
+    Left,
+    Right,
+    Top,
+    Below,
+}
+
+/// The subject resolved from the project, ready for the renderer.
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum Piece {
+    /// A glTF scene, by path relative to the project root.
+    Gltf { path: PathBuf, origin: [f32; 3] },
+    /// A Steelgum static preview model, by absolute path.
+    Preview { path: PathBuf, origin: [f32; 3] },
+    /// A scene object without a preview model.
+    Box {
+        center: [f32; 3],
+        size: [f32; 3],
+        color: [u8; 3],
+    },
+}
+
+/// Everything the render process needs, written as JSON for it to read.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Job {
+    pub(crate) root: PathBuf,
+    pub(crate) directory: PathBuf,
+    pub(crate) pieces: Vec<Piece>,
+    pub(crate) views: Vec<View>,
+    pub(crate) focus: Option<[f32; 3]>,
+    pub(crate) size: [u32; 2],
+    pub(crate) background: [u8; 3],
+    pub(crate) show_bounds: bool,
+}
+
+pub(crate) fn validate(args: &RenderArgs) -> Result<()> {
+    let picks_objects = !args.objects.is_empty() || !args.groups.is_empty();
+    match (&args.asset, picks_objects) {
+        (Some(_), true) => bail!("Render either an asset or scene objects and groups, not both"),
+        (None, false) => bail!("Name an asset, or scene objects or groups, to render"),
+        (Some(asset), false) => {
+            ensure!(
+                args.scene.is_none(),
+                "scene applies only to objects and groups"
+            );
+            let extension = asset.extension().and_then(|extension| extension.to_str());
+            ensure!(
+                matches!(extension, Some("glb" | "gltf" | "json")),
+                "{} is not a .glb, .gltf or preview model .json file",
+                asset.display()
+            );
+        }
+        (None, true) => {
+            for id in args.objects.iter().chain(&args.groups) {
+                ensure!(!id.is_empty(), "Object and group IDs cannot be empty");
+            }
+        }
+    }
+    ensure!(
+        (1..=MAX_VIEWS).contains(&args.views.len()),
+        "Request between 1 and {MAX_VIEWS} views"
+    );
+    let mut names = HashSet::new();
+    for view in &args.views {
+        validate_view(view)?;
+        ensure!(
+            names.insert(view.name.as_str()),
+            "View name {:?} is used twice",
+            view.name
+        );
+    }
+    if let Some(focus) = args.focus {
+        ensure!(finite(focus), "focus must be three finite numbers");
+    }
+    if let Some(size) = args.size {
+        ensure!(
+            size.iter().all(|side| SIZE_RANGE.contains(side)),
+            "size must be [width, height], each from {} to {} pixels",
+            SIZE_RANGE.start(),
+            SIZE_RANGE.end()
+        );
+    }
+    Ok(())
+}
+
+fn validate_view(view: &View) -> Result<()> {
+    let name = &view.name;
+    ensure!(
+        !name.is_empty()
+            && name.len() <= 64
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'),
+        "View name {name:?} must be 1–64 lowercase letters, digits or hyphens"
+    );
+    match (&view.orbit, &view.ortho) {
+        (Some(orbit), None) => {
+            ensure!(
+                view.frame.is_none(),
+                "View {name:?}: frame applies only to ortho views"
+            );
+            ensure!(
+                orbit.yaw_degrees.is_finite()
+                    && (-MAX_PITCH..=MAX_PITCH).contains(&orbit.pitch_degrees),
+                "View {name:?}: orbit needs a finite yaw and a pitch within ±{MAX_PITCH}°"
+            );
+            if let Some(distance) = orbit.distance {
+                ensure!(
+                    DISTANCE_RANGE.contains(&distance),
+                    "View {name:?}: orbit distance must be {}–{} m",
+                    DISTANCE_RANGE.start(),
+                    DISTANCE_RANGE.end()
+                );
+            }
+        }
+        (None, Some(_)) => {
+            if let Some(frame) = view.frame {
+                ensure!(
+                    FRAME_RANGE.contains(&frame),
+                    "View {name:?}: frame must be {}–{} m",
+                    FRAME_RANGE.start(),
+                    FRAME_RANGE.end()
+                );
+            }
+        }
+        _ => bail!("View {name:?} needs exactly one of orbit or ortho"),
+    }
+    if let Some(focus) = view.focus {
+        ensure!(
+            finite(focus),
+            "View {name:?}: focus must be three finite numbers"
+        );
+    }
+    Ok(())
+}
+
+fn finite(point: [f32; 3]) -> bool {
+    point.iter().all(|value| value.is_finite())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn args(value: Value) -> Result<RenderArgs> {
+        let args: RenderArgs = serde_json::from_value(value)?;
+        validate(&args)?;
+        Ok(args)
+    }
+
+    fn error(value: Value) -> String {
+        args(value).unwrap_err().to_string()
+    }
+
+    const ORBIT: &str =
+        r#"{"name": "hands", "orbit": {"yaw_degrees": 30, "pitch_degrees": 10, "distance": 0.6}}"#;
+
+    #[test]
+    fn accepts_an_asset_with_orbit_and_ortho_views() -> Result<()> {
+        let orbit: Value = serde_json::from_str(ORBIT)?;
+        let parsed = args(json!({
+            "asset": "assets/m4a1.glb",
+            "views": [orbit, {"name": "side", "ortho": "left", "frame": 1.2}],
+            "focus": [0, 1.4, -0.3],
+            "size": [640, 480],
+        }))?;
+        assert_eq!(parsed.views[1].ortho, Some(Side::Left));
+        assert_eq!(parsed.views[0].orbit.unwrap().distance, Some(0.6));
+        Ok(())
+    }
+
+    #[test]
+    fn accepts_scene_objects_and_groups() -> Result<()> {
+        let parsed = args(json!({
+            "scene": "scenes/room.json", "objects": ["crate"], "groups": ["armory"],
+            "views": [{"name": "front", "ortho": "front"}],
+        }))?;
+        assert_eq!(parsed.groups, ["armory"]);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_an_unclear_subject() {
+        let views = json!([{"name": "front", "ortho": "front"}]);
+        assert!(error(json!({"views": views})).contains("Name an asset"));
+        assert!(
+            error(json!({"asset": "a.glb", "objects": ["crate"], "views": views}))
+                .contains("not both")
+        );
+        assert!(error(json!({"asset": "a.png", "views": views})).contains("not a .glb"));
+        assert!(
+            error(json!({"asset": "a.glb", "scene": "s.json", "views": views}))
+                .contains("scene applies only")
+        );
+        assert!(error(json!({"objects": [""], "views": views})).contains("cannot be empty"));
+    }
+
+    #[test]
+    fn rejects_invalid_views() {
+        let call = |view: Value| error(json!({"asset": "a.glb", "views": [view]}));
+        assert!(call(json!({"name": "a"})).contains("exactly one of orbit or ortho"));
+        assert!(
+            call(json!({"name": "a", "ortho": "top", "orbit": {"yaw_degrees": 0}}))
+                .contains("exactly one")
+        );
+        assert!(
+            call(json!({"name": "a", "orbit": {"yaw_degrees": 0, "pitch_degrees": 90}}))
+                .contains("pitch within")
+        );
+        assert!(
+            call(json!({"name": "a", "orbit": {"yaw_degrees": 0, "distance": 0}}))
+                .contains("distance")
+        );
+        assert!(
+            call(json!({"name": "a", "orbit": {"yaw_degrees": 0}, "frame": 2}))
+                .contains("frame applies only")
+        );
+        assert!(call(json!({"name": "a", "ortho": "top", "frame": 0})).contains("frame must"));
+        assert!(call(json!({"name": "Bad Name", "ortho": "top"})).contains("lowercase"));
+        assert!(call(json!({"name": "a", "ortho": "under"})).contains("unknown variant"));
+        let twice = json!({"name": "a", "ortho": "top"});
+        assert!(error(json!({"asset": "a.glb", "views": [twice, twice]})).contains("used twice"));
+        assert!(error(json!({"asset": "a.glb", "views": []})).contains("between 1 and"));
+    }
+
+    #[test]
+    fn rejects_bad_sizes_and_unknown_fields() {
+        let views = json!([{"name": "a", "ortho": "top"}]);
+        assert!(
+            error(json!({"asset": "a.glb", "views": views, "size": [32, 600]}))
+                .contains("each from 64")
+        );
+        assert!(
+            error(json!({"asset": "a.glb", "views": views, "lights": 3})).contains("unknown field")
+        );
+    }
+}

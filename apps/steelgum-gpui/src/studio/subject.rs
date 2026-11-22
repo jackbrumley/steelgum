@@ -1,0 +1,197 @@
+//! Resolve a render subject from the project: one model asset, or scene
+//! objects with the preview models the manifest binds to them.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, bail};
+use steelgum::project::{ProjectManifest, resolve_project_path};
+use steelgum::rendering::model::StaticModel;
+use steelgum::scene_links::read_scene;
+
+use super::request::{Piece, RenderArgs};
+
+pub(crate) fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
+    if let Some(asset) = &args.asset {
+        return Ok(vec![model(root, asset, [0.; 3])?]);
+    }
+    let manifest =
+        ProjectManifest::discover(root)?.context("The project's steelgum.json is missing")?;
+    let scene_path = args.scene.clone().unwrap_or(manifest.scene);
+    let file = read_scene(root, &scene_path)?;
+    let scene = &file.scene;
+    // Keep the request's order but render each object once.
+    let mut ids = Vec::new();
+    let mut seen = BTreeSet::new();
+    for id in &args.objects {
+        if scene.object(id).is_none() {
+            bail!("{} has no object {id:?}", scene_path.display());
+        }
+        if seen.insert(id.as_str()) {
+            ids.push(id.as_str());
+        }
+    }
+    for group in &args.groups {
+        if scene.group(group).is_none() {
+            bail!("{} has no group {group:?}", scene_path.display());
+        }
+        for object in scene.group_objects(group) {
+            if seen.insert(object.id.as_str()) {
+                ids.push(object.id.as_str());
+            }
+        }
+    }
+    if ids.is_empty() {
+        bail!("The requested groups contain no objects");
+    }
+    let bindings = manifest
+        .rendering
+        .as_ref()
+        .and_then(|rendering| rendering.scene(&scene_path))
+        .map(|profile| profile.preview_models.as_slice())
+        .unwrap_or_default();
+    ids.into_iter()
+        .map(|id| {
+            let object = scene.object(id).expect("IDs were checked above");
+            match bindings
+                .iter()
+                .find(|binding| binding.objects.iter().any(|bound| bound == id))
+            {
+                Some(binding) => {
+                    let origin = std::array::from_fn(|axis| {
+                        object.center[axis] + binding.anchor[axis] * object.size[axis]
+                    });
+                    model(root, &binding.asset, origin)
+                        .with_context(|| format!("Loading the preview model for {id}"))
+                }
+                None => Ok(Piece::Box {
+                    center: object.center,
+                    size: object.size,
+                    color: object.color,
+                }),
+            }
+        })
+        .collect()
+}
+
+/// A model asset, checked to exist inside the project before the renderer starts.
+fn model(root: &Path, asset: &Path, origin: [f32; 3]) -> Result<Piece> {
+    let path = resolve_project_path(root, asset)?;
+    match asset.extension().and_then(|extension| extension.to_str()) {
+        Some("glb" | "gltf") => Ok(Piece::Gltf {
+            path: asset_path(asset)?,
+            origin,
+        }),
+        Some("json") => {
+            // Read it now so a bad file is reported here rather than in the render log.
+            StaticModel::read(&path).with_context(|| format!("Reading {}", path.display()))?;
+            Ok(Piece::Preview { path, origin })
+        }
+        _ => bail!(
+            "{} is not a .glb, .gltf or preview model .json file",
+            asset.display()
+        ),
+    }
+}
+
+/// Bevy's asset server reads paths with forward slashes, relative to the project.
+fn asset_path(asset: &Path) -> Result<PathBuf> {
+    let text = asset
+        .to_str()
+        .with_context(|| format!("{} is not valid UTF-8", asset.display()))?;
+    Ok(PathBuf::from(text.replace('\\', "/")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::studio::request::validate;
+    use serde_json::json;
+
+    const MODEL: &str = r#"{"parts":[{"positions":[[0,0,0],[1,0,0],[0,1,0]],
+        "normals":[[0,0,1],[0,0,1],[0,0,1]],"colors":[[1,1,1,1],[1,1,1,1],[1,1,1,1]],
+        "indices":[0,1,2],"roughness":0.5}]}"#;
+
+    fn project() -> Result<tempfile::TempDir> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        std::fs::create_dir_all(root.join("scenes"))?;
+        std::fs::create_dir_all(root.join("models"))?;
+        std::fs::write(root.join("models/crate.json"), MODEL)?;
+        std::fs::write(root.join("models/rifle.glb"), b"glTF")?;
+        std::fs::write(
+            root.join("steelgum.json"),
+            r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+                "rendering":{"environment":{"background":[1,2,3],"ambient_brightness":1,
+                  "sun_illuminance":1,"sun_from":[0,1,0],"sun_shadows":false},
+                  "scenes":[{"scene":"scenes/room.json","preview_models":[
+                    {"asset":"models/crate.json","objects":["crate"]}]}]}}"#,
+        )?;
+        std::fs::write(
+            root.join("scenes/room.json"),
+            r#"{"version":2,"objects":[
+  {"id":"crate","center":[0,0.5,0],"size":[1,1,2],"color":[1,2,3],"solid":true},
+  {"id":"wall","center":[0,1,-5],"size":[10,2,1],"color":[9,9,9],"solid":true}
+],"groups":[{"id":"store","name":"Store","members":["crate","wall"]}]}"#,
+        )?;
+        Ok(folder)
+    }
+
+    fn resolve(root: &Path, value: serde_json::Value) -> Result<Vec<Piece>> {
+        let mut value = value;
+        value["views"] = json!([{"name": "front", "ortho": "front"}]);
+        let args: RenderArgs = serde_json::from_value(value)?;
+        validate(&args)?;
+        pieces(root, &args)
+    }
+
+    #[test]
+    fn resolves_bound_models_boxes_and_groups_once_each() -> Result<()> {
+        let folder = project()?;
+        let root = folder.path().canonicalize()?;
+        let pieces = resolve(&root, json!({"objects": ["wall"], "groups": ["store"]}))?;
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(
+            pieces[0],
+            Piece::Box {
+                center: [0., 1., -5.],
+                size: [10., 2., 1.],
+                color: [9, 9, 9]
+            }
+        );
+        // The default anchor puts the model's origin at the bottom centre.
+        assert_eq!(
+            pieces[1],
+            Piece::Preview {
+                path: root.join("models/crate.json"),
+                origin: [0., 0., 0.]
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_assets_and_reports_missing_ones() -> Result<()> {
+        let folder = project()?;
+        let root = folder.path().canonicalize()?;
+        let glb = resolve(&root, json!({"asset": "models/rifle.glb"}))?;
+        assert_eq!(
+            glb,
+            [Piece::Gltf {
+                path: PathBuf::from("models/rifle.glb"),
+                origin: [0.; 3]
+            }]
+        );
+        assert!(resolve(&root, json!({"asset": "models/missing.glb"})).is_err());
+        let outside = resolve(&root, json!({"asset": "../outside.glb"})).unwrap_err();
+        assert!(!outside.to_string().is_empty());
+        let unknown = resolve(&root, json!({"objects": ["door"]})).unwrap_err();
+        assert!(
+            unknown.to_string().contains("no object \"door\""),
+            "{unknown}"
+        );
+        let group = resolve(&root, json!({"groups": ["shop"]})).unwrap_err();
+        assert!(group.to_string().contains("no group \"shop\""), "{group}");
+        Ok(())
+    }
+}

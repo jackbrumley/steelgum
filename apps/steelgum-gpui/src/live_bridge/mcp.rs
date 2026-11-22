@@ -155,7 +155,7 @@ impl Session {
             return success(id, finish(Err(failure), false, self.protocol));
         }
         if let Some(result) = project_tools::call(name, arguments.clone(), &self.project) {
-            let images = name == project_tools::PLAY_TOOL;
+            let images = matches!(name, project_tools::PLAY_TOOL | project_tools::RENDER_TOOL);
             return success(id, finish(result, images, self.protocol));
         }
         let query = match name {
@@ -268,7 +268,7 @@ fn parse_capture(arguments: Map<String, Value>) -> Result<Query> {
 fn tool_result(data: Value, include_image: bool, protocol: Option<&str>) -> Value {
     let mut content = vec![json!({"type": "text", "text": data.to_string()})];
     if include_image {
-        // A viewport capture has one `png_path`; a game capture lists several.
+        // A viewport capture has one `png_path`; game captures and renders list several.
         let paths = std::iter::once(&data["png_path"]).chain(
             data["captures"]
                 .as_array()
@@ -376,6 +376,7 @@ mod tests {
                 project_tools::FLAGS_TOOL,
                 project_tools::RUN_PLAYTEST_TOOL,
                 project_tools::PLAY_TOOL,
+                project_tools::RENDER_TOOL,
                 project_tools::RESOLVE_FLAG_TOOL,
             ]
         );

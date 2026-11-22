@@ -235,6 +235,16 @@ Project tools, which need no window:
   screenshot is returned inline.
   The runner must support the capture interface in
   [Agent interface](../../docs/agent-interface.md).
+- `steelgum_render` for still images of one thing in isolation, on a
+  plain background with studio lighting. Pass a project-relative `asset`
+  (`.glb`, `.gltf` or a preview model `.json`), or scene `objects` and
+  `groups` by ID with an optional `scene`. Each of up to eight `views` has a
+  `name` and either an `orbit` (`yaw_degrees`, optional `pitch_degrees` and
+  `distance`) or an `ortho` side (`front`, `back`, `left`, `right`, `top`,
+  `below`) with an optional `frame` height in metres. Optional `focus`,
+  `size`, `background` and `show_bounds` adjust the shot. It renders
+  offscreen without a window and returns the images inline with the
+  subject's bounds.
 - `steelgum_flags` for the objects people flagged with **Flag for Review →
   Save Flag and Copy**, with their note, scene, object ID and the copied
   request. Pass `include_resolved: true` to include handled flags.

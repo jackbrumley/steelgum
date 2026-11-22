@@ -235,6 +235,22 @@ fn map_zoom_does_not_change_the_perspective_view() {
 }
 
 #[test]
+fn map_zooms_out_far_enough_for_a_large_map() {
+    let map = demo_view(true);
+    let size = [960, 600];
+    let mut orbit = Orbit::default();
+    let start = orbit.pan_units_per_pixel(&map, size, None);
+    orbit.zoom_map_by(-200.);
+    let widest = orbit.pan_units_per_pixel(&map, size, None);
+    assert!(
+        widest * size[1] as f32 >= 2_000.,
+        "widest map view is {} m tall",
+        widest * size[1] as f32
+    );
+    assert!(widest > start * 50.);
+}
+
+#[test]
 fn keyboard_motion_uses_the_configured_speed_and_boost() {
     use crate::settings::MovementSpeed;
 

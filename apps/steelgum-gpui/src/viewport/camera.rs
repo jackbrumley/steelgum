@@ -12,6 +12,11 @@ mod framing;
 
 const DEFAULT_FOV: f32 = std::f32::consts::FRAC_PI_4;
 const DEFAULT_DISTANCE: f32 = 17.;
+/// Closest 2D map zoom, as a share of the framed view height.
+const MAP_ZOOM_IN: f32 = 0.45;
+/// Farthest 2D map zoom. The framed height can be as small as a focused
+/// object, so this is large enough to show a map several kilometres across.
+const MAP_ZOOM_OUT: f32 = 400.;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::viewport) struct Inspection {
@@ -184,7 +189,7 @@ impl Orbit {
     }
 
     pub(in crate::viewport) fn zoom_map_by(&mut self, amount: f32) {
-        self.map_zoom = (self.map_zoom / 1.12_f32.powf(amount)).clamp(0.45, 4.);
+        self.map_zoom = (self.map_zoom / 1.12_f32.powf(amount)).clamp(MAP_ZOOM_IN, MAP_ZOOM_OUT);
     }
 
     pub(in crate::viewport) fn set_inspection_zoom(&mut self, zoom: Option<Inspection>) {

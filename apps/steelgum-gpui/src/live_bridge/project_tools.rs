@@ -10,12 +10,14 @@ use anyhow::{Context as _, Result, anyhow, ensure};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use steelgum::gameplay_bindings::validate_gameplay_bindings;
+use steelgum::job::JobControl;
+use steelgum::playtest::{self, run_and_record};
 use steelgum::project::ProjectManifest;
 use steelgum::scene_edit::{ObjectProperties, SceneEdit, apply_scene_edit};
 use steelgum::scene_links::{LinkedScenes, read_scene};
 
 use super::{PropertyChanges, Query, query_window_at};
-use crate::editor::{capture_game, discover_scenes, playtest_routes, run_playtest, scene_sha256};
+use crate::editor::{capture_game, discover_scenes, scene_sha256};
 use crate::{agent_activity, review_flags};
 
 pub(super) const PROJECT_TOOL: &str = "steelgum_project";
@@ -93,7 +95,16 @@ pub(super) fn call(
         FLAGS_TOOL => parse(arguments).and_then(|args| flags(context, args)),
         RESOLVE_FLAG_TOOL => parse(arguments).and_then(|args| resolve_flag(context, args)),
         RUN_PLAYTEST_TOOL => parse(arguments).and_then(|args: PlaytestArgs| {
-            run_playtest(root()?, context.state()?, &args.route, args.release)
+            let control = JobControl::default();
+            let run = run_and_record(
+                root()?,
+                context.state()?,
+                &args.route,
+                args.release,
+                &control,
+            )
+            .with_context(|| format!("Playtest {} could not run", args.route.display()))?;
+            Ok(serde_json::to_value(run)?)
         }),
         PLAY_TOOL => parse(arguments).and_then(|args: PlayArgs| {
             capture_game(
@@ -194,7 +205,7 @@ fn manifest(root: &Path) -> Result<ProjectManifest> {
 fn project(root: &Path) -> Result<Value> {
     let manifest = manifest(root)?;
     let scenes = discover_scenes(root, &manifest.scene, &manifest.scene)?;
-    let playtests = playtest_routes(root)?;
+    let playtests = playtest::routes(root)?;
     Ok(json!({
         "worktree": root,
         "scenes": scenes,

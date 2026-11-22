@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use super::Project;
+pub(crate) use steelgum::state::directory as state_directory;
 
 const RECENT_LIMIT: usize = 8;
 pub(super) const DEFAULT_SIDEBAR_WIDTH: f32 = 182.;
@@ -146,15 +147,4 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     temporary.write_all(b"\n")?;
     temporary.persist(path)?;
     Ok(())
-}
-
-pub(crate) fn state_directory() -> Option<PathBuf> {
-    let override_directory = std::env::var_os("STEELGUM_STATE_DIR").map(PathBuf::from);
-    #[cfg(windows)]
-    let directory = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    #[cfg(not(windows))]
-    let directory = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")));
-    override_directory.or_else(|| directory.map(|directory| directory.join("steelgum")))
 }

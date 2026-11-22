@@ -1,4 +1,4 @@
-//! Agent runs of the game through the editor's own build path: playtests and captures.
+//! Agent captures of the real game, built through the project's Cargo runner.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -6,69 +6,15 @@ use std::process::Stdio;
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
-use steelgum::project::{ProjectManifest, resolve_project_path};
-
-use super::playtests::history;
-use super::{JobControl, Program, Runner, spawn, wait};
+use steelgum::job::{JobControl, spawn, wait};
+use steelgum::playtest::project_runner;
+use steelgum::project::resolve_project_path;
 
 /// The shot list format the runner reads with `--capture`. See docs/agent-interface.md.
 const SHOT_LIST_VERSION: u32 = 1;
 const MAX_SHOTS: usize = 8;
 /// Agent capture runs kept per worktree in the state directory.
 const KEEP_CAPTURE_RUNS: usize = 10;
-
-/// The project's Cargo runner, as Build Game uses it.
-fn cargo_runner(worktree: &Path) -> Result<Runner> {
-    let manifest =
-        ProjectManifest::discover(worktree)?.context("The project's steelgum.json is missing")?;
-    let runner = manifest
-        .runner
-        .context("This project does not declare a Cargo runner")?;
-    Ok(Runner {
-        program: Program::Cargo {
-            manifest: resolve_project_path(worktree, &runner.manifest)?,
-            binary: runner.binary,
-            checkout_toolchain: false,
-        },
-        worktree: worktree.to_owned(),
-        scene: None,
-    })
-}
-
-/// Build the project's runner, run one route, and save the result to the editor's history.
-///
-/// The result appears under **Build Game → Playtests → History** for that route.
-pub(crate) fn run_playtest(
-    worktree: &Path,
-    state: &Path,
-    route: &Path,
-    release: bool,
-) -> Result<Value> {
-    let runner = cargo_runner(worktree)?;
-    let control = JobControl::default();
-    let outcome = runner
-        .execute_playtest(route.to_owned(), release, &control)
-        .with_context(|| format!("Playtest {} could not run", route.display()))?
-        .context("The playtest was cancelled")?;
-    let result = &outcome.result;
-    let finished_at = chrono::Utc::now().timestamp_millis();
-    let saved = history::write_run(
-        &history::directory(state, worktree, route),
-        result,
-        finished_at,
-        &Err("Agent playtests run without a viewport capture".to_owned()),
-    );
-    let result_json = serde_json::to_value(result)?;
-    Ok(json!({
-        "passed": result_json["passed"],
-        "result": result_json,
-        "log": control.output(),
-        "history": match saved {
-            Ok(path) => json!({"saved": path}),
-            Err(error) => json!({"error": format!("{error:#}")}),
-        },
-    }))
-}
 
 /// Build the game, show each shot in a real game window, and return the screenshots.
 ///
@@ -85,10 +31,10 @@ pub(crate) fn capture_game(
         (1..=MAX_SHOTS).contains(&shots.len()),
         "Request between 1 and {MAX_SHOTS} shots"
     );
-    let runner = cargo_runner(worktree)?;
+    let runner = project_runner(worktree)?;
     let control = JobControl::default();
     let executable = runner
-        .executable(release, &control)?
+        .prepare(release, &control)?
         .context("The build was cancelled")?;
     let directory = capture_directory(state, worktree)?;
     let list = directory.join("shots.json");

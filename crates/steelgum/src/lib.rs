@@ -6,7 +6,9 @@ mod file_edit;
 pub mod game_settings;
 pub mod gameplay_bindings;
 pub mod input;
+pub mod job;
 pub mod pause_menu;
+pub mod playtest;
 pub mod project;
 pub mod rendering;
 pub mod review;
@@ -15,6 +17,7 @@ pub mod scene_edit;
 mod scene_groups;
 pub mod scene_links;
 mod scene_warnings;
+pub mod state;
 pub mod telemetry;
 
 use std::collections::HashSet;

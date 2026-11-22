@@ -1,26 +1,28 @@
+//! The JSON report a playtest runner prints, and the timeline Steelgum keeps from it.
+
 use std::path::PathBuf;
 
+use crate::telemetry::{MAX_SCENE_EVENTS, SceneEvent};
 use serde::{Deserialize, Serialize};
-use steelgum::telemetry::{MAX_SCENE_EVENTS, SceneEvent};
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct Report {
-    pub(super) scene_sha256: String,
-    pub(super) ticks: u32,
-    pub(super) goal_reached: bool,
-    pub(super) events: Vec<TriggerEvent>,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Report {
+    pub scene_sha256: String,
+    pub ticks: u32,
+    pub goal_reached: bool,
+    pub events: Vec<TriggerEvent>,
     #[serde(
         default,
         deserialize_with = "read_scene_events",
         skip_serializing_if = "Vec::is_empty"
     )]
-    pub(super) scene_events: Vec<SceneEvent>,
+    pub scene_events: Vec<SceneEvent>,
     #[serde(default)]
-    pub(super) scenes: Vec<VisitedScene>,
+    pub scenes: Vec<VisitedScene>,
     #[serde(default)]
-    pub(super) transitions: Vec<SceneTransition>,
+    pub transitions: Vec<SceneTransition>,
     #[serde(default)]
-    pub(super) assertions: Vec<Assertion>,
+    pub assertions: Vec<Assertion>,
 }
 
 fn read_scene_events<'de, D: serde::Deserializer<'de>>(
@@ -34,37 +36,37 @@ fn read_scene_events<'de, D: serde::Deserializer<'de>>(
     Ok(events)
 }
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct Assertion {
-    pub(super) id: String,
-    pub(super) label: String,
-    pub(super) passed: bool,
-    pub(super) detail: String,
-    pub(super) scene: Option<PathBuf>,
-    pub(super) object: Option<String>,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Assertion {
+    pub id: String,
+    pub label: String,
+    pub passed: bool,
+    pub detail: String,
+    pub scene: Option<PathBuf>,
+    pub object: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct TriggerEvent {
-    pub(super) tick: u32,
-    pub(super) trigger: String,
-    pub(super) door: String,
-    pub(super) scene: Option<PathBuf>,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct TriggerEvent {
+    pub tick: u32,
+    pub trigger: String,
+    pub door: String,
+    pub scene: Option<PathBuf>,
 }
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct VisitedScene {
-    pub(super) scene: PathBuf,
-    pub(super) sha256: String,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct VisitedScene {
+    pub scene: PathBuf,
+    pub sha256: String,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-pub(super) struct SceneTransition {
-    pub(super) tick: u32,
-    pub(super) from: PathBuf,
-    pub(super) exit: String,
-    pub(super) to: PathBuf,
-    pub(super) arrival: String,
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct SceneTransition {
+    pub tick: u32,
+    pub from: PathBuf,
+    pub exit: String,
+    pub to: PathBuf,
+    pub arrival: String,
 }
 
 #[cfg(test)]

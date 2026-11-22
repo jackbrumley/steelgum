@@ -2,9 +2,9 @@ use std::path::Path;
 
 use gpui::{AnyElement, Context, Div, Image, SharedString, div, img, prelude::*, px};
 
-use super::{
-    HistoryView, ReviewWindow, RunResult, history, observed_route::ObservedRoute, report::Assertion,
-};
+use steelgum::playtest::{ObservedRoute, report::Assertion};
+
+use super::{HistoryView, ReviewWindow, RunResult, history};
 use crate::editor::runner::scene_timeline::scene_timeline;
 use crate::ui::tokens::{DIFF_ADDED, ERROR, SPACE_1, SPACE_2};
 use crate::ui::{

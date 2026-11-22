@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{
@@ -9,25 +8,24 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::Context;
+use steelgum::job::{CargoBuild, Executable, spawn, wait};
+use steelgum::playtest::Outcome;
 use steelgum::project::{BundledRunner, resolve_project_path};
 
 use super::{Project, ReviewWindow, Tool};
 
 mod agent_playtest;
 mod playtests;
-mod process;
 mod telemetry;
 pub(super) use telemetry::SessionTelemetry;
 pub(super) mod scene_timeline;
 
-pub(crate) use agent_playtest::{capture_game, run_playtest};
+pub(crate) use agent_playtest::capture_game;
 pub(super) use playtests::Playtests;
-pub(crate) use playtests::routes as playtest_routes;
-use process::{build, read_diagnostics, spawn, wait};
 
 enum Completion {
     Basic(&'static str),
-    Playtest(Box<playtests::Outcome>),
+    Playtest(Box<Outcome>),
 }
 
 const DOOR_MANIFEST: &str = "apps/door-game-bevy/Cargo.toml";
@@ -65,51 +63,29 @@ impl RunState {
 #[derive(Clone, Default)]
 pub(super) struct JobControl(Arc<JobSignals>);
 
+/// The shared Steelgum job, plus what the editor tracks while the game plays.
 #[derive(Default)]
 struct JobSignals {
-    cancelled: AtomicBool,
+    job: steelgum::job::JobControl,
     player_started: AtomicBool,
-    output: Mutex<JobOutput>,
     telemetry: Mutex<SessionTelemetry>,
 }
 
-#[derive(Default)]
-struct JobOutput {
-    revision: u64,
-    lines: VecDeque<String>,
-}
-
 impl JobControl {
+    fn job(&self) -> &steelgum::job::JobControl {
+        &self.0.job
+    }
+
     fn record(&self, line: String) {
-        if let Ok(mut output) = self.0.output.lock() {
-            if output.lines.len() == 100 {
-                output.lines.pop_front();
-            }
-            output.lines.push_back(line);
-            output.revision = output.revision.wrapping_add(1);
-        }
+        self.0.job.record(line);
     }
 
     pub(super) fn output(&self) -> String {
-        self.0
-            .output
-            .lock()
-            .map(|output| {
-                output
-                    .lines
-                    .iter()
-                    .map(String::as_str)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .unwrap_or_default()
+        self.0.job.output()
     }
 
     fn progress(&self) -> (u64, Option<String>) {
-        self.0.output.lock().map_or_else(
-            |_| (0, None),
-            |output| (output.revision, output.lines.back().cloned()),
-        )
+        self.0.job.progress()
     }
 
     pub(super) fn player_started(&self) -> bool {
@@ -117,34 +93,36 @@ impl JobControl {
     }
 
     pub(super) fn cancelled(&self) -> bool {
-        self.0.cancelled.load(Ordering::Relaxed)
+        self.0.job.cancelled()
     }
 
     fn cancel(&self) {
-        self.0.cancelled.store(true, Ordering::Relaxed);
+        self.0.job.cancel();
     }
 }
 
-enum Program {
-    Cargo {
-        manifest: PathBuf,
-        binary: String,
-        checkout_toolchain: bool,
-    },
-    Installed(PathBuf),
-}
-
 struct Runner {
-    program: Program,
+    program: Executable,
     worktree: PathBuf,
     scene: Option<PathBuf>,
+}
+
+/// Cargo for a project in this Steelgum checkout: the toolchain that built
+/// the editor, when it is still installed, otherwise the project's own.
+fn checkout_build(manifest: PathBuf, binary: String) -> Executable {
+    let cargo = Path::new(env!("CARGO"));
+    Executable::Cargo(CargoBuild {
+        manifest,
+        binary,
+        toolchain: cargo.is_file().then(|| cargo.to_owned()),
+    })
 }
 
 impl Project {
     fn runner(&self, requested_scene: Option<&Path>) -> Result<Option<Runner>> {
         if let Some((root, active_scene)) = &self.source {
             let scene = requested_scene.unwrap_or(active_scene);
-            let (manifest, binary, checkout_toolchain) = match &self.manifest {
+            let program = match &self.manifest {
                 Some(project) => {
                     if let Some(BundledRunner::DoorGame) = project.bundled_runner {
                         return door_game_runner(
@@ -155,25 +133,20 @@ impl Project {
                     let Some(runner) = &project.runner else {
                         return Ok(None);
                     };
-                    (
-                        resolve_project_path(root, &runner.manifest)?,
-                        runner.binary.clone(),
-                        false,
-                    )
+                    Executable::Cargo(CargoBuild {
+                        manifest: resolve_project_path(root, &runner.manifest)?,
+                        binary: runner.binary.clone(),
+                        toolchain: None,
+                    })
                 }
-                None if root.join(DOOR_MANIFEST).is_file() => (
+                None if root.join(DOOR_MANIFEST).is_file() => checkout_build(
                     resolve_project_path(root, Path::new(DOOR_MANIFEST))?,
                     "steelgum".into(),
-                    true,
                 ),
                 None => return Ok(None),
             };
             return Ok(Some(Runner {
-                program: Program::Cargo {
-                    manifest,
-                    binary,
-                    checkout_toolchain,
-                },
+                program,
                 worktree: root.clone(),
                 scene: Some(resolve_project_path(root, scene)?),
             }));
@@ -228,13 +201,9 @@ fn checkout_demo_manifest() -> PathBuf {
 
 fn door_game_runner(worktree: PathBuf, scene: Option<PathBuf>) -> Result<Option<Runner>> {
     let program = if let Some(helper) = crate::packaged_player() {
-        Program::Installed(helper)
+        Executable::Built(helper)
     } else if checkout_has_demo() {
-        Program::Cargo {
-            manifest: checkout_demo_manifest().canonicalize()?,
-            binary: "steelgum".into(),
-            checkout_toolchain: true,
-        }
+        checkout_build(checkout_demo_manifest().canonicalize()?, "steelgum".into())
     } else {
         return Ok(None);
     };
@@ -246,17 +215,6 @@ fn door_game_runner(worktree: PathBuf, scene: Option<PathBuf>) -> Result<Option<
 }
 
 impl Runner {
-    fn executable(&self, release: bool, control: &JobControl) -> Result<Option<PathBuf>> {
-        match &self.program {
-            Program::Cargo {
-                manifest,
-                binary,
-                checkout_toolchain,
-            } => build(manifest, binary, *checkout_toolchain, release, control),
-            Program::Installed(helper) => Ok(Some(helper.clone())),
-        }
-    }
-
     fn execute(
         self,
         job: Job,
@@ -280,7 +238,7 @@ impl Runner {
                 )?;
             }
         }
-        let Some(executable) = self.executable(release, &control)? else {
+        let Some(executable) = self.program.prepare(release, control.job())? else {
             return Ok("Build cancelled");
         };
         if job == Job::Build {
@@ -326,7 +284,7 @@ impl Runner {
         let status = std::thread::scope(|scope| -> Result<_> {
             let output = scope.spawn(|| telemetry::read_player_diagnostics(stdout, &control));
             let diagnostics = scope.spawn(|| telemetry::read_player_diagnostics(stderr, &control));
-            let status = wait(&mut child, &control)?;
+            let status = wait(&mut child, control.job())?;
             output
                 .join()
                 .map_err(|_| anyhow::anyhow!("Game output reader stopped"))??;
@@ -423,7 +381,7 @@ impl ReviewWindow {
         let Some(runner) = self.project.runner(requested_scene)? else {
             return Ok(None);
         };
-        if job == Job::Build && matches!(runner.program, Program::Installed(_)) {
+        if job == Job::Build && matches!(runner.program, Executable::Built(_)) {
             return Ok(None);
         }
         let example = (job == Job::Play && self.project.source.is_none())
@@ -503,13 +461,19 @@ impl ReviewWindow {
                 .background_executor()
                 .spawn(async move {
                     if let Some(route) = playtest {
-                        runner
-                            .execute_playtest(route, release, &control)
-                            .map(|outcome| {
-                                outcome.map_or(Completion::Basic("Playtest cancelled"), |outcome| {
-                                    Completion::Playtest(Box::new(outcome))
-                                })
+                        steelgum::playtest::run(
+                            &runner.worktree,
+                            &runner.program,
+                            &route,
+                            release,
+                            control.job(),
+                        )
+                        .map(|outcome| {
+                            outcome.map_or(Completion::Basic("Playtest cancelled"), |outcome| {
+                                Completion::Playtest(Box::new(outcome))
                             })
+                        })
+                        .map_err(anyhow::Error::from)
                     } else {
                         runner
                             .execute(job, release, example, control)
@@ -554,20 +518,5 @@ impl Drop for ReviewWindow {
         if let Some(job) = &self.job_control {
             job.cancel();
         }
-    }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cancellation_stops_and_reaps_a_player_process() -> Result<()> {
-        let mut child = spawn(Command::new("sleep").arg("30"))?;
-        let control = JobControl::default();
-        control.cancel();
-        assert!(wait(&mut child, &control)?.is_none());
-        assert!(child.try_wait()?.is_some());
-        Ok(())
     }
 }

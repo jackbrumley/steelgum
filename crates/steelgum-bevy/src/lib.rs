@@ -1,5 +1,7 @@
 //! Optional Steelgum features for Bevy game runners.
 
+#[cfg(feature = "offscreen-capture")]
+pub mod capture;
 #[cfg(feature = "fps-overlay")]
 mod fps;
 #[cfg(feature = "fps-overlay")]

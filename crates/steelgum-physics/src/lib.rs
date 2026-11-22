@@ -33,7 +33,20 @@ pub struct RayHit {
 pub struct SceneColliders {
     world: PhysicsWorld,
     ids: HashMap<ColliderHandle, String>,
+    handles: HashMap<String, ColliderHandle>,
 }
+
+/// An object ID that has no collider in this set.
+#[derive(Debug, PartialEq, Eq)]
+pub struct UnknownObject(pub String);
+
+impl std::fmt::Display for UnknownObject {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "object {:?} has no collider", self.0)
+    }
+}
+
+impl std::error::Error for UnknownObject {}
 
 impl SceneColliders {
     /// Colliders for every solid object in the scene.
@@ -46,15 +59,46 @@ impl SceneColliders {
     pub fn from_objects<'a>(objects: impl IntoIterator<Item = &'a SceneObject>) -> Self {
         let mut world = PhysicsWorld::new();
         let mut ids = HashMap::new();
+        let mut handles = HashMap::new();
         for object in objects {
             let [x, y, z] = object.size.map(|size| size / 2.);
-            let [cx, cy, cz] = object.center;
-            let collider = ColliderBuilder::cuboid(x, y, z).translation(Vector::new(cx, cy, cz));
-            ids.insert(world.insert_collider(collider, None), object.id.clone());
+            let collider =
+                ColliderBuilder::cuboid(x, y, z).translation(Vector::from_array(object.center));
+            let handle = world.insert_collider(collider, None);
+            ids.insert(handle, object.id.clone());
+            handles.insert(object.id.clone(), handle);
         }
         // A step with no moving bodies builds the broad phase used by queries.
         world.step();
-        Self { world, ids }
+        Self {
+            world,
+            ids,
+            handles,
+        }
+    }
+
+    /// Move one object's collider, such as a door that has lifted at runtime.
+    ///
+    /// Queries see the new position at once. Move several objects with
+    /// [`Self::move_objects`] to refresh the broad phase only once.
+    pub fn move_object(&mut self, id: &str, center: [f32; 3]) -> Result<(), UnknownObject> {
+        self.move_objects([(id, center)])
+    }
+
+    /// Move several objects' colliders, then refresh the broad phase once.
+    pub fn move_objects<'a>(
+        &mut self,
+        moves: impl IntoIterator<Item = (&'a str, [f32; 3])>,
+    ) -> Result<(), UnknownObject> {
+        for (id, center) in moves {
+            let handle = *self
+                .handles
+                .get(id)
+                .ok_or_else(|| UnknownObject(id.to_owned()))?;
+            self.world.colliders[handle].set_translation(Vector::from_array(center));
+        }
+        self.world.step();
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -213,6 +257,21 @@ mod tests {
             .map(|hit| hit.object_id)
             .collect();
         assert_eq!(ids, ["near-wall", "far-wall"]);
+    }
+
+    #[test]
+    fn a_moved_object_is_hit_at_its_new_position() {
+        let mut colliders = colliders();
+        // Lift the near wall out of the ray's path, as a door opens.
+        colliders.move_object("near-wall", [0., 4., -5.]).unwrap();
+        let hit = colliders
+            .cast_ray([0., 1., 0.], [0., 0., -1.], 100., |_| false)
+            .unwrap();
+        assert_eq!(hit.object_id, "far-wall");
+        assert_eq!(
+            colliders.move_object("missing", [0., 0., 0.]),
+            Err(UnknownObject("missing".to_owned()))
+        );
     }
 
     #[test]

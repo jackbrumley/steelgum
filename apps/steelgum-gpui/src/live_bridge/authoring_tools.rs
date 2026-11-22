@@ -14,7 +14,7 @@ use steelgum::json_patch::PatchOp;
 use steelgum::scene_links::read_scene;
 use steelgum::scene_ops::{SceneOp, SceneOpsReceipt, apply_scene_ops};
 
-use super::{Query, query_window_at};
+use super::{Query, WINDOW_PROTOCOL, query_window_at};
 use crate::editor::scene_sha256;
 
 pub(super) const EDIT_SCENE_TOOL: &str = "steelgum_edit_scene";
@@ -127,17 +127,25 @@ pub(crate) fn edit_scene(
     // Parse here too, so a malformed batch fails the same way with or without a window.
     let parsed: Vec<SceneOp> =
         serde_json::from_value(ops.clone()).context("Invalid scene operations")?;
-    let live = query_window_at(
-        state,
-        Query::EditScene {
-            worktree: root.to_owned(),
-            scene: scene.to_owned(),
-            expected_sha256: expected_sha256.to_owned(),
-            ops,
-        },
-    )?;
-    if let Some(reply) = live.filter(|reply| reply["applied"] == true) {
-        return Ok(reply);
+    // A window from an older build cannot take a batch. It reloads the
+    // changed file from disk instead of recording an Undo entry.
+    let window = query_window_at(state, Query::Status)?;
+    let older_window = window
+        .as_ref()
+        .is_some_and(|status| status["protocol"].as_u64().unwrap_or(0) < WINDOW_PROTOCOL);
+    if window.is_some() && !older_window {
+        let live = query_window_at(
+            state,
+            Query::EditScene {
+                worktree: root.to_owned(),
+                scene: scene.to_owned(),
+                expected_sha256: expected_sha256.to_owned(),
+                ops,
+            },
+        )?;
+        if let Some(reply) = live.filter(|reply| reply["applied"] == true) {
+            return Ok(reply);
+        }
     }
     let file = read_scene(root, scene)?;
     anyhow::ensure!(
@@ -146,7 +154,13 @@ pub(crate) fn edit_scene(
         scene.display()
     );
     let receipt = apply_scene_ops(root, scene, &file.text, &parsed)?;
-    scene_ops_reply(scene, &receipt, false)
+    let mut reply = scene_ops_reply(scene, &receipt, false)?;
+    if older_window {
+        reply["undo"] = json!(
+            "The open Steelgum window runs an older build that cannot record agent batches, so the file was written directly. Use Git to revert it."
+        );
+    }
+    Ok(reply)
 }
 
 /// The reply to a scene batch: what changed and the new fingerprint.

@@ -25,6 +25,10 @@ const MAX_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 pub(crate) const EDITOR_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
+/// The live request set an open window understands, reported by its status.
+/// Version 2 replaced single-object edits with scene batches.
+pub(crate) const WINDOW_PROTOCOL: u64 = 2;
+
 const ENDPOINT: &str = "live-editor.json";
 const SESSION_PREFIX: &str = "live-editor-";
 const REQUEST_PREFIX: &str = "request-";

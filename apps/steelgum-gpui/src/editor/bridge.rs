@@ -170,7 +170,7 @@ impl ReviewWindow {
             RunState::Finished(Err(_)) => "failed",
         };
         json!({
-            "protocol": 1,
+            "protocol": crate::live_bridge::WINDOW_PROTOCOL,
             "steelgum_version": env!("CARGO_PKG_VERSION"),
             "project": self.agent_project(self.before),
             "manifest_runner": self.project.manifest.as_ref().and_then(|manifest| manifest.runner.as_ref()),

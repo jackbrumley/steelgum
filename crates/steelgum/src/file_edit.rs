@@ -9,7 +9,11 @@ pub(crate) fn remove_json(source: &str, start: usize, end: usize) -> String {
     let preceding = source[..start].trim_end();
     let mut changed = source.to_owned();
     let range = if following.starts_with(',') {
-        start..source.len() - following.len() + 1
+        // An entry on its own line takes its line break and indent with it.
+        let line_start = source[..start]
+            .rfind('\n')
+            .filter(|&at| source[at..start].trim().is_empty());
+        line_start.unwrap_or(start)..source.len() - following.len() + 1
     } else if preceding.ends_with(',') {
         preceding.len() - 1..end
     } else {

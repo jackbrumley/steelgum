@@ -424,7 +424,11 @@ pub fn edit(
         document: document.name,
         sha256: fingerprint(&after),
         created: current.is_none(),
-        changed: patch.iter().map(|op| op.target().to_owned()).collect(),
+        changed: patch
+            .iter()
+            .filter(|op| !matches!(op, PatchOp::Test { .. }))
+            .map(|op| op.target().to_owned())
+            .collect(),
         path,
         check_output,
         before: current.unwrap_or_default(),

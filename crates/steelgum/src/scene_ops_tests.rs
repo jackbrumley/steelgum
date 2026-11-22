@@ -211,3 +211,23 @@ fn clears_rotation_and_behavior_only_when_asked() {
     );
     assert!(apply_text(SCENE, &[]).is_err());
 }
+
+#[test]
+fn deletes_leave_no_blank_lines_and_offsets_are_exact() {
+    let (text, copy) = apply_text(
+        SCENE,
+        &ops(json!([
+            {"op": "delete_object", "id": "north-wall"},
+            {"op": "duplicate_object", "id": "ground", "new_id": "ground-2", "offset": [1.95, 0, 0]}
+        ])),
+    )
+    .unwrap();
+    assert_eq!(copy.as_deref(), Some("ground-2"));
+    assert!(!text.contains("\n    \n"), "{text}");
+    assert!(text.contains(
+        "{\"id\": \"ground\", \"name\": \"Ground\", \"center\": [0, -0.15, 0], \"size\": [12, 0.3, 12], \"color\": [82, 91, 88], \"solid\": false},\n    {\"id\": \"south-wall\""
+    ), "{text}");
+    let scene = Scene::from_json(&text).unwrap();
+    assert_eq!(scene.object("ground-2").unwrap().center, [1.95, -0.15, 0.]);
+    assert!(text.contains(r#""center": [1.95, -0.15, 0]"#), "{text}");
+}

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{DEFAULT_COLOR, PropertyChanges, SceneOp};
 use crate::json_text::{Node, Numbers, rewrite};
 use crate::object_properties::PropertyValue;
-use crate::scene_edit::{SceneEdit, SceneEditError, edit_text};
+use crate::scene_edit::{SceneEdit, SceneEditError, edit_text, unique_id};
 use crate::scene_groups::GroupEdit;
 use crate::scene_rotation::{wrap_degrees, yaw_about};
 use crate::{
@@ -51,23 +51,25 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             name,
             offset,
         } => {
-            let shift = object(source, &id)?.size[0] + 0.25;
-            let (text, copy) = edit_text(source, SceneEdit::Duplicate { id })?;
-            typed(&text, |document| {
-                let copy = match new_id {
-                    Some(new_id) => rename_id(document, &copy, new_id)?,
-                    None => copy,
-                };
-                let object = object_mut(document, &copy)?;
-                if let Some(offset) = offset {
-                    object.center[0] -= shift;
-                    add(&mut object.center, offset);
-                }
-                if name.is_some() {
-                    check_name(&copy, name.as_deref())?;
-                    object.name = name;
-                }
-                Ok(copy)
+            let scene = Scene::from_json(source)?;
+            let mut copy = scene
+                .object(&id)
+                .cloned()
+                .ok_or_else(|| SceneEditError::MissingObject(id.clone()))?;
+            copy.id = new_id.unwrap_or_else(|| unique_id(&scene, &format!("{id}-copy")));
+            // Without an offset the copy sits beside the original, as in the editor.
+            let offset = offset.unwrap_or([copy.size[0] + 0.25, 0., 0.]);
+            add(&mut copy.center, offset);
+            if name.is_some() {
+                check_name(&copy.id, name.as_deref())?;
+                copy.name = name;
+            }
+            typed(source, |document| {
+                fresh_id(document, &copy.id)?;
+                let copy_id = copy.id.clone();
+                document.objects.push(copy);
+                crate::scene_groups::add_beside(&mut document.groups, &id, &copy_id);
+                Ok(copy_id)
             })
         }
         SceneOp::SetObject {
@@ -342,13 +344,6 @@ fn fresh_id(document: &SceneDocument, id: &str) -> Result<(), SceneEditError> {
         return Err(SceneError::DuplicateId(id.to_owned()).into());
     }
     Ok(())
-}
-
-fn object(source: &str, id: &str) -> Result<SceneObject, SceneEditError> {
-    Scene::from_json(source)?
-        .object(id)
-        .cloned()
-        .ok_or_else(|| SceneEditError::MissingObject(id.to_owned()))
 }
 
 fn object_mut<'a>(

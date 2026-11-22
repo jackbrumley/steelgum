@@ -13,10 +13,9 @@ use steelgum::gameplay_bindings::validate_gameplay_bindings;
 use steelgum::job::JobControl;
 use steelgum::playtest::{self, run_and_record};
 use steelgum::project::ProjectManifest;
-use steelgum::scene_edit::{ObjectProperties, SceneEdit, apply_scene_edit};
 use steelgum::scene_links::{LinkedScenes, read_scene};
 
-use super::{PropertyChanges, Query, query_window_at};
+use super::authoring_tools;
 use crate::editor::{discover_scenes, scene_sha256};
 use crate::{agent_activity, review_flags};
 
@@ -71,11 +70,11 @@ impl ProjectContext {
         }
     }
 
-    fn root(&self) -> Result<&Path> {
+    pub(super) fn root(&self) -> Result<&Path> {
         self.root.as_deref().map_err(|error| anyhow!("{error}"))
     }
 
-    fn state(&self) -> Result<&Path> {
+    pub(super) fn state(&self) -> Result<&Path> {
         self.state
             .as_deref()
             .context("No Steelgum state directory is available")
@@ -114,7 +113,12 @@ pub(super) fn call(
         RENDER_TOOL => {
             root().and_then(|root| crate::studio::render(root, context.state()?, arguments))
         }
-        _ => return None,
+        _ => authoring_tools::call(
+            name,
+            arguments,
+            || Ok(root()?.to_owned()),
+            || Ok(context.state()?.to_owned()),
+        )?,
     })
     .map(|result| log_activity(context, name, result))
 }
@@ -161,7 +165,10 @@ fn log_activity(context: &ProjectContext, name: &str, result: Result<Value>) -> 
                 "failed"
             }
         ),
-        _ => return Ok(value),
+        _ => match authoring_tools::summary(name, &value) {
+            Some(summary) => summary,
+            None => return Ok(value),
+        },
     };
     let recorded = context
         .root()
@@ -308,66 +315,56 @@ struct EditArgs {
         std::collections::BTreeMap<String, Option<steelgum::object_properties::PropertyValue>>,
 }
 
-/// Edit through the open window when it shows this scene, otherwise write the file.
+/// Change one object: a one-operation scene batch, through the open window
+/// when it shows this scene.
 fn edit_object(root: &Path, state: &Path, args: EditArgs) -> Result<Value> {
-    let changes = PropertyChanges {
-        center: args.center,
-        size: args.size,
-        color: args.color,
-        solid: args.solid,
-        properties: args.properties,
-    };
+    let mut op = Map::new();
+    let mut set = |key: &str, value: Value| op.insert(key.to_owned(), value);
+    set("op", json!("set_object"));
+    set("id", json!(args.object_id));
+    for (key, value) in [
+        ("center", args.center.map(|value| json!(value))),
+        ("size", args.size.map(|value| json!(value))),
+        ("color", args.color.map(|value| json!(value))),
+        ("solid", args.solid.map(|value| json!(value))),
+    ] {
+        if let Some(value) = value {
+            set(key, value);
+        }
+    }
+    if !args.properties.is_empty() {
+        set("properties", json!(args.properties));
+    }
     ensure!(
-        !changes.is_empty(),
+        op.len() > 2,
         "Supply at least one of center, size, color, solid, or properties"
     );
-    let live = query_window_at(
-        state,
-        Query::EditObject {
-            worktree: root.to_owned(),
-            scene: args.scene.clone(),
-            expected_sha256: args.expected_sha256.clone(),
-            object_id: args.object_id.clone(),
-            changes: changes.clone(),
-        },
-    )?;
-    if let Some(reply) = live.filter(|reply| reply["applied"] == true) {
-        return Ok(reply);
-    }
-    let file = read_scene(root, &args.scene)?;
-    ensure!(
-        scene_sha256(&file.text) == args.expected_sha256,
-        "{} changed since it was read. Call steelgum_scene again and retry with its working_sha256.",
-        args.scene.display()
-    );
-    let object = file.scene.object(&args.object_id).with_context(|| {
-        format!(
-            "{} has no object {:?}",
-            args.scene.display(),
-            args.object_id
-        )
-    })?;
-    let mut properties = ObjectProperties::from(object);
-    changes.apply(&mut properties);
-    let receipt = apply_scene_edit(
+    let before = read_scene(root, &args.scene)?
+        .scene
+        .object(&args.object_id)
+        .cloned()
+        .with_context(|| {
+            format!(
+                "{} has no object {:?}",
+                args.scene.display(),
+                args.object_id
+            )
+        })?;
+    let mut reply = authoring_tools::edit_scene(
         root,
+        state,
         &args.scene,
-        &file.text,
-        SceneEdit::Properties {
-            id: args.object_id.clone(),
-            properties,
-        },
+        &args.expected_sha256,
+        Value::Array(vec![Value::Object(op)]),
     )?;
-    let saved = steelgum::Scene::from_json(&receipt.after)?;
-    Ok(json!({
-        "applied": true,
-        "scene": args.scene,
-        "object_id": args.object_id,
-        "working_sha256": scene_sha256(&receipt.after),
-        "before": object,
-        "after": saved.object(&args.object_id),
-        "undo": "No Steelgum window showed this scene, so the file was written directly. Use Git to revert it.",
-    }))
+    let after = match reply["objects"].get(0) {
+        Some(after) => after.clone(),
+        None => serde_json::to_value(&before)?,
+    };
+    reply["object_id"] = json!(args.object_id);
+    reply["before"] = serde_json::to_value(before)?;
+    reply["after"] = after;
+    Ok(reply)
 }
 
 #[derive(Deserialize)]
@@ -404,6 +401,12 @@ fn resolve_flag(context: &ProjectContext, args: ResolveArgs) -> Result<Value> {
 }
 
 pub(super) fn definitions() -> Vec<Value> {
+    let mut definitions = base_definitions();
+    definitions.extend(authoring_tools::definitions());
+    definitions
+}
+
+fn base_definitions() -> Vec<Value> {
     let no_arguments = json!({"type": "object", "additionalProperties": false});
     let read_only = json!({"readOnlyHint": true});
     vec![

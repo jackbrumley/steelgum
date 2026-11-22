@@ -378,6 +378,9 @@ mod tests {
                 project_tools::PLAY_TOOL,
                 project_tools::RENDER_TOOL,
                 project_tools::RESOLVE_FLAG_TOOL,
+                super::super::authoring_tools::EDIT_SCENE_TOOL,
+                super::super::authoring_tools::DOCUMENTS_TOOL,
+                super::super::authoring_tools::EDIT_DOCUMENT_TOOL,
             ]
         );
         assert_eq!(replies[2]["id"], "capture");

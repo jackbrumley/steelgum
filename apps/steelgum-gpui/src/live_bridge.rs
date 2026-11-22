@@ -1,7 +1,10 @@
 //! Local request/reply transport between a running editor and a stdio agent.
 
+mod authoring_tools;
 mod mcp;
 mod project_tools;
+
+pub(crate) use authoring_tools::scene_ops_reply;
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -14,13 +17,10 @@ use anyhow::{Context as _, Result, bail, ensure};
 use gpui::Task;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::collections::BTreeMap;
-
-use steelgum::object_properties::PropertyValue;
-use steelgum::scene_edit::ObjectProperties;
 use tempfile::{NamedTempFile, TempDir};
 
-pub(super) const MAX_REQUEST_BYTES: u64 = 64 * 1024;
+/// Large enough for a batch of a few hundred scene operations.
+pub(super) const MAX_REQUEST_BYTES: u64 = 512 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 pub(crate) const EDITOR_POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -44,54 +44,18 @@ pub(crate) enum Revision {
 pub(crate) enum Query {
     Status,
     ListObjects,
-    /// Edit an object through the open window, so the change enters its Undo history.
-    EditObject {
+    /// Apply a batch of scene operations through the open window, so the
+    /// change enters its Undo history. `ops` holds `steelgum::scene_ops::SceneOp`s.
+    EditScene {
         worktree: PathBuf,
         scene: PathBuf,
         expected_sha256: String,
-        object_id: String,
-        changes: PropertyChanges,
+        ops: Value,
     },
     Capture {
         object_id: Option<String>,
         revision: Option<Revision>,
     },
-}
-
-/// Requested object property values. Omitted fields keep their saved value.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PropertyChanges {
-    pub(crate) center: Option<[f32; 3]>,
-    pub(crate) size: Option<[f32; 3]>,
-    pub(crate) color: Option<[u8; 3]>,
-    pub(crate) solid: Option<bool>,
-    /// Typed property changes: a value sets the property and null removes it.
-    #[serde(default)]
-    pub(crate) properties: BTreeMap<String, Option<PropertyValue>>,
-}
-
-impl PropertyChanges {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.center.is_none()
-            && self.size.is_none()
-            && self.color.is_none()
-            && self.solid.is_none()
-            && self.properties.is_empty()
-    }
-
-    pub(crate) fn apply(&self, properties: &mut ObjectProperties) {
-        properties.center = self.center.unwrap_or(properties.center);
-        properties.size = self.size.unwrap_or(properties.size);
-        properties.color = self.color.unwrap_or(properties.color);
-        properties.solid = self.solid.unwrap_or(properties.solid);
-        for (key, value) in &self.properties {
-            match value {
-                Some(value) => properties.properties.insert(key.clone(), value.clone()),
-                None => properties.properties.remove(key),
-            };
-        }
-    }
 }
 
 #[derive(Deserialize, Serialize)]

@@ -6,10 +6,11 @@ use gpui::{Context, Task};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use steelgum::review::{ObjectChange, ObjectChanges};
-use steelgum::scene_edit::{ObjectProperties, SceneEdit, apply_scene_edit};
+use steelgum::scene_edit::SceneEditReceipt;
+use steelgum::scene_ops::{SceneOp, apply_scene_ops};
 
 use crate::live_bridge::{
-    EDITOR_POLL_INTERVAL, PropertyChanges, Query, Revision, Session, take_requests,
+    EDITOR_POLL_INTERVAL, Query, Revision, Session, scene_ops_reply, take_requests,
 };
 use crate::viewport::PendingScreenshot;
 
@@ -87,13 +88,12 @@ impl ReviewWindow {
         match query {
             Query::Status => Ok(Reply::Json(self.agent_status())),
             Query::ListObjects => Ok(Reply::Json(self.agent_objects())),
-            Query::EditObject {
+            Query::EditScene {
                 worktree,
                 scene,
                 expected_sha256,
-                object_id,
-                changes,
-            } => self.agent_edit(worktree, scene, expected_sha256, object_id, changes, cx),
+                ops,
+            } => self.agent_edit(worktree, scene, expected_sha256, ops, cx),
             Query::Capture {
                 object_id,
                 revision,
@@ -101,14 +101,13 @@ impl ReviewWindow {
         }
     }
 
-    /// Apply an agent's edit with an Undo entry when this window shows the scene.
+    /// Apply an agent's scene batch with an Undo entry when this window shows the scene.
     fn agent_edit(
         &mut self,
         worktree: &Path,
         scene: &Path,
         expected_sha256: &str,
-        object_id: &str,
-        changes: &PropertyChanges,
+        ops: &Value,
         cx: &mut Context<Self>,
     ) -> Result<Reply> {
         let showing = self.project.source.as_ref().is_some_and(|(root, path)| {
@@ -121,6 +120,7 @@ impl ReviewWindow {
             !self.project_busy() && !self.definitions.has_unsaved_draft(),
             "Steelgum is busy or has an unsaved draft. Finish it in the window, then retry."
         );
+        let ops: Vec<SceneOp> = serde_json::from_value(ops.clone())?;
         let expected = self
             .project
             .review
@@ -131,19 +131,6 @@ impl ReviewWindow {
             "{} changed since it was read. Read the scene again and retry with its working_sha256.",
             scene.display()
         );
-        let object = self
-            .project
-            .review
-            .after()
-            .object(object_id)
-            .with_context(|| format!("{} has no object {object_id:?}", scene.display()))?;
-        let before = serde_json::to_value(object)?;
-        let mut properties = ObjectProperties::from(object);
-        changes.apply(&mut properties);
-        let edit = SceneEdit::Properties {
-            id: object_id.to_owned(),
-            properties,
-        };
         let (worktree, scene, expected) =
             (worktree.to_owned(), scene.to_owned(), expected.to_owned());
         self.definitions.writing = true;
@@ -152,23 +139,21 @@ impl ReviewWindow {
             let path = scene.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { apply_scene_edit(&worktree, &path, &expected, edit) })
+                .spawn(async move { apply_scene_ops(&worktree, &path, &expected, &ops) })
                 .await;
             view.update(cx, |view, cx| {
                 view.definitions.writing = false;
                 cx.notify();
                 let receipt = result?;
-                let after = steelgum::Scene::from_json(&receipt.after)?;
-                let data = json!({
-                    "applied": true,
-                    "scene": scene,
-                    "object_id": receipt.object_id,
-                    "working_sha256": scene_sha256(&receipt.after),
-                    "before": before,
-                    "after": after.object(&receipt.object_id),
-                    "undo": "The open Steelgum window recorded this edit in its Undo history.",
-                });
-                view.record_scene_edit(receipt, "agent edit");
+                let data = scene_ops_reply(&scene, &receipt, true)?;
+                view.record_scene_edit(
+                    SceneEditReceipt {
+                        before: receipt.before,
+                        after: receipt.after,
+                        object_id: receipt.select.unwrap_or_default(),
+                    },
+                    "agent edit",
+                );
                 view.refresh(cx);
                 Ok::<_, anyhow::Error>(data)
             })?
@@ -333,15 +318,11 @@ mod tests {
         let worktree = project.repo.clone();
         let scene = project.path.clone();
         let expected_sha256 = scene_sha256(project.review.working_text().unwrap());
-        let edit_plate = |scene: &Path| Query::EditObject {
+        let edit_plate = |scene: &Path| Query::EditScene {
             worktree: worktree.canonicalize().unwrap(),
             scene: scene.to_owned(),
             expected_sha256: expected_sha256.clone(),
-            object_id: "plate".to_owned(),
-            changes: PropertyChanges {
-                center: Some([2., 0., 1.]),
-                ..PropertyChanges::default()
-            },
+            ops: json!([{"op": "set_object", "id": "plate", "center": [2, 0, 1]}]),
         };
         let mut app = HeadlessAppContext::new(Arc::new(CosmicTextSystem::new("sans-serif")));
         let session = Session::start(directory.path())?;
@@ -359,7 +340,8 @@ mod tests {
         assert_eq!(elsewhere["applied"], false);
         let moved = call_live(&mut app, directory.path(), edit_plate(&scene))?;
         assert_eq!(moved["applied"], true);
-        assert_eq!(moved["before"]["id"], "plate");
+        assert_eq!(moved["changed"], json!(["plate"]));
+        assert_eq!(moved["objects"][0]["center"], json!([2., 0., 1.]));
         let text = std::fs::read_to_string(worktree.join(&scene))?;
         assert_eq!(moved["working_sha256"], scene_sha256(&text));
         assert_eq!(

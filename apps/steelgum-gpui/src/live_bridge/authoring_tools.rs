@@ -1,0 +1,314 @@
+//! MCP tools that author project data: scene batches and JSON documents.
+//!
+//! Each tool calls the `steelgum` command the editor uses
+//! (`scene_ops::apply_scene_ops` and `documents::edit`), so an agent's edit
+//! is validated, checked against the revision it read and written once.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use steelgum::documents;
+use steelgum::json_patch::PatchOp;
+use steelgum::scene_links::read_scene;
+use steelgum::scene_ops::{SceneOp, SceneOpsReceipt, apply_scene_ops};
+
+use super::{Query, query_window_at};
+use crate::editor::scene_sha256;
+
+pub(super) const EDIT_SCENE_TOOL: &str = "steelgum_edit_scene";
+pub(super) const DOCUMENTS_TOOL: &str = "steelgum_documents";
+pub(super) const EDIT_DOCUMENT_TOOL: &str = "steelgum_edit_document";
+
+/// Run an authoring tool, or return `None` for another tool's name.
+pub(super) fn call(
+    name: &str,
+    arguments: Value,
+    root: impl FnOnce() -> Result<PathBuf>,
+    state: impl FnOnce() -> Result<PathBuf>,
+) -> Option<Result<Value>> {
+    Some(match name {
+        EDIT_SCENE_TOOL => parse(arguments).and_then(|args: EditSceneArgs| {
+            edit_scene(
+                &root()?,
+                &state()?,
+                &args.scene,
+                &args.expected_sha256,
+                args.ops,
+            )
+        }),
+        DOCUMENTS_TOOL => {
+            parse(arguments).and_then(|args: DocumentsArgs| read_documents(&root()?, args))
+        }
+        EDIT_DOCUMENT_TOOL => parse(arguments).and_then(|args: EditDocumentArgs| {
+            let receipt = documents::edit(
+                &root()?,
+                &args.document,
+                args.expected_sha256.as_deref(),
+                args.initial.as_ref(),
+                &args.patch,
+            )?;
+            Ok(serde_json::to_value(receipt)?)
+        }),
+        _ => return None,
+    })
+}
+
+fn parse<T: for<'de> Deserialize<'de>>(arguments: Value) -> Result<T> {
+    Ok(serde_json::from_value(arguments)?)
+}
+
+/// A one-line account of a successful change for the Agent Access page.
+pub(super) fn summary(name: &str, value: &Value) -> Option<String> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let count = |value: &Value| value.as_array().map_or(0, Vec::len);
+    match name {
+        EDIT_SCENE_TOOL => Some(format!(
+            "Edited {}: {} created, {} changed, {} deleted{}",
+            text(&value["scene"]),
+            count(&value["created"]),
+            count(&value["changed"]),
+            count(&value["deleted"]),
+            if value["through_window"] == true {
+                " through the open window"
+            } else {
+                ""
+            }
+        )),
+        EDIT_DOCUMENT_TOOL => Some(format!(
+            "{} {}",
+            if value["created"] == true {
+                "Created"
+            } else {
+                "Edited"
+            },
+            text(&value["path"])
+        )),
+        _ => None,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EditSceneArgs {
+    scene: PathBuf,
+    expected_sha256: String,
+    ops: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DocumentsArgs {
+    document: Option<String>,
+    #[serde(default)]
+    pointer: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EditDocumentArgs {
+    document: String,
+    expected_sha256: Option<String>,
+    initial: Option<Value>,
+    #[serde(default)]
+    patch: Vec<PatchOp>,
+}
+
+/// Apply a scene batch through the open window when it shows the scene, so
+/// it enters the window's Undo history, and otherwise write the file.
+pub(crate) fn edit_scene(
+    root: &Path,
+    state: &Path,
+    scene: &Path,
+    expected_sha256: &str,
+    ops: Value,
+) -> Result<Value> {
+    // Parse here too, so a malformed batch fails the same way with or without a window.
+    let parsed: Vec<SceneOp> =
+        serde_json::from_value(ops.clone()).context("Invalid scene operations")?;
+    let live = query_window_at(
+        state,
+        Query::EditScene {
+            worktree: root.to_owned(),
+            scene: scene.to_owned(),
+            expected_sha256: expected_sha256.to_owned(),
+            ops,
+        },
+    )?;
+    if let Some(reply) = live.filter(|reply| reply["applied"] == true) {
+        return Ok(reply);
+    }
+    let file = read_scene(root, scene)?;
+    anyhow::ensure!(
+        scene_sha256(&file.text) == expected_sha256,
+        "{} changed since it was read. Call steelgum_scene again and retry with its working_sha256.",
+        scene.display()
+    );
+    let receipt = apply_scene_ops(root, scene, &file.text, &parsed)?;
+    scene_ops_reply(scene, &receipt, false)
+}
+
+/// The reply to a scene batch: what changed and the new fingerprint.
+pub(crate) fn scene_ops_reply(
+    scene: &Path,
+    receipt: &SceneOpsReceipt,
+    through_window: bool,
+) -> Result<Value> {
+    let after = steelgum::Scene::from_json(&receipt.after)?;
+    let touched: Vec<_> = receipt
+        .created
+        .iter()
+        .chain(&receipt.changed)
+        .filter_map(|id| after.object(id))
+        .collect();
+    let groups: Vec<_> = receipt
+        .created
+        .iter()
+        .chain(&receipt.changed)
+        .filter_map(|id| after.group(id))
+        .collect();
+    Ok(json!({
+        "applied": true,
+        "scene": scene,
+        "working_sha256": scene_sha256(&receipt.after),
+        "created": receipt.created,
+        "changed": receipt.changed,
+        "deleted": receipt.deleted,
+        "select": receipt.select,
+        "objects": touched,
+        "groups": groups,
+        "warnings": receipt.warnings,
+        "through_window": through_window,
+        "undo": if through_window {
+            "The open Steelgum window recorded this edit in its Undo history."
+        } else {
+            "No Steelgum window showed this scene, so the file was written directly. Use Git to revert it."
+        },
+    }))
+}
+
+fn read_documents(root: &Path, args: DocumentsArgs) -> Result<Value> {
+    let Some(name) = args.document else {
+        let list: Vec<_> = documents::list(root)?
+            .into_iter()
+            .map(|(document, path, label)| json!({"document": document, "path": path, "kind": label}))
+            .collect();
+        return Ok(json!({"documents": list}));
+    };
+    let read = documents::read(root, &name)?;
+    let value = read
+        .node
+        .pointer(&args.pointer)
+        .with_context(|| format!("{name} has nothing at {:?}", args.pointer))?
+        .to_value()?;
+    Ok(json!({
+        "document": read.document,
+        "path": read.path,
+        "sha256": read.sha256,
+        "pointer": args.pointer,
+        "value": value,
+    }))
+}
+
+pub(super) fn definitions() -> Vec<Value> {
+    let vector =
+        json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
+    let ids = json!({"type": "array", "items": {"type": "string"}, "minItems": 1});
+    let properties = json!({
+        "type": "object",
+        "description": "Typed properties declared in steelgum.json object_properties. In set_object and set_group, null removes one.",
+        "additionalProperties": {"type": ["number", "string", "boolean", "null"]}
+    });
+    vec![
+        json!({
+            "name": EDIT_SCENE_TOOL,
+            "description": "Apply a batch of scene operations all or nothing. Pass working_sha256 from steelgum_scene; a changed file is rejected. The whole result is validated before one write, and unchanged objects keep their exact text. Operations by `op`:\n\
+        - create_object: id, center, size; optional name, color, solid (default true), rotation, behavior, properties, group\n\
+        - duplicate_object: id; optional new_id, name, offset (default: beside it along X)\n\
+        - set_object: id; any of name, center, size, color, solid, rotation, behavior, properties (null clears rotation or behavior)\n\
+        - delete_object: id\n\
+        - create_group: members; optional id, name, parent, properties\n\
+        - set_group: id; optional name, properties\n\
+        - assign: members, group (null takes them out of their groups)\n\
+        - ungroup: group (members join its parent); delete_group: group (and everything in it)\n\
+        - duplicate_group: group; optional offset, name\n\
+        - move: ids, offset; rotate: ids, yaw_degrees, optional pivot [x, z] (default: their centre)\n\
+        rotation is [x, y, z] degrees applied as yaw (y), then pitch (x), then roll (z); size is along the rotated axes. Behaviors: {\"kind\":\"open_door_on_enter\",\"target\":ID,\"lift\":M} or {\"kind\":\"enter_scene\",\"scene\":PATH,\"arrival\":ID}. If an open Steelgum window shows the scene, the batch enters its Undo history.",
+            "inputSchema": {
+                "type": "object", "additionalProperties": false,
+                "required": ["scene", "expected_sha256", "ops"],
+                "properties": {
+                    "scene": {"type": "string", "minLength": 1},
+                    "expected_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    "ops": {
+                        "type": "array", "minItems": 1, "maxItems": steelgum::scene_ops::MAX_SCENE_OPS,
+                        "items": {
+                            "type": "object", "required": ["op"],
+                            "properties": {
+                                "op": {"enum": ["create_object", "duplicate_object", "set_object", "delete_object",
+                                                "create_group", "set_group", "assign", "ungroup", "delete_group",
+                                                "duplicate_group", "move", "rotate"]},
+                                "id": {"type": "string"}, "new_id": {"type": "string"},
+                                "name": {"type": "string"},
+                                "center": vector, "size": vector, "offset": vector,
+                                "rotation": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                                "color": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},
+                                "solid": {"type": "boolean"},
+                                "behavior": {"type": ["object", "null"]},
+                                "properties": properties,
+                                "group": {"type": ["string", "null"]},
+                                "parent": {"type": "string"},
+                                "members": ids, "ids": ids,
+                                "yaw_degrees": {"type": "number"},
+                                "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+                            }
+                        }
+                    }
+                }
+            },
+            "annotations": {"readOnlyHint": false, "idempotentHint": false, "openWorldHint": false},
+        }),
+        json!({
+            "name": DOCUMENTS_TOOL,
+            "description": "List the project's editable JSON documents, or read one with its sha256. Documents are steelgum.json, playtests/NAME.json routes, and game data the game registers in steelgum.json data_documents (by ID for a file, or FOLDER/NAME.json for a folder). pointer is an RFC 6901 JSON Pointer; inside arrays a token KEY=VALUE selects the item whose KEY field equals VALUE, for example /weapons/id=m4a1.",
+            "inputSchema": {
+                "type": "object", "additionalProperties": false,
+                "properties": {
+                    "document": {"type": "string", "minLength": 1},
+                    "pointer": {"type": "string", "description": "Return only this part. Defaults to the whole document."}
+                }
+            },
+            "annotations": {"readOnlyHint": true},
+        }),
+        json!({
+            "name": EDIT_DOCUMENT_TOOL,
+            "description": "Patch a JSON document from steelgum_documents. Pass its sha256; a changed file is rejected. Omit expected_sha256 to create a new playtest route or folder document from initial, then patch. The result is checked with Steelgum's rules (steelgum.json must load, including input binding conflicts; a route's scene and objects must exist), then the game's JSON Schema, then the game's check command, before one write that keeps unchanged text. Patch operations are RFC 6902 (add, remove, replace, move, copy, test) plus upsert {path, key, value}, which replaces the array item whose key matches or appends, and merge {path, value}, an RFC 7396 merge where null removes a field.",
+            "inputSchema": {
+                "type": "object", "additionalProperties": false,
+                "required": ["document"],
+                "properties": {
+                    "document": {"type": "string", "minLength": 1},
+                    "expected_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    "initial": {"description": "The starting content of a new document. Defaults to {}."},
+                    "patch": {
+                        "type": "array",
+                        "items": {
+                            "type": "object", "required": ["op", "path"],
+                            "properties": {
+                                "op": {"enum": ["add", "remove", "replace", "move", "copy", "test", "upsert", "merge"]},
+                                "path": {"type": "string"}, "from": {"type": "string"},
+                                "key": {"type": "string"}, "value": {}
+                            }
+                        }
+                    }
+                }
+            },
+            "annotations": {"readOnlyHint": false, "idempotentHint": false, "openWorldHint": false},
+        }),
+    ]
+}
+
+#[cfg(test)]
+#[path = "authoring_tools_tests.rs"]
+mod tests;

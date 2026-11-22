@@ -97,6 +97,7 @@ entry into **Planned tools** once it is scheduled.
 |---|---|---|---|
 | 2026-11-22 | Reviewing Groundsector's engine gaps | No way to see the game's own view through MCP (playtests now run through `steelgum_run_playtest`) | `play` |
 | 2026-11-22 | Reviewing Groundsector's training lane | Gameplay meaning lives in object ID prefixes, which tools cannot validate | Typed object properties with `describe` and `apply_edits` |
+| 2026-11-22 | Generating Groundsector's base bodies | No way to view a GLB or check its skeleton through Steelgum, so previews were rendered with a Blender script | `inspect_asset` with a thumbnail, bone list and bounds (already planned) |
 | 2026-11-22 | Groundsector armory playtest feedback | Each interactable (armory, kit stations, benches, rover) draws its own prompt in game code | Authored interaction prompts: a HUD prompt bound to an object and an input action, previewed in the editor |
 | 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | A live tool that runs an editor command by ID and returns the window state |
 

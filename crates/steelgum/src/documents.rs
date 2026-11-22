@@ -12,7 +12,6 @@
 //! against the candidate file before anything is written.
 
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,7 +23,6 @@ use crate::project::{MANIFEST_FILE, ProjectManifest};
 
 /// The placeholder a check command uses for the candidate file's path.
 pub const FILE_PLACEHOLDER: &str = "{file}";
-const OUTPUT_LIMIT: usize = 4000;
 const MAX_DOCUMENT_BYTES: u64 = 8 * 1024 * 1024;
 
 /// A game data file or folder of files that tools may edit, declared in
@@ -485,61 +483,6 @@ fn check_schema(
     })
 }
 
-/// Run the game's check against a candidate copy beside the real file.
-fn run_check(
-    root: &Path,
-    rules: &DataDocument,
-    path: &Path,
-    text: &str,
-) -> Result<Option<String>, DocumentError> {
-    let Some((program, arguments)) = rules.check.split_first() else {
-        return Ok(None);
-    };
-    let io = |source| DocumentError::Io {
-        path: path.to_owned(),
-        source,
-    };
-    let folder = root.join(path.parent().unwrap_or(Path::new("")));
-    std::fs::create_dir_all(&folder).map_err(io)?;
-    let mut candidate = tempfile::Builder::new()
-        .prefix(".steelgum-candidate-")
-        .suffix(".json")
-        .tempfile_in(&folder)
-        .map_err(io)?;
-    std::io::Write::write_all(&mut candidate, text.as_bytes()).map_err(io)?;
-    let file = candidate.path().to_string_lossy().into_owned();
-    let output = Command::new(program)
-        .args(
-            arguments
-                .iter()
-                .map(|argument| argument.replace(FILE_PLACEHOLDER, &file)),
-        )
-        .current_dir(root)
-        .output()
-        .map_err(|source| DocumentError::Io {
-            path: PathBuf::from(program),
-            source,
-        })?;
-    let mut report = String::from_utf8_lossy(&output.stdout).into_owned();
-    report.push_str(&String::from_utf8_lossy(&output.stderr));
-    let report = tail(&report.replace(&file, &path.to_string_lossy()));
-    if !output.status.success() {
-        return Err(DocumentError::Check {
-            path: path.to_owned(),
-            output: report,
-        });
-    }
-    Ok(Some(report))
-}
-
-fn tail(text: &str) -> String {
-    let text = text.trim();
-    match text.char_indices().rev().nth(OUTPUT_LIMIT) {
-        Some((at, _)) => format!("…{}", &text[at..]),
-        None => text.to_owned(),
-    }
-}
-
 fn write(
     root: &Path,
     path: &Path,
@@ -597,6 +540,9 @@ fn write(
         }
     }
 }
+
+mod check;
+use check::run_check;
 
 #[cfg(test)]
 #[path = "documents_tests.rs"]

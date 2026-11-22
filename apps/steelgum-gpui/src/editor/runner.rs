@@ -20,7 +20,7 @@ mod telemetry;
 pub(super) use telemetry::SessionTelemetry;
 pub(super) mod scene_timeline;
 
-pub(crate) use agent_playtest::run_playtest;
+pub(crate) use agent_playtest::{capture_game, run_playtest};
 pub(super) use playtests::Playtests;
 pub(crate) use playtests::routes as playtest_routes;
 use process::{build, read_diagnostics, spawn, wait};

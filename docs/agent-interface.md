@@ -51,6 +51,7 @@ for setup and arguments.
 | `steelgum_validate` | No | Scene, link and binding errors; coplanar warnings |
 | `steelgum_edit_object` | No | Change an object's center, size, color or solid flag; through the open window's Undo history when it shows the scene |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history |
+| `steelgum_play` | No | Build the game and screenshot listed views in a real game window, returned inline |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
 | `steelgum_status` | Yes | Open project, selection, build state |
@@ -74,7 +75,7 @@ These are plans, in rough order. Each one follows the principles above.
 | `inspect_asset` | Model bounds, bones, materials, animation clips and a thumbnail | glTF loading in Steelgum |
 | `build` | Cargo build with diagnostics | Moving the build job out of the editor |
 | Playtest comparison | Compare a run with the previous one for the same route | Reading the editor's run history in the command layer |
-| `play` | Run the real game with scripted input for a number of ticks, and return frames, telemetry and game state | A versioned runner interface with game-camera capture |
+| Scripted `play` | Drive the real game with recorded input for a number of ticks, and return frames, telemetry and game state | Feeding route input into the graphical game loop |
 | `changes` | Git status and diffs grouped like the Changes panel | Moving the grouping into the command layer |
 | `logs` | Build, game and update logs | None |
 | `edit_input` | Change an input action's default bindings, rejecting conflicts | Exposing `save_input_bindings`; see [Input actions](input-actions.md) |
@@ -82,6 +83,27 @@ These are plans, in rough order. Each one follows the principles above.
 `steelgum_run_playtest` calls the editor's own playtest job rather than a
 copy. Moving that job into the `steelgum` crate, beside scene validation, is
 still planned so the CLI can share it without the desktop binary.
+
+### Runner capture interface, version 1
+
+`steelgum_play` runs the project's Cargo runner as
+`RUNNER [--scene PATH] --capture SHOTS.json --capture-dir DIR` from the
+project root. The runner shows each shot in its normal window, saves
+`DIR/<name>.png`, prints each saved path on stdout and exits with success
+once every file exists. The shot list is:
+
+```json
+{"version": 1, "shots": [
+  {"name": "range", "position": [0, 5.5], "yaw_degrees": 0, "pitch_degrees": -2,
+   "aim": false, "wait_frames": 45}
+]}
+```
+
+`position` is the player's feet as world X and Z. Yaw 0 faces −Z and 90
+faces −X. Pitch is within ±88°. `aim` raises the weapon to the sights. The
+first shot waits at least 240 frames while assets load. Groundsector
+implements this in `src/capture.rs`. Steelgum keeps the ten latest capture
+runs per worktree in its state directory.
 
 The runner interface is the command line the editor uses to launch a game
 (`--scene PATH --playtest PATH` today). It needs a written, versioned
@@ -96,7 +118,7 @@ entry into **Planned tools** once it is scheduled.
 
 | Date | Task | Missing | Tool that would help |
 |---|---|---|---|
-| 2026-11-22 | Reviewing Groundsector's engine gaps | No way to see the game's own view through MCP (playtests now run through `steelgum_run_playtest`) | `play` |
+| 2026-11-22 | Reviewing Groundsector's engine gaps | No way to see the game's own view through MCP | Done: `steelgum_play` |
 | 2026-11-22 | Reviewing Groundsector's training lane | Gameplay meaning lives in object ID prefixes, which tools cannot validate | Typed object properties with `describe` and `apply_edits` |
 | 2026-11-22 | Generating Groundsector's base bodies | No way to view a GLB or check its skeleton through Steelgum, so previews were rendered with a Blender script | `inspect_asset` with a thumbnail, bone list and bounds (already planned) |
 | 2026-11-22 | Groundsector armory playtest feedback | Each interactable (armory, kit stations, benches, rover) draws its own prompt in game code | Authored interaction prompts: a HUD prompt bound to an object and an input action, previewed in the editor |

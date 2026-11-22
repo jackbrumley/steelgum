@@ -15,7 +15,7 @@ use steelgum::scene_edit::{ObjectProperties, SceneEdit, apply_scene_edit};
 use steelgum::scene_links::{LinkedScenes, read_scene};
 
 use super::{PropertyChanges, Query, query_window_at};
-use crate::editor::{discover_scenes, playtest_routes, run_playtest, scene_sha256};
+use crate::editor::{capture_game, discover_scenes, playtest_routes, run_playtest, scene_sha256};
 use crate::{agent_activity, review_flags};
 
 pub(super) const PROJECT_TOOL: &str = "steelgum_project";
@@ -25,6 +25,7 @@ pub(super) const EDIT_TOOL: &str = "steelgum_edit_object";
 pub(super) const FLAGS_TOOL: &str = "steelgum_flags";
 pub(super) const RESOLVE_FLAG_TOOL: &str = "steelgum_resolve_flag";
 pub(super) const RUN_PLAYTEST_TOOL: &str = "steelgum_run_playtest";
+pub(super) const PLAY_TOOL: &str = "steelgum_play";
 
 /// The project folder and local state that headless tools act on.
 pub(crate) struct ProjectContext {
@@ -94,6 +95,15 @@ pub(super) fn call(
         RUN_PLAYTEST_TOOL => parse(arguments).and_then(|args: PlaytestArgs| {
             run_playtest(root()?, context.state()?, &args.route, args.release)
         }),
+        PLAY_TOOL => parse(arguments).and_then(|args: PlayArgs| {
+            capture_game(
+                root()?,
+                context.state()?,
+                args.scene.as_deref(),
+                args.shots,
+                args.release,
+            )
+        }),
         _ => return None,
     })
     .map(|result| log_activity(context, name, result))
@@ -124,6 +134,10 @@ fn log_activity(context: &ProjectContext, name: &str, result: Result<Value>) -> 
             text(&value["flag"]["id"]),
             text(&value["flag"]["resolution"]["note"])
         ),
+        PLAY_TOOL => format!(
+            "Captured {} game view(s)",
+            value["captures"].as_array().map_or(0, Vec::len)
+        ),
         RUN_PLAYTEST_TOOL => format!(
             "Playtest {} {}",
             text(&value["result"]["route"]),
@@ -142,6 +156,15 @@ fn log_activity(context: &ProjectContext, name: &str, result: Result<Value>) -> 
         value["activity_log_error"] = json!(format!("{error:#}"));
     }
     Ok(value)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlayArgs {
+    scene: Option<PathBuf>,
+    shots: Vec<Value>,
+    #[serde(default)]
+    release: bool,
 }
 
 #[derive(Deserialize)]
@@ -420,6 +443,34 @@ pub(super) fn definitions() -> Vec<Value> {
                 }
             },
             "annotations": {"readOnlyHint": false, "idempotentHint": true, "openWorldHint": false},
+        }),
+        json!({
+            "name": PLAY_TOOL,
+            "description": "Build the game and show each shot in a real game window: the player at a position, facing a direction, optionally aiming. Returns a screenshot of each shot inline, with the real lighting, models and HUD. Use it to check how a change looks in game. A small game window opens briefly on the desktop. Builds can take minutes.",
+            "inputSchema": {
+                "type": "object", "additionalProperties": false,
+                "required": ["shots"],
+                "properties": {
+                    "scene": {"type": "string", "minLength": 1, "description": "Project-relative scene. Defaults to the starting scene."},
+                    "release": {"type": "boolean"},
+                    "shots": {
+                        "type": "array", "minItems": 1, "maxItems": 8,
+                        "items": {
+                            "type": "object", "additionalProperties": false,
+                            "required": ["name", "position"],
+                            "properties": {
+                                "name": {"type": "string", "pattern": "^[a-z0-9-]+$", "description": "Screenshot file stem."},
+                                "position": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "Player feet as world [x, z]."},
+                                "yaw_degrees": {"type": "number", "description": "0 faces -Z, 90 faces -X."},
+                                "pitch_degrees": {"type": "number", "minimum": -88, "maximum": 88},
+                                "aim": {"type": "boolean", "description": "Raise the weapon to the sights."},
+                                "wait_frames": {"type": "integer", "minimum": 1, "description": "Frames before the screenshot. Default 45; the first shot waits at least 240 while assets load."}
+                            }
+                        }
+                    }
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
         }),
         json!({
             "name": RESOLVE_FLAG_TOOL,

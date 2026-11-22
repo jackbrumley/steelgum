@@ -155,7 +155,8 @@ impl Session {
             return success(id, finish(Err(failure), false, self.protocol));
         }
         if let Some(result) = project_tools::call(name, arguments.clone(), &self.project) {
-            return success(id, finish(result, false, self.protocol));
+            let images = name == project_tools::PLAY_TOOL;
+            return success(id, finish(result, images, self.protocol));
         }
         let query = match name {
             STATUS_TOOL | OBJECTS_TOOL if !arguments.is_empty() => {
@@ -266,8 +267,16 @@ fn parse_capture(arguments: Map<String, Value>) -> Result<Query> {
 
 fn tool_result(data: Value, include_image: bool, protocol: Option<&str>) -> Value {
     let mut content = vec![json!({"type": "text", "text": data.to_string()})];
-    if include_image && let Some(image) = screenshot_content(&data) {
-        content.push(image);
+    if include_image {
+        // A viewport capture has one `png_path`; a game capture lists several.
+        let paths = std::iter::once(&data["png_path"]).chain(
+            data["captures"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| &c["png_path"]),
+        );
+        content.extend(paths.filter_map(|path| screenshot_content(path.as_str()?)));
     }
     let mut result = json!({"content": content});
     if protocol != Some(LEGACY_PROTOCOL) && data.is_object() {
@@ -276,9 +285,9 @@ fn tool_result(data: Value, include_image: bool, protocol: Option<&str>) -> Valu
     result
 }
 
-fn screenshot_content(data: &Value) -> Option<Value> {
-    // Only a successful response from the authenticated local bridge supplies the path.
-    let path = Path::new(data["png_path"].as_str()?);
+fn screenshot_content(path: &str) -> Option<Value> {
+    // Only a successful response from the local bridge or a game capture supplies the path.
+    let path = Path::new(path);
     if !path.is_absolute()
         || path.extension()? != "png"
         || !std::fs::symlink_metadata(path).ok()?.is_file()
@@ -366,6 +375,7 @@ mod tests {
                 project_tools::EDIT_TOOL,
                 project_tools::FLAGS_TOOL,
                 project_tools::RUN_PLAYTEST_TOOL,
+                project_tools::PLAY_TOOL,
                 project_tools::RESOLVE_FLAG_TOOL,
             ]
         );

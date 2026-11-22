@@ -30,7 +30,7 @@ pub(crate) use bridge::scene_sha256;
 use live_refresh::SourceStamp;
 pub(crate) use recent::state_directory;
 use review_request::ReviewDraft;
-pub(crate) use runner::{playtest_routes, run_playtest};
+pub(crate) use runner::{capture_game, playtest_routes, run_playtest};
 pub(crate) use scenes::discover as discover_scenes;
 
 use runner::{Job, JobControl, RunState};

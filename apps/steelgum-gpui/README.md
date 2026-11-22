@@ -217,6 +217,12 @@ Project tools, which need no window:
   `playtests/`. It uses the same build, run and evaluation as **Build Game →
   Playtests**, and saves the result to that route's **History**. Pass
   `release: true` for a release build.
+- `steelgum_play` for screenshots of the real game. Pass up to eight
+  `shots`, each with a `name`, the player's feet `position` as `[x, z]`,
+  and optional `yaw_degrees`, `pitch_degrees`, `aim` and `wait_frames`. A
+  small game window opens briefly, and each screenshot is returned inline.
+  The runner must support the capture interface in
+  [Agent interface](../../docs/agent-interface.md).
 - `steelgum_flags` for the objects people flagged with **Flag for Review →
   Save Flag and Copy**, with their note, scene, object ID and the copied
   request. Pass `include_resolved: true` to include handled flags.

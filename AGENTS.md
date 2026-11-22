@@ -13,17 +13,20 @@ implementation details do not apply.
 
 ## Working in the repository
 
-- Assume the maintainer and multiple agents are working concurrently, including
-  in the same checkout. Treat changes you did not make as intentional. Never
-  discard, stash, or overwrite them to get a clean working tree.
+- Several agents always work on Steelgum and its games at the same time,
+  often in the same checkout, alongside the maintainer. Treat changes you did
+  not make as intentional. Never discard, stash, or overwrite them to get a
+  clean working tree.
 - Stage and commit only your own changes. Review the staged diff before
   committing. If someone else has edited the same file, stage only your hunks
   and coordinate any overlap you cannot cleanly separate. Use separate worktrees
   where useful and coordinate changes to shared public contracts.
 - Use `dev` for development once the default release and development branches
   are set up. Promote `main` from a verified release tag. Follow the shared
-  standard for site-only exceptions. Commit, push, tag, or promote only when
-  requested.
+  standard for site-only exceptions. Commit your own verified changes as you
+  go, in small commits. Every commit must build. If your change depends on
+  another agent's uncommitted work, say so and commit after that work lands.
+  Push, tag, or promote only when requested.
 - Use Conventional Commit subjects and explain the reason for the change.
   Jack Brumley is the sole author of record. Keep AI attribution out of
   commits, tags, pull requests and release notes.

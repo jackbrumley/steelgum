@@ -1,18 +1,19 @@
 //! A same-device Bevy render target sampled directly by the GPUI canvas.
-use crate::ui::tokens::{ERROR, SPACE_4, VIEWPORT_SURFACE};
-
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use steelgum_bevy::scene::{
+    EnclosureGuide, SceneLighting, SceneMesh, camera_style, enclosure_grid, scene_mesh,
+};
+
+use super::{EditMode, TransformHandle, TransformPreview, View};
+use crate::settings::Shadows;
 use anyhow::{Result, anyhow};
 use bevy::app::{App as BevyApp, SubApps, TerminalCtrlCHandlerPlugin};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::RenderTarget;
-use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::ecs as bevy_ecs;
 use bevy::input::InputPlugin;
-use bevy::light::NotShadowCaster;
+use bevy::light::{DirectionalLightShadowMap, NotShadowCaster};
 use bevy::prelude::*;
 use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
 use bevy::render::render_asset::RenderAssets;
@@ -21,44 +22,28 @@ use bevy::render::renderer::{
 };
 use bevy::render::settings::RenderCreation;
 use bevy::render::texture::GpuImage;
-use bevy::render::view::DebandDither;
 use bevy::render::{Render, RenderApp, RenderPlugin, RenderSystems};
 use bevy::window::ExitCondition;
-use gpui::prelude::*;
-use gpui::{AnyElement, Corners, GpuCanvasContext, div, gpu_canvas};
-use gpui_interop::{
-    SurfaceButton, SurfaceEvent, SurfaceInput, SurfacePoint, SurfaceScroll, surface_input,
-};
-use gpui_wgpu::{ImportedTextureExt as _, WgpuRenderer};
-
-use super::{PendingScreenshot, View};
 
 mod camera;
+mod corners;
+mod drag;
+mod gizmo;
+mod grid;
+mod models;
+mod presentation;
 mod screenshot;
-use camera::{Orbit, pick_object, update_camera};
-
-#[derive(Clone, Copy)]
-struct Drag {
-    button: SurfaceButton,
-    start: SurfacePoint,
-    last: SurfacePoint,
-    moved: bool,
-}
-
-impl Drag {
-    fn exceeds_click_threshold(self, position: SurfacePoint, scale: f32) -> bool {
-        (position.x - self.start.x).hypot(position.y - self.start.y) >= 4. * scale
-    }
-}
+mod surface;
+mod worker;
+use super::{camera::Orbit, frame::FrameInput};
+use camera::update_camera;
+pub(super) use surface::Surface;
 
 #[derive(Clone, Default, Resource)]
 struct RenderedFrame(Arc<Mutex<Option<wgpu::TextureView>>>);
 
 #[derive(Clone, Resource)]
 struct Target(Handle<Image>);
-
-#[derive(Component)]
-struct SceneMesh;
 
 #[derive(Component)]
 struct SelectionEdge;
@@ -70,26 +55,30 @@ struct ReviewCamera;
 struct Cube(Handle<Mesh>);
 
 #[derive(Resource)]
+struct ArrowHead(Handle<Mesh>);
+
+#[derive(Resource)]
 struct OutlineMaterial(Handle<StandardMaterial>);
+
+#[derive(Resource)]
+struct GuideMaterials {
+    axes: [Handle<StandardMaterial>; 3],
+    target: Handle<StandardMaterial>,
+    corner: Handle<StandardMaterial>,
+}
 
 struct Renderer {
     apps: SubApps,
-    device: Arc<wgpu::Device>,
-    queue: Arc<wgpu::Queue>,
     frame: RenderedFrame,
+    camera: Entity,
+    sun: Entity,
     size: [u32; 2],
     displayed: Option<View>,
     orbit: Orbit,
-    frames: u64,
 }
 
 impl Renderer {
-    fn new(gpu: &mut GpuCanvasContext, size: [u32; 2]) -> Result<Self> {
-        let device = gpu.try_device::<WgpuRenderer>();
-        #[cfg(all(test, target_os = "linux"))]
-        let device = device.or_else(|| gpu.try_device::<gpui_wgpu::WgpuHeadlessRenderer>());
-        let (device, queue) =
-            device.ok_or_else(|| anyhow!("GPUI is not using the wgpu renderer"))?;
+    fn new(device: Arc<wgpu::Device>, queue: Arc<wgpu::Queue>, size: [u32; 2]) -> Result<Self> {
         let creation = render_resources(&device, &queue)?;
 
         let mut app = BevyApp::new();
@@ -123,7 +112,11 @@ impl Renderer {
             .world_mut()
             .resource_mut::<Assets<Mesh>>()
             .add(Cuboid::new(1., 1., 1.));
-        app.insert_resource(ClearColor(Color::srgb_u8(14, 22, 30)));
+        let arrow_head = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Cone::new(0.1, gizmo::ARROW_HEAD_HEIGHT));
+        app.insert_resource(ArrowHead(arrow_head));
         app.insert_resource(Cube(cube));
         let outline = app
             .world_mut()
@@ -134,26 +127,34 @@ impl Renderer {
                 ..default()
             });
         app.insert_resource(OutlineMaterial(outline));
-        app.world_mut().spawn((
-            Camera3d::default(),
-            RenderTarget::from(target.clone()),
-            Tonemapping::None,
-            DebandDither::Disabled,
-            ReviewCamera,
-            Transform::default(),
-        ));
-        app.world_mut().spawn((
-            DirectionalLight {
-                illuminance: 9_000.,
-                shadow_maps_enabled: true,
+        let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
+        let mut guide = |[r, g, b]: [u8; 3]| {
+            materials.add(StandardMaterial {
+                base_color: Color::srgb_u8(r, g, b),
+                unlit: true,
                 ..default()
-            },
-            Transform::from_xyz(-4., 9., 5.).looking_at(Vec3::ZERO, Vec3::Y),
-        ));
-        app.insert_resource(GlobalAmbientLight {
-            brightness: 120.,
-            ..default()
-        });
+            })
+        };
+        let guides = GuideMaterials {
+            axes: [
+                guide([212, 56, 64]),
+                guide([46, 169, 91]),
+                guide([47, 119, 224]),
+            ],
+            target: guide([255, 195, 75]),
+            corner: guide([122, 84, 197]),
+        };
+        app.insert_resource(guides);
+        let camera = app
+            .world_mut()
+            .spawn((
+                Camera3d::default(),
+                RenderTarget::from(target.clone()),
+                ReviewCamera,
+                Transform::default(),
+            ))
+            .id();
+        let sun = app.world_mut().spawn_empty().id();
         app.insert_resource(Target(target.clone()));
         let frame = RenderedFrame::default();
         app.sub_app_mut(RenderApp)
@@ -166,59 +167,114 @@ impl Renderer {
         let apps = std::mem::take(app.sub_apps_mut());
         Ok(Self {
             apps,
-            device,
-            queue,
             frame,
+            camera,
+            sun,
             size,
             displayed: None,
             orbit: Orbit::default(),
-            frames: 0,
         })
-    }
-
-    fn draw(
-        &mut self,
-        gpu: &mut GpuCanvasContext,
-        view: &View,
-        size: [u32; 2],
-        orbit: Orbit,
-    ) -> Result<()> {
-        self.render_frame(view, size, orbit)?;
-        let frame = self
-            .frame
-            .0
-            .lock()
-            .map_err(|_| anyhow!("Bevy's render texture lock was poisoned"))?
-            .clone();
-        if let Some(frame) = frame {
-            gpu.paint_texture(frame.to_imported_handle()?, Corners::default(), 1.0, false);
-        }
-        Ok(())
     }
 
     fn render_frame(&mut self, view: &View, size: [u32; 2], orbit: Orbit) -> Result<()> {
         let first_frame = self.displayed.is_none();
+        let frame = FrameInput::new(view, orbit, size);
         let scene_changed = self.displayed.as_ref().is_none_or(|old| {
-            !Rc::ptr_eq(&view.review, &old.review)
+            !Arc::ptr_eq(&view.review, &old.review)
                 || view.before != old.before
                 || view.focus != old.focus
                 || (view.focus && view.selection != old.selection)
         });
-        let selection_changed = self
+        let appearance_changed = self
             .displayed
             .as_ref()
-            .is_some_and(|old| view.selection != old.selection);
+            .is_none_or(|old| !view.same_rendering(old));
+        let lighting_changed = self
+            .displayed
+            .as_ref()
+            .is_none_or(|old| old.environment != view.environment);
+        let flat_changed = self
+            .displayed
+            .as_ref()
+            .is_some_and(|old| old.quality.flat_lighting != view.quality.flat_lighting);
+        let overlays_changed = self.displayed.as_ref().is_some_and(|old| {
+            old.quality.hide_editor_overlays != view.quality.hide_editor_overlays
+        });
+        let grid_tile = grid::tile(view, orbit, size);
+        let grid_changed = scene_changed
+            || appearance_changed
+            || grid_tile
+                != self
+                    .displayed
+                    .as_ref()
+                    .and_then(|old| grid::tile(old, self.orbit, self.size));
+        let selection_changed = self.displayed.as_ref().is_some_and(|old| {
+            view.selection != old.selection
+                || view.edit_mode != old.edit_mode
+                || view.preview != old.preview
+                || view.active_handle != old.active_handle
+                || view.top_down != old.top_down
+        });
         let projection_changed = self
             .displayed
             .as_ref()
             .is_some_and(|old| old.top_down != view.top_down);
+        let shadows_changed = self
+            .displayed
+            .as_ref()
+            .is_none_or(|old| old.quality.shadows != view.quality.shadows);
+        let scale_changed = self
+            .displayed
+            .as_ref()
+            .is_some_and(|old| old.quality.render_scale != view.quality.render_scale);
+        let camera_changed = size != self.size || self.orbit != orbit;
+        let event_changed = self
+            .displayed
+            .as_ref()
+            .is_some_and(|old| old.event_position != view.event_position);
         if scene_changed
+            || appearance_changed
+            || lighting_changed
+            || flat_changed
+            || overlays_changed
+            || grid_changed
             || selection_changed
             || projection_changed
-            || size != self.size
-            || self.orbit != orbit
+            || shadows_changed
+            || scale_changed
+            || camera_changed
+            || event_changed
         {
             let world = self.apps.main.world_mut();
+            if appearance_changed || lighting_changed || flat_changed || shadows_changed {
+                let shadows = view.quality.shadows;
+                let mut environment = frame.environment;
+                environment.sun_shadows &= shadows != Shadows::Off && !view.quality.flat_lighting;
+                let lighting = SceneLighting::from(environment);
+                world.insert_resource(lighting.background);
+                world.insert_resource(lighting.ambient);
+                world
+                    .get_entity_mut(self.sun)
+                    .map_err(|_| anyhow!("Bevy lost the viewport light"))?
+                    .insert(lighting.sun);
+                world
+                    .get_entity_mut(self.camera)
+                    .map_err(|_| anyhow!("Bevy lost the viewport camera"))?
+                    .insert(camera_style(
+                        view.rendering.is_some() && !view.quality.flat_lighting,
+                    ));
+                if environment.sun_shadows {
+                    match shadows {
+                        Shadows::Low => {
+                            world.resource_mut::<DirectionalLightShadowMap>().size = 1024
+                        }
+                        Shadows::High => {
+                            *world.resource_mut::<DirectionalLightShadowMap>() = default()
+                        }
+                        Shadows::Off => {}
+                    }
+                }
+            }
             if size != self.size {
                 let handle = world.resource::<Target>().0.clone();
                 world
@@ -228,13 +284,34 @@ impl Renderer {
                     .texture_descriptor
                     .size = extent(size);
             }
-            if scene_changed {
-                rebuild_room(world, view);
+            if scene_changed || appearance_changed || flat_changed || overlays_changed {
+                rebuild_room(world, view, &frame);
             }
-            if scene_changed || selection_changed {
-                update_outline(world, view);
+            if scene_changed || appearance_changed {
+                rebuild_game_grid(world, view);
             }
-            update_camera(world, view, orbit, size);
+            if grid_changed {
+                grid::rebuild(world, view, grid_tile);
+            }
+            if let Some(previous) = self
+                .displayed
+                .as_ref()
+                .filter(|old| !scene_changed && old.preview.is_some())
+            {
+                update_mesh_transform(world, previous, previous.selected_transform());
+            }
+            if view.preview.is_some() {
+                update_mesh_transform(world, view, view.preview);
+            }
+            if scene_changed
+                || selection_changed
+                || overlays_changed
+                || event_changed
+                || (camera_changed && view.edit_mode == Some(EditMode::Resize) && !view.top_down)
+            {
+                update_outline(world, view, orbit, size);
+            }
+            update_camera(world, frame.camera, frame.size);
             self.displayed = Some(view.clone());
             self.orbit = orbit;
             self.size = size;
@@ -244,24 +321,17 @@ impl Renderer {
                 // the first demand-driven paint so a parked window has a scene.
                 self.apps.update();
             }
-            self.frames += 1;
         }
-
         Ok(())
     }
 
-    fn readback(&self) -> Result<PendingScreenshot> {
-        let frame = self
-            .frame
+    fn texture(&self) -> Result<wgpu::TextureView> {
+        self.frame
             .0
             .lock()
-            .map_err(|_| anyhow!("Could not read the rendered viewport."))?;
-        let texture = frame
-            .as_ref()
-            .ok_or_else(|| anyhow!("No scene image is ready yet."))?
-            .texture();
-        let capture = screenshot::Readback::start(&self.device, &self.queue, texture)?;
-        Ok(Box::new(move || capture.png()))
+            .map_err(|_| anyhow!("Could not read the rendered viewport."))?
+            .clone()
+            .ok_or_else(|| anyhow!("No scene image is ready yet."))
     }
 }
 
@@ -308,7 +378,7 @@ fn publish(target: Res<Target>, images: Res<RenderAssets<GpuImage>>, frame: Res<
     }
 }
 
-fn rebuild_room(world: &mut World, view: &View) {
+fn rebuild_room(world: &mut World, view: &View, frame: &FrameInput<'_>) {
     let previous = world
         .query_filtered::<Entity, With<SceneMesh>>()
         .iter(world)
@@ -317,36 +387,87 @@ fn rebuild_room(world: &mut World, view: &View) {
         world.despawn(entity);
     }
     let mesh = world.resource::<Cube>().0.clone();
-    for object in view.scene().objects() {
-        let selected = view.selection.as_deref() == Some(object.id.as_str());
-        if view.focus && !selected {
+    let models = models::load(world, view, frame.flat_lighting());
+    for object in frame.visible_objects() {
+        if models.spawn(world, object) {
             continue;
         }
-        let [r, g, b] = object.color;
-        let material = world
-            .resource_mut::<Assets<StandardMaterial>>()
-            .add(StandardMaterial {
-                base_color: Color::srgb_u8(r, g, b),
-                perceptual_roughness: 0.9,
-                ..default()
-            });
-        world.spawn((
-            SceneMesh,
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(material),
-            Transform::from_translation(Vec3::from_array(object.center))
-                .with_scale(Vec3::from_array(object.size)),
-        ));
+        let bundle = scene_mesh(
+            object,
+            mesh.clone(),
+            &mut world.resource_mut::<Assets<StandardMaterial>>(),
+            frame.flat_lighting(),
+        );
+        world.spawn(bundle);
     }
 }
 
-fn update_outline(world: &mut World, view: &View) {
+fn rebuild_game_grid(world: &mut World, view: &View) {
+    let previous: Vec<_> = world
+        .query_filtered::<Entity, With<EnclosureGuide>>()
+        .iter(world)
+        .collect();
+    for entity in previous {
+        world.despawn(entity);
+    }
+    if view.focus {
+        return;
+    }
+    let Some(profile) = view.scene_rendering() else {
+        return;
+    };
+    let Some(grid) = &profile.enclosure_grid else {
+        return;
+    };
+    match enclosure_grid(
+        view.scene(),
+        grid,
+        &mut world.resource_mut::<Assets<GizmoAsset>>(),
+    ) {
+        Ok(bundles) => {
+            for bundle in bundles {
+                world.spawn(bundle);
+            }
+        }
+        Err(error) => eprintln!(
+            "Could not draw the enclosure grid in {}: {error}",
+            profile.scene.display()
+        ),
+    }
+}
+
+fn update_mesh_transform(world: &mut World, view: &View, geometry: Option<TransformPreview>) {
+    let Some((id, geometry)) = view.selection.as_deref().zip(geometry) else {
+        return;
+    };
+    let mut meshes = world.query::<(&SceneMesh, &mut Transform, Option<&models::Anchor>)>();
+    if let Some((_, mut transform, anchor)) =
+        meshes.iter_mut(world).find(|(mesh, _, _)| mesh.id == id)
+    {
+        if let Some(anchor) = anchor {
+            transform.translation = anchor.origin(geometry.center, geometry.size);
+        } else {
+            transform.translation = Vec3::from_array(geometry.center);
+            transform.scale = Vec3::from_array(geometry.size);
+        }
+    }
+}
+
+fn update_outline(world: &mut World, view: &View, orbit: Orbit, size: [u32; 2]) {
     let previous = world
         .query_filtered::<Entity, With<SelectionEdge>>()
         .iter(world)
         .collect::<Vec<_>>();
     for entity in previous {
         world.despawn(entity);
+    }
+    if view.quality.hide_editor_overlays {
+        return;
+    }
+    if let Some(position) = view.event_position {
+        let material = world.resource::<GuideMaterials>().target.clone();
+        let center = Vec3::from_array(position) + Vec3::Y * 0.22;
+        guide_cube(world, center, Vec3::new(0.22, 0.34, 0.22), &material);
     }
     let Some(object) = view
         .selection
@@ -355,10 +476,87 @@ fn update_outline(world: &mut World, view: &View) {
     else {
         return;
     };
-    let mesh = world.resource::<Cube>().0.clone();
+    let original = TransformPreview {
+        center: object.center,
+        size: object.size,
+    };
+    let displayed = view.preview.unwrap_or(original);
     let material = world.resource::<OutlineMaterial>().0.clone();
+    box_outline(world, displayed, material, 0.026);
+    let guides = world.resource::<GuideMaterials>();
+    let colors = guides.axes.clone();
+    let target_material = guides.target.clone();
+    let corner = guides.corner.clone();
+    if let Some(steelgum::Behavior::OpenDoorOnEnter { target, .. }) = &object.behavior
+        && let Some(target) = view.scene().object(target)
+    {
+        box_outline(world, displayed, target_material.clone(), 0.054);
+        box_outline(
+            world,
+            TransformPreview {
+                center: target.center,
+                size: target.size,
+            },
+            target_material,
+            0.046,
+        );
+    }
+    if let Some(TransformHandle::Face { axis, sign }) = view.active_handle {
+        let arrow = gizmo::FaceArrow::new(view, displayed, axis, sign);
+        let mut span = Vec3::splat(0.045);
+        span[axis] = 0.36;
+        guide_cube(
+            world,
+            arrow.head - arrow.direction * 0.22,
+            span,
+            &colors[axis],
+        );
+        let mesh = world.resource::<ArrowHead>().0.clone();
+        let transform = Transform::from_translation(arrow.head)
+            .with_rotation(Quat::from_rotation_arc(Vec3::Y, arrow.direction));
+        guide_mesh(world, mesh, &colors[axis], transform);
+    }
+    if view.edit_mode == Some(EditMode::Resize) {
+        for handle in corners::visible_corners(view, orbit, size, displayed) {
+            let position = gizmo::handle_position(view, displayed, handle);
+            let width = corners::marker_width(view.active_handle, handle);
+            guide_cube(world, position, Vec3::splat(width), &corner);
+        }
+    }
+}
+
+fn guide_cube(world: &mut World, center: Vec3, size: Vec3, material: &Handle<StandardMaterial>) {
+    let mesh = world.resource::<Cube>().0.clone();
+    guide_mesh(
+        world,
+        mesh,
+        material,
+        Transform::from_translation(center).with_scale(size),
+    );
+}
+
+fn guide_mesh(
+    world: &mut World,
+    mesh: Handle<Mesh>,
+    material: &Handle<StandardMaterial>,
+    transform: Transform,
+) {
+    world.spawn((
+        SelectionEdge,
+        NotShadowCaster,
+        Mesh3d(mesh),
+        MeshMaterial3d(material.clone()),
+        transform,
+    ));
+}
+
+fn box_outline(
+    world: &mut World,
+    object: TransformPreview,
+    material: Handle<StandardMaterial>,
+    thickness: f32,
+) {
     let center = Vec3::from_array(object.center);
-    let thickness = 0.026;
     let half_size = Vec3::from_array(object.size) * 0.5 + Vec3::splat(thickness);
     // Depth-tested edges stay outside the object to preserve its authored color.
     for axis in 0..3 {
@@ -371,197 +569,8 @@ fn update_outline(world: &mut World, view: &View) {
                 let mut position = center;
                 position[side] += side_sign * half_size[side];
                 position[end] += end_sign * half_size[end];
-                world.spawn((
-                    SelectionEdge,
-                    NotShadowCaster,
-                    Mesh3d(mesh.clone()),
-                    MeshMaterial3d(material.clone()),
-                    Transform::from_translation(position).with_scale(scale),
-                ));
+                guide_cube(world, position, scale, &material);
             }
         }
-    }
-}
-
-#[derive(Default)]
-pub(super) struct Surface {
-    renderer: Rc<RefCell<Option<Renderer>>>,
-    orbit: Rc<Cell<Orbit>>,
-    drag: Rc<Cell<Option<Drag>>>,
-    error: Rc<RefCell<Option<String>>>,
-}
-
-impl Surface {
-    pub fn capture(&self, expected: &View) -> Result<PendingScreenshot> {
-        let renderer = self.renderer.borrow();
-        let renderer = renderer
-            .as_ref()
-            .ok_or_else(|| anyhow!("The viewport has not rendered yet."))?;
-        let displayed = renderer
-            .displayed
-            .as_ref()
-            .ok_or_else(|| anyhow!("No scene has been drawn yet."))?;
-        anyhow::ensure!(
-            Rc::ptr_eq(&displayed.review, &expected.review)
-                && displayed.before == expected.before
-                && displayed.selection == expected.selection
-                && displayed.focus == expected.focus
-                && displayed.top_down == expected.top_down,
-            "The viewport is changing. Try copying after the scene appears."
-        );
-        renderer.readback()
-    }
-
-    pub fn capture_framed(&self, view: &View) -> Result<PendingScreenshot> {
-        let mut renderer = self.renderer.borrow_mut();
-        let renderer = renderer
-            .as_mut()
-            .ok_or_else(|| anyhow!("The viewport has not rendered yet."))?;
-        let previous = renderer
-            .displayed
-            .clone()
-            .ok_or_else(|| anyhow!("No scene has been drawn yet."))?;
-        let size = renderer.size;
-        let orbit = renderer.orbit;
-        // The copy is submitted before restoring the scene on the same GPU
-        // queue. GPUI paints only after the original framing is back.
-        let capture = renderer
-            .render_frame(view, size, Orbit::default())
-            .and_then(|()| renderer.readback());
-        renderer.render_frame(&previous, size, orbit)?;
-        capture
-    }
-
-    pub fn rendered_frames(&self) -> u64 {
-        self.renderer
-            .borrow()
-            .as_ref()
-            .map_or(0, |renderer| renderer.frames)
-    }
-
-    pub fn reset_pan(&self) {
-        let mut orbit = self.orbit.get();
-        orbit.reset_pan();
-        self.orbit.set(orbit);
-    }
-
-    pub fn target(&self, view: &View) -> [f32; 3] {
-        self.orbit.get().target(view).to_array()
-    }
-
-    pub fn element(&self, view: View, select: impl Fn(String) + 'static) -> AnyElement {
-        let (renderer, error, orbit) = (
-            self.renderer.clone(),
-            self.error.clone(),
-            self.orbit.clone(),
-        );
-        let input_view = view.clone();
-        let size = Rc::new(Cell::new([1, 1]));
-        let surface_size = size.clone();
-        let canvas = gpu_canvas(move |gpu| {
-            if error.borrow().is_some() {
-                return;
-            }
-            let pixels = gpu.bounds().size;
-            let scale = gpu.scale_factor();
-            let size = [
-                (pixels.width.0 * scale).round().max(1.) as u32,
-                (pixels.height.0 * scale).round().max(1.) as u32,
-            ];
-            surface_size.set(size);
-            let mut renderer = renderer.borrow_mut();
-            let result = (|| -> Result<()> {
-                if renderer.is_none() {
-                    *renderer = Some(Renderer::new(gpu, size)?);
-                }
-                renderer
-                    .as_mut()
-                    .expect("renderer initialized")
-                    .draw(gpu, &view, size, orbit.get())
-            })();
-            if let Err(failure) = result {
-                let message = format!("Viewport could not start: {failure:#}");
-                eprintln!("{message}");
-                *error.borrow_mut() = Some(message);
-            }
-        })
-        .size_full();
-        let drag = self.drag.clone();
-        let orbit = self.orbit.clone();
-        let interactive = surface_input(canvas, move |input: SurfaceInput| match input.event {
-            SurfaceEvent::PointerDown {
-                position,
-                button: button @ (SurfaceButton::Left | SurfaceButton::Middle),
-                ..
-            } => drag.set(Some(Drag {
-                button,
-                start: position,
-                last: position,
-                moved: false,
-            })),
-            SurfaceEvent::PointerMove {
-                position, pressed, ..
-            } => {
-                if let Some(mut gesture) = drag.get()
-                    && pressed == Some(gesture.button)
-                    && (gesture.button == SurfaceButton::Middle
-                        || gesture.moved
-                        || gesture.exceeds_click_threshold(position, input.scale))
-                {
-                    let mut camera = orbit.get();
-                    let dx = position.x - gesture.last.x;
-                    let dy = position.y - gesture.last.y;
-                    match gesture.button {
-                        SurfaceButton::Middle => camera.pan_by(&input_view, size.get(), dx, dy),
-                        SurfaceButton::Left if !input_view.top_down => camera.rotate(dx, dy),
-                        _ => {}
-                    }
-                    orbit.set(camera);
-                    gesture.last = position;
-                    gesture.moved = true;
-                    drag.set(Some(gesture));
-                }
-            }
-            SurfaceEvent::PointerUp {
-                button, position, ..
-            } => {
-                if let Some(gesture) = drag.get()
-                    && gesture.button == button
-                {
-                    drag.set(None);
-                    if button == SurfaceButton::Left
-                        && !gesture.moved
-                        && !gesture.exceeds_click_threshold(position, input.scale)
-                        && let Some(id) =
-                            pick_object(&input_view, orbit.get(), size.get(), position)
-                    {
-                        select(id.to_owned());
-                    }
-                }
-            }
-            SurfaceEvent::Scroll { delta, .. } => {
-                let amount = match delta {
-                    SurfaceScroll::Lines { y, .. } => y,
-                    SurfaceScroll::Pixels { y, .. } => y / 40.,
-                };
-                let mut camera = orbit.get();
-                camera.zoom_by(amount);
-                orbit.set(camera);
-            }
-            _ => {}
-        });
-        if let Some(message) = self.error.borrow().clone() {
-            return div()
-                .size_full()
-                .p(SPACE_4)
-                .text_color(ERROR)
-                .child(message)
-                .into_any_element();
-        }
-        div()
-            .size_full()
-            .bg(VIEWPORT_SURFACE)
-            .child(interactive)
-            .into_any_element()
     }
 }

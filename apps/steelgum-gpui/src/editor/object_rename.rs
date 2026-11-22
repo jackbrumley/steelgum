@@ -1,9 +1,12 @@
-use crate::ui::tokens::{ACCENT, MUTED, SHELL, SPACE_1, SPACE_2, TEXT};
-use crate::ui::{action, field_frame, focus_text_field, note};
+use crate::ui::tokens::{SPACE_1, SPACE_2};
+use crate::ui::{LineInput, action, note};
 use std::rc::Rc;
 
-use gpui::{AnyElement, ClipboardItem, Context, KeyDownEvent, Window, div, prelude::*};
-use steelgum::{MAX_DISPLAY_NAME_LENGTH, SceneObject, scene_edit::rename_object};
+use gpui::{AnyElement, Context, KeyDownEvent, Window, div, prelude::*};
+use steelgum::{
+    MAX_DISPLAY_NAME_LENGTH, SceneObject,
+    scene_edit::{SceneEdit, apply_scene_edit},
+};
 
 use super::{ReviewWindow, Tool, label};
 
@@ -11,9 +14,7 @@ pub(super) struct RenameDraft {
     object_id: String,
     expected: String,
     original_name: String,
-    name: String,
-    cursor: usize,
-    select_all: bool,
+    name: LineInput,
     saving: bool,
     issue: Option<String>,
     token: Rc<()>,
@@ -24,7 +25,8 @@ impl ReviewWindow {
         let selected = self.selected.as_deref()?;
         if self.before
             || self.project.review.working_text().is_none()
-            || self.project.review.after().object(selected).is_none()
+            || (self.project.review.after().object(selected).is_none()
+                && self.project.review.after().group(selected).is_none())
         {
             return None;
         }
@@ -54,34 +56,28 @@ impl ReviewWindow {
         Some(control)
     }
 
-    pub(super) fn rename_field(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn rename_field(
+        &self,
+        id: &str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let draft = self
             .rename
             .as_ref()
             .filter(|draft| draft.object_id == id && !self.before)?;
-        let cursor = draft.cursor;
-        let (prefix, suffix) = draft.name.split_at(cursor);
-        let value = if draft.select_all {
-            draft.name.clone()
-        } else {
-            format!("{prefix}▏{suffix}")
-        };
         Some(
-            focus_text_field(
-                field_frame("object-name"),
-                &self.rename_focus,
-                "Display name",
-                draft.name.clone(),
-                !draft.saving,
-            )
-            .text_color(if draft.saving { MUTED } else { TEXT })
-            .when(draft.select_all, |field| field.bg(ACCENT).text_color(SHELL))
-            .on_click(cx.listener(|view, _, window, cx| {
-                view.rename_focus.focus(window, cx);
-                cx.stop_propagation();
-            }))
-            .child(value)
-            .into_any_element(),
+            draft
+                .name
+                .element(
+                    ("object-name", "Display name"),
+                    &self.rename_focus,
+                    !draft.saving,
+                    window,
+                    cx,
+                    |view| view.rename.as_mut().map(|draft| &mut draft.name),
+                )
+                .into_any_element(),
         )
     }
 
@@ -93,22 +89,26 @@ impl ReviewWindow {
             self.rename_focus.focus(window, cx);
             return true;
         }
-        let Some((object, expected)) = self
+        let scene = self.project.review.after();
+        let Some(((id, name), expected)) = self
             .selected
             .as_deref()
-            .and_then(|id| self.project.review.after().object(id))
+            .and_then(|id| {
+                scene
+                    .object(id)
+                    .map(object_label)
+                    .or_else(|| scene.group(id).map(|group| group.name.clone()))
+                    .map(|name| (id.to_owned(), name))
+            })
             .zip(self.project.review.working_text())
         else {
             return false;
         };
-        let name = object_label(object);
         self.rename = Some(RenameDraft {
-            object_id: object.id.clone(),
+            object_id: id,
             expected: expected.to_owned(),
             original_name: name.clone(),
-            cursor: name.len(),
-            name,
-            select_all: true,
+            name: LineInput::limited(name, MAX_DISPLAY_NAME_LENGTH, |_| true),
             saving: false,
             issue: None,
             token: Rc::new(()),
@@ -125,7 +125,7 @@ impl ReviewWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.expanded_tool != Some(Tool::Objects) {
+        if self.expanded_tool != Some(Tool::Objects) && self.tool != Some(Tool::Objects) {
             return false;
         }
         let stroke = &event.keystroke;
@@ -146,14 +146,14 @@ impl ReviewWindow {
         if !self.objects_focus.contains_focused(window, cx) {
             return false;
         }
-        let objects: Vec<_> = self.visible_objects().collect();
+        let objects = self.object_entries();
         if objects.is_empty() {
             return false;
         }
         let current = self
             .selected
             .as_ref()
-            .and_then(|id| objects.iter().position(|object| &object.id == id));
+            .and_then(|id| objects.iter().position(|entry| &entry.id == id));
         let next = match stroke.key.as_str() {
             "up" => current.map_or(objects.len() - 1, |index| index.saturating_sub(1)),
             "down" => current.map_or(0, |index| (index + 1).min(objects.len() - 1)),
@@ -181,83 +181,66 @@ impl ReviewWindow {
             return false;
         }
         let stroke = &event.keystroke;
-        let command = stroke.modifiers.control || stroke.modifiers.platform;
         match stroke.key.as_str() {
             "escape" => {
                 self.rename = None;
                 self.objects_focus.focus(window, cx);
             }
-            "enter" => {
-                self.save_object_name(window, cx);
-            }
-            "a" if command => draft.select_all = true,
-            "c" | "x" if command && draft.select_all => {
-                cx.write_to_clipboard(ClipboardItem::new_string(draft.name.clone()));
-                if stroke.key == "x" {
-                    draft.insert("");
-                }
-            }
-            "v" if command => {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    draft.insert(&text);
-                }
-            }
-            "left" => draft.move_cursor(if draft.select_all {
-                0
-            } else {
-                draft.previous()
-            }),
-            "right" => draft.move_cursor(if draft.select_all {
-                draft.name.len()
-            } else {
-                draft.next()
-            }),
-            "home" => draft.move_cursor(0),
-            "end" => draft.move_cursor(draft.name.len()),
-            "backspace" => draft.delete(draft.previous(), draft.cursor),
-            "delete" => draft.delete(draft.cursor, draft.next()),
-            _ if !command => {
-                let Some(text) = &stroke.key_char else {
+            "enter" => self.save_object_name(window, cx),
+            _ => {
+                if !draft.name.handle_key(stroke, cx) {
                     return false;
-                };
-                draft.insert(text);
+                }
+                draft.issue = None;
             }
-            _ => return false,
         }
         cx.notify();
         true
     }
 
     fn save_object_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.definitions.writing {
+            return;
+        }
         let Some(draft) = self.rename.as_mut() else {
             return;
         };
         let Some(source) = self.project.source.clone() else {
             return;
         };
-        if draft.name.trim() == draft.original_name {
+        if draft.name.text().trim() == draft.original_name {
             self.rename = None;
             self.objects_focus.focus(window, cx);
             cx.notify();
             return;
         }
         let disk_source = source.clone();
-        let name = draft.name.clone();
+        let name = draft.name.text().to_owned();
         let object_id = draft.object_id.clone();
         let expected = draft.expected.clone();
         let token = draft.token.clone();
         draft.saving = true;
+        self.definitions.writing = true;
         draft.issue = None;
         cx.notify();
         cx.spawn_in(window, async move |view, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    rename_object(&disk_source.0, &disk_source.1, &expected, &object_id, &name)
+                    apply_scene_edit(
+                        &disk_source.0,
+                        &disk_source.1,
+                        &expected,
+                        SceneEdit::Rename {
+                            id: object_id,
+                            name,
+                        },
+                    )
                 })
                 .await;
             let _ = cx.update(|window, cx| {
                 let _ = view.update(cx, |view, cx| {
+                    view.definitions.writing = false;
                     if view.project.source.as_ref() != Some(&source) {
                         return;
                     }
@@ -266,7 +249,8 @@ impl ReviewWindow {
                         .as_ref()
                         .is_some_and(|draft| Rc::ptr_eq(&token, &draft.token));
                     match result {
-                        Ok(()) => {
+                        Ok(receipt) => {
+                            view.record_scene_edit(receipt, "rename");
                             if still_editing {
                                 view.rename = None;
                                 view.objects_focus.focus(window, cx);
@@ -291,48 +275,12 @@ impl ReviewWindow {
 }
 
 impl RenameDraft {
-    fn previous(&self) -> usize {
-        self.name[..self.cursor]
-            .char_indices()
-            .next_back()
-            .map_or(0, |(i, _)| i)
+    pub(super) fn saving(&self) -> bool {
+        self.saving
     }
 
-    fn next(&self) -> usize {
-        self.name[self.cursor..]
-            .chars()
-            .next()
-            .map_or(self.cursor, |ch| self.cursor + ch.len_utf8())
-    }
-
-    fn move_cursor(&mut self, cursor: usize) {
-        self.cursor = cursor;
-        self.select_all = false;
-    }
-
-    fn insert(&mut self, value: &str) {
-        if std::mem::take(&mut self.select_all) {
-            self.name.clear();
-            self.cursor = 0;
-        }
-        let value: String = value
-            .chars()
-            .filter(|ch| !ch.is_control())
-            .take(MAX_DISPLAY_NAME_LENGTH.saturating_sub(self.name.chars().count()))
-            .collect();
-        self.name.insert_str(self.cursor, &value);
-        self.cursor += value.len();
-        self.issue = None;
-    }
-
-    fn delete(&mut self, start: usize, end: usize) {
-        if self.select_all {
-            self.insert("");
-        } else {
-            self.name.replace_range(start..end, "");
-            self.cursor = start;
-            self.issue = None;
-        }
+    pub(super) fn has_changes(&self) -> bool {
+        self.name.text() != self.original_name
     }
 }
 

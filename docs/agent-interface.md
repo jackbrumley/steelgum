@@ -1,0 +1,110 @@
+# Steelgum agent interface
+
+Steelgum aims to let a coding agent do most of the work on a game: read the
+project, change it, see the result, test it and hand back a reviewable Git
+diff. The maintainer reviews and steers from the editor. This page records
+how the agent interface is built and what comes next.
+
+## Principles
+
+1. **One command layer.** Each operation is a typed, validated command in the
+   `steelgum` crate. A command checks the base revision, rejects a stale file,
+   writes atomically and returns what changed. The editor, the CLI and MCP
+   call the same command. A new editor feature gets its MCP tool by exposing
+   that command, so the two cannot drift apart.
+2. **Headless first, live as an extra.** Project tools work from the game
+   folder without a window. Several agents in several worktrees can each run
+   their own server. Live tools attach to an open Steelgum window for what the
+   person is looking at: the selection, the viewport and the Undo history.
+3. **The person controls access.** **Settings → Agent Access** turns the MCP
+   tools on or off, and they start off. Every call reads the setting, so
+   turning it off stops running servers at their next call. The server is not
+   a network service. A coding agent starts `steelgum --mcp` as its own child
+   process and talks to it over standard input and output. It opens no port,
+   so only programs running on the computer as the same user can reach it.
+4. **Code in files, data through tools.** Agents edit Rust with ordinary file
+   tools, and the Git diff is the review. MCP is for what an agent cannot see
+   (rendered frames, the running game, live state) and for data with rules
+   (stable IDs, references, validation, stale checks).
+5. **Move tuning into data.** When an agent changes a Rust constant only to
+   tune the game, move that value into authored data instead. The editor and
+   MCP can then edit, validate and preview it. Groundsector's walk speed and
+   cover resistance already work this way through `game_settings`.
+6. **Few generic tools.** Prefer a small set of verbs over a schema the game
+   can extend, rather than one tool per editor feature. Every tool definition
+   costs agent context.
+7. **Files stay the source of truth.** Every edit writes project files.
+   Nothing lives only in editor memory.
+8. **Add a tool when an agent hits a wall without it.** The same rule as
+   adding engine concepts only when a game needs them.
+
+## Available tools
+
+`steelgum --mcp` serves both sets. See the
+[desktop workspace guide](../apps/steelgum-gpui/README.md#live-editor-and-mcp)
+for setup and arguments.
+
+| Tool | Needs a window | Purpose |
+|---|---|---|
+| `steelgum_project` | No | Manifest, scene files and playtest routes |
+| `steelgum_scene` | No | A saved scene's objects, groups and fingerprint |
+| `steelgum_validate` | No | Scene, link and binding errors; coplanar warnings |
+| `steelgum_edit_object` | No | Change an object's center, size, color or solid flag; through the open window's Undo history when it shows the scene |
+| `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history |
+| `steelgum_flags` | No | Objects the person flagged for review, with notes |
+| `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
+| `steelgum_status` | Yes | Open project, selection, build state |
+| `steelgum_list_objects` | Yes | Displayed objects and changes against Git |
+| `steelgum_capture` | Yes | PNG of the viewport or a framed object |
+
+Review flags replace copying requests through the clipboard. The person flags
+an object with a note. The agent lists open flags, makes the change and
+resolves the flag with a short account. Flags live in the Steelgum state
+directory per worktree and never enter Git.
+
+## Planned tools
+
+These are plans, in rough order. Each one follows the principles above.
+
+| Tool | Purpose | Depends on |
+|---|---|---|
+| `apply_edits` | A batch of scene and manifest edits, applied all-or-nothing against a base revision, returning the diff and validation errors | Generalising the editor's edit commands |
+| `describe` | Schemas for scenes, the manifest and game-registered object properties | Typed object properties |
+| `capture` (headless) | A scene, object, model asset or game camera preset, rendered offscreen with a given camera and lighting | An offscreen Bevy renderer outside the window |
+| `inspect_asset` | Model bounds, bones, materials, animation clips and a thumbnail | glTF loading in Steelgum |
+| `build` | Cargo build with diagnostics | Moving the build job out of the editor |
+| Playtest comparison | Compare a run with the previous one for the same route | Reading the editor's run history in the command layer |
+| `play` | Run the real game with scripted input for a number of ticks, and return frames, telemetry and game state | A versioned runner interface with game-camera capture |
+| `changes` | Git status and diffs grouped like the Changes panel | Moving the grouping into the command layer |
+| `logs` | Build, game and update logs | None |
+
+`steelgum_run_playtest` calls the editor's own playtest job rather than a
+copy. Moving that job into the `steelgum` crate, beside scene validation, is
+still planned so the CLI can share it without the desktop binary.
+
+The runner interface is the command line the editor uses to launch a game
+(`--scene PATH --playtest PATH` today). It needs a written, versioned
+contract and a shared parser so every game supports capture and scripted
+input the same way.
+
+## Tool requests
+
+Agents add an entry here when a missing tool slowed down or blocked a task.
+Name the task, what was missing, and the tool that would have helped. Move an
+entry into **Planned tools** once it is scheduled.
+
+| Date | Task | Missing | Tool that would help |
+|---|---|---|---|
+| 2026-11-22 | Reviewing Groundsector's engine gaps | No way to see the game's own view through MCP (playtests now run through `steelgum_run_playtest`) | `play` |
+| 2026-11-22 | Reviewing Groundsector's training lane | Gameplay meaning lives in object ID prefixes, which tools cannot validate | Typed object properties with `describe` and `apply_edits` |
+| 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | A live tool that runs an editor command by ID and returns the window state |
+
+## Editor work for agents
+
+- **Settings → Agent Access** turns the MCP tools on or off, copies the MCP
+  configuration for the running executable, and lists the open project's open
+  review flags and ten most recent agent changes.
+- Agent edits to a scene the window shows enter its Undo history as "agent
+  edit". Edits to other scenes are written directly and recorded in the
+  activity log.
+- A finer permission choice: read-only, edit data, or build and play.

@@ -1,13 +1,13 @@
 use std::io;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use gpui::Context;
 use steelgum::project::{MANIFEST_FILE, ProjectManifest};
 use steelgum::review::SceneReview;
 
-use super::{Project, ReviewDraft, ReviewWindow, Tool};
+use super::{Project, ReviewDraft, ReviewWindow, Tool, read_manifest};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(750);
 
@@ -46,16 +46,21 @@ fn file_stamp(path: &Path) -> FileStamp {
         .map_err(|error| error.kind())
 }
 
-struct ProjectRefresh {
+pub(super) struct ProjectRefresh {
     manifest: Option<ProjectManifest>,
+    manifest_text: Option<String>,
     review: SceneReview,
 }
 
 impl ProjectRefresh {
-    fn read(repo: &Path, scene: &Path) -> Result<Self, String> {
-        let manifest = ProjectManifest::discover(repo).map_err(|error| error.to_string())?;
+    pub(super) fn read(repo: &Path, scene: &Path) -> Result<Self, String> {
+        let (manifest, manifest_text) = read_manifest(repo).map_err(|error| error.to_string())?;
         let review = SceneReview::from_git(repo, scene).map_err(|error| error.to_string())?;
-        Ok(Self { manifest, review })
+        Ok(Self {
+            manifest,
+            manifest_text,
+            review,
+        })
     }
 }
 
@@ -104,7 +109,7 @@ impl ReviewWindow {
             loop {
                 executor.timer(POLL_INTERVAL).await;
                 let Ok((opening, manual)) = this.update(cx, |window, _| {
-                    if window.loading {
+                    if window.loading || window.definitions.writing {
                         (true, false)
                     } else {
                         (false, std::mem::take(&mut window.refresh_requested))
@@ -125,6 +130,14 @@ impl ReviewWindow {
                 let Some(stamp) = detector.ready(stamp, manual) else {
                     continue;
                 };
+                let Ok((revision, manifest_text)) = this.update(cx, |window, _| {
+                    (
+                        window.project.review.clone(),
+                        window.project.manifest_text.clone(),
+                    )
+                }) else {
+                    break;
+                };
                 let loaded = {
                     let repo = repo.clone();
                     let scene = scene.clone();
@@ -133,9 +146,12 @@ impl ReviewWindow {
                         .await
                 };
                 let Ok(applied) = this.update(cx, |window, cx| {
-                    if window.loading {
-                        // The picker may be cancelled. Leave this stamp eligible
-                        // for another check if the current project stays open.
+                    if window.loading
+                        || window.definitions.writing
+                        || !Arc::ptr_eq(&window.project.review, &revision)
+                        || window.project.manifest_text != manifest_text
+                    {
+                        // A write, newer review, or cancelled picker makes this stamp eligible for another check.
                         return false;
                     }
                     window.apply_refresh(loaded, cx);
@@ -161,9 +177,17 @@ impl ReviewWindow {
         }
     }
 
-    fn apply_refresh(&mut self, loaded: Result<ProjectRefresh, String>, cx: &mut Context<Self>) {
+    pub(super) fn apply_refresh(
+        &mut self,
+        loaded: Result<ProjectRefresh, String>,
+        cx: &mut Context<Self>,
+    ) {
         match loaded {
-            Ok(ProjectRefresh { manifest, review }) => {
+            Ok(ProjectRefresh {
+                manifest,
+                manifest_text,
+                review,
+            }) => {
                 let old_assets = self
                     .project
                     .manifest
@@ -178,6 +202,8 @@ impl ReviewWindow {
                     self.project.name = Project::name_for(repo, manifest.as_ref());
                 }
                 self.project.manifest = manifest;
+                self.project.manifest_text = manifest_text;
+                self.sync_project_settings();
                 if refresh_assets {
                     self.refresh_assets(cx);
                 }
@@ -189,7 +215,10 @@ impl ReviewWindow {
                     self.review_draft = ReviewDraft::default();
                     self.focus = false;
                 }
-                self.project.review = Rc::new(review);
+                if review.working_text() != self.project.review.working_text() {
+                    self.scene_event_marker = None;
+                }
+                self.project.review = Arc::new(review);
                 self.select_created_object(cx);
                 self.reveal_selected_object();
                 self.live_issue = None;

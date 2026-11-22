@@ -1,8 +1,8 @@
 use crate::ui::tokens::{
-    ACCENT, PREVIEW_BUTTON, PREVIEW_DIMMER, PREVIEW_SURFACE, PREVIEW_TEXT, SHELL, SPACE_1, SPACE_2,
-    SPACE_3, SPACE_4, SPACE_5, TYPE_CONTROL, TYPE_TITLE, WEIGHT_HEADING,
+    PREVIEW_BUTTON, PREVIEW_DIMMER, PREVIEW_SURFACE, PREVIEW_TEXT, SPACE_1, SPACE_2, SPACE_3,
+    SPACE_4, SPACE_5, TYPE_CONTROL, TYPE_TITLE, WEIGHT_HEADING,
 };
-use crate::ui::{action, field_frame, focus_text_field, note};
+use crate::ui::{LineInput, action, note};
 use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, Window, div, prelude::*, px};
 use steelgum::{pause_menu::PauseMenuConfig, project::save_pause_menu};
 
@@ -25,9 +25,7 @@ pub(super) struct MenuEditor {
 
 struct MenuDraft {
     original: PauseMenuConfig,
-    fields: [String; FIELDS.len()],
-    cursors: [usize; FIELDS.len()],
-    replace: Option<usize>,
+    fields: [LineInput; FIELDS.len()],
     saving: bool,
     issue: Option<String>,
 }
@@ -42,6 +40,16 @@ impl MenuEditor {
 
     pub(super) fn clear(&mut self) {
         self.draft = None;
+    }
+
+    pub(super) fn has_changes(&self) -> bool {
+        self.draft
+            .as_ref()
+            .is_some_and(|draft| !draft.config().is_ok_and(|config| config == draft.original))
+    }
+
+    pub(super) fn editing(&self) -> bool {
+        self.draft.is_some()
     }
 
     pub(super) fn saving(&self) -> bool {
@@ -60,12 +68,18 @@ impl MenuDraft {
             original.sensitivity_max.to_string(),
             original.sensitivity_step.to_string(),
         ];
-        let cursors = std::array::from_fn(|index| fields[index].len());
+        let mut values = fields.into_iter();
+        let fields = std::array::from_fn(|index| {
+            let text = values.next().expect("one value per pause menu field");
+            if FIELDS[index].1 {
+                LineInput::limited(text, 3, |ch| ch.is_ascii_digit())
+            } else {
+                LineInput::limited(text, 24, |ch| matches!(ch, ' '..='~'))
+            }
+        });
         Self {
             original,
             fields,
-            cursors,
-            replace: Some(0),
             saving: false,
             issue: None,
         }
@@ -74,13 +88,14 @@ impl MenuDraft {
     fn config(&self) -> Result<PauseMenuConfig, &'static str> {
         let percent = |index: usize| {
             self.fields[index]
+                .text()
                 .parse::<u8>()
                 .map_err(|_| "Enter whole percentages from 1 to 255.")
         };
         let config = PauseMenuConfig {
-            title: self.fields[0].clone(),
-            sensitivity_label: self.fields[1].clone(),
-            resume_label: self.fields[2].clone(),
+            title: self.fields[0].text().to_owned(),
+            sensitivity_label: self.fields[1].text().to_owned(),
+            resume_label: self.fields[2].text().to_owned(),
             sensitivity_default: percent(3)?,
             sensitivity_min: percent(4)?,
             sensitivity_max: percent(5)?,
@@ -121,21 +136,25 @@ impl ReviewWindow {
             .children(FIELDS.into_iter().enumerate().map(|(index, (name, _))| {
                 let focus = &self.pause_menu.focus[index];
                 let value = &draft.fields[index];
-                let edited = editing.is_some() && !draft.saving;
-                let focused = edited && focus.is_focused(window);
-                let field = field_frame(name)
-                    .child(if focused && draft.replace != Some(index) {
-                        let (left, right) = value.split_at(draft.cursors[index]);
-                        format!("{left}▏{right}")
-                    } else {
-                        value.clone()
-                    })
-                    .when(edited, |field| {
-                        focus_text_field(field, focus, name, value.clone(), active)
-                            .when(focused && draft.replace == Some(index), |field| {
-                                field.bg(ACCENT).text_color(SHELL)
-                            })
-                    });
+                let field = if editing.is_some() {
+                    value
+                        .element(
+                            (name, name),
+                            focus,
+                            active && !draft.saving,
+                            window,
+                            cx,
+                            move |view| {
+                                view.pause_menu
+                                    .draft
+                                    .as_mut()
+                                    .map(|draft| &mut draft.fields[index])
+                            },
+                        )
+                        .into_any_element()
+                } else {
+                    div().child(value.text().to_owned()).into_any_element()
+                };
                 div()
                     .flex()
                     .flex_col()
@@ -273,84 +292,22 @@ impl ReviewWindow {
             return false;
         };
         let stroke = &event.keystroke;
-        let command = stroke.modifiers.control || stroke.modifiers.platform;
-        let key = stroke.key.as_str();
-        let input = match key {
-            "escape" | "enter" => {
-                self.workspace_focus.focus(window, cx);
-                return true;
-            }
-            "a" if command => {
-                draft.replace = Some(index);
-                cx.notify();
-                return true;
-            }
-            "c" if command => {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(draft.fields[index].clone()));
-                return true;
-            }
-            "v" if command => cx.read_from_clipboard().and_then(|item| item.text()),
-            "left" | "right" | "home" | "end" => {
-                let length = draft.fields[index].len();
-                let caret = &mut draft.cursors[index];
-                *caret = match key {
-                    "left" if draft.replace == Some(index) => 0,
-                    "left" => caret.saturating_sub(1),
-                    "right" => (*caret + 1).min(length),
-                    "home" => 0,
-                    _ => length,
-                };
-                draft.replace = None;
-                cx.notify();
-                return true;
-            }
-            "backspace" | "delete" => Some(String::new()),
-            "tab" => return false,
-            _ if !command && !stroke.modifiers.alt => stroke.key_char.clone(),
-            _ => return false,
-        };
-        let Some(input) = input else {
-            return false;
-        };
-        let numeric = FIELDS[index].1;
-        if !input.bytes().all(|byte| {
-            if numeric {
-                byte.is_ascii_digit()
-            } else {
-                matches!(byte, b' '..=b'~')
-            }
-        }) {
+        if matches!(stroke.key.as_str(), "escape" | "enter") {
+            self.workspace_focus.focus(window, cx);
             return true;
         }
-        let replace = draft.replace == Some(index);
-        let value = &mut draft.fields[index];
-        let caret = &mut draft.cursors[index];
-        let remaining = if replace { 0 } else { value.len() };
-        let max_length = if numeric { 3 } else { 24 };
-        if remaining + input.len() <= max_length {
-            if replace {
-                value.clear();
-                *caret = 0;
-            }
-            if input.is_empty() {
-                if key == "backspace" && *caret > 0 {
-                    *caret -= 1;
-                    value.remove(*caret);
-                } else if key == "delete" && *caret < value.len() {
-                    value.remove(*caret);
-                }
-            } else {
-                value.insert_str(*caret, &input);
-                *caret += input.len();
-            }
-            draft.replace = None;
-            draft.issue = None;
-            cx.notify();
+        if !draft.fields[index].handle_key(stroke, cx) {
+            return false;
         }
+        draft.issue = None;
+        cx.notify();
         true
     }
 
     fn save_menu(&mut self, cx: &mut Context<Self>) {
+        if self.definitions.writing {
+            return;
+        }
         let Some(((root, _), draft)) = self
             .project
             .source
@@ -374,6 +331,7 @@ impl ReviewWindow {
         let expected = draft.original.clone();
         let saved = config.clone();
         draft.saving = true;
+        self.definitions.writing = true;
         draft.issue = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -382,8 +340,10 @@ impl ReviewWindow {
                 .spawn(async move { save_pause_menu(&root, &expected, &config) })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                view.definitions.writing = false;
                 match result {
-                    Ok(()) => {
+                    Ok(receipt) => {
+                        view.record_manifest_edit(receipt, "edit pause menu");
                         if let Some(menu) = view
                             .project
                             .manifest
@@ -466,13 +426,16 @@ mod tests {
         })?;
         let before = app.capture_screenshot(window.into())?;
         app.update_window(window.into(), |_, window, cx| {
-            for key in ["h", "o", "l", "d"] {
+            for key in ["ctrl-a", "h", "o", "l", "d"] {
                 assert!(window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx));
             }
         })?;
         app.update(|cx| {
             window.update(cx, |view, _, _| {
-                assert_eq!(view.pause_menu.draft.as_ref().unwrap().fields[0], "hold");
+                assert_eq!(
+                    view.pause_menu.draft.as_ref().unwrap().fields[0].text(),
+                    "hold"
+                );
             })
         })?;
         app.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
@@ -531,6 +494,31 @@ mod tests {
         assert_ne!(main_menu, edited);
         if let Some(directory) = &snapshot_dir {
             main_menu.save(directory.join("steelgum-main-menu.png"))?;
+        }
+        app.update(|cx| {
+            window.update(cx, |view, window, cx| {
+                view.workspace_focus.focus(window, cx)
+            })
+        })?;
+        for (key, screen_count) in [("ctrl-z", 0), ("ctrl-shift-z", 1)] {
+            app.update_window(window.into(), |_, window, cx| {
+                assert!(window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx));
+            })?;
+            let start = Instant::now();
+            loop {
+                app.run_until_parked();
+                if !app.update(|cx| window.update(cx, |view, _, _| view.definitions.writing))? {
+                    break;
+                }
+                ensure!(
+                    start.elapsed() < Duration::from_secs(5),
+                    "screen history restore timed out"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let manifest = ProjectManifest::discover(root)?.unwrap();
+            assert_eq!(manifest.screens.len(), screen_count);
+            assert_eq!(manifest.pause_menu.unwrap().title, "hold");
         }
         app.update(|cx| {
             window.update(cx, |view, _, _| {

@@ -1,7 +1,10 @@
+mod agent_activity;
 mod editor;
 #[cfg(all(test, target_os = "linux"))]
 mod libgodot_probe;
 mod live_bridge;
+mod review_flags;
+mod settings;
 mod ui;
 mod updates;
 mod viewport;
@@ -29,10 +32,17 @@ fn main() -> Result<()> {
     {
         return editor::agent::run(&arguments[1..]);
     }
-    if let [argument] = arguments.as_slice()
-        && argument == "--mcp"
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == "--mcp")
     {
-        return live_bridge::run_mcp();
+        return match &arguments[1..] {
+            [] => live_bridge::run_mcp(None),
+            [flag, project] if flag == "--project" => {
+                live_bridge::run_mcp(Some(PathBuf::from(project)))
+            }
+            _ => bail!("Usage: steelgum --mcp [--project PATH]"),
+        };
     }
     if arguments
         .first()
@@ -46,7 +56,7 @@ fn main() -> Result<()> {
     match arguments.first().and_then(|argument| argument.to_str()) {
         Some("--help" | "-h") => {
             println!("Usage: steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]");
-            println!("       steelgum --agent --help | --live --help | --mcp");
+            println!("       steelgum --agent --help | --live --help | --mcp [--project PATH]");
             println!("       steelgum --version | --check-updates | --update");
             println!("       steelgum [--scene PATH] [--capture PATH]");
             return Ok(());
@@ -68,6 +78,8 @@ fn main() -> Result<()> {
         arguments.clear();
     }
     let (project, notice) = project(&arguments)?;
+    let (settings, settings_notice) = settings::Settings::load(&settings::Settings::path()?)?;
+    let start_closed = project.source.is_none();
     let startup_error = Rc::new(RefCell::new(None));
     let report = startup_error.clone();
     gpui::application().run(move |cx: &mut App| {
@@ -85,7 +97,11 @@ fn main() -> Result<()> {
             updates::startup(window, cx, update_failed);
             cx.new(|cx| {
                 let mut workspace = editor::ReviewWindow::new(project, cx);
-                workspace.set_startup_notice(notice);
+                workspace.settings = settings;
+                workspace.set_startup_notice(settings_notice.or(notice));
+                if start_closed {
+                    workspace.start_closed();
+                }
                 workspace.start_agent_bridge(cx);
                 workspace.focus(window, cx);
                 workspace

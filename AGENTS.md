@@ -34,6 +34,15 @@ implementation details do not apply.
   or release process. Describe planned capabilities as plans. Every command
   described as available must exist and work from the documented entry point.
 
+## Tool requests
+
+Steelgum is built so agents can do most of the work through its tools. Any
+time a Steelgum tool would have made a task easier, faster or safer, say so
+in your reply. This covers an MCP tool, an editor feature, a CLI command or
+data that should replace game code. Add it to **Tool requests** in
+[Agent interface](docs/agent-interface.md) with the task that needed it. This
+applies to engine work and to work on games such as Groundsector.
+
 ## Code and architecture
 
 - Fix errors at their source. Validate files and other external data at their
@@ -50,9 +59,11 @@ implementation details do not apply.
 - Keep the project model, validation and gameplay tests independent of Bevy.
   Use Steelgum's authored data and stable IDs at public boundaries. Bevy types,
   entities, schedules and assets belong in the graphical runner.
-- Keep gameplay rules in the game package. CLI, editor and eventual MCP tools
-  must call the same Steelgum operations. A renderer consumes scene and game
+- Keep gameplay rules in the game package. CLI, editor and MCP tools must
+  call the same Steelgum operations. A renderer consumes scene and game
   state. Its own objects cannot become a second source of project data.
+- Build editor features command first, so an agent can reach the same
+  operation through MCP. Follow [Agent interface](docs/agent-interface.md).
 - Keep changes reviewable in Git and keep authored scene data separate from
   play-session state. When persisted writes are introduced, validate the full
   edit before writing and detect a stale project revision before overwriting it.
@@ -65,7 +76,7 @@ implementation details do not apply.
 
 Steelgum packages Linux x64 as `.deb`, `.rpm` and AppImage, and Windows x64
 with a per-user installer. The native window uses a standard OS frame and
-exposes Updates with F6 while there is no Settings window. Keep the development
+exposes Updates with F6 and under Settings. Keep the development
 preview and installed application separate. The packaged updater and fresh
 installation share the same installers. See [Release and updates](docs/release.md).
 

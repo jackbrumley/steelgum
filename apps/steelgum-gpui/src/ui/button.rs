@@ -1,4 +1,7 @@
-use gpui::{AppContext, Context, Div, ElementId, Render, Stateful, Window, div, prelude::*};
+use gpui::{
+    AnyView, App, AppContext, Context, Div, ElementId, Render, SharedString, Stateful, Window, div,
+    prelude::*,
+};
 
 use super::{Icon, tokens::*};
 
@@ -97,13 +100,137 @@ pub(crate) fn sidebar_row(
     content: impl IntoElement,
     selected: bool,
 ) -> Stateful<Div> {
+    compact_sidebar_button(id, content, selected).aria_toggled(if selected {
+        gpui::accesskit::Toggled::True
+    } else {
+        gpui::accesskit::Toggled::False
+    })
+}
+
+pub(crate) fn sidebar_item(
+    id: impl Into<ElementId>,
+    content: impl IntoElement,
+    selected: bool,
+) -> Stateful<Div> {
+    sidebar_row(
+        id,
+        marked_sidebar_label(sidebar_bullet(), content),
+        selected,
+    )
+}
+
+/// A sidebar row with a fold marker. A marker click toggles the fold without
+/// selecting the row.
+pub(crate) fn sidebar_folder_item(
+    id: impl Into<ElementId>,
+    marker_id: impl Into<ElementId>,
+    expanded: bool,
+    content: impl IntoElement,
+    selected: bool,
+    on_toggle: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let marker = div()
+        .id(marker_id)
+        .cursor_pointer()
+        .child(disclosure_icon(expanded).element(MUTED))
+        .on_click(move |event, window, cx| {
+            cx.stop_propagation();
+            on_toggle(event, window, cx);
+        });
+    sidebar_row(id, marked_sidebar_label(marker, content), selected).aria_expanded(expanded)
+}
+
+pub(crate) fn sidebar_section(label: &'static str, expanded: bool) -> Stateful<Div> {
+    sidebar_action(
+        label,
+        disclosure_icon(expanded).label(label, if expanded { ACCENT } else { TEXT }),
+        expanded,
+    )
+    .w_full()
+    .py_0()
+    .px(SIDEBAR_ROW_INSET)
+    .gap(SIDEBAR_ROW_INSET)
+    .aria_expanded(expanded)
+}
+
+pub(crate) fn sidebar_subsection(
+    id: impl Into<ElementId>,
+    label: &'static str,
+    expanded: bool,
+) -> Stateful<Div> {
+    let label = div().font_weight(WEIGHT_HEADING).child(label);
+    compact_sidebar_button(
+        id,
+        marked_sidebar_label(disclosure_icon(expanded).element(MUTED), label),
+        false,
+    )
+    .aria_expanded(expanded)
+}
+
+fn disclosure_icon(expanded: bool) -> Icon {
+    if expanded {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    }
+}
+
+pub(crate) fn sidebar_create_row(id: &'static str, label: &'static str) -> Stateful<Div> {
+    compact_sidebar_button(
+        id,
+        marked_sidebar_label(Icon::Plus.element(ACCENT), label),
+        false,
+    )
+    .aria_label(label)
+    .text_color(ACCENT)
+}
+
+pub(crate) fn sidebar_command(
+    id: impl Into<ElementId>,
+    content: impl IntoElement,
+    selected: bool,
+) -> Stateful<Div> {
+    compact_sidebar_button(
+        id,
+        marked_sidebar_label(sidebar_bullet(), content),
+        selected,
+    )
+}
+
+fn sidebar_bullet() -> Div {
+    div().size(SPACE_1).rounded_full().bg(MUTED)
+}
+
+fn marked_sidebar_label(marker: impl IntoElement, content: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .items_start()
+        .w_full()
+        .min_w_0()
+        .gap(SIDEBAR_MARKER_GAP)
+        .child(
+            div()
+                .w(ICON_SIZE)
+                .min_h(SIDEBAR_ROW_HEIGHT)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(marker),
+        )
+        .child(div().min_w_0().flex_1().child(content))
+}
+
+fn compact_sidebar_button(
+    id: impl Into<ElementId>,
+    content: impl IntoElement,
+    selected: bool,
+) -> Stateful<Div> {
     sidebar_action(id, content, selected)
         .w_full()
-        .aria_toggled(if selected {
-            gpui::accesskit::Toggled::True
-        } else {
-            gpui::accesskit::Toggled::False
-        })
+        .min_h(SIDEBAR_ROW_HEIGHT)
+        .px(SIDEBAR_ROW_INSET)
+        .py_0()
 }
 
 pub(crate) fn create_action(id: &'static str, label: &'static str) -> Stateful<Div> {
@@ -134,12 +261,19 @@ pub(crate) fn icon_button(
         .p_0()
         .justify_center()
         .aria_label(label)
-        .tooltip(move |_, cx| cx.new(|_| IconTooltip(label)).into())
+        .tooltip(text_tooltip(label))
 }
 
-struct IconTooltip(&'static str);
+pub(crate) fn text_tooltip(
+    text: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let text = text.into();
+    move |_, cx| cx.new(|_| TextTooltip(text.clone())).into()
+}
 
-impl Render for IconTooltip {
+struct TextTooltip(SharedString);
+
+impl Render for TextTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .bg(TOOLBAR)
@@ -150,6 +284,6 @@ impl Render for IconTooltip {
             .rounded(RADIUS_CONTROL)
             .px(SPACE_2)
             .py(SPACE_1)
-            .child(self.0)
+            .child(self.0.clone())
     }
 }

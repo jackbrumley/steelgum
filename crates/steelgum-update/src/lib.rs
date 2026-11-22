@@ -141,6 +141,10 @@ fn compare_release(current: Version, release: Option<Release>) -> Result<UpdateC
 }
 
 pub fn update_log_path() -> Result<PathBuf, UpdateError> {
+    Ok(app_config_directory()?.join("debug").join("update.log"))
+}
+
+pub fn app_config_directory() -> Result<PathBuf, UpdateError> {
     let base = if cfg!(windows) {
         home_path()?.join(".config")
     } else if let Some(path) = env::var_os("XDG_CONFIG_HOME")
@@ -151,7 +155,7 @@ pub fn update_log_path() -> Result<PathBuf, UpdateError> {
     } else {
         home_path()?.join(".config")
     };
-    Ok(base.join("steelgum").join("debug").join("update.log"))
+    Ok(base.join("steelgum"))
 }
 
 fn home_path() -> Result<PathBuf, UpdateError> {

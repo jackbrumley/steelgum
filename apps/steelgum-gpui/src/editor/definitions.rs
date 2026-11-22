@@ -1,24 +1,50 @@
-use crate::ui::tokens::{
-    PREVIEW_BUTTON, PREVIEW_DIMMER, PREVIEW_SURFACE, PREVIEW_TEXT, SPACE_1, SPACE_2, SPACE_3,
-    SPACE_4, SPACE_5, TYPE_TITLE,
+use crate::ui::tokens::SPACE_2;
+use crate::ui::{
+    action, sidebar_create_row, sidebar_item, sidebar_list, sidebar_note, sidebar_scroll_list,
 };
-use crate::ui::{action, create_action, note, sidebar_row};
-use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*};
 use steelgum::{
     project::{MANIFEST_FILE, ScreenDefinition, create_screen, resolve_project_path},
-    scene_edit::add_box,
+    scene_edit::SceneEdit,
 };
 
 use super::workspace::matches_entry;
 use super::{ReviewWindow, Tool};
+
+#[path = "project_changes.rs"]
+mod project_changes;
+#[path = "scene_authoring.rs"]
+pub(super) mod scene_authoring;
+#[path = "screen_edit.rs"]
+mod screen_edit;
+#[path = "screen_preview.rs"]
+mod screen_preview;
 
 const PAUSE_MENU: &str = "pause-menu";
 
 #[derive(Default)]
 pub(super) struct DefinitionTools {
     screen: Option<String>,
+    screen_draft: Option<screen_edit::ScreenDraft>,
+    changes: project_changes::ProjectChanges,
     created_object: Option<String>,
     pub(super) writing: bool,
+    authoring: scene_authoring::Authoring,
+    pub(super) edit_mode: Option<crate::viewport::EditMode>,
+    pub(super) snap: bool,
+    pub(super) last_session_log: String,
+    pub(super) playtests: super::runner::Playtests,
+    pub(super) restart_pending: bool,
+}
+
+impl DefinitionTools {
+    pub(super) fn has_unsaved_draft(&self) -> bool {
+        self.authoring.has_unsaved_draft()
+            || self
+                .screen_draft
+                .as_ref()
+                .is_some_and(screen_edit::ScreenDraft::has_changes)
+    }
 }
 
 impl ReviewWindow {
@@ -44,7 +70,14 @@ impl ReviewWindow {
             })
     }
 
+    pub(super) fn close_screen_draft(&mut self) {
+        self.definitions.screen_draft = None;
+    }
+
     pub(super) fn select_screen(&mut self, id: String) {
+        if self.definitions.screen.as_ref() != Some(&id) {
+            self.definitions.screen_draft = None;
+        }
         self.definitions.screen = Some(id);
         self.show_tool(Tool::Ui);
     }
@@ -78,40 +111,33 @@ impl ReviewWindow {
             .map_or(PAUSE_MENU, |screen| screen.id.as_str());
         let active = self.menu_open;
         let query = self.child_query(Tool::Ui);
-        let list = div()
-            .id("screen-list")
-            .max_h(max_height)
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(SPACE_1)
-            .children(
-                self.screen_choices()
-                    .filter(|(id, title)| matches_entry(title, id, &query))
-                    .map(|(id, title)| {
-                        let id = id.to_owned();
-                        let selected = self.tool == Some(Tool::Ui) && id == current;
-                        div().id(SharedString::from(format!("screen-{id}"))).child(
-                            sidebar_row("screen", title.to_owned(), selected)
-                                .overflow_hidden()
-                                .tab_stop(active)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.select_screen(id.clone());
-                                    cx.notify();
-                                })),
+        let list = sidebar_scroll_list("screen-list", max_height).children(
+            self.screen_choices()
+                .filter(|(id, title)| matches_entry(title, id, &query))
+                .map(|(id, title)| {
+                    let id = id.to_owned();
+                    let selected = self.tool == Some(Tool::Ui) && id == current;
+                    div().id(SharedString::from(format!("screen-{id}"))).child(
+                        sidebar_item(
+                            "screen",
+                            div().min_w_0().truncate().child(title.to_owned()),
+                            selected,
                         )
-                    }),
-            );
-        div()
-            .ml(SPACE_3)
-            .flex()
-            .flex_col()
-            .gap(SPACE_1)
+                        .tooltip(crate::ui::text_tooltip(title.to_owned()))
+                        .tab_stop(active)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.select_screen(id.clone());
+                            cx.notify();
+                        })),
+                    )
+                }),
+        );
+        sidebar_list()
             .when(
                 self.project.source.is_some() && self.project.manifest.is_some(),
                 |nav| {
                     nav.child(
-                        create_action("new-screen", "New Screen")
+                        sidebar_create_row("new-screen", "New Screen")
                             .tab_stop(active)
                             .on_click(cx.listener(|view, _, _, cx| view.new_screen(cx))),
                     )
@@ -119,7 +145,7 @@ impl ReviewWindow {
             )
             .child(list)
             .when(self.project.manifest.is_none(), |nav| {
-                nav.child(note("No project manifest"))
+                nav.child(sidebar_note("No project manifest"))
             })
             .into_any_element()
     }
@@ -142,8 +168,7 @@ impl ReviewWindow {
                 pane.child(self.pause_menu_panel(window, cx))
             })
             .when_some(screen, |pane, screen| {
-                pane.child(note(format!("Screen ID · {}", screen.id)))
-                    .child(note(format!("Button · {}", screen.button_label)))
+                pane.child(self.custom_screen_properties(screen, window, cx))
             })
             .into_any_element()
     }
@@ -155,45 +180,14 @@ impl ReviewWindow {
         let Some(screen) = self.custom_screen() else {
             return self.pause_menu_preview();
         };
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .block_mouse_except_scroll()
-                .bg(PREVIEW_DIMMER)
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(SPACE_3)
-                .overflow_hidden()
-                .child(
-                    div()
-                        .w_full()
-                        .max_w(px(320.))
-                        .bg(PREVIEW_SURFACE)
-                        .text_color(PREVIEW_TEXT)
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(SPACE_4)
-                        .p(SPACE_5)
-                        .child(
-                            div()
-                                .text_size(TYPE_TITLE)
-                                .text_center()
-                                .child(screen.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .w_full()
-                                .text_center()
-                                .bg(PREVIEW_BUTTON)
-                                .py(SPACE_2)
-                                .child(screen.button_label.clone()),
-                        ),
-                )
-                .into_any_element(),
-        )
+        let draft = self
+            .definitions
+            .screen_draft
+            .as_ref()
+            .map(screen_edit::ScreenDraft::value)
+            .filter(|draft| draft.id == screen.id);
+        let screen = draft.as_ref().unwrap_or(screen);
+        Some(screen_preview::preview(screen, self))
     }
 
     pub(super) fn new_screen(&mut self, cx: &mut Context<Self>) {
@@ -213,7 +207,11 @@ impl ReviewWindow {
             let _ = this.update(cx, |view, cx| {
                 view.definitions.writing = false;
                 match result {
-                    Ok(screen) => {
+                    Ok((screen, receipt)) => {
+                        view.record_manifest_edit(
+                            receipt,
+                            format!("create screen '{}'", screen.title),
+                        );
                         view.select_screen(screen.id.clone());
                         if let Some(manifest) = view.project.manifest.as_mut()
                             && !manifest.screens.iter().any(|item| item.id == screen.id)
@@ -232,7 +230,7 @@ impl ReviewWindow {
 
     pub(super) fn add_box_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         (self.project.source.is_some() && !self.before).then(|| {
-            create_action("add-box", "Add Box")
+            sidebar_create_row("add-box", "Add Box")
                 .tab_stop(self.menu_open)
                 .on_click(cx.listener(|view, _, _, cx| view.add_scene_box(cx)))
                 .into_any_element()
@@ -250,39 +248,8 @@ impl ReviewWindow {
     }
 
     fn add_scene_box(&mut self, cx: &mut Context<Self>) {
-        if self.before || self.loading || self.definitions.writing || self.pause_menu.saving() {
-            return;
-        }
-        let Some(((root, scene), expected)) = self
-            .project
-            .source
-            .clone()
-            .zip(self.project.review.working_text())
-        else {
-            return;
-        };
-        let expected = expected.to_owned();
         let target = self.viewport.target(&self.viewport_view());
-        self.definitions.writing = true;
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { add_box(&root, &scene, &expected, target) })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                view.definitions.writing = false;
-                match result {
-                    Ok(id) => {
-                        view.definitions.created_object = Some(id);
-                        view.refresh(cx);
-                    }
-                    Err(error) => view.status = Some(error.to_string()),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.queue_scene_edit(SceneEdit::AddBox { target }, cx);
     }
 
     pub(super) fn select_created_object(&mut self, cx: &mut Context<Self>) {
@@ -290,7 +257,10 @@ impl ReviewWindow {
             .definitions
             .created_object
             .as_deref()
-            .is_some_and(|id| self.project.review.after().object(id).is_some())
+            .is_some_and(|id| {
+                let scene = self.project.review.after();
+                scene.object(id).is_some() || scene.group(id).is_some()
+            })
             && let Some(id) = self.definitions.created_object.take()
             && self.expanded_tool == Some(Tool::Objects)
         {
@@ -301,13 +271,21 @@ impl ReviewWindow {
     }
 
     fn open_definition(&mut self, screen: bool, cx: &mut Context<Self>) {
-        let Some((root, scene)) = self.project.source.as_ref() else {
+        let Some((_, scene)) = self.project.source.as_ref() else {
             return;
         };
         let path = if screen {
             std::path::Path::new(MANIFEST_FILE)
         } else {
             scene.as_path()
+        };
+        let path = path.to_owned();
+        self.open_project_file(&path, cx);
+    }
+
+    pub(super) fn open_project_file(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        let Some((root, _)) = self.project.source.as_ref() else {
+            return;
         };
         let result = resolve_project_path(root, path)
             .map_err(anyhow::Error::from)

@@ -1,12 +1,21 @@
 //! Steelgum's authored scene data and validation.
 
 pub mod build;
+pub mod day_cycle;
 mod file_edit;
+pub mod game_settings;
+pub mod gameplay_bindings;
 pub mod pause_menu;
+pub mod preview;
 pub mod project;
+pub mod rendering;
 pub mod review;
+pub mod scene_create;
 pub mod scene_edit;
+mod scene_groups;
+pub mod scene_links;
 mod scene_warnings;
+pub mod telemetry;
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -14,10 +23,13 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-const SCENE_VERSION: u32 = 1;
+/// Version 2 added object groups. Version 1 scenes load unchanged and gain
+/// version 2 when an edit first adds a group.
+const SCENE_VERSION: u32 = 2;
+const FIRST_GROUP_VERSION: u32 = 2;
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 128;
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SceneObject {
     pub id: String,
@@ -27,6 +39,32 @@ pub struct SceneObject {
     pub size: [f32; 3],
     pub color: [u8; 3],
     pub solid: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behavior: Option<Behavior>,
+}
+
+/// A renderer-independent behavior definition attached to an authored object.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Behavior {
+    OpenDoorOnEnter {
+        target: String,
+        lift: f32,
+    },
+    EnterScene {
+        scene: std::path::PathBuf,
+        arrival: String,
+    },
+}
+
+/// A named set of objects that the editor lists, selects, moves and duplicates
+/// as one item. Members keep their own world positions.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneGroup {
+    pub id: String,
+    pub name: String,
+    pub members: Vec<String>,
 }
 
 impl SceneObject {
@@ -52,6 +90,8 @@ pub struct Scene {
 #[serde(deny_unknown_fields)]
 struct SceneDocument {
     version: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    groups: Vec<SceneGroup>,
     objects: Vec<SceneObject>,
 }
 
@@ -59,7 +99,7 @@ struct SceneDocument {
 pub enum SceneError {
     #[error("could not parse scene JSON: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("unsupported scene version {0}, expected {SCENE_VERSION}")]
+    #[error("unsupported scene version {0}, expected 1 to {SCENE_VERSION}")]
     UnsupportedVersion(u32),
     #[error(
         "object ID {0:?} must contain only lowercase ASCII letters, digits, hyphens, or underscores"
@@ -73,6 +113,18 @@ pub enum SceneError {
     InvalidName(String),
     #[error("object {0:?} must have a finite center and finite, positive size")]
     InvalidBounds(String),
+    #[error("trigger {0:?} needs a different, solid target and a finite positive lift")]
+    InvalidDoorTrigger(String),
+    #[error(
+        "scene exit {0:?} must be pass-through and name a project-relative scene and a valid arrival ID"
+    )]
+    InvalidSceneExit(String),
+    #[error("groups need scene version {FIRST_GROUP_VERSION} or later")]
+    GroupsNeedVersion,
+    #[error(
+        "group {0:?} needs a unique ID, a valid name and at least one existing object that no other group lists"
+    )]
+    InvalidGroup(String),
 }
 
 impl Scene {
@@ -83,10 +135,21 @@ impl Scene {
         }
     }
 
+    fn empty() -> Self {
+        Self::new(SceneDocument {
+            version: SCENE_VERSION,
+            groups: Vec::new(),
+            objects: Vec::new(),
+        })
+    }
+
     pub fn from_json(source: &str) -> Result<Self, SceneError> {
         let scene: SceneDocument = serde_json::from_str(source)?;
-        if scene.version != SCENE_VERSION {
+        if !(1..=SCENE_VERSION).contains(&scene.version) {
             return Err(SceneError::UnsupportedVersion(scene.version));
+        }
+        if !scene.groups.is_empty() && scene.version < FIRST_GROUP_VERSION {
+            return Err(SceneError::GroupsNeedVersion);
         }
 
         let mut ids = HashSet::new();
@@ -109,15 +172,58 @@ impl Scene {
                 return Err(SceneError::InvalidBounds(object.id.clone()));
             }
         }
-        Ok(Self::new(scene))
+        scene_groups::validate(&scene.groups, &ids)?;
+        let objects = Self::new(scene);
+        for object in objects.objects() {
+            match &object.behavior {
+                Some(Behavior::OpenDoorOnEnter { target, lift })
+                    if object.solid
+                        || target == &object.id
+                        || objects.object(target).is_none_or(|door| !door.solid)
+                        || !lift.is_finite()
+                        || *lift <= 0. =>
+                {
+                    return Err(SceneError::InvalidDoorTrigger(object.id.clone()));
+                }
+                Some(Behavior::EnterScene { scene, arrival })
+                    if object.solid
+                        || project::validate_relative(scene).is_err()
+                        || !valid_id(arrival) =>
+                {
+                    return Err(SceneError::InvalidSceneExit(object.id.clone()));
+                }
+                _ => {}
+            }
+        }
+        Ok(objects)
     }
 
     pub fn objects(&self) -> &[SceneObject] {
         &self.document.objects
     }
 
+    fn objects_mut(&mut self) -> &mut Vec<SceneObject> {
+        self.coplanar_overlaps.take();
+        &mut self.document.objects
+    }
+
     pub fn object(&self, id: &str) -> Option<&SceneObject> {
         self.objects().iter().find(|object| object.id == id)
+    }
+
+    pub fn groups(&self) -> &[SceneGroup] {
+        &self.document.groups
+    }
+
+    pub fn group(&self, id: &str) -> Option<&SceneGroup> {
+        self.groups().iter().find(|group| group.id == id)
+    }
+
+    /// The group that lists an object, if any.
+    pub fn group_of(&self, object: &str) -> Option<&SceneGroup> {
+        self.groups()
+            .iter()
+            .find(|group| group.members.iter().any(|member| member == object))
     }
 
     pub fn to_json(&self) -> Result<String, SceneError> {

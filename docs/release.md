@@ -35,8 +35,9 @@ Keep project data in the project, separate from application settings and logs.
    stable release tag with the installed version. The website hosts the
    installers and user-facing copy. GitHub Releases owns version discovery and
    assets, as it does for the other apps.
-2. Packaged installs check in the background and log failures. F6 runs a
-   manual check and a native dialog shows the result and last check time.
+2. Packaged installs check in the background and log failures. F6 and
+   **Settings → Updates** run a manual check. A native dialog
+   shows the result, and the Updates page shows the last check time.
    The app offers release notes and asks before installing any update.
 3. Use the same installer for a fresh install and an update. Verify each
    package against its SHA-256 release-asset digest before modifying the

@@ -8,7 +8,9 @@ use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 use thiserror::Error;
 
-use crate::{Scene, SceneError, SceneObject, valid_name};
+use crate::{Behavior, Scene, SceneError, SceneObject, valid_name};
+
+pub use crate::scene_groups::GroupEdit;
 
 #[derive(Debug, Error)]
 pub enum SceneEditError {
@@ -16,6 +18,8 @@ pub enum SceneEditError {
     InvalidPath(PathBuf),
     #[error("object {0:?} is missing from the working scene")]
     MissingObject(String),
+    #[error("group {0:?} is missing from the working scene")]
+    MissingGroup(String),
     #[error("the scene changed on disk. Refresh the scene and try again")]
     Stale,
     #[error("could not access the scene at {path}: {source}")]
@@ -24,14 +28,105 @@ pub enum SceneEditError {
     NoSpace,
     #[error(transparent)]
     InvalidScene(#[from] SceneError),
+    #[error(transparent)]
+    InvalidLink(#[from] crate::scene_links::LinkError),
 }
 
 pub type RenameError = SceneEditError;
 
-/// Replace a display name while preserving the object's stable ID and unrelated JSON text.
-///
-/// `expected` is the exact working-tree text the user reviewed. A mismatch before replacement
-/// rejects the write so unrelated edits survive.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectProperties {
+    pub center: [f32; 3],
+    pub size: [f32; 3],
+    pub color: [u8; 3],
+    pub solid: bool,
+    pub behavior: Option<Behavior>,
+}
+
+impl From<&SceneObject> for ObjectProperties {
+    fn from(object: &SceneObject) -> Self {
+        Self {
+            center: object.center,
+            size: object.size,
+            color: object.color,
+            solid: object.solid,
+            behavior: object.behavior.clone(),
+        }
+    }
+}
+
+pub enum SceneEdit {
+    Rename {
+        id: String,
+        name: String,
+    },
+    AddBox {
+        target: [f32; 3],
+    },
+    Delete {
+        id: String,
+    },
+    Duplicate {
+        id: String,
+    },
+    Properties {
+        id: String,
+        properties: ObjectProperties,
+    },
+    Group(crate::scene_groups::GroupEdit),
+}
+
+/// The exact bytes on either side of an editor operation, used for safe history.
+pub struct SceneEditReceipt {
+    pub before: String,
+    pub after: String,
+    pub object_id: String,
+}
+
+pub fn apply_scene_edit(
+    worktree: &Path,
+    scene_path: &Path,
+    expected: &str,
+    command: SceneEdit,
+) -> Result<SceneEditReceipt, SceneEditError> {
+    let destination = match &command {
+        SceneEdit::Properties { properties, .. } => match &properties.behavior {
+            Some(Behavior::EnterScene { scene, arrival }) => Some((scene.clone(), arrival.clone())),
+            _ => None,
+        },
+        _ => None,
+    };
+    let (after, object_id) = edit_scene(worktree, scene_path, expected, |source| {
+        let (changed, id) = edit_text(source, command)?;
+        if let Some((destination, arrival)) = destination {
+            let target = if destination == scene_path {
+                Scene::from_json(&changed)?
+            } else {
+                crate::scene_links::read_scene(worktree, &destination)?.scene
+            };
+            crate::scene_links::arrival(&target, &arrival)?;
+        }
+        Ok((changed.clone(), (changed, id)))
+    })?;
+    Ok(SceneEditReceipt {
+        before: expected.to_owned(),
+        after,
+        object_id,
+    })
+}
+
+/// Publish a previously reviewed snapshot, typically for undo and redo.
+pub fn restore_scene(
+    worktree: &Path,
+    scene_path: &Path,
+    expected: &str,
+    next: &str,
+) -> Result<(), SceneEditError> {
+    edit_scene(worktree, scene_path, expected, |_| {
+        Ok((next.to_owned(), ()))
+    })
+}
+
 pub fn rename_object(
     worktree: &Path,
     scene_path: &Path,
@@ -39,79 +134,158 @@ pub fn rename_object(
     id: &str,
     name: &str,
 ) -> Result<(), RenameError> {
-    let name = name.trim();
-    if !valid_name(name) {
-        return Err(SceneError::InvalidName(id.to_owned()).into());
-    }
-    edit_scene(worktree, scene_path, expected, |source| {
-        Ok((rename_text(source, id, name)?, ()))
-    })
+    apply_scene_edit(
+        worktree,
+        scene_path,
+        expected,
+        SceneEdit::Rename {
+            id: id.into(),
+            name: name.into(),
+        },
+    )
+    .map(drop)
 }
 
-/// Append a unit box near the view target, preserving the current scene text.
 pub fn add_box(
     worktree: &Path,
     scene_path: &Path,
     expected: &str,
     target: [f32; 3],
 ) -> Result<String, SceneEditError> {
-    edit_scene(worktree, scene_path, expected, |source| {
-        let scene = Scene::from_json(source)?;
-        let id = (1..)
-            .map(|number| format!("box-{number}"))
-            .find(|id| scene.object(id).is_none())
-            .expect("a finite scene cannot occupy all IDs");
-        let center = box_center(&scene, target).ok_or(SceneEditError::NoSpace)?;
-        let object = SceneObject {
-            id: id.clone(),
-            name: Some("Box".into()),
-            center,
-            size: [1.; 3],
-            color: [131, 162, 202],
-            solid: true,
-        };
-        #[derive(Deserialize)]
-        struct Layout<'a> {
-            #[serde(borrow)]
-            objects: &'a RawValue,
-        }
-        let layout: Layout<'_> = serde_json::from_str(source).map_err(SceneError::from)?;
-        let array = layout.objects.get();
-        let offset = array.as_ptr().addr() - source.as_ptr().addr();
-        let mut changed = source.to_owned();
-        let entry = serde_json::to_string(&object).map_err(SceneError::from)?;
-        crate::file_edit::append_json(
-            &mut changed,
-            offset..offset + array.len(),
-            &entry,
-            !scene.objects().is_empty(),
-        );
-        Ok((changed, id))
-    })
+    apply_scene_edit(worktree, scene_path, expected, SceneEdit::AddBox { target })
+        .map(|receipt| receipt.object_id)
 }
 
-/// Remove an object from the reviewed working-tree scene.
 pub fn delete_object(
     worktree: &Path,
     scene_path: &Path,
     expected: &str,
     id: &str,
 ) -> Result<(), SceneEditError> {
-    edit_scene(worktree, scene_path, expected, |source| {
-        let scene = Scene::from_json(source)?;
-        let index = scene
-            .objects()
-            .iter()
-            .position(|object| object.id == id)
-            .ok_or_else(|| SceneEditError::MissingObject(id.into()))?;
-        let layout: ObjectLayout<'_> = serde_json::from_str(source).map_err(SceneError::from)?;
-        let object = layout.objects[index].get();
-        let start = object.as_ptr().addr() - source.as_ptr().addr();
-        Ok((
-            crate::file_edit::remove_json(source, start, start + object.len()),
-            (),
-        ))
-    })
+    apply_scene_edit(
+        worktree,
+        scene_path,
+        expected,
+        SceneEdit::Delete { id: id.into() },
+    )
+    .map(drop)
+}
+
+fn edit_text(source: &str, command: SceneEdit) -> Result<(String, String), SceneEditError> {
+    let scene = Scene::from_json(source)?;
+    match command {
+        SceneEdit::Rename { id, name } => {
+            let name = name.trim();
+            if !valid_name(name) {
+                return Err(SceneError::InvalidName(id).into());
+            }
+            if scene.group(&id).is_some() {
+                return Ok((crate::scene_groups::rename(source, &scene, &id, name)?, id));
+            }
+            Ok((rename_text(source, &id, name)?, id))
+        }
+        SceneEdit::AddBox { target } => {
+            let object = SceneObject {
+                id: unique_id(&scene, "box"),
+                name: Some("Box".into()),
+                center: box_center(&scene, target).ok_or(SceneEditError::NoSpace)?,
+                size: [1.; 3],
+                color: [131, 162, 202],
+                solid: true,
+                behavior: None,
+            };
+            Ok((append_object(source, &object)?, object.id))
+        }
+        SceneEdit::Delete { id } => {
+            let (start, end) = object_range(source, &scene, &id)?;
+            let changed = crate::file_edit::remove_json(source, start, end);
+            if scene.group_of(&id).is_none() {
+                return Ok((changed, id));
+            }
+            let mut groups = scene.groups().to_vec();
+            crate::scene_groups::remove_member(&mut groups, &id);
+            Ok((crate::scene_groups::write_groups(&changed, &groups)?, id))
+        }
+        SceneEdit::Duplicate { id } => {
+            let mut object = scene
+                .object(&id)
+                .cloned()
+                .ok_or(SceneEditError::MissingObject(id.clone()))?;
+            object.id = unique_id(&scene, &format!("{id}-copy"));
+            let x = object.size[0];
+            object.center[0] += x + 0.25;
+            let changed = append_object(source, &object)?;
+            let mut groups = scene.groups().to_vec();
+            if !crate::scene_groups::add_beside(&mut groups, &id, &object.id) {
+                return Ok((changed, object.id));
+            }
+            Ok((
+                crate::scene_groups::write_groups(&changed, &groups)?,
+                object.id,
+            ))
+        }
+        SceneEdit::Properties { id, properties } => {
+            let (start, end) = object_range(source, &scene, &id)?;
+            let mut object = scene.object(&id).expect("validated object range").clone();
+            let ObjectProperties {
+                center,
+                size,
+                color,
+                solid,
+                behavior,
+            } = properties;
+            object.center = center;
+            object.size = size;
+            object.color = color;
+            object.solid = solid;
+            object.behavior = behavior;
+            if scene.object(&id) == Some(&object) {
+                return Ok((source.to_owned(), id));
+            }
+            // Replace only the selected entry. Other objects retain their exact source text.
+            let replacement = serde_json::to_string(&object).map_err(SceneError::from)?;
+            let mut changed = source.to_owned();
+            changed.replace_range(start..end, &replacement);
+            Ok((changed, id))
+        }
+        SceneEdit::Group(edit) => crate::scene_groups::edit(source, &scene, edit),
+    }
+}
+
+/// The first free `prefix-N` ID. Objects and groups share one ID space.
+pub(crate) fn unique_id(scene: &Scene, prefix: &str) -> String {
+    (1..)
+        .map(|number| format!("{prefix}-{number}"))
+        .find(|id| scene.object(id).is_none() && scene.group(id).is_none())
+        .expect("a finite scene cannot occupy all IDs")
+}
+
+pub(crate) fn append_object(source: &str, object: &SceneObject) -> Result<String, SceneEditError> {
+    #[derive(Deserialize)]
+    struct Layout<'a> {
+        #[serde(borrow)]
+        objects: &'a RawValue,
+    }
+    let layout: Layout<'_> = serde_json::from_str(source).map_err(SceneError::from)?;
+    let array = layout.objects.get();
+    let offset = array.as_ptr().addr() - source.as_ptr().addr();
+    let mut changed = source.to_owned();
+    let entry = serde_json::to_string(object).map_err(SceneError::from)?;
+    let occupied = !array[1..array.len() - 1].trim().is_empty();
+    crate::file_edit::append_json(&mut changed, offset..offset + array.len(), &entry, occupied);
+    Ok(changed)
+}
+
+fn object_range(source: &str, scene: &Scene, id: &str) -> Result<(usize, usize), SceneEditError> {
+    let index = scene
+        .objects()
+        .iter()
+        .position(|object| object.id == id)
+        .ok_or_else(|| SceneEditError::MissingObject(id.into()))?;
+    let layout: ObjectLayout<'_> = serde_json::from_str(source).map_err(SceneError::from)?;
+    let object = layout.objects[index].get();
+    let start = object.as_ptr().addr() - source.as_ptr().addr();
+    Ok((start, start + object.len()))
 }
 
 fn box_center(scene: &Scene, target: [f32; 3]) -> Option<[f32; 3]> {
@@ -263,6 +437,68 @@ mod tests {
     use super::*;
 
     const ORIGINAL: &str = "{\"version\":1,\"objects\":[\n  {\"id\":\"plate\",\"center\":[0,0,1],\"size\":[2,3,4],\"color\":[3,2,1],\"solid\":false}\n]}\n";
+
+    #[test]
+    fn edits_duplicates_and_restores_objects_without_overwriting_external_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let path = Path::new("room.json");
+        std::fs::write(root.join(path), ORIGINAL).unwrap();
+        let door = apply_scene_edit(
+            root,
+            path,
+            ORIGINAL,
+            SceneEdit::AddBox {
+                target: [3., 0., 0.],
+            },
+        )
+        .unwrap();
+        let source = Scene::from_json(&door.after).unwrap();
+        let mut properties = ObjectProperties::from(source.object("plate").unwrap());
+        properties.color = [20, 170, 64];
+        properties.size = [2., 0.2, 2.];
+        properties.behavior = Some(Behavior::OpenDoorOnEnter {
+            target: door.object_id.clone(),
+            lift: 2.,
+        });
+        let edited = apply_scene_edit(
+            root,
+            path,
+            &door.after,
+            SceneEdit::Properties {
+                id: "plate".into(),
+                properties,
+            },
+        )
+        .unwrap();
+        let duplicated = apply_scene_edit(
+            root,
+            path,
+            &edited.after,
+            SceneEdit::Duplicate { id: "plate".into() },
+        )
+        .unwrap();
+        assert_eq!(duplicated.object_id, "plate-copy-1");
+        let scene = Scene::from_json(&duplicated.after).unwrap();
+        assert_eq!(
+            scene.object("plate-copy-1").unwrap().behavior,
+            scene.object("plate").unwrap().behavior
+        );
+        assert!(delete_object(root, path, &duplicated.after, &door.object_id).is_err());
+        restore_scene(root, path, &duplicated.after, &duplicated.before).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join(path)).unwrap(),
+            edited.after
+        );
+        restore_scene(root, path, &duplicated.before, &duplicated.after).unwrap();
+        let external = format!("\n{}", duplicated.after);
+        std::fs::write(root.join(path), &external).unwrap();
+        assert!(matches!(
+            restore_scene(root, path, &duplicated.after, &duplicated.before),
+            Err(SceneEditError::Stale)
+        ));
+        assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), external);
+    }
 
     #[test]
     fn adds_a_box_near_the_target_and_rejects_stale_scene_text() {

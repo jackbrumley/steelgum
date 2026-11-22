@@ -2,6 +2,7 @@ use crate::ui::tokens::{ACCENT, MUTED, SPACE_1, SPACE_2, TEXT};
 use crate::ui::{Icon, action, field_frame, focus_text_field, note, pending_button};
 use std::fmt::Write as _;
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use anyhow::Context as _;
@@ -91,14 +92,14 @@ impl ReviewWindow {
                 .child(if draft.pending_capture.is_some() {
                     pending_button("copy-review-request", "Saving screenshot…")
                 } else {
-                    action("copy-review-request", "Copy review request", false)
+                    action("copy-review-request", "Save Flag and Copy", false)
                         .on_click(cx.listener(|view, _, _, cx| view.copy_review_request(cx)))
                 })
                 .when(draft.copied, |pane| {
                     pane.child(note(if draft.include_screenshot {
-                        "Copied with the saved PNG path."
+                        "Flag saved for agents and copied with the PNG path."
                     } else {
-                        "Copied to clipboard."
+                        "Flag saved for agents and copied to the clipboard."
                     }))
                 })
                 .when_some(draft.copy_error.as_ref(), |pane, error| {
@@ -165,11 +166,14 @@ impl ReviewWindow {
             .review_request(id, &self.review_draft.note, self.before);
         self.review_draft.clear_copy();
         if !self.review_draft.include_screenshot {
+            let saved = self.save_flag(id, &request, None);
             cx.write_to_clipboard(ClipboardItem::new_string(request));
             self.review_draft.copied = true;
+            self.review_draft.copy_error = saved.err();
             cx.notify();
             return;
         }
+        let id = id.to_owned();
 
         let capture = self.viewport.capture(&self.viewport_view());
         let capture = match capture {
@@ -217,8 +221,10 @@ impl ReviewWindow {
                             "\nViewport screenshot (attach or open this PNG): {}",
                             path.display()
                         );
+                        let saved = view.save_flag(&id, &request, Some(path));
                         cx.write_to_clipboard(ClipboardItem::new_string(request));
-                        draft.copied = true;
+                        view.review_draft.copied = true;
+                        view.review_draft.copy_error = saved.err();
                     }
                     Err(error) => draft.copy_error = Some(error.to_string()),
                 }
@@ -229,7 +235,47 @@ impl ReviewWindow {
     }
 }
 
+impl ReviewWindow {
+    /// Save the flag where `steelgum_flags` can read it. The built-in example has no worktree.
+    fn save_flag(
+        &self,
+        id: &str,
+        request: &str,
+        screenshot: Option<PathBuf>,
+    ) -> Result<(), String> {
+        let Some((repo, scene)) = &self.project.source else {
+            return Ok(());
+        };
+        let saved = crate::editor::state_directory()
+            .context("No Steelgum state directory is available")
+            .and_then(|state| {
+                let worktree = repo
+                    .canonicalize()
+                    .with_context(|| format!("Could not open {}", repo.display()))?;
+                crate::review_flags::record(
+                    &state,
+                    &worktree,
+                    crate::review_flags::NewFlag {
+                        scene: scene.clone(),
+                        object_id: id.to_owned(),
+                        note: self.review_draft.note.trim().to_owned(),
+                        revision: if self.before { "before" } else { "after" },
+                        request: request.to_owned(),
+                        screenshot,
+                    },
+                )
+            });
+        saved
+            .map(drop)
+            .map_err(|error| format!("Copied, but the flag was not saved for agents: {error:#}"))
+    }
+}
+
 impl ReviewDraft {
+    pub(super) fn has_uncopied_note(&self) -> bool {
+        !self.copied && !self.note.trim().is_empty()
+    }
+
     fn clear_copy(&mut self) {
         self.copied = false;
         self.pending_capture = None;
@@ -288,6 +334,7 @@ impl Project {
                 write_diff(&mut request, "size", &old.size, &new.size);
                 write_diff(&mut request, "color", &old.color, &new.color);
                 write_diff(&mut request, "solid", &old.solid, &new.solid);
+                write_diff(&mut request, "behavior", &old.behavior, &new.behavior);
                 if request.len() == start {
                     request.push_str("No authored changes.\n");
                     write_object(&mut request, "", new);

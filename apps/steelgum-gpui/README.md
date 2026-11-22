@@ -68,15 +68,43 @@ sudo apt install libxkbcommon-x11-dev
   name. Enter saves, and Escape cancels. Saves preserve the stable object ID
   and reject changes when the scene on disk differs from the loaded copy.
 - Use **Flag for Review** on the selection, add an optional note, then
-  choose **Copy review request**. The clipboard text includes the scene
+  choose **Save Flag and Copy**. Agents can read the saved flag with the
+  `steelgum_flags` MCP tool. The clipboard text includes the scene
   path, stable object ID, exact Git base for a worktree, and changed object
   properties. Select **Include viewport screenshot** to attach the path to
   a captured PNG. **Assets** browses files under the project asset directory
   and previews PNG and JPEG images.
-- Left-drag to orbit in **3D**. Middle-drag to pan and scroll to zoom in
-  either view. Choose **2D** for a top-down view. **Focus Object** isolates the selected object. Closing either
-  sidebar gives the viewport more space. The FPS readout counts newly
+- In **3D**, left-drag to look from a fixed camera position and
+  **Alt + left-drag** to orbit. Hold right-click to zoom into the clicked
+  point without moving the camera. Release it to restore the normal view.
+  Middle-drag pans in either view. Choose **2D** for a top-down view with
+  scroll zoom.
+  Scenes with a configured starting view open at that camera in **3D**.
+  **Go to Scene Start** returns to it. **Frame Scene** brings the whole
+  scene into view.
+  **Focus Object** isolates the selected object. Closing either sidebar gives
+  the viewport more space.
+  Drag the divider beside either
+  sidebar to resize it. The properties pane can use most of the window
+  when you need room for long text. The FPS readout counts newly
   rendered scene frames. It shows **FPS idle** while the viewport is still.
+- Click the viewport and use **WASD** to pan in **2D** or move through the
+  scene in **3D**. Hold **Shift** for faster travel. In **3D**, use **Space/Ctrl** to
+  rise or descend.
+  In **Settings → Viewport**, choose a **Movement Speed** of 12, 18, 24 or 36
+  units per second (default 18) and a **Right-click Zoom** of 2×, 4×, 6× or 8×
+  (default 2×).
+  Look drags turn in proportion to how far the pointer travels across the
+  viewport. Middle-dragging pans at the depth of the surface under the
+  pointer. Under **Settings → Viewport**, **Look Drag Direction** defaults to
+  **Grab Scene** and **Look Sensitivity** defaults to **75%**.
+  In projects with a rendering profile, **Preview Settings → Lighting → Game**
+  uses the game's authored lighting and scene materials. Turn **Editor
+  Overlays** off for a clean view. **Flat** shows unlit materials, and
+  **Floor Grid → 10 units** adds a reference at world height zero. The
+  finer lines follow the camera, fading into a wider 100-unit grid.
+  Inside scenes with an enclosure grid, the authored floor markings show
+  through the gap in the editor grid.
 - **Build Game** opens the build pane. Choose **Debug** or **Release** and
   click **Build**. The build displays Cargo diagnostics and supports **Cancel
   Build**. **Play** builds the project and starts its game window. The toolbar
@@ -84,7 +112,7 @@ sudo apt install libxkbcommon-x11-dev
   development watcher's CPU budget. The bundled example plays without Cargo.
 - Press **F6** in the installed workspace to check for updates.
 
-**Open Folder** accepts a Git worktree with a `steelgum.json` manifest.
+**Project → Open Project…** accepts a Git worktree with a `steelgum.json` manifest.
 Legacy Door Game worktrees and worktrees with `scenes/room.json` can also
 be opened. You can pass a scene path relative to the worktree:
 
@@ -94,8 +122,7 @@ cargo run --locked -- /path/to/worktree scenes/level.json
 
 An open worktree refreshes after the scene, project manifest, or Git `HEAD` changes. The
 viewport keeps its camera and selected object while **Changes** updates.
-Invalid project data leaves the last valid project visible with an error. The next valid save clears the error. **Refresh** is also
-available to request a fresh read.
+Invalid project data leaves the last valid project visible with an error. The next valid save clears the error. Use **Project → Reload from Disk** or **Retry** for a fresh read.
 
 ## Project manifest
 
@@ -111,8 +138,9 @@ Place `steelgum.json` in the game repository root:
 }
 ```
 
-Scene, asset, and runner paths are relative to the Git worktree. Commit a
-baseline scene before opening it. The runner is optional for review-only
+Scene, asset, and runner paths are relative to the Git worktree. The
+worktree needs a Git commit. A new scene absent from that commit opens
+with all its objects shown as additions. The runner is optional for review-only
 projects. When present, Steelgum builds the selected Cargo binary and
 launches it from the worktree with `--scene` and the saved scene path.
 Build and Play run the project's code and require a compatible Rust
@@ -139,8 +167,20 @@ appear live in the open workspace.
 
 ## Live editor and MCP
 
-Keep a Steelgum window open and use the same workspace executable for the
-live tools:
+`steelgum --mcp` starts a local stdio MCP server. Its project tools read and
+edit the game folder directly, so they work without a Steelgum window. Its
+live tools talk to an open Steelgum window.
+
+Turn the tools on under **Settings → Agent Access**. They start off, and
+every tool call reports that agent access is off until you turn it on. The
+setting applies to running servers at their next call. The coding agent
+starts the server as its own process and talks to it over standard input and
+output. The server opens no network port. **Copy MCP Configuration** copies
+an `.mcp.json` entry for the running executable. [Agent interface](../../docs/agent-interface.md)
+explains the design and the planned tools.
+
+The live tools are also available from the command line while a Steelgum
+window is open:
 
 ```sh
 steelgum --live status
@@ -151,13 +191,49 @@ steelgum --live capture divider after
 
 Add a local stdio MCP server in your coding agent with command
 `/full/path/to/steelgum` and arguments `["--mcp"]`. For a source build, use
-the full path to `apps/steelgum-gpui/target/debug/steelgum-gpui`. The server
-offers:
+the full path to `apps/steelgum-gpui/target/debug/steelgum-gpui`. The project
+tools use the folder the agent starts the server in. Pass
+`["--mcp", "--project", "/path/to/game"]` to choose another folder. A game
+repository can commit a `.mcp.json` like Groundsector's so that Claude Code
+offers the server when it opens the folder.
+
+Project tools, which need no window:
+
+- `steelgum_project` for the parsed `steelgum.json`, the scene files the
+  Scenes browser lists, and the routes in `playtests/`.
+- `steelgum_scene` for a saved scene's objects, groups, and
+  `working_sha256`. It reads the starting scene unless you pass `scene`.
+  Pass `id_prefix` to filter objects.
+- `steelgum_validate` for scene parsing errors, broken scene links reachable
+  from the starting scene, invalid gameplay bindings, and coplanar face
+  warnings.
+- `steelgum_edit_object` for changing an object's `center`, `size`,
+  `color`, or `solid` flag in a saved scene. Pass the scene's
+  `working_sha256` as `expected_sha256`. A changed file is rejected. If an
+  open window shows that worktree and scene, the edit goes through the window
+  and enters its Undo history as an agent edit. Otherwise the file is written
+  directly, and an open window on another scene refreshes from disk.
+- `steelgum_run_playtest` for building the game and running one route from
+  `playtests/`. It uses the same build, run and evaluation as **Build Game →
+  Playtests**, and saves the result to that route's **History**. Pass
+  `release: true` for a release build.
+- `steelgum_flags` for the objects people flagged with **Flag for Review →
+  Save Flag and Copy**, with their note, scene, object ID and the copied
+  request. Pass `include_resolved: true` to include handled flags.
+- `steelgum_resolve_flag` for marking a flag as handled, with a short note
+  about what changed.
+
+Flags and a log of agent edits, resolved flags and playtest runs are stored
+per worktree in the Steelgum state directory, outside the project, so they
+never enter Git. **Settings → Agent Access** shows the open project's open
+flags and its ten most recent agent changes.
+
+Live tools, which need an open Steelgum window:
 
 - `steelgum_status` for the open project, loaded runner, selected object,
   and current project, scene, and build status.
-- `steelgum_list_objects` for the displayed revision's objects and the
-  current per-object changes.
+- `steelgum_list_objects` for the displayed revision's objects, the
+  current per-object changes, and the saved working scene's SHA-256.
 - `steelgum_capture` for the current viewport. Pass an optional
   `object_id` to frame that object, and `revision` to choose `before` or
   `after` for the framed capture.
@@ -176,3 +252,35 @@ window and passes camera input to the viewport. Bevy draws offscreen on
 GPUI's wgpu device, and GPUI samples the resulting GPU texture. Linux uses
 GPUI's normal wgpu renderer. The Windows experiment requests a wgpu renderer
 for its Win32 window and that integration needs a native runtime check.
+
+### Comparing renderers
+
+The **Preview renderer** menu lives under **Settings → Viewport**.
+**Software preview** shares the Bevy viewport's look, orbit, pan, selection,
+and keyboard camera controls. Geometry editing and capture use Bevy.
+
+**Godot 4.6 (experimental)** renders inside the Steelgum viewport on Linux.
+It uses the Viewport render scale, with a 2048-pixel limit on the longest
+side. While the camera moves, it renders at a reduced resolution with a
+960-pixel limit. It restores the configured resolution and 2× multisample
+antialiasing when the camera settles.
+**Play** and **Play Scene** use the renderer provided by the project's
+declared game runner.
+
+For a local development build, place the LibGodot host and shared library at
+`libgodot/host` and `libgodot/libgodot.so` beside the Steelgum executable.
+`STEELGUM_LIBGODOT_HOST` and `STEELGUM_LIBGODOT` override those paths. See
+[the LibGodot probe instructions](../../tools/libgodot-probe/README.md) for
+building the host.
+
+**Settings → Debug → Open separate Godot window** opens the displayed scene revision, camera, and
+lighting in a separate Godot window. Put a Godot 4 executable named
+`godot4` or `godot` on PATH, or set `STEELGUM_GODOT` to its path before
+launching Steelgum. Use WASD to move, Shift to move faster, left drag to
+look, Alt + left drag to orbit, and middle drag to pan.
+
+**Settings → Debug → Export scene as GLB…** saves the displayed geometry and
+materials with the camera and lighting metadata. Open it through an O3DE
+project's asset import workflow to evaluate the geometry in Atom. O3DE's
+importer determines which camera and lighting fields it can use. See
+[O3DE scene format support](https://docs.o3de.org/docs/user-guide/assets/scene-settings/scene-format-support/).

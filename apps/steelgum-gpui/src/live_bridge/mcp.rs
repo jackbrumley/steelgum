@@ -1,13 +1,15 @@
 use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::project_tools::{self, ProjectContext};
 use super::{MAX_REQUEST_BYTES, Query, Revision, query_live};
+use crate::settings::Settings;
 
 const LATEST_PROTOCOL: &str = "2025-11-25";
 const STRUCTURED_PROTOCOL: &str = "2025-06-18";
@@ -17,17 +19,27 @@ const MAX_IMAGE_BYTES: usize = 1024 * 1024;
 const STATUS_TOOL: &str = "steelgum_status";
 const OBJECTS_TOOL: &str = "steelgum_list_objects";
 const CAPTURE_TOOL: &str = "steelgum_capture";
+const ACCESS_OFF: &str = "Agent access is off. Turn on MCP tools in Steelgum under Settings → Agent Access, then call the tool again.";
 
-pub(super) fn run() -> Result<()> {
-    serve(io::stdin().lock(), io::stdout().lock(), query_live)
+pub(super) fn run(project: Option<PathBuf>) -> Result<()> {
+    serve(
+        io::stdin().lock(),
+        io::stdout().lock(),
+        query_live,
+        Session {
+            protocol: None,
+            project: ProjectContext::new(project),
+            settings: Settings::path().map_err(|error| format!("{error:#}")),
+        },
+    )
 }
 
 fn serve(
     mut input: impl BufRead,
     mut output: impl Write,
     mut invoke: impl FnMut(Query) -> Result<Value>,
+    mut session: Session,
 ) -> Result<()> {
-    let mut session = Session::default();
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -61,9 +73,11 @@ fn write_message(output: &mut impl Write, response: &Value) -> Result<()> {
     Ok(())
 }
 
-#[derive(Default)]
 struct Session {
     protocol: Option<&'static str>,
+    project: ProjectContext,
+    /// The editor's settings file, read on every call so the setting applies at once.
+    settings: Result<PathBuf, String>,
 }
 
 impl Session {
@@ -137,6 +151,12 @@ impl Session {
             None => Map::new(),
             Some(_) => return error(id, -32602, "Tool arguments must be an object"),
         };
+        if let Err(failure) = self.check_access() {
+            return success(id, finish(Err(failure), false, self.protocol));
+        }
+        if let Some(result) = project_tools::call(name, arguments.clone(), &self.project) {
+            return success(id, finish(result, false, self.protocol));
+        }
         let query = match name {
             STATUS_TOOL | OBJECTS_TOOL if !arguments.is_empty() => {
                 Err(anyhow::anyhow!("This tool takes no arguments"))
@@ -146,14 +166,29 @@ impl Session {
             CAPTURE_TOOL => parse_capture(arguments),
             _ => return error(id, -32602, format!("Unknown tool {name}")),
         };
-        let result = match query.and_then(invoke) {
-            Ok(data) => tool_result(data, name == CAPTURE_TOOL, self.protocol),
-            Err(failure) => json!({
-                "content": [{"type": "text", "text": format!("{failure:#}")}],
-                "isError": true
-            }),
-        };
-        success(id, result)
+        let result = query.and_then(invoke);
+        success(id, finish(result, name == CAPTURE_TOOL, self.protocol))
+    }
+}
+
+impl Session {
+    fn check_access(&self) -> Result<()> {
+        let path = self
+            .settings
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        anyhow::ensure!(Settings::agent_access(path)?.mcp_enabled, ACCESS_OFF);
+        Ok(())
+    }
+}
+
+fn finish(result: Result<Value>, include_image: bool, protocol: Option<&str>) -> Value {
+    match result {
+        Ok(data) => tool_result(data, include_image, protocol),
+        Err(failure) => json!({
+            "content": [{"type": "text", "text": format!("{failure:#}")}],
+            "isError": true
+        }),
     }
 }
 
@@ -171,22 +206,22 @@ fn error(id: Value, code: i32, message: impl AsRef<str>) -> Value {
 
 fn tools() -> Value {
     let no_arguments = json!({"type": "object", "additionalProperties": false});
-    json!([
+    let mut tools = json!([
         {
             "name": STATUS_TOOL,
-            "description": "Read the running Steelgum window's project, runner, selection, and errors.",
+            "description": "Read the open Steelgum window's project, runner, selection, and errors. Needs a running Steelgum window.",
             "inputSchema": no_arguments,
             "annotations": {"readOnlyHint": true}
         },
         {
             "name": OBJECTS_TOOL,
-            "description": "List objects and changes from the running Steelgum window.",
+            "description": "List objects and unsaved-versus-Git changes from the open Steelgum window. Needs a running Steelgum window.",
             "inputSchema": no_arguments,
             "annotations": {"readOnlyHint": true}
         },
         {
             "name": CAPTURE_TOOL,
-            "description": "Capture a PNG of the visible viewport, or frame an object by its stable ID.",
+            "description": "Capture a PNG of the visible viewport, or frame an object by its stable ID. Needs a running Steelgum window.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
@@ -197,7 +232,12 @@ fn tools() -> Value {
                 "dependentRequired": {"revision": ["object_id"]}
             }
         }
-    ])
+    ]);
+    let list = tools
+        .as_array_mut()
+        .expect("tool definitions form an array");
+    list.extend(project_tools::definitions());
+    tools
 }
 
 #[derive(Deserialize)]
@@ -265,6 +305,21 @@ fn screenshot_content(data: &Value) -> Option<Value> {
 mod tests {
     use super::*;
 
+    /// A session whose settings file turns agent access on or off.
+    fn session(folder: &Path, enabled: bool) -> Session {
+        let settings = folder.join("settings.json");
+        std::fs::write(
+            &settings,
+            json!({"agents": {"mcp_enabled": enabled}}).to_string(),
+        )
+        .unwrap();
+        Session {
+            protocol: None,
+            project: ProjectContext::new(Some(folder.to_owned())),
+            settings: Ok(settings),
+        }
+    }
+
     #[test]
     fn initializes_and_routes_calls_without_replying_to_notifications() {
         let input = b"
@@ -274,12 +329,18 @@ mod tests {
 {\"jsonrpc\":\"2.0\",\"id\":\"capture\",\"method\":\"tools/call\",\"params\":{\"name\":\"steelgum_capture\",\"arguments\":{\"object_id\":\"crate\",\"revision\":\"before\"}}}
 ";
         let mut output = Vec::new();
-        serve(input.strip_prefix(b"\n").unwrap(), &mut output, |query| {
-            assert!(
-                matches!(query, Query::Capture { object_id: Some(ref id), revision: Some(Revision::Before) } if id == "crate")
-            );
-            Ok(json!({"revision": "before"}))
-        })
+        let folder = tempfile::tempdir().unwrap();
+        serve(
+            input.strip_prefix(b"\n").unwrap(),
+            &mut output,
+            |query| {
+                assert!(
+                    matches!(query, Query::Capture { object_id: Some(ref id), revision: Some(Revision::Before) } if id == "crate")
+                );
+                Ok(json!({"revision": "before"}))
+            },
+            session(folder.path(), true),
+        )
         .unwrap();
         let replies: Vec<Value> = output
             .lines()
@@ -287,7 +348,27 @@ mod tests {
             .collect();
         assert_eq!(replies.len(), 3);
         assert_eq!(replies[0]["result"]["protocolVersion"], STRUCTURED_PROTOCOL);
-        assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 3);
+        let names: Vec<_> = replies[1]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                STATUS_TOOL,
+                OBJECTS_TOOL,
+                CAPTURE_TOOL,
+                project_tools::PROJECT_TOOL,
+                project_tools::SCENE_TOOL,
+                project_tools::VALIDATE_TOOL,
+                project_tools::EDIT_TOOL,
+                project_tools::FLAGS_TOOL,
+                project_tools::RUN_PLAYTEST_TOOL,
+                project_tools::RESOLVE_FLAG_TOOL,
+            ]
+        );
         assert_eq!(replies[2]["id"], "capture");
         assert_eq!(
             replies[2]["result"]["structuredContent"]["revision"],
@@ -297,9 +378,9 @@ mod tests {
 
     #[test]
     fn distinguishes_tool_errors_from_protocol_errors() {
-        let mut session = Session {
-            protocol: Some(LATEST_PROTOCOL),
-        };
+        let folder = tempfile::tempdir().unwrap();
+        let mut session = session(folder.path(), true);
+        session.protocol = Some(LATEST_PROTOCOL);
         let mut invoke = |_| -> Result<Value> { anyhow::bail!("Open Steelgum before querying it") };
         let status = session
             .handle(
@@ -315,5 +396,31 @@ mod tests {
             )
             .unwrap();
         assert_eq!(unknown["error"]["code"], -32602);
+        let project = session
+            .handle(
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name": project_tools::PROJECT_TOOL}}),
+                &mut invoke,
+            )
+            .unwrap();
+        assert_eq!(project["result"]["isError"], true);
+    }
+
+    #[test]
+    fn refuses_every_tool_while_agent_access_is_off() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut session = session(folder.path(), false);
+        session.protocol = Some(LATEST_PROTOCOL);
+        let mut invoke =
+            |_| -> Result<Value> { panic!("a refused call must not reach the editor") };
+        for name in [STATUS_TOOL, project_tools::PROJECT_TOOL] {
+            let reply = session
+                .handle(
+                    json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name": name}}),
+                    &mut invoke,
+                )
+                .unwrap();
+            assert_eq!(reply["result"]["isError"], true);
+            assert_eq!(reply["result"]["content"][0]["text"], ACCESS_OFF);
+        }
     }
 }

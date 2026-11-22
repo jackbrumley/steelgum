@@ -1,7 +1,10 @@
 use std::ffi::OsString;
 
 use anyhow::{Context as _, Result, bail};
-use gpui::{App, AsyncWindowContext, Global, PromptButton, PromptLevel, Window};
+use gpui::{
+    App, AsyncWindowContext, Context, Div, Global, PromptButton, PromptLevel, Window, div,
+    prelude::*,
+};
 use steelgum_update::{Installation, UpdateCheck};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -9,9 +12,36 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[derive(Default)]
 struct UpdateActivity {
     busy: bool,
+    last_checked: Option<String>,
 }
 
 impl Global for UpdateActivity {}
+
+pub(crate) fn settings_panel<T: 'static>(cx: &mut Context<T>) -> Div {
+    use crate::ui::tokens::SPACE_2;
+    use crate::ui::{action, note};
+
+    let activity = cx.default_global::<UpdateActivity>();
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(SPACE_2)
+        .child(note(format!("Current version {VERSION}")))
+        .child(note(format!(
+            "Last checked: {}",
+            activity.last_checked.as_deref().unwrap_or("Never")
+        )))
+        .when(activity.busy, |panel| {
+            panel.child(note("Checking for updates…"))
+        })
+        .when(!activity.busy, |panel| {
+            panel.child(
+                action("check-for-updates", "Check for Updates", false)
+                    .on_click(cx.listener(|_, _, window, cx| check(window, cx, true))),
+            )
+        })
+}
 
 pub(crate) fn handle_cli(args: &[OsString]) -> Result<bool> {
     let [flag] = args else {
@@ -54,6 +84,7 @@ pub(crate) fn check(window: &mut Window, cx: &mut App, manual: bool) {
         return;
     }
     updates.busy = true;
+    window.refresh();
 
     window
         .spawn(cx, async move |cx| {
@@ -68,6 +99,12 @@ pub(crate) fn check(window: &mut Window, cx: &mut App, manual: bool) {
                     Ok::<_, steelgum_update::UpdateError>(Some((installation, check)))
                 })
                 .await;
+            if !matches!(result, Ok(None)) {
+                let _ = cx.update(|window, cx| {
+                    cx.default_global::<UpdateActivity>().last_checked = Some(check_time());
+                    window.refresh();
+                });
+            }
             match result {
                 Ok(Some((installed, check))) if check.update_available => {
                     offer_update(cx, installed, check).await;
@@ -95,7 +132,10 @@ pub(crate) fn check(window: &mut Window, cx: &mut App, manual: bool) {
                 }
                 _ => {}
             }
-            let _ = cx.update(|_, cx| cx.default_global::<UpdateActivity>().busy = false);
+            let _ = cx.update(|window, cx| {
+                cx.default_global::<UpdateActivity>().busy = false;
+                window.refresh();
+            });
         })
         .detach();
 }
@@ -222,8 +262,13 @@ async fn show_error(cx: &mut AsyncWindowContext, description: &str) {
 }
 
 fn checked_now() -> String {
-    let local = chrono::Local::now();
-    format!("\n\nLast checked {}", local.format("%Y-%m-%d %H:%M:%S %Z"))
+    format!("\n\nLast checked {}", check_time())
+}
+
+fn check_time() -> String {
+    chrono::Local::now()
+        .format("%Y-%m-%d %H:%M:%S %Z")
+        .to_string()
 }
 
 fn record_failure(message: &str) {

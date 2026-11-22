@@ -8,17 +8,17 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parent.parent
-RENDERER = Path("apps/door-game-bevy/Cargo.toml")
+RENDERER = ROOT / "apps/door-game-bevy"
+DESKTOP = ROOT / "apps/steelgum-gpui"
 
 
-def workspace_checks(manifest, lock_flags):
-    flags = ["--manifest-path", manifest.as_posix()]
-    yield ["cargo", "fmt", *flags, "--all", "--check"]
-    yield [
-        "cargo", "clippy", *flags, "--workspace", *lock_flags,
+def workspace_checks(directory, lock_flags):
+    yield directory, ["cargo", "fmt", "--all", "--check"]
+    yield directory, [
+        "cargo", "clippy", "--workspace", *lock_flags,
         "--all-targets", "--", "-D", "warnings",
     ]
-    yield ["cargo", "test", *flags, "--workspace", *lock_flags]
+    yield directory, ["cargo", "test", "--workspace", *lock_flags]
 
 
 def main():
@@ -32,17 +32,18 @@ def main():
         env["CARGO_NET_OFFLINE"] = "true"
 
     checks = [
-        [sys.executable, "scripts/hygiene.py"],
-        *workspace_checks(Path("Cargo.toml"), ["--locked"]),
-        ["cargo", "run", "--locked", "-p", "door-game", "--", "--demo"],
+        (ROOT, [sys.executable, "scripts/hygiene.py"]),
+        *workspace_checks(ROOT, ["--locked"]),
+        (ROOT, ["cargo", "run", "--locked", "-p", "door-game", "--", "--demo"]),
     ]
     if not args.headless_only:
-        checks.insert(1, ["cargo", "dev", "--build-only"])
+        checks.insert(1, (ROOT, ["cargo", "dev", "--build-only"]))
         checks.extend(workspace_checks(RENDERER, []))
+        checks.extend(workspace_checks(DESKTOP, ["--locked"]))
 
-    for command in checks:
-        print(f"+ {' '.join(command)}", flush=True)
-        subprocess.run(command, cwd=ROOT, env=env, check=True)
+    for directory, command in checks:
+        print(f"+ [{directory.relative_to(ROOT)}] {' '.join(command)}", flush=True)
+        subprocess.run(command, cwd=directory, env=env, check=True)
 
     scope = "Headless verification" if args.headless_only else "Verification"
     print(f"{scope} passed.")

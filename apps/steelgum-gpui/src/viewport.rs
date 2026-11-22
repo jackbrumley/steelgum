@@ -3,9 +3,11 @@
 #[cfg(not(any(target_os = "linux", windows)))]
 use crate::ui::tokens::{SPACE_2, VIEWPORT_UNAVAILABLE, VIEWPORT_UNAVAILABLE_TEXT};
 
+use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui::AnyElement;
+use gpui::{AnyElement, Context, FocusHandle, Window};
 
 pub(crate) type PendingScreenshot = Box<dyn FnOnce() -> anyhow::Result<Vec<u8>> + Send>;
 #[cfg(not(any(target_os = "linux", windows)))]
@@ -14,17 +16,154 @@ use steelgum::{Scene, review::SceneReview};
 
 #[cfg(any(target_os = "linux", windows))]
 mod bevy;
+#[cfg(any(target_os = "linux", windows))]
+mod camera;
+pub(crate) mod external;
+#[cfg(any(target_os = "linux", windows))]
+mod frame;
+#[cfg(target_os = "linux")]
+pub(crate) mod godot;
+#[cfg(any(target_os = "linux", windows))]
+mod navigation;
+#[cfg(any(target_os = "linux", windows))]
+mod software;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EditMode {
+    Move,
+    Resize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TransformHandle {
+    Face { axis: usize, sign: i8 },
+    Corner([i8; 3]),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct TransformPreview {
+    pub center: [f32; 3],
+    pub size: [f32; 3],
+}
+
+pub(crate) enum ViewportEvent {
+    Select(Option<String>),
+    Transform(View, TransformCommit),
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct PendingTransform(Rc<RefCell<Option<(View, TransformPreview)>>>);
+
+#[cfg(any(target_os = "linux", windows))]
+impl PendingTransform {
+    pub fn active(&self) -> bool {
+        self.0.borrow().is_some()
+    }
+
+    pub fn stage(&self, view: View, transform: TransformPreview) -> TransformCommit {
+        *self.0.borrow_mut() = Some((view, transform));
+        TransformCommit {
+            transform,
+            pending: self.clone(),
+        }
+    }
+
+    pub fn for_frame(&self, frame: &View) -> Option<TransformPreview> {
+        let pending = self.0.borrow();
+        let (view, transform) = pending.as_ref()?;
+        (Arc::ptr_eq(&view.review, &frame.review)
+            && !frame.before
+            && view.selection == frame.selection)
+            .then_some(*transform)
+    }
+}
+
+pub(crate) struct TransformCommit {
+    pub transform: TransformPreview,
+    pending: PendingTransform,
+}
+
+impl Drop for TransformCommit {
+    fn drop(&mut self) {
+        self.pending.0.borrow_mut().take();
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct View {
-    pub review: Rc<SceneReview>,
+    pub quality: crate::settings::ViewportQuality,
+    pub renderer: crate::settings::PreviewRenderer,
+    pub review: Arc<SceneReview>,
+    pub project_root: Option<std::path::PathBuf>,
+    pub rendering: Option<Arc<steelgum::rendering::ProjectRendering>>,
+    pub render_scene: Option<usize>,
+    pub environment: Option<steelgum::rendering::RenderEnvironment>,
     pub before: bool,
     pub selection: Option<String>,
     pub focus: bool,
     pub top_down: bool,
+    pub edit_mode: Option<EditMode>,
+    pub snap: bool,
+    pub preview: Option<TransformPreview>,
+    pub active_handle: Option<TransformHandle>,
+    pub event_position: Option<[f32; 3]>,
 }
 
 impl View {
+    #[cfg(any(target_os = "linux", windows))]
+    pub fn same_rendering(&self, other: &Self) -> bool {
+        self.project_root == other.project_root
+            && self.render_scene == other.render_scene
+            && match (&self.rendering, &other.rendering) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
+                (None, None) => true,
+                _ => false,
+            }
+    }
+
+    pub fn scene_rendering(&self) -> Option<&steelgum::rendering::SceneRendering> {
+        self.rendering.as_ref()?.scenes.get(self.render_scene?)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub fn displays_object(&self, id: &str) -> bool {
+        (!self.focus || self.focused_object_ids().any(|visible| visible == id))
+            && !(self.quality.hide_editor_overlays
+                && self
+                    .rendering
+                    .as_ref()
+                    .is_some_and(|rendering| rendering.editor_only(id)))
+    }
+
+    pub fn same_transform_context(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.review, &other.review)
+            && self.selection == other.selection
+            && self.before == other.before
+            && self.focus == other.focus
+            && self.top_down == other.top_down
+            && self.edit_mode == other.edit_mode
+    }
+
+    pub fn selected_transform(&self) -> Option<TransformPreview> {
+        let object = self.scene().object(self.selection.as_deref()?)?;
+        Some(TransformPreview {
+            center: object.center,
+            size: object.size,
+        })
+    }
+
+    pub fn focused_object_ids(&self) -> impl Iterator<Item = &str> {
+        let selected = self.selection.as_deref();
+        let target = selected
+            .and_then(|id| self.scene().object(id))
+            .and_then(|object| object.behavior.as_ref())
+            .and_then(|behavior| match behavior {
+                steelgum::Behavior::OpenDoorOnEnter { target, .. } => Some(target.as_str()),
+                steelgum::Behavior::EnterScene { .. } => None,
+            });
+        selected.into_iter().chain(target)
+    }
+
     pub fn scene(&self) -> &Scene {
         if self.before {
             self.review.before()
@@ -41,7 +180,45 @@ pub(crate) struct Viewport {
 }
 
 impl Viewport {
+    pub fn observe<T: 'static>(&self, cx: &mut Context<T>) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.surface.observe(cx);
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = cx;
+    }
+
+    pub fn observe_window<T: 'static>(
+        &self,
+        focus: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<T>,
+    ) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.surface.observe_window(focus, window, cx);
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = (focus, window, cx);
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub fn viewport_pointer(&self, object: Option<&str>) -> Option<gpui::Point<gpui::Pixels>> {
+        self.surface.viewport_pointer(object)
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub fn displayed_camera_position(&self) -> Option<[f32; 3]> {
+        self.surface.displayed_camera_position()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub fn frame_pending(&self) -> anyhow::Result<bool> {
+        self.surface.frame_pending()
+    }
+
     pub fn capture(&self, expected: &View) -> anyhow::Result<PendingScreenshot> {
+        anyhow::ensure!(
+            expected.renderer == crate::settings::PreviewRenderer::Bevy,
+            "Choose Bevy before capturing the viewport."
+        );
         #[cfg(any(target_os = "linux", windows))]
         {
             self.surface.capture(expected)
@@ -54,6 +231,10 @@ impl Viewport {
     }
 
     pub fn capture_framed(&self, view: &View) -> anyhow::Result<PendingScreenshot> {
+        anyhow::ensure!(
+            view.renderer == crate::settings::PreviewRenderer::Bevy,
+            "Choose Bevy before capturing the viewport."
+        );
         #[cfg(any(target_os = "linux", windows))]
         {
             self.surface.capture_framed(view)
@@ -62,6 +243,18 @@ impl Viewport {
         {
             let _ = view;
             anyhow::bail!("Viewport screenshots are available on Linux and Windows.")
+        }
+    }
+
+    pub fn external_snapshot(&self, view: &View) -> anyhow::Result<external::Snapshot> {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            Ok(self.surface.external_snapshot(view))
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            let _ = view;
+            anyhow::bail!("External previews need the Linux or Windows viewport.")
         }
     }
 
@@ -81,6 +274,27 @@ impl Viewport {
         self.surface.reset_pan();
     }
 
+    pub fn frame_scene(&self, view: &View) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.surface.frame_scene(view);
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = view;
+    }
+
+    pub fn go_to_scene_start(&self, position: [f32; 3], yaw: f32, pitch: f32) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.surface.go_to_scene_start(position, yaw, pitch);
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = (position, yaw, pitch);
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.surface.set_paused(paused);
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = paused;
+    }
+
     pub fn target(&self, view: &View) -> [f32; 3] {
         #[cfg(any(target_os = "linux", windows))]
         {
@@ -93,14 +307,20 @@ impl Viewport {
         }
     }
 
-    pub fn element(&self, view: View, select: impl Fn(String) + 'static) -> AnyElement {
+    pub fn element(
+        &self,
+        view: View,
+        focus: &FocusHandle,
+        settings: crate::settings::ViewportSettings,
+        select: impl Fn(ViewportEvent) + 'static,
+    ) -> AnyElement {
         #[cfg(any(target_os = "linux", windows))]
         {
-            self.surface.element(view, select)
+            self.surface.element(view, focus, settings, select)
         }
         #[cfg(not(any(target_os = "linux", windows)))]
         {
-            let _ = select;
+            let _ = (focus, settings, select);
             let object_count = view.scene().objects().len();
             let selection = view.selection.as_deref().unwrap_or("None");
             let projection = if view.top_down { "2D" } else { "3D" };
@@ -124,5 +344,48 @@ impl Viewport {
                 ))
                 .into_any_element()
         }
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn released_transform_stays_visible_until_the_commit_finishes() {
+        let view = View {
+            quality: Default::default(),
+            review: Arc::new(crate::demo().unwrap()),
+            rendering: None,
+            render_scene: None,
+            project_root: None,
+            environment: None,
+            renderer: Default::default(),
+            before: false,
+            selection: Some("plate".to_owned()),
+            focus: false,
+            top_down: false,
+            edit_mode: Some(EditMode::Move),
+            snap: false,
+            preview: None,
+            active_handle: None,
+            event_position: None,
+        };
+        let mut transform = view.selected_transform().unwrap();
+        transform.center[0] += 1.;
+        let pending = PendingTransform::default();
+        let commit = pending.stage(view.clone(), transform);
+        assert!(pending.for_frame(&view) == Some(transform));
+
+        let mut earlier = view.clone();
+        earlier.before = true;
+        assert!(pending.for_frame(&earlier).is_none());
+        let mut refreshed = view.clone();
+        refreshed.review = Arc::new(crate::demo().unwrap());
+        assert!(pending.for_frame(&refreshed).is_none());
+
+        drop(commit);
+        assert!(!pending.active());
+        assert!(pending.for_frame(&view).is_none());
     }
 }

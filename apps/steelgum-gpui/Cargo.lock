@@ -7355,15 +7355,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "steelgum-bevy"
+version = "0.1.1"
+dependencies = [
+ "bevy",
+ "steelgum",
+]
+
+[[package]]
 name = "steelgum-gpui"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "async-channel",
  "base64 0.22.1",
  "bevy",
  "bite-gp-wgpu",
  "bite-gpui",
  "chrono",
+ "glam",
  "gpui_interop",
  "image",
  "open",
@@ -7372,9 +7382,12 @@ dependencies = [
  "serde_json",
  "sha2",
  "steelgum",
+ "steelgum-bevy",
  "steelgum-update",
  "tempfile",
  "wgpu",
+ "x11rb",
+ "xkeysym",
 ]
 
 [[package]]

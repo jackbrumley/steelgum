@@ -3,8 +3,8 @@ use std::{path::PathBuf, sync::Arc};
 use anyhow::Result;
 use gpui::{
     AppContext, Context, FocusHandle, HeadlessAppContext, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PlatformInput, Render, Window, current_headless_renderer, div,
-    point, px, size,
+    MouseMoveEvent, MouseUpEvent, PlatformInput, Render, ScrollHandle, Window,
+    current_headless_renderer, div, point, px, size,
 };
 use gpui_wgpu::CosmicTextSystem;
 
@@ -13,6 +13,7 @@ use super::{tokens::*, *};
 struct Gallery {
     query: String,
     focus: FocusHandle,
+    sidebar_scroll: ScrollHandle,
 }
 
 impl Render for Gallery {
@@ -49,9 +50,22 @@ impl Render for Gallery {
                     .child(pending_button("pending", "Saving…")),
             )
             .child(field_frame("property").child("Property value"))
-            .child(create_action("create", "New Screen"))
-            .child(sidebar_row("selected", "Selected screen", true))
-            .child(sidebar_row("quiet", "Another screen", false))
+            .child(
+                sidebar_group(false)
+                    .child(sidebar_section("UI", true))
+                    .child(
+                        sidebar_children().child(
+                            sidebar_scroll_list("screens", px(128.))
+                                .track_scroll(&self.sidebar_scroll)
+                                .child(sidebar_create_row("create", "New Screen"))
+                                .child(sidebar_item("selected", "Selected screen", true))
+                                .child(sidebar_command("refresh", "Refresh", false))
+                                .child(sidebar_note(
+                                    "The selected screen opens in the preview. Long sidebar captions wrap inside the same inset as other rows.",
+                                )),
+                        ),
+                    ),
+            )
     }
 }
 
@@ -70,10 +84,25 @@ fn shared_controls_render_and_clear_search() -> Result<()> {
             Gallery {
                 query: "main menu".into(),
                 focus,
+                sidebar_scroll: ScrollHandle::new(),
             }
         })
     })?;
     let filled = app.capture_screenshot(window.into())?;
+    app.update(|cx| {
+        window.update(cx, |gallery, _, _| {
+            let [create, selected, command, caption] =
+                [0, 1, 2, 3].map(|index| gallery.sidebar_scroll.bounds_for_item(index).unwrap());
+            assert_eq!(create.origin.x, selected.origin.x);
+            assert_eq!(selected.origin.x, command.origin.x);
+            assert_eq!(create.size, selected.size);
+            assert_eq!(selected.size, command.size);
+            assert_eq!(create.bottom(), selected.top());
+            assert_eq!(selected.bottom(), command.top());
+            assert_eq!(command.size.width, caption.size.width);
+            assert!(caption.size.height > command.size.height);
+        })
+    })?;
     app.update_window(window.into(), |_, window, cx| {
         let position = point(px(402.), px(34.));
         window.dispatch_event(

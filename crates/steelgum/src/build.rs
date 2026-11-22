@@ -3,6 +3,30 @@ use std::ffi::OsStr;
 use std::process::Command;
 
 pub fn build_command(cargo: &OsStr) -> Result<Command, Box<dyn Error>> {
+    let (available, jobs) = cpu_budget()?;
+    let mut command = restricted_command(cargo, jobs)?;
+    command.args(["build", "--jobs", &jobs.to_string()]);
+    if cfg!(target_os = "linux") {
+        if available == 1 {
+            eprintln!("Desktop build: one logical CPU available, using one job at lower priority.");
+        } else {
+            eprintln!(
+                "Desktop build: at most {jobs} of {available} logical CPUs, at lower priority."
+            );
+        }
+    } else {
+        eprintln!("Desktop build: {jobs} Cargo jobs for {available} logical CPUs.");
+    }
+    Ok(command)
+}
+
+/// Run a headless game check with the same Linux CPU affinity and priority as builds.
+pub fn playtest_command(runner: &OsStr) -> Result<Command, Box<dyn Error>> {
+    let (_, jobs) = cpu_budget()?;
+    restricted_command(runner, jobs)
+}
+
+fn cpu_budget() -> Result<(usize, usize), Box<dyn Error>> {
     let available = std::thread::available_parallelism()?.get();
     let maximum = (available / 2).max(1);
     let jobs = match std::env::var("STEELGUM_BUILD_CPUS") {
@@ -14,17 +38,11 @@ pub fn build_command(cargo: &OsStr) -> Result<Command, Box<dyn Error>> {
         Err(std::env::VarError::NotPresent) => maximum,
         Err(error) => return Err(error.into()),
     };
-    let mut command = restricted_cargo(cargo, jobs, available)?;
-    command.args(["build", "--jobs", &jobs.to_string()]);
-    Ok(command)
+    Ok((available, jobs))
 }
 
 #[cfg(target_os = "linux")]
-fn restricted_cargo(
-    cargo: &OsStr,
-    jobs: usize,
-    available: usize,
-) -> Result<Command, Box<dyn Error>> {
+fn restricted_command(program: &OsStr, jobs: usize) -> Result<Command, Box<dyn Error>> {
     let status = std::fs::read_to_string("/proc/self/status")?;
     let allowed = status
         .lines()
@@ -34,23 +52,13 @@ fn restricted_cargo(
     let mut command = Command::new("taskset");
     command
         .args(["--cpu-list", &cpus, "nice", "-n", "10"])
-        .arg(cargo);
-    if available == 1 {
-        eprintln!("Desktop build: one logical CPU available, using one job at lower priority.");
-    } else {
-        eprintln!("Desktop build: at most {jobs} of {available} logical CPUs, at lower priority.");
-    }
+        .arg(program);
     Ok(command)
 }
 
 #[cfg(not(target_os = "linux"))]
-fn restricted_cargo(
-    cargo: &OsStr,
-    jobs: usize,
-    available: usize,
-) -> Result<Command, Box<dyn Error>> {
-    eprintln!("Desktop build: {jobs} Cargo jobs for {available} logical CPUs.");
-    Ok(Command::new(cargo))
+fn restricted_command(program: &OsStr, _jobs: usize) -> Result<Command, Box<dyn Error>> {
+    Ok(Command::new(program))
 }
 
 #[cfg(target_os = "linux")]

@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use gpui::{AnyElement, Context, div, prelude::*};
 use steelgum::{
-    project::{AuthoredScreen, delete_screen},
-    scene_edit::delete_object,
+    project::{AuthoredScreen, ManifestEditReceipt, delete_screen},
+    scene_edit::{SceneEdit, SceneEditReceipt, apply_scene_edit},
 };
 
 use super::assets::remove_asset;
@@ -17,6 +17,12 @@ pub(super) enum DeleteTarget {
     Object(String, String),
     Screen(AuthoredScreen),
     Asset(PathBuf, PathBuf),
+}
+
+enum Deleted {
+    Object(SceneEditReceipt),
+    Screen(ManifestEditReceipt),
+    Asset,
 }
 
 impl DeleteTarget {
@@ -133,14 +139,15 @@ impl ReviewWindow {
                         DeleteTarget::Object(id, _) => {
                             let expected =
                                 expected.ok_or_else(|| anyhow::anyhow!("No working scene"))?;
-                            delete_object(&root, &scene, &expected, &id)
+                            apply_scene_edit(&root, &scene, &expected, SceneEdit::Delete { id })
+                                .map(Deleted::Object)
                                 .map_err(anyhow::Error::from)
                         }
-                        DeleteTarget::Screen(screen) => {
-                            delete_screen(&root, &screen).map_err(anyhow::Error::from)
-                        }
+                        DeleteTarget::Screen(screen) => delete_screen(&root, &screen)
+                            .map(Deleted::Screen)
+                            .map_err(anyhow::Error::from),
                         DeleteTarget::Asset(directory, path) => {
-                            remove_asset(&root, &directory, &path)
+                            remove_asset(&root, &directory, &path).map(|()| Deleted::Asset)
                         }
                     }
                 })
@@ -148,7 +155,15 @@ impl ReviewWindow {
             let _ = this.update(cx, |view, cx| {
                 view.definitions.writing = false;
                 match result {
-                    Ok(()) => {
+                    Ok(receipt) => {
+                        match receipt {
+                            Deleted::Object(receipt) => view.record_scene_edit(receipt, "delete"),
+                            Deleted::Screen(receipt) => view.record_manifest_edit(
+                                receipt,
+                                format!("delete screen '{}'", target.name()),
+                            ),
+                            Deleted::Asset => {}
+                        }
                         if view.delete_target().as_ref() == Some(&target) {
                             view.close_properties();
                         }

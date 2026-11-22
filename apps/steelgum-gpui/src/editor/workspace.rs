@@ -1,27 +1,39 @@
 use super::{Job, ReviewWindow, RunState};
 use crate::ui::tokens::{
-    BORDER, ERROR, MUTED, ON_ACCENT, PANE_SPRING, PANEL, RADIUS_CONTROL, SHELL, SPACE_1, SPACE_2,
-    SPACE_3, SPACE_4, TEXT, TOOLBAR, TOOLBAR_HEIGHT, TYPE_CAPTION, TYPE_CONTROL, TYPE_HEADING,
-    WEIGHT_HEADING,
+    BORDER, ERROR, MUTED, ON_ACCENT, PANE_SPRING, PANEL, SHELL, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
+    TEXT, TOOLBAR, TOOLBAR_HEIGHT, TYPE_CONTROL, TYPE_HEADING, WEIGHT_HEADING,
 };
-use crate::ui::{Icon, action, icon_button, note, primary_button};
+use crate::ui::{Icon, action, icon_button, primary_button};
 use gpui::{
     AnimationExt as _, AnyElement, Context, Div, KeyDownEvent, Render, SpringAnimation,
     SpringConfig, Window, div, prelude::*, px,
 };
 
+mod app_settings;
+mod external_preview;
 mod navigation;
 mod panels;
+mod play_session;
+mod project_controls;
+mod projects;
+mod scene;
 mod tool;
+mod warnings;
 
+pub(super) use navigation::Sidebar;
+pub(super) use play_session::PlayPanel;
+pub(super) use project_controls::ProjectControls;
 pub(super) use tool::Tool;
 
-const PANE_WIDTH: f32 = 258.;
+pub(super) const PANE_WIDTH: f32 = 258.;
 
 impl ReviewWindow {
     pub(super) fn show_tool(&mut self, tool: Tool) {
-        self.expand_tool(Some(tool));
-        if tool != Tool::Build {
+        self.expand_tool(Some(tool.section()));
+        if !matches!(
+            tool,
+            Tool::Build | Tool::Scenes | Tool::Settings | Tool::Warnings
+        ) {
             self.tool = Some(tool);
             self.closing_pane = None;
             self.reveal_selected_object();
@@ -29,30 +41,77 @@ impl ReviewWindow {
     }
 
     pub(super) fn close_properties(&mut self) {
+        self.project_controls.renderer_menu_index = None;
         self.pending_deletion = None;
         if let Some(tool) = self.tool.take() {
+            if tool == Tool::SceneDraft {
+                self.clear_scene_file_draft();
+            }
+            if tool == Tool::Ui && !self.definitions.writing {
+                self.close_screen_draft();
+            }
+            if tool == Tool::Project && !self.projects.saving() {
+                self.projects.settings = None;
+            }
             self.closing_pane = Some(tool);
         }
+    }
+
+    pub(in crate::editor) fn deselect_object(&mut self) {
+        self.scene_event_marker = None;
+        if self.selected.take().is_none() {
+            return;
+        }
+        self.focus = false;
+        self.viewport.reset_pan();
+        self.clear_scene_draft();
+        self.rename = None;
+        self.review_draft = Default::default();
     }
 
     pub(super) fn expand_tool(&mut self, tool: Option<Tool>) {
         if self.expanded_tool != tool {
             self.hovered_build_profile = None;
+            if matches!(self.expanded_tool, Some(Tool::Objects | Tool::Warnings))
+                && tool != Some(Tool::Changes)
+            {
+                self.deselect_object();
+            }
             self.close_properties();
             self.expanded_tool = tool;
         }
     }
 
     fn activate_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
-        let expand = (self.expanded_tool != Some(tool)).then_some(tool);
-        self.expand_tool(expand);
-        if expand == Some(Tool::Assets) {
-            self.refresh_assets(cx);
+        if self.expanded_tool == Some(tool) {
+            self.expand_tool(None);
+            cx.notify();
+        } else {
+            self.open_navigation_tool(tool, cx);
+        }
+    }
+
+    fn open_navigation_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        self.expand_tool(Some(tool));
+        match tool {
+            Tool::Assets => self.refresh_assets(cx),
+            Tool::Scenes => self.refresh_scenes(cx),
+            Tool::Changes => self.watch_project_changes(cx),
+            Tool::Build => self.refresh_playtests(cx),
+            _ => {}
         }
         cx.notify();
     }
 
-    fn select_from_viewport(&mut self, id: String, cx: &mut Context<Self>) {
+    fn select_from_viewport(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        let Some(id) = id else {
+            if matches!(self.tool, Some(Tool::Objects | Tool::Changes)) {
+                self.close_properties();
+            }
+            self.deselect_object();
+            cx.notify();
+            return;
+        };
         let changed = self
             .project
             .review
@@ -68,14 +127,17 @@ impl ReviewWindow {
     }
 
     pub(super) fn select_object(&mut self, id: String, cx: &mut Context<Self>) {
+        self.scene_event_marker = None;
         if self.selected.as_ref() != Some(&id) {
             if self.focus {
                 self.viewport.reset_pan();
             }
             self.selected = Some(id);
+            self.clear_scene_draft();
             self.rename = None;
             self.review_draft = Default::default();
         }
+        self.clear_changed_file();
         self.reveal_selected_object();
         cx.notify();
     }
@@ -83,13 +145,17 @@ impl ReviewWindow {
     fn matching_tools(&self) -> impl Iterator<Item = Tool> + '_ {
         let query = self.search.trim().to_lowercase();
         [
+            Tool::Scenes,
             Tool::Objects,
+            Tool::Warnings,
             Tool::Assets,
             Tool::Changes,
             Tool::Ui,
             Tool::Build,
+            Tool::Settings,
         ]
         .into_iter()
+        .filter(|tool| !self.projects.closed || *tool == Tool::Settings)
         .filter(move |tool| {
             tool.label().to_lowercase().contains(&query) || self.has_nested_match(*tool, &query)
         })
@@ -107,7 +173,10 @@ impl ReviewWindow {
             cx.stop_propagation();
             return;
         }
-        if self.handle_menu_key(event, window, cx)
+        if self.handle_scene_file_key(event, window, cx)
+            || self.handle_project_key(event, window, cx)
+            || self.handle_screen_key(event, window, cx)
+            || self.handle_menu_key(event, window, cx)
             || self.handle_object_key(event, window, cx)
             || self.handle_review_key(event, window, cx)
         {
@@ -115,7 +184,14 @@ impl ReviewWindow {
             return;
         }
         let stroke = &event.keystroke;
-        if (stroke.modifiers.control || stroke.modifiers.platform) && stroke.key == "k" {
+        if !self.search_focus.is_focused(window) && self.handle_scene_history_key(event, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if !self.projects.closed
+            && (stroke.modifiers.control || stroke.modifiers.platform)
+            && stroke.key == "k"
+        {
             self.focus_search(window, cx);
         } else if self.menu_open && self.search_focus.is_focused(window) {
             match stroke.key.as_str() {
@@ -147,6 +223,8 @@ impl ReviewWindow {
             }
             if !self.search.trim().is_empty() {
                 self.load_assets_for_search(cx);
+                self.load_scenes_for_search(cx);
+                self.watch_project_changes(cx);
             }
             cx.notify();
         } else {
@@ -170,8 +248,11 @@ impl ReviewWindow {
                 .aria_expanded(self.menu_open)
                 .on_click(cx.listener(|view, _, window, cx| {
                     view.menu_open = !view.menu_open;
-                    if !view.menu_open && view.search_focus.is_focused(window) {
-                        view.workspace_focus.focus(window, cx);
+                    if !view.menu_open {
+                        view.hovered_tool = None;
+                        if view.search_focus.is_focused(window) {
+                            view.workspace_focus.focus(window, cx);
+                        }
                     }
                     cx.notify();
                 })),
@@ -183,64 +264,71 @@ impl ReviewWindow {
                     .child("Steelgum"),
             )
             .child(div().ml(SPACE_2).h(px(18.)).w(px(1.)).bg(BORDER))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .text_size(TYPE_CONTROL)
-                    .text_color(MUTED)
-                    .child(self.project.name.clone()),
-            )
-            .when(self.project.source.is_some(), |row| {
-                row.child(
-                    action("refresh", "Refresh", false)
-                        .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
+            .child(self.project_menu(cx))
+            .when_some(self.scene_history_buttons(cx), |row, history| {
+                row.child(history)
+            })
+            .child(div().flex_1())
+            .when(!self.projects.closed, |bar| {
+                bar.child(
+                    action(
+                        "build-game",
+                        "Build Game",
+                        self.expanded_tool == Some(Tool::Build),
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.menu_open = true;
+                        view.show_tool(Tool::Build);
+                        view.refresh_playtests(cx);
+                        cx.notify();
+                    })),
+                )
+                .when(self.alternate_scene() && !self.run_state.busy(), |bar| {
+                    bar.child(
+                        action("play-current-scene", "Play Scene", false)
+                            .tooltip(crate::ui::text_tooltip("Play the scene open in the editor"))
+                            .on_click(cx.listener(|view, _, _, cx| view.play_scene(false, cx))),
+                    )
+                })
+                .child(
+                    primary_button(
+                        "play",
+                        if playing {
+                            Icon::Stop.label("Stop", ON_ACCENT)
+                        } else {
+                            Icon::Play.label(
+                                if self.alternate_scene() {
+                                    "Play from Start"
+                                } else {
+                                    "Play"
+                                },
+                                ON_ACCENT,
+                            )
+                        },
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if playing {
+                            view.cancel_job(cx);
+                        } else {
+                            view.play_scene(true, cx);
+                        }
+                    })),
                 )
             })
-            .child(
-                action("open-project", "Open Folder", false)
-                    .on_click(cx.listener(|view, _, _, cx| view.open_folder(cx))),
-            )
-            .child(
-                action("search-tools", "Search  Ctrl+K", false)
-                    .on_click(cx.listener(|view, _, window, cx| view.focus_search(window, cx))),
-            )
-            .child(
-                action(
-                    "build-game",
-                    "Build Game",
-                    self.expanded_tool == Some(Tool::Build),
+            .when(playing, |row| {
+                row.child(
+                    action("restart-play", "Restart", false)
+                        .on_click(cx.listener(|view, _, _, cx| view.restart_game(cx))),
                 )
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.menu_open = true;
-                    view.show_tool(Tool::Build);
-                    cx.notify();
-                })),
-            )
-            .child(
-                primary_button(
-                    "play",
-                    if playing {
-                        Icon::Stop.label("Stop", ON_ACCENT)
-                    } else {
-                        Icon::Play.label("Play", ON_ACCENT)
-                    },
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if playing {
-                        view.cancel_job(cx);
-                    } else {
-                        view.run_game(Job::Play, cx);
-                    }
-                })),
-            )
+            })
     }
 
     fn pane(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let tool = self.tool.or(self.closing_pane);
+        let width = self.sidebar_width(Sidebar::Properties, window);
         let content = div()
-            .w(px(PANE_WIDTH))
+            .relative()
+            .w(px(width))
             .h_full()
             .flex_none()
             .bg(PANEL)
@@ -279,6 +367,9 @@ impl ReviewWindow {
                             .tab_stop(self.tool.is_some())
                             .on_click(cx.listener(
                                 |view, _, window, cx| {
+                                    if view.tool == Some(Tool::Objects) {
+                                        view.deselect_object();
+                                    }
                                     view.close_properties();
                                     view.workspace_focus.focus(window, cx);
                                     cx.notify();
@@ -287,163 +378,38 @@ impl ReviewWindow {
                         ),
                 )
                 .child(match tool {
-                    Tool::Objects => scroll(self.object_details(cx)),
+                    Tool::Objects => scroll(self.object_details(window, cx)),
                     Tool::Assets => scroll(self.asset_properties()),
                     Tool::Changes => scroll(self.change_properties(cx)),
                     Tool::Ui => scroll(self.screen_properties(window, cx)),
-                    Tool::Build => unreachable!("build controls are only in navigation"),
+                    Tool::Project => scroll(self.project_settings(window, cx)),
+                    Tool::Starter => scroll(self.starter_settings(window, cx)),
+                    Tool::SceneDraft => scroll(self.scene_file_panel(window, cx)),
+                    Tool::SettingsPage(page) => scroll(self.app_settings(page, window, cx)),
+                    Tool::Build | Tool::Scenes | Tool::Settings | Tool::Warnings => {
+                        unreachable!("tool lists are only in navigation")
+                    }
                 })
                 .when_some(self.deletion_footer(cx), |pane, footer| pane.child(footer))
-            });
-        slide("tool-pane", PANE_WIDTH, self.tool.is_some(), content)
-    }
-
-    fn scene(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let screen = self.screen_preview();
-        let previewing_screen = screen.is_some();
-        let view = self.viewport_view();
-        let source = self.project.source.as_ref();
-        let title = source.and_then(|(_, path)| path.file_stem()).map_or_else(
-            || "Door Room".into(),
-            |stem| stem.to_string_lossy().into_owned(),
-        );
-        let selection_missing = self.focus
-            && self
-                .selected
-                .as_deref()
-                .is_some_and(|id| view.scene().object(id).is_none());
-        let surface = if selection_missing {
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(note("The selected object is missing from this revision."))
-                .into_any_element()
-        } else {
-            let entity = cx.weak_entity();
-            let app = cx.to_async();
-            self.viewport.element(view, move |id| {
-                let entity = entity.clone();
-                app.spawn(async move |cx| {
-                    let _ = entity.update(cx, |view, cx| view.select_from_viewport(id, cx));
-                })
-                .detach();
             })
-        };
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .child(
-                bar()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(WEIGHT_HEADING)
-                            .child(title),
-                    )
-                    .child(note(if self.before { "Before" } else { "After" }).flex_none())
-                    .children([("3D", false), ("2D", true)].map(|(title, top_down)| {
-                        action(title, title, top_down == self.top_down).on_click(cx.listener(
-                            move |view, _, _, cx| {
-                                view.top_down = top_down;
-                                cx.notify();
-                            },
-                        ))
-                    }))
-                    .child(
-                        div()
-                            .w(px(63.))
-                            .flex_none()
-                            .text_right()
-                            .text_size(TYPE_CAPTION)
-                            .text_color(MUTED)
-                            .child(if self.viewport_fps == 0 {
-                                "FPS idle".to_owned()
-                            } else {
-                                format!("{} FPS", self.viewport_fps)
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(surface)
-                    .when_some(screen, |viewport, preview| {
-                        viewport.child(preview)
-                    })
-                    .when_some(self.live_issue.as_deref(), |viewport, issue| {
-                        viewport.child(
-                            div()
-                                .absolute()
-                                .top_3()
-                                .left_3()
-                                .right_3()
-                                .rounded(RADIUS_CONTROL)
-                                .border_1()
-                                .border_color(BORDER)
-                                .bg(SHELL)
-                                .p(SPACE_2)
-                                .text_size(TYPE_CONTROL)
-                                .text_color(ERROR)
-                                .child(div().font_weight(WEIGHT_HEADING).child("Showing the last valid project"))
-                                .child(issue.to_owned()),
-                        )
-                    }),
-            )
-            .child(
-                bar()
-                    .border_b_0()
-                    .border_t_1()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(TYPE_CONTROL)
-                            .text_color(MUTED)
-                            .child(self.build_profile_hint(window).unwrap_or(if previewing_screen {
-                                "UI preview"
-                            } else if self.top_down {
-                                "Click to select · Middle-drag to pan · Scroll to zoom"
-                            } else {
-                                "Click to select · Left-drag to orbit · Middle-drag to pan · Scroll to zoom"
-                            })),
-                    )
-                    .when(self.selected.is_some() && !previewing_screen, |bar| {
-                        let title = if self.focus {
-                            "Show Room"
-                        } else {
-                            "Focus Object"
-                        };
-                        bar.child(
-                            action("focus-object", title, self.focus).on_click(cx.listener(
-                                |view, _, _, cx| {
-                                    view.focus = !view.focus;
-                                    view.viewport.reset_pan();
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                    }),
-            )
+            .when(self.tool.is_some(), |panel| {
+                panel.child(self.sidebar_grip(Sidebar::Properties, width, cx))
+            });
+        slide("tool-pane", width, self.tool.is_some(), content)
     }
 }
 
 impl Render for ReviewWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let play_panel_visible = self.play_panel_visible();
         div()
             .id("workspace")
             .track_focus(&self.workspace_focus)
             .tab_group()
             .on_key_down(cx.listener(Self::handle_key))
+            .relative()
             .size_full()
+            .when(self.resize_origin.is_some(), |app| app.cursor_col_resize())
             .bg(SHELL)
             .text_color(TEXT)
             .flex()
@@ -455,8 +421,12 @@ impl Render for ReviewWindow {
             .when_some(self.status.as_deref(), |app, status| {
                 app.child(status_line(status, true))
             })
+            // The top line reports work in progress and failures only. A clean
+            // finish needs no banner; the Build pane keeps the last result.
             .when(
-                self.expanded_tool != Some(Tool::Build) || !self.menu_open,
+                !play_panel_visible
+                    && !matches!(self.run_state, RunState::Finished(Ok(_)))
+                    && (self.expanded_tool != Some(Tool::Build) || !self.menu_open),
                 |app| {
                     app.when_some(self.run_state.message(), |app, status| {
                         app.child(status_line(
@@ -468,13 +438,33 @@ impl Render for ReviewWindow {
             )
             .child(
                 div()
+                    .relative()
                     .flex()
                     .flex_1()
                     .min_h_0()
                     .child(self.navigation(window, cx))
-                    .child(self.scene(window, cx))
-                    .child(self.pane(window, cx)),
+                    .when(self.projects.closed, |body| body.child(self.welcome(cx)))
+                    .when(!self.projects.closed, |body| {
+                        body.child(if play_panel_visible {
+                            self.play_session_panel(cx)
+                        } else {
+                            self.scene(window, cx)
+                        })
+                    })
+                    // Properties float over the scene, so opening them never
+                    // resizes the viewport. Navigation still takes its own width.
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right_0()
+                            .flex()
+                            .occlude()
+                            .child(self.pane(window, cx)),
+                    ),
             )
+            .child(self.sidebar_drag_events(cx))
     }
 }
 
@@ -518,9 +508,9 @@ fn slide(id: &'static str, width: f32, open: bool, content: Div) -> AnyElement {
                 PANE_SPRING.1,
                 PANE_SPRING.2,
             ))
-            .to(px(if open { width } else { 0. }))
-            .with_epsilon(0.5),
-            move |pane, progress| pane.w(px(progress.0.clamp(0., width))),
+            .to(px(if open { 1. } else { 0. }))
+            .with_epsilon(0.002),
+            move |pane, progress| pane.w(px(width * progress.0.clamp(0., 1.))),
         )
         .into_any_element()
 }

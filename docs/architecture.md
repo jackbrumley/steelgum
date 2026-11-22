@@ -82,7 +82,8 @@ validated before commit. Accept independent changes against the same base
 where possible and report overlapping changes or broken references explicitly.
 Tie each capture or simulation report to the scene revision it used so results
 can be reviewed after an edit lands. Design CLI, MCP and editor clients as
-thin callers of a shared command path.
+thin callers of a shared command path. [Agent interface](agent-interface.md)
+records the MCP tools, the rules they follow and the planned tools.
 
 This is a direction for later authoring work. The first milestone focuses on
 one game, one backend, and the ability to check the same logic with and without
@@ -96,7 +97,9 @@ resolved Git base commit, and per-object property changes to the clipboard.
 The workspace watches the open scene file, project manifest, and Git HEAD, coalesces saves,
 and replaces the comparison after both revisions validate. Failed reads
 leave the last valid comparison in place. Refresh uses the same validation
-path. Worktree changes leave build and play under explicit user control.
+path. Worktree changes leave build and play under explicit user control. After
+the first worktree commit, a new scene file can be opened before it is
+committed. The project review marks its objects as additions.
 
 ## Project workspace
 
@@ -118,48 +121,299 @@ The optional `screens` list adds screens with a stable `id`, a `title`,
 and a `button_label`. Expand **UI** in the tool sidebar, then select a
 screen to open its preview and properties. Choosing another tool
 collapses the screen list.
-**New Screen** appends a template. **Open Definition** opens the manifest
-or the current scene file in the application configured by `VISUAL`,
-`EDITOR`, or the system's file association. Game code decides when to
-show each screen and what its button does.
+**New Screen** appends a template. Use **Edit** in a custom screen's
+properties to change its title and choose **Menu** or **HUD**. A menu can
+have up to four buttons. Move buttons up or down to set keyboard focus
+order. Each button can use a registered `screen_actions` ID or open
+another menu screen. HUD screens layer up to four text labels at viewport
+corners. The preview updates while you edit.
+
+Menu definitions save ordered `buttons` objects with stable IDs and
+optional `action` or `target_screen` fields. Legacy `button_label` and
+`action` fields still load as one button. A HUD screen declares
+`"kind": "hud"` and `hud_labels` with `id`, `text`, and `anchor`.
+Game code chooses where to show the authored screens and implements
+the registered actions.
+**Open Definition** opens the manifest or the current scene file in the
+application configured by `VISUAL`, `EDITOR`, or the system's file association.
 
 **Objects → Add Box** appends a unit box near the viewport target in the
 working scene and selects it on refresh. It keeps the source formatting
 for existing objects and rejects writes against stale scene contents.
-Assets and scene changes also open their lists on the left. The right
-pane displays the selected item's properties. Sidebar search matches
-object and screen names and IDs, asset paths, and changed objects.
+In **Objects → Edit Properties**, edit position, size, hex colour, and
+collision, or attach an **On player enter → Open door** behavior. The
+trigger's target is a solid object ID and the lift is a positive distance.
+The trigger itself is pass-through. A referenced door must be unlinked
+before deletion. The scene model validates links independently of Bevy.
+Groundsector interprets the behavior during its fixed-step game loop.
+
+A pass-through object can instead declare
+`"behavior": {"kind":"enter_scene","scene":"scenes/switch-room.json","arrival":"player-start"}`.
+Use **Edit Properties → Add scene exit** to pick the scene and an arrival
+object, and **Open Destination** to inspect the marker. Arrival IDs point
+to a named stable object that is pass-through and has no behavior.
+Steelgum validates links reachable from the chosen launch scene before
+Play. Groundsector checks spawn clearance, snapshots reachable scenes for
+the session, and keeps player settings and facing when moving between rooms.
+Room-local trigger and door state resets on entry. The connected replay
+checks the ordered exit and arrival events and the final goal, and reports
+the SHA-256 of each visited scene.
+Selecting a trigger outlines its volume and target in amber. The trigger's
+Properties can jump to the target. Click a trigger entry in the **Build Game**
+session log to select it in the viewport.
+
+Select an object in the working scene, then use **Move** or **Resize** in the
+viewport toolbar. In either tool, hover a visible face in 3D or an edge in
+2D to reveal an axis arrow. Drag from the surface or the arrow. **Move**
+translates the whole shape. **Resize** moves the dragged face and keeps the
+opposite face in place. Hold **Shift** during a face drag to scale
+proportionally around the opposite face's center. Resize keeps four corner
+handles visible in 2D and shows squares at camera-facing corners in 3D.
+The visible square takes priority over the face when you grab it. Corner
+drags scale proportionally and keep the opposite corner fixed. In 2D,
+transforms affect X and Z. **Snap** uses quarter-unit increments along the dragged
+axis, or along the longest active axis when dragging a corner. Releasing a
+handle saves one undoable edit. The preview stays in place until the saved
+scene is ready to display.
+Click empty space or close Objects to clear the selection.
+
+**Duplicate** in Objects creates a new stable ID. **Undo** and **Redo**
+restore exact snapshots from this editor session and reject stale disk
+revisions. Use **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo.
+The toolbar tooltip names the next edit. Each scene keeps its own history
+as you switch rooms. The toolbar considers edits in the active scene
+and in the project manifest. History covers object edits, project settings,
+custom screens, and the pause menu. **Restart** reruns Play from saved files. The
+**Build Game** session log includes the scene fingerprint at launch and
+Groundsector's trigger events.
+
+**Scenes** lists the project's starting scene and valid scene JSON files
+in `scenes/` and the starting scene's folder. Opening a scene changes the
+viewport. **New Scene** creates a file with a pass-through **Player start**
+marker. **Duplicate Current Scene** copies the reviewed objects and keeps
+their local IDs. Self-referencing exits in the copy point to the new file.
+Steelgum previews the filename in Properties and opens the scene after
+saving. To connect rooms, edit an exit object and choose the destination
+scene and arrival object.
+
+**Play from Start** uses the starting scene from Project Settings.
+**Play Scene** launches the scene open in the editor. **Restart** keeps the
+launch choice.
+
+Games can declare role-to-object references in the optional
+`gameplay_bindings` manifest array. Each entry names a project-relative
+`scene`, a stable `role` ID unique within that scene, and an `object` ID.
+An optional `requirement` can specify `solid` or `non-solid`. Project Settings
+lists the bindings and links to the object inspector. Object Properties lists
+the object's roles. Play checks all declared bindings against the saved scene
+files and names the scene, role, and object when a reference is invalid.
+
+**Changes** groups Git status by scene, project and UI, assets, and code or
+other project files. Groups start expanded and can be folded independently
+using their chevrons. Select a tracked file to see its text diff against HEAD.
+The diff shows additions in green, removals in red, and line numbers for both
+revisions. **Wrap Lines** switches between wrapping and horizontal scrolling.
+Select **Review Scene Objects** on another scene's changed file to open that
+scene and compare its objects. The manifest links to affected screens. Sidebar
+search matches scenes, objects, screens, assets, and changed files.
 **Import Asset** copies
 a chosen file into the project's assets folder and rejects an existing
 filename. The properties footer can delete a selected screen, object, or
 asset after confirmation.
 
-Scene names are optional display labels. Renaming uses the loaded worktree
-bytes to detect stale edits and writes a validated scene atomically. IDs
-remain the keys referenced by gameplay and Git comparison. Assets are files
-under a separate project directory and are previewed by the workspace.
+**Warnings** lists pairs of boxes in the open scene whose outward faces
+share an area on the same plane. These surfaces can flicker as the camera
+moves. Flush joins are valid. Select either object in a warning to open its
+properties while keeping the list visible. Warnings are advisory and allow
+normal saves and play.
+
+The scene browser uses filename stems as scene labels. Object renaming uses
+the loaded worktree bytes to detect stale edits and writes a validated scene
+atomically. IDs remain the keys referenced by gameplay and Git comparison.
+Assets live under a separate project directory and supported formats can
+be previewed in the workspace.
 
 The installed workspace launches a sibling player for its bundled example.
 Project builds use the shared Cargo CPU budget, and play sessions launch the
 built binary with the saved scene.
 
+**Build Game → Playtests** discovers JSON routes in the project's `playtests/`
+folder when it has a Cargo runner. A route declares the scene path relative to
+the project. Door routes can also declare their expected trigger and door IDs.
+Routes that omit both IDs describe their checks with structured assertions.
+Older routes can use a matching filename in `scenes/`. Steelgum invokes the runner with
+`--scene PATH --playtest PATH`. The runner prints one JSON report containing the
+scene SHA-256, tick count, goal result, trigger events, and any structured
+assertions it supports. Its exit status determines pass or fail. Open the
+result's **Inspect** action to switch to the scene and select the relevant
+object. Steelgum keeps five completed runs per route and worktree in local
+state. Use **History** to view a saved result and **Compare** to choose a
+baseline. The viewer shows pass/fail, tick, and assertion changes. Captures
+are saved with each result when the scene fingerprint matches. Playtests share
+the build CPU budget on Linux.
+
+**Play Scene** and **Play from Start** pause the viewport render worker and
+open **Play Session** in its place. The panel follows the Cargo build log
+and switches to **Events** when the game process starts. **Logs** shows build
+output and both runtime output streams. Drag to select text in either tab
+and copy it with the usual keyboard shortcut. Selecting text holds the scroll
+position. If selected lines roll out of the live buffer, **Resume Live**
+returns to the latest output. If the build or launch fails, the log
+stays open until **Back to Scene**. When play ends, the viewport resumes with
+its camera and selection. **Build Game** keeps the last Play timeline and log
+for the open project. Saved playtest results show their own timeline.
+
+Runners can publish tick, scene, label, optional object
+ID, optional world position, and an optional scene SHA-256. Selecting a row
+opens its scene and highlights its object or position. The viewport omits
+historical positions when a supplied fingerprint differs from the current
+scene. Playtest reports carry these entries in the optional `scene_events`
+array.
+
+The editor sets `STEELGUM_TELEMETRY=1` when launching Play. A runner can
+publish single-line JSON records on stderr with the `STEELGUM_TELEMETRY `
+prefix. The shared `steelgum::telemetry::Packet` type defines scene events
+and named HUD value snapshots. The live timeline keeps the latest 256 events.
+HUD keys bind to whole numbers, booleans, or short one-line text. A label uses
+its authored sample until a valid value of the same type arrives during Play.
+Groundsector publishes room and door events and a `doors-opened` HUD value.
+
+When a run reports transitions through a newly linked room, **Save Observed
+Route** creates a sibling JSON route from the original movement and door
+expectations and the observed transitions. It checks the original route's
+fingerprint and the reported scene links before saving, then lists the copy
+under Playtests for another run.
+
+**Project Settings** shows the display name, starting scene, and assets folder.
+**Edit** opens those fields in Properties. **Save** applies the manifest changes
+and returns to the summary. Drag the inner edge of either sidebar to resize it.
+The splitter also accepts the arrow keys, and Steelgum remembers both widths
+locally.
+
+Expand **Settings** below the project tools for application
+preferences. **Preview Settings** in the scene toolbar opens **Viewport**
+in the right pane. Choose **Lighting → Flat** to show authored colours
+inside enclosed scenes regardless of shadows. **Floor Grid → 10 units**
+draws a grid at world height zero, with a stronger line every 100 units.
+These options, shadow quality, render scale, and FPS readout visibility
+apply across projects and are saved locally in `settings.json`.
+To set the opening view and offer **Go to Scene Start**, add `editor_camera_start` to the scene's
+entry in `rendering.scenes` in `steelgum.json`. Set `anchor` to a scene
+object ID and `offset` to the camera's world-space XYZ offset from its
+center. Set `yaw_degrees` to 0 to face negative Z or 90 to face negative X.
+Set `pitch_degrees` between −88 and 88, with positive values looking up.
+Opening the scene applies this view in 3D. The button returns to the start
+using the anchor from the displayed revision.
+Click the viewport and hold **WASD** to pan in **2D** or move through the
+scene in **3D**. Hold **Shift** to travel faster in either view. In **3D**,
+left-drag to look from the current camera position. Use **Alt + left-drag**
+to orbit and **Space/Ctrl** to rise or descend. Holding right-click zooms
+into the point under the cursor without moving the camera. Releasing it or
+switching focus away from the window restores the normal view. Scroll zoom
+applies in **2D**.
+In **Settings → Viewport**, **Movement Speed** offers 12, 18, 24 or 36 units
+per second and defaults to 18. **Right-click Zoom** offers 2×, 4×, 6× or 8×
+and defaults to 2×.
+Turn **Preview Settings → Camera Collision** on to keep the 3D camera from
+passing through visible scene objects while flying, panning, or orbiting.
+It defaults to off.
+Look drags turn by the fraction of the viewport crossed, scaled by the
+camera's field of view. **Grab Scene** is the default drag direction.
+**Mouse Look** reverses both axes. **Look Sensitivity** defaults to **75%**.
+Keyboard travel moves the camera independently of a look drag.
+Middle-drag pans at the grabbed surface's depth. While dragging an object
+transform or middle-dragging, keyboard travel and wheel zoom pause.
+The viewport renders on a dedicated worker. GPUI draws the latest published
+texture on the same GPU while the worker takes the newest waiting view.
+Picking uses the camera and revision of the displayed frame. The FPS readout
+counts published viewport frames and idles when the scene stays unchanged.
+**Updates** shows the installed version and
+runs the same manual update check as F6. **Debug** opens the update log.
+
 The live agent interface queries the open workspace through a per-user local
 request directory. A stdio MCP adapter exposes the same status, object list,
-and capture commands as the live CLI. Object captures temporarily render a
-framed view, queue the PNG readback, and restore the current viewport.
+and capture commands as the live CLI. A viewport capture copies the displayed
+texture. An object capture submits a separate framed render to the worker and
+leaves the displayed texture in place. The
+MCP move operation checks the open worktree, scene path, and working-text
+fingerprint, then applies the same validated edit and undo receipt as
+the scene properties editor.
+
+### Object groups
+
+A group names a set of objects that belong together, such as a target
+plate and its stand. Scene version 2 stores groups in an optional
+`groups` list before `objects`:
+
+```json
+{
+  "version": 2,
+  "groups": [
+    {"id": "range-target-5", "name": "Target 5 m", "members": ["plate-5", "stand-5"]}
+  ],
+  "objects": [ ... ]
+}
+```
+
+Group and object IDs share one namespace. A group needs a display name and
+at least one member. An object belongs to at most one group. Members keep
+their own world positions, so games, collisions and renderers read objects
+as before. Version 1 scenes load unchanged. The first group edit raises a
+version 1 file to version 2 and keeps every object's text.
+
+The Objects list shows each group at its first member, folded by default.
+Click the arrow to fold or unfold it. Selecting a member or searching
+unfolds the group. Select an object and use **Group → New Group** or
+**Add to** to group it, or **Remove from Group** to take it out. A
+selected group lists its members and offers **Move Group**, which moves
+every member so the group's bounds centre lands on the entered position,
+**Duplicate Group**, **Ungroup** and **Rename**. Duplicating a group copies
+its members beside it and points door triggers inside the group at the
+copied doors. Duplicating a grouped object adds the copy to the same group.
+Deleting the last member removes the group.
+
+The viewport does not yet outline a selected group or drag it as one item.
+Gameplay bindings still name single objects.
+Undo and Redo cover group edits like any other scene edit.
 
 ## Desktop UI
 
 The native editor keeps colour, spacing, typography, radii, and control sizes
 in `apps/steelgum-gpui/src/ui/tokens.rs`. The shared controls own their
 appearance and receive the feature's state and actions. Toolbar and sidebar
-icons use the same Tabler SVG renderer and logical size. The search clear
+icons use the same Tabler SVG renderer and logical size. The navigation
+sidebar uses shared controls for section headers, lists, rows, commands,
+headings, and captions. Child rows share a marker gutter for bullets and
+creation plus icons, with labels aligned after the marker. One section can
+be expanded at a time, including Settings. Sidebar section hover help uses
+the viewport footer.
+Single-line editing fields share a blinking caret, pointer and keyboard
+selection, double-click word selection, word-wise navigation and deletion,
+native text composition, and standard clipboard shortcuts. The search clear
 control uses a separate hit target and returns focus to the search field.
 
 Use the offscreen UI kit test to review button variants, selection,
 properties, and search together. Hygiene checks for inline colours and
 direct SVG rendering in editor UI. Game scene colours and renderer materials
 remain in game data and rendering code.
+
+### Editor work queue
+
+- Exercise native text composition in live X11, Wayland, and Windows sessions.
+- Let projects register scene roles and validate their bindings in Properties.
+  Groundsector's training target currently relies on fixed object IDs. Editing
+  a binding in the inspector would let authors move, replace, or duplicate
+  targets and see broken references before Play.
+- Preview audio files in Assets and let projects preview a sound at a scene
+  position. The training lane's WAV cues are wired in game code, so authors
+  currently have to play the game to audition timing and distance.
+- Preview game camera presets and model mounts in the viewport. Groundsector's
+  sight alignment currently takes an edit-build-play cycle because the editor
+  shows authored boxes and an orbit camera. Previewing a preset would let an
+  author check the sight pose without launching the game.
+- Add a distance ruler and editable world-space labels. The floor grid
+  gives authors a scale reference. A ruler and labels would let them check
+  exact distances between objects and annotate stations while moving targets.
 
 ## Game FPS overlay
 
@@ -172,3 +426,92 @@ targets the primary window and reserves render layer 31 and camera order 100.
 ```rust
 app.add_plugins(steelgum_bevy::FpsOverlayPlugin);
 ```
+
+## Environment and game controls
+
+A scene may declare a `day_cycle` in its entry under `rendering.scenes`.
+The plain Rust model evaluates the game clock and interpolates lighting
+across midnight. Keyframes specify hour, sun azimuth and elevation, sky and
+sun RGB, ambient brightness, and sun illuminance. The Bevy adapter consumes
+the evaluated environment. Groundsector resets the game clock to the
+authored start hour on a scene transition and pauses it with the game.
+
+The **Environment** panel scrubs a temporary preview clock. Save Cycle
+writes a validated edit to the project manifest and records it for Undo.
+Weather can later supply fog and cloud cover alongside the time-of-day
+evaluation. An overcast preset should be usable with any hour.
+
+Games can declare numeric `game_settings` with an ID, label, unit, minimum,
+maximum and default. Steelgum edits those values in **Settings → Game
+Settings**. The game decides when and how to apply them. **Play Session →
+Live State** presents scalar values the runner publishes through its existing
+HUD telemetry channel.
+
+### Preview renderer compatibility
+
+**Settings → Viewport → Preview renderer** offers Bevy, a software
+reference preview, and a Linux LibGodot experiment. The renderers use the
+same authored scene, editor camera, and evaluated environment. Steelgum owns navigation,
+object picking, and the camera's position, rotation, projection, and clip
+planes. The camera uses a right-handed world with local −Z forward and +Y
+up. Bevy translates the camera into Bevy components and publishes a GPU
+texture to GPUI. The reference preview uses the same camera to project and
+shade authored box faces in Rust and hands polygons to GPUI. Bevy provides
+geometry editing, capture, grids, and shadows. Preview choice is local to
+Steelgum.
+
+**Settings → Debug** contains the separate Godot 4 preview window and GLB
+export. The separate window uses its own camera input. The GLB is an
+interchange asset for testing in tools such as O3DE's Atom renderer.
+
+### Fixed-pose preview models
+
+In a scene's `rendering.scenes` entry, `preview_models` binds project-relative
+mesh assets to authored object IDs. An entry lists its `asset` and `objects`.
+Its optional `anchor` places the model origin relative to each object's center
+as fractions of the object's size. The default is bottom center
+(`[0, -0.5, 0]`). The model keeps its authored scale and the box supplies
+picking, selection, and editing bounds.
+
+The Bevy viewport loads these baked meshes as indexed triangles with positions,
+normals, linear vertex colours, roughness, and metallic values. Software and
+Godot previews continue to display the authored boxes. Groundsector bakes its
+Training Lane soldier uniforms, gear, and initial poses from the running game's
+mesh and pose code, and keeps animation and hit reactions in the game.
+
+A Play overlay for joint, hit and
+collision bounds would help diagnose mannequin contacts and traversal clearance.
+Keep drill layout in the scene editor. Revisit live actor placement and drill
+reset once the game has several repeatable drills that need them.
+Groundsector's cover drill stores its gameplay preset in object IDs and
+exposes per-panel resistance through Game Settings. An editable gameplay
+property on the selected object would let designers change cover behavior
+and inspect its override directly in the scene.
+The Field presentation bay also needs editor controls for surface material
+bindings, local light fixtures and spatial audio placement. Static model
+preview assets can show the shared geometry while these game-runner effects
+are reviewed in Play.
+Groundsector's imported Training Lane assets also have separate vertex-colour
+preview meshes. Let the Bevy viewport load the same glTF meshes and textures
+as the runner so artists can inspect imported materials and model placement
+after a save.
+
+### Further renderer integration
+
+The Linux LibGodot preview uses a persistent native worker. Steelgum sends
+scene, camera, size, and environment snapshots and presents the worker's
+RGBA frames inside GPUI. It requires a compatible host and LibGodot shared
+library. Measure the cost of frame transfer before committing to a
+platform-specific GPU-sharing path. The same acceptance test can evaluate
+an Atom host later.
+
+On a Bevy upgrade, update the pinned Bevy versions, `steelgum-bevy`, and
+GPUI/WGPU interop as a coordinated change. Run the headless scene and game
+tests, build and link the desktop app, and exercise camera navigation,
+picking, texture presentation and capture in the native viewport. Compare the
+same saved camera and lighting in both preview backends.
+
+Godot is MIT licensed and redistributions carry its license notice. O3DE
+offers Apache-2.0 or MIT terms, with separate notices for third-party
+components. A future adapter for either engine needs an explicit integration
+and redistribution review. The reference preview adds no external engine.

@@ -2,12 +2,27 @@
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use thiserror::Error;
 
-use crate::pause_menu::PauseMenuConfig;
+use crate::{gameplay_bindings::GameplayBinding, pause_menu::PauseMenuConfig, review::SceneReview};
+
+#[path = "project_screen.rs"]
+mod screen;
+
+use screen::validate_screen;
+pub use screen::{
+    HudAnchor, HudBinding, HudLabelDefinition, HudValue, MAX_SCREEN_ELEMENTS,
+    ScreenButtonDefinition, ScreenDefinition, ScreenKind,
+};
+
+#[path = "project_controls.rs"]
+mod controls;
+use controls::edit_manifest;
+pub use controls::{save_day_cycle, save_game_setting};
 
 pub const MANIFEST_FILE: &str = "steelgum.json";
 
@@ -18,19 +33,34 @@ pub struct ProjectManifest {
     pub name: String,
     pub scene: PathBuf,
     pub runner: Option<CargoRunner>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundled_runner: Option<BundledRunner>,
     pub assets: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pause_menu: Option<PauseMenuConfig>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub screens: Vec<ScreenDefinition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screen_actions: Vec<ScreenActionDefinition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gameplay_bindings: Vec<GameplayBinding>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub game_settings: Vec<crate::game_settings::GameSetting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rendering: Option<Arc<crate::rendering::ProjectRendering>>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BundledRunner {
+    DoorGame,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ScreenDefinition {
+pub struct ScreenActionDefinition {
     pub id: String,
-    pub title: String,
-    pub button_label: String,
+    pub label: String,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -65,23 +95,30 @@ pub enum ProjectError {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("steelgum.json changed on disk. Refresh the project and try again.")]
+    #[error("could not use the starting scene: {0}")]
+    StartingScene(#[from] crate::review::ReviewError),
+    #[error("steelgum.json changed on disk. Reload the project before editing or using history.")]
     Stale,
 }
 
 impl ProjectManifest {
     /// Read an explicit project manifest, or return None for a legacy worktree.
     pub fn discover(root: &Path) -> Result<Option<Self>, ProjectError> {
+        Ok(Self::discover_with_text(root)?.map(|(manifest, _)| manifest))
+    }
+
+    /// Read the validated manifest and the exact text used to validate it.
+    pub fn discover_with_text(root: &Path) -> Result<Option<(Self, String)>, ProjectError> {
         let path = root.join(MANIFEST_FILE);
-        let content = match std::fs::read(&path) {
+        let content = match std::fs::read_to_string(&path) {
             Ok(content) => content,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(source) => return Err(ProjectError::Read { path, source }),
         };
-        Self::parse(&path, &content).map(Some)
+        Self::parse(&path, content.as_bytes()).map(|manifest| Some((manifest, content)))
     }
 
-    fn parse(path: &Path, content: &[u8]) -> Result<Self, ProjectError> {
+    pub fn parse(path: &Path, content: &[u8]) -> Result<Self, ProjectError> {
         let invalid = |reason| ProjectError::Invalid {
             path: path.to_owned(),
             reason,
@@ -98,6 +135,9 @@ impl ProjectManifest {
             return Err(invalid("the project name must be a single nonempty line"));
         }
         validate_relative(&manifest.scene)?;
+        if manifest.runner.is_some() && manifest.bundled_runner.is_some() {
+            return Err(invalid("choose one project runner"));
+        }
         if let Some(assets) = &manifest.assets {
             validate_relative(assets)?;
         }
@@ -118,6 +158,23 @@ impl ProjectManifest {
         if let Some(menu) = &manifest.pause_menu {
             menu.validate().map_err(invalid)?;
         }
+        let mut actions = HashSet::new();
+        for action in &manifest.screen_actions {
+            if !crate::valid_id(&action.id)
+                || !actions.insert(action.id.as_str())
+                || !crate::pause_menu::valid_label(&action.label)
+            {
+                return Err(invalid(
+                    "screen action IDs must be unique and labels need 1 to 24 printable ASCII characters",
+                ));
+            }
+        }
+        let menu_ids: HashSet<_> = manifest
+            .screens
+            .iter()
+            .filter(|screen| screen.kind == ScreenKind::Menu)
+            .map(|screen| screen.id.as_str())
+            .collect();
         let mut ids = HashSet::new();
         for screen in &manifest.screens {
             if !crate::valid_id(&screen.id) || screen.id == "pause-menu" || !ids.insert(&screen.id)
@@ -126,20 +183,174 @@ impl ProjectManifest {
                     "screen IDs must be unique and pause-menu is reserved",
                 ));
             }
-            if !crate::pause_menu::valid_label(&screen.title)
-                || !crate::pause_menu::valid_label(&screen.button_label)
-            {
-                return Err(invalid(
-                    "screen labels need 1 to 24 printable ASCII characters",
-                ));
+            validate_screen(screen, &menu_ids, &actions).map_err(invalid)?;
+        }
+        crate::game_settings::validate(&manifest.game_settings).map_err(|reason| {
+            ProjectError::Invalid {
+                path: path.to_owned(),
+                reason,
             }
+        })?;
+        crate::gameplay_bindings::validate_declarations(path, &manifest.gameplay_bindings)?;
+        if let Some(rendering) = &manifest.rendering {
+            rendering.validate(path)?;
         }
         Ok(manifest)
     }
 }
 
+/// Editable project settings stored in the manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectSettings {
+    pub name: String,
+    pub scene: PathBuf,
+    pub assets: Option<PathBuf>,
+}
+
+impl From<&ProjectManifest> for ProjectSettings {
+    fn from(manifest: &ProjectManifest) -> Self {
+        Self {
+            name: manifest.name.clone(),
+            scene: manifest.scene.clone(),
+            assets: manifest.assets.clone(),
+        }
+    }
+}
+
+/// The exact manifest text read and written by an editor operation.
+#[derive(Debug)]
+pub struct ManifestEditReceipt {
+    pub before: String,
+    pub after: String,
+}
+
+/// Restored settings and the validated starting scene, if that setting changed.
+#[derive(Debug)]
+pub struct RestoredManifest {
+    pub manifest: ProjectManifest,
+    pub starting_scene: Option<SceneReview>,
+}
+
+/// Restore a manifest snapshot only if it still matches the reviewed revision.
+pub fn restore_project_manifest(
+    root: &Path,
+    expected: &str,
+    replacement: &str,
+) -> Result<RestoredManifest, ProjectError> {
+    edit_manifest(root, |path, original, previous| {
+        if original != expected {
+            return Err(ProjectError::Stale);
+        }
+        let manifest = ProjectManifest::parse(path, replacement.as_bytes())?;
+        let starting_scene =
+            validate_changed_settings(root, previous, &ProjectSettings::from(&manifest))?;
+        Ok((
+            replacement.to_owned(),
+            RestoredManifest {
+                manifest,
+                starting_scene,
+            },
+        ))
+    })
+    .map(|(restored, _)| restored)
+}
+
+fn validate_changed_settings(
+    root: &Path,
+    manifest: &ProjectManifest,
+    settings: &ProjectSettings,
+) -> Result<Option<SceneReview>, ProjectError> {
+    if settings.assets != manifest.assets
+        && let Some(relative) = &settings.assets
+        && !resolve_project_path(root, relative)?.is_dir()
+    {
+        return Err(ProjectError::Invalid {
+            path: root.join(relative),
+            reason: "expected an assets directory",
+        });
+    }
+    (settings.scene != manifest.scene)
+        .then(|| SceneReview::from_git(root, &settings.scene))
+        .transpose()
+        .map_err(Into::into)
+}
+
+/// Apply settings to the displayed manifest revision, preserving unrelated text.
+pub fn save_project_settings(
+    root: &Path,
+    expected: &str,
+    settings: &ProjectSettings,
+) -> Result<(Option<SceneReview>, ManifestEditReceipt), ProjectError> {
+    edit_manifest(root, |path, original, manifest| {
+        if original != expected {
+            return Err(ProjectError::Stale);
+        }
+
+        #[derive(Deserialize)]
+        struct Layout<'a> {
+            #[serde(borrow)]
+            name: &'a RawValue,
+            #[serde(borrow)]
+            scene: &'a RawValue,
+            #[serde(default, borrow, deserialize_with = "raw_field")]
+            assets: Option<&'a RawValue>,
+        }
+
+        fn raw_field<'de, D: serde::Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<&'de RawValue>, D::Error> {
+            <&RawValue>::deserialize(deserializer).map(Some)
+        }
+
+        let parse_error = |source| ProjectError::Parse {
+            path: path.to_owned(),
+            source,
+        };
+        let layout: Layout<'_> = serde_json::from_str(original).map_err(parse_error)?;
+        let mut replacements = Vec::new();
+        let mut replace = |raw: &RawValue, value: String| {
+            let raw = raw.get();
+            let offset = raw.as_ptr().addr() - original.as_ptr().addr();
+            replacements.push((offset..offset + raw.len(), value));
+        };
+        if settings.name != manifest.name {
+            replace(
+                layout.name,
+                serde_json::to_string(&settings.name).map_err(parse_error)?,
+            );
+        }
+        if settings.scene != manifest.scene {
+            replace(
+                layout.scene,
+                serde_json::to_string(&settings.scene).map_err(parse_error)?,
+            );
+        }
+        let assets_changed = settings.assets != manifest.assets;
+        let assets = serde_json::to_string(&settings.assets).map_err(parse_error)?;
+        if let Some(raw) = layout.assets.filter(|_| assets_changed) {
+            replace(raw, assets.clone());
+        }
+        replacements.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        let mut changed = original.to_owned();
+        for (range, value) in replacements {
+            changed.replace_range(range, &value);
+        }
+        if assets_changed && layout.assets.is_none() {
+            let end = changed.trim_end().len();
+            crate::file_edit::append_json(
+                &mut changed,
+                0..end,
+                &format!("\"assets\": {assets}"),
+                true,
+            );
+        }
+        let review = validate_changed_settings(root, manifest, settings)?;
+        Ok((changed, review))
+    })
+}
+
 /// Append a screen template to the existing manifest and return its stable ID.
-pub fn create_screen(root: &Path) -> Result<ScreenDefinition, ProjectError> {
+pub fn create_screen(root: &Path) -> Result<(ScreenDefinition, ManifestEditReceipt), ProjectError> {
     edit_manifest(root, |path, original, manifest| {
         let (id, title, button_label) = if manifest.screens.is_empty() {
             ("main-menu".to_owned(), "Main Menu", "Play")
@@ -154,6 +365,10 @@ pub fn create_screen(root: &Path) -> Result<ScreenDefinition, ProjectError> {
             id,
             title: title.into(),
             button_label: button_label.into(),
+            action: None,
+            kind: ScreenKind::Menu,
+            buttons: None,
+            hud_labels: Vec::new(),
         };
         #[derive(Deserialize)]
         struct ScreenLayout<'a> {
@@ -190,7 +405,10 @@ pub fn create_screen(root: &Path) -> Result<ScreenDefinition, ProjectError> {
 }
 
 /// Remove the reviewed screen while preserving unrelated manifest text.
-pub fn delete_screen(root: &Path, expected: &AuthoredScreen) -> Result<(), ProjectError> {
+pub fn delete_screen(
+    root: &Path,
+    expected: &AuthoredScreen,
+) -> Result<ManifestEditReceipt, ProjectError> {
     edit_manifest(root, |path, original, manifest| {
         #[derive(Deserialize)]
         struct Layout<'a> {
@@ -234,6 +452,7 @@ pub fn delete_screen(root: &Path, expected: &AuthoredScreen) -> Result<(), Proje
         };
         Ok((crate::file_edit::remove_json(original, start, end), ()))
     })
+    .map(|(_, receipt)| receipt)
 }
 
 /// Update the declared pause menu while preserving the rest of the manifest text.
@@ -241,7 +460,7 @@ pub fn save_pause_menu(
     root: &Path,
     expected: &PauseMenuConfig,
     menu: &PauseMenuConfig,
-) -> Result<(), ProjectError> {
+) -> Result<ManifestEditReceipt, ProjectError> {
     edit_manifest(root, |path, original, manifest| {
         if manifest.pause_menu.as_ref() != Some(expected) {
             return Err(ProjectError::Stale);
@@ -271,39 +490,51 @@ pub fn save_pause_menu(
         );
         Ok((changed, ()))
     })
+    .map(|(_, receipt)| receipt)
 }
 
-fn edit_manifest<T>(
+/// Edit one screen without replacing sibling definitions or silently overwriting a stale draft.
+pub fn save_screen(
     root: &Path,
-    edit: impl FnOnce(&Path, &str, &ProjectManifest) -> Result<(String, T), ProjectError>,
-) -> Result<T, ProjectError> {
-    let relative = Path::new(MANIFEST_FILE);
-    let requested = root.join(relative);
-    let path = resolve_project_path(root, relative)?;
-    let original = std::fs::read_to_string(&path).map_err(|source| ProjectError::Read {
-        path: path.clone(),
-        source,
-    })?;
-    let manifest = ProjectManifest::parse(&path, original.as_bytes())?;
-    let (changed, result) = edit(&path, &original, &manifest)?;
-    if changed == original {
-        return Ok(result);
-    }
-    ProjectManifest::parse(&path, changed.as_bytes())?;
-    if !crate::file_edit::replace_unchanged(
-        &requested,
-        &path,
-        original.as_bytes(),
-        changed.as_bytes(),
-    )
-    .map_err(|source| ProjectError::Write { path, source })?
-    {
-        return Err(ProjectError::Stale);
-    }
-    Ok(result)
+    expected: &ScreenDefinition,
+    updated: &ScreenDefinition,
+) -> Result<ManifestEditReceipt, ProjectError> {
+    edit_manifest(root, |path, original, manifest| {
+        if expected.id != updated.id {
+            return Err(ProjectError::Invalid {
+                path: path.to_owned(),
+                reason: "a screen ID is immutable",
+            });
+        }
+        let index = manifest
+            .screens
+            .iter()
+            .position(|screen| screen == expected)
+            .ok_or(ProjectError::Stale)?;
+        if expected == updated {
+            return Ok((original.to_owned(), ()));
+        }
+        #[derive(Deserialize)]
+        struct Layout<'a> {
+            #[serde(borrow)]
+            screens: Vec<&'a RawValue>,
+        }
+        let parse_error = |source| ProjectError::Parse {
+            path: path.to_owned(),
+            source,
+        };
+        let layout: Layout<'_> = serde_json::from_str(original).map_err(parse_error)?;
+        let previous = layout.screens[index].get();
+        let offset = previous.as_ptr().addr() - original.as_ptr().addr();
+        let serialized = serde_json::to_string(updated).map_err(parse_error)?;
+        let mut changed = original.to_owned();
+        changed.replace_range(offset..offset + previous.len(), &serialized);
+        Ok((changed, ()))
+    })
+    .map(|(_, receipt)| receipt)
 }
 
-fn validate_relative(path: &Path) -> Result<(), ProjectError> {
+pub(crate) fn validate_relative(path: &Path) -> Result<(), ProjectError> {
     if path.as_os_str().is_empty()
         || path
             .components()
@@ -339,106 +570,5 @@ fn canonicalize(path: &Path) -> Result<PathBuf, ProjectError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn creates_multiple_screens_and_preserves_existing_definitions() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        let path = root.join(MANIFEST_FILE);
-        let original = "{\"version\":1,\"name\":\"Keep this formatting\",\"scene\":\"room.json\"";
-        std::fs::write(&path, format!("{original}}}\n")).unwrap();
-        let main = create_screen(root).unwrap();
-        let other = create_screen(root).unwrap();
-        assert_eq!(
-            (main.id.as_str(), main.button_label.as_str()),
-            ("main-menu", "Play")
-        );
-        assert_ne!(main.id, other.id);
-        assert!(std::fs::read_to_string(path).unwrap().starts_with(original));
-        assert_eq!(
-            ProjectManifest::discover(root).unwrap().unwrap().screens,
-            [main.clone(), other.clone()]
-        );
-        delete_screen(root, &AuthoredScreen::Custom(main)).unwrap();
-        assert_eq!(
-            ProjectManifest::discover(root).unwrap().unwrap().screens,
-            [other]
-        );
-    }
-
-    #[test]
-    fn pause_menu_edits_validate_and_preserve_other_manifest_text() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        let path = root.join(MANIFEST_FILE);
-        let existing = PauseMenuConfig::default();
-        let manifest = format!(
-            "{{\"version\":1, \"name\":\"Edited by another agent\", \"scene\":\"room.json\", \"pause_menu\":{}}}\n",
-            serde_json::to_string(&existing).unwrap(),
-        );
-        std::fs::write(&path, &manifest).unwrap();
-        let mut edited = PauseMenuConfig {
-            title: "Break time".into(),
-            sensitivity_default: 151,
-            ..existing.clone()
-        };
-        assert!(matches!(
-            save_pause_menu(root, &existing, &edited),
-            Err(ProjectError::Invalid { .. })
-        ));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), manifest);
-
-        edited.sensitivity_default = 35;
-        save_pause_menu(root, &existing, &edited).unwrap();
-        assert!(std::fs::read_to_string(path).unwrap().starts_with(
-            "{\"version\":1, \"name\":\"Edited by another agent\", \"scene\":\"room.json\", \"pause_menu\":"
-        ));
-        let loaded = ProjectManifest::discover(root).unwrap().unwrap();
-        assert_eq!(loaded.pause_menu.as_ref(), Some(&edited));
-        assert!(matches!(
-            save_pause_menu(root, &existing, &existing),
-            Err(ProjectError::Stale)
-        ));
-        assert!(matches!(
-            delete_screen(root, &AuthoredScreen::Pause(existing)),
-            Err(ProjectError::Stale)
-        ));
-        delete_screen(root, &AuthoredScreen::Pause(edited)).unwrap();
-        assert!(
-            ProjectManifest::discover(root)
-                .unwrap()
-                .unwrap()
-                .pause_menu
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn discovers_manifest_and_rejects_paths_leaving_the_project() {
-        let root = tempfile::tempdir().unwrap();
-        let manifest = root.path().join(MANIFEST_FILE);
-        assert!(ProjectManifest::discover(root.path()).unwrap().is_none());
-        std::fs::write(
-            &manifest,
-            r#"{
-            "version":1,"name":"Signal Room","scene":"scenes/room.json",
-            "runner":{"manifest":"Cargo.toml","binary":"signal-room"}
-        }"#,
-        )
-        .unwrap();
-        let project = ProjectManifest::discover(root.path()).unwrap().unwrap();
-        assert_eq!(project.scene, Path::new("scenes/room.json"));
-        assert_eq!(project.runner.unwrap().binary, "signal-room");
-        std::fs::write(
-            &manifest,
-            r#"{"version":1,"name":"Signal Room","scene":"../outside.json"}"#,
-        )
-        .unwrap();
-        assert!(matches!(
-            ProjectManifest::discover(root.path()),
-            Err(ProjectError::Invalid { .. })
-        ));
-    }
-}
+#[path = "project_tests.rs"]
+mod tests;

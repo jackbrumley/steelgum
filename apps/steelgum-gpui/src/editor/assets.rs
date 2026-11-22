@@ -1,5 +1,8 @@
-use crate::ui::tokens::{RADIUS_CONTROL, SHELL, SPACE_1, SPACE_2, SPACE_3, TYPE_CONTROL};
-use crate::ui::{create_action, note, sidebar_action, sidebar_row};
+use crate::ui::tokens::{RADIUS_CONTROL, SHELL, SPACE_1, SPACE_2, TYPE_CONTROL};
+use crate::ui::{
+    note, sidebar_command, sidebar_create_row, sidebar_item, sidebar_list, sidebar_note,
+    sidebar_scroll_list,
+};
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -168,49 +171,36 @@ impl ReviewWindow {
     ) -> AnyElement {
         let assets = &self.assets;
         let query = self.child_query(Tool::Assets);
-        div()
-            .flex()
-            .flex_col()
-            .gap(SPACE_2)
-            .ml(SPACE_3)
+        sidebar_list()
             .when(self.project.source.is_some(), |pane| {
                 pane.child(
-                    create_action("import-asset", "Import Asset")
+                    sidebar_create_row("import-asset", "Import Asset")
                         .tab_stop(self.menu_open)
                         .on_click(cx.listener(|view, _, _, cx| view.import_asset(cx))),
                 )
             })
-            .child(
-                sidebar_action("refresh-assets", "Refresh", false)
-                    .tab_stop(self.menu_open)
-                    .on_click(cx.listener(|view, _, _, cx| view.refresh_assets(cx))),
-            )
             .when(assets.importing, |pane| {
-                pane.child(note("Importing asset…"))
+                pane.child(sidebar_note("Importing asset…"))
             })
             .child(
-                div()
-                    .id("asset-files")
-                    .max_h(max_height)
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap(SPACE_1)
-                    .when(assets.scanning, |pane| pane.child(note("Loading assets…")))
+                sidebar_scroll_list("asset-files", max_height)
+                    .when(assets.scanning, |pane| {
+                        pane.child(sidebar_note("Loading assets…"))
+                    })
                     .when_some(assets.error.as_ref(), |pane, error| {
-                        pane.child(note(error.clone()))
+                        pane.child(sidebar_note(error.clone()))
                     })
                     .when(
                         !assets.scanning && assets.error.is_none() && assets.listing.is_none(),
                         |pane| {
-                            pane.child(note(
+                            pane.child(sidebar_note(
                                 "Open a game with an assets folder to browse its files.",
                             ))
                         },
                     )
                     .when_some(assets.listing.as_ref(), |pane, listing| {
                         pane.when(listing.files.is_empty(), |pane| {
-                            pane.child(note("No asset files found."))
+                            pane.child(sidebar_note("No asset files found."))
                         })
                         .children(
                             listing
@@ -223,7 +213,7 @@ impl ReviewWindow {
                                     let active = self.tool == Some(Tool::Assets)
                                         && assets.selected.as_ref() == Some(path);
                                     let path = path.clone();
-                                    sidebar_row(
+                                    sidebar_item(
                                         id,
                                         div()
                                             .min_w_0()
@@ -231,6 +221,7 @@ impl ReviewWindow {
                                             .child(path.display().to_string()),
                                         active,
                                     )
+                                    .tooltip(crate::ui::text_tooltip(path.display().to_string()))
                                     .tab_stop(self.menu_open)
                                     .on_click(cx.listener(
                                         move |view, _, _, cx| {
@@ -241,6 +232,11 @@ impl ReviewWindow {
                                 }),
                         )
                     }),
+            )
+            .child(
+                sidebar_command("refresh-assets", "Refresh", false)
+                    .tab_stop(self.menu_open)
+                    .on_click(cx.listener(|view, _, _, cx| view.refresh_assets(cx))),
             )
             .into_any_element()
     }

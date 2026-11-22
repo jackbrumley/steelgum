@@ -40,6 +40,7 @@ func apply_snapshot(text: String) -> bool:
 	if not scene is Dictionary:
 		return false
 	surface.size = Vector2i(scene.width, scene.height)
+	surface.msaa_3d = Viewport.MSAA_2X if scene.get("antialias", true) else Viewport.MSAA_DISABLED
 	if last_objects != scene.objects or last_flat != scene.flat:
 		for old in geometry.get_children():
 			old.free()

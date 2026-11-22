@@ -26,6 +26,7 @@ pub enum ObjectChanges {
         center: bool,
         size: bool,
         solid: bool,
+        behavior: bool,
     },
 }
 
@@ -129,11 +130,35 @@ impl SceneReview {
 
         let head = Self::worktree_head(repo)?;
         let revision = format!("{head}:{git_path}");
-        let before = git_output(repo, &revision, &["cat-file", "blob", &revision])?;
-        let before =
-            std::str::from_utf8(&before).map_err(|_| ReviewError::InvalidGitText(revision))?;
+        let before = match git_output(repo, &revision, &["cat-file", "blob", &revision]) {
+            Ok(bytes) => {
+                let text = std::str::from_utf8(&bytes)
+                    .map_err(|_| ReviewError::InvalidGitText(revision.clone()))?;
+                parse_scene(text, "HEAD", scene_path)?
+            }
+            // A newly authored scene has no objects in HEAD. Confirm the path
+            // is absent so corrupt or non-blob entries still report an error.
+            Err(ReviewError::Git { .. })
+                if git_output(
+                    repo,
+                    &revision,
+                    &[
+                        "--literal-pathspecs",
+                        "ls-tree",
+                        "-z",
+                        &head,
+                        "--",
+                        &git_path,
+                    ],
+                )?
+                .is_empty() =>
+            {
+                Scene::empty()
+            }
+            Err(error) => return Err(error),
+        };
         let mut review = Self::new(
-            parse_scene(before, "HEAD", scene_path)?,
+            before,
             parse_scene(&working_text, "working tree", scene_path)?,
         );
         review.base_revision = Some(head);
@@ -178,12 +203,14 @@ fn modified(before: &SceneObject, after: &SceneObject) -> Option<ObjectChanges> 
     let center = before.center != after.center;
     let size = before.size != after.size;
     let solid = before.solid != after.solid;
-    (name || color || center || size || solid).then_some(ObjectChanges::Modified {
+    let behavior = before.behavior != after.behavior;
+    (name || color || center || size || solid || behavior).then_some(ObjectChanges::Modified {
         name,
         color,
         center,
         size,
         solid,
+        behavior,
     })
 }
 
@@ -276,7 +303,8 @@ mod tests {
                         color: false,
                         center: true,
                         size: true,
-                        solid: true
+                        solid: true,
+                        behavior: false,
                     }
                 },
                 ObjectChange {
@@ -290,7 +318,8 @@ mod tests {
                         color: true,
                         center: false,
                         size: false,
-                        solid: false
+                        solid: false,
+                        behavior: false,
                     }
                 }
             ]
@@ -332,6 +361,7 @@ mod tests {
                     center: false,
                     size: false,
                     solid: false,
+                    behavior: false,
                 },
             }]
         );
@@ -385,6 +415,21 @@ mod tests {
         );
         assert_eq!(result.after().object("plate").unwrap().color, [236, 45, 61]);
         assert_eq!(result.changes().len(), 1);
+        let new_scene = Path::new("scenes/new-room.json");
+        std::fs::write(
+            repo.0.join(new_scene),
+            scene(&[BLUE_PLATE]).to_json().unwrap(),
+        )
+        .unwrap();
+        let added = SceneReview::from_git(&repo.0, new_scene).unwrap();
+        assert!(added.before().objects().is_empty());
+        assert_eq!(
+            added.changes(),
+            &[ObjectChange {
+                id: "plate".into(),
+                changes: ObjectChanges::Added
+            }]
+        );
         assert!(matches!(
             SceneReview::from_git(&repo.0.join("scenes"), Path::new("room with spaces.json")),
             Err(ReviewError::NotWorktreeRoot(_))

@@ -26,16 +26,30 @@ steelgum-update = { path = "../../crates/steelgum-update" }
 tempfile = "3"
 
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
+async-channel = "2.5"
+glam = { version = "=0.33.12", default-features = false, features = ["std"] }
+steelgum-bevy = { path = "../../crates/steelgum-bevy", default-features = false, features = ["scene-rendering"] }
 bevy = { version = "=0.20.1", default-features = false, features = [
     "std", "multi_threaded", "bevy_log", "default_app", "3d_bevy_render",
 ] }
 gpui_interop = { version = "=0.2.1", features = ["gpui", "wgpu"] }
 gpui_wgpu = { package = "bite-gp-wgpu", version = "=1.25.203" }
+raw-window-handle = "0.6"
 wgpu = "=30.0.1"
 
-[target.'cfg(windows)'.dependencies]
-raw-window-handle = "0.6"
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"
+xkeysym = "0.2"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gpui = { package = "bite-gpui", version = "=1.25.203", default-features = false, features = ["test-support"] }
 gpui_wgpu = { package = "bite-gp-wgpu", version = "=1.25.203", features = ["headless"] }
+
+# Bevy, wgpu and GPUI render far slower without optimisation. Development
+# builds optimise dependencies fully and Steelgum's own code lightly, so the
+# viewport runs near release speed while edits still rebuild quickly.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

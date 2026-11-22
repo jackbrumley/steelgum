@@ -80,6 +80,9 @@ pub(crate) fn search_field(
                 })
                 .child(display),
         )
+        .when(query.is_empty() && !focused, |field| {
+            field.child(super::note("Ctrl+K").flex_none())
+        })
         .when(!query.is_empty(), |field| {
             field.child(
                 icon_button("clear-search", Icon::Close, "Clear search", false, true)

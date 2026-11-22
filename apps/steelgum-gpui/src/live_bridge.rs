@@ -1,6 +1,7 @@
 //! Local request/reply transport between a running editor and a stdio agent.
 
 mod mcp;
+mod project_tools;
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -13,6 +14,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use gpui::Task;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use steelgum::scene_edit::ObjectProperties;
 use tempfile::{NamedTempFile, TempDir};
 
 pub(super) const MAX_REQUEST_BYTES: u64 = 64 * 1024;
@@ -39,10 +41,41 @@ pub(crate) enum Revision {
 pub(crate) enum Query {
     Status,
     ListObjects,
+    /// Edit an object through the open window, so the change enters its Undo history.
+    EditObject {
+        worktree: PathBuf,
+        scene: PathBuf,
+        expected_sha256: String,
+        object_id: String,
+        changes: PropertyChanges,
+    },
     Capture {
         object_id: Option<String>,
         revision: Option<Revision>,
     },
+}
+
+/// Requested object property values. Omitted fields keep their saved value.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PropertyChanges {
+    pub(crate) center: Option<[f32; 3]>,
+    pub(crate) size: Option<[f32; 3]>,
+    pub(crate) color: Option<[u8; 3]>,
+    pub(crate) solid: Option<bool>,
+}
+
+impl PropertyChanges {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.center.is_none() && self.size.is_none() && self.color.is_none() && self.solid.is_none()
+    }
+
+    pub(crate) fn apply(&self, properties: &mut ObjectProperties) {
+        properties.center = self.center.unwrap_or(properties.center);
+        properties.size = self.size.unwrap_or(properties.size);
+        properties.color = self.color.unwrap_or(properties.color);
+        properties.solid = self.solid.unwrap_or(properties.solid);
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -157,6 +190,8 @@ pub(crate) fn take_requests(session: &Path) -> Result<Vec<Incoming>> {
     Ok(requests)
 }
 
+const NOT_RUNNING: &str = "Open a Steelgum window before using the live tools.";
+
 fn query_live(query: Query) -> Result<Value> {
     let state =
         crate::editor::state_directory().context("No Steelgum state directory is available")?;
@@ -164,19 +199,14 @@ fn query_live(query: Query) -> Result<Value> {
 }
 
 pub(crate) fn query_at(state: &Path, query: Query) -> Result<Value> {
-    const NOT_RUNNING: &str = "Open a Steelgum window before using the live tools.";
-    let state = state.canonicalize().context(NOT_RUNNING)?;
-    let endpoint: Endpoint =
-        read_json(&state.join(ENDPOINT), MAX_REQUEST_BYTES).context(NOT_RUNNING)?;
-    let directory = endpoint.directory.canonicalize().context(NOT_RUNNING)?;
-    let temporary = std::env::temp_dir().canonicalize()?;
-    ensure!(
-        directory.parent() == Some(temporary.as_path())
-            && directory
-                .file_name()
-                .is_some_and(|name| name.to_string_lossy().starts_with(SESSION_PREFIX)),
-        "Invalid Steelgum live editor address."
-    );
+    query_window_at(state, query)?.context(NOT_RUNNING)
+}
+
+/// Ask the newest open window, or return `None` when no Steelgum window is running.
+pub(crate) fn query_window_at(state: &Path, query: Query) -> Result<Option<Value>> {
+    let Some(directory) = open_window(state)? else {
+        return Ok(None);
+    };
     let timeout = if matches!(query, Query::Capture { .. }) {
         Duration::from_secs(20)
     } else {
@@ -188,7 +218,7 @@ pub(crate) fn query_at(state: &Path, query: Query) -> Result<Value> {
     loop {
         let path = request.path().join(RESPONSE);
         match read_json::<Response>(&path, MAX_RESPONSE_BYTES) {
-            Ok(response) => return response.result.map_err(anyhow::Error::msg),
+            Ok(response) => return response.result.map(Some).map_err(anyhow::Error::msg),
             Err(error)
                 if error
                     .downcast_ref::<std::io::Error>()
@@ -205,6 +235,35 @@ pub(crate) fn query_at(state: &Path, query: Query) -> Result<Value> {
         );
         thread::sleep(POLL_INTERVAL);
     }
+}
+
+/// Locate the newest window's request folder. A closed window leaves a stale endpoint.
+fn open_window(state: &Path) -> Result<Option<PathBuf>> {
+    let missing = |error: &anyhow::Error| {
+        error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    };
+    let Ok(state) = state.canonicalize() else {
+        return Ok(None);
+    };
+    let endpoint: Endpoint = match read_json(&state.join(ENDPOINT), MAX_REQUEST_BYTES) {
+        Ok(endpoint) => endpoint,
+        Err(error) if missing(&error) => return Ok(None),
+        Err(error) => return Err(error.context("Could not read the Steelgum window address")),
+    };
+    let Ok(directory) = endpoint.directory.canonicalize() else {
+        return Ok(None);
+    };
+    let temporary = std::env::temp_dir().canonicalize()?;
+    ensure!(
+        directory.parent() == Some(temporary.as_path())
+            && directory
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(SESSION_PREFIX)),
+        "Invalid Steelgum live editor address."
+    );
+    Ok(Some(directory))
 }
 
 fn private_directory(parent: &Path, prefix: &str) -> std::io::Result<TempDir> {
@@ -247,8 +306,9 @@ fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn run_mcp() -> Result<()> {
-    mcp::run()
+/// Serve MCP over stdio. Project tools use `project`, or the current folder.
+pub(crate) fn run_mcp(project: Option<PathBuf>) -> Result<()> {
+    mcp::run(project)
 }
 
 pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {

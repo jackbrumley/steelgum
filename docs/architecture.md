@@ -41,13 +41,9 @@ Bevy runner  ---------------------------> window and screenshot
   moves colliders such as doors at runtime, and moves capsule characters
   with sliding, step climbing, slope limits and ground snapping. Games keep
   speed, gravity, jumping and stance, and ask whether a stance fits before
-  standing. Rigid bodies and joints are planned on the same collider set, so
-  games can drop their hand-written collision.
-  Groundsector's explosives already emit hits as plain data (object ID,
-  world point, unit direction, impulse in newton-seconds). After the
-  character controller, they need an impulse at a point on a dynamic body,
-  and breakable fixed joints between scene objects that report pieces no
-  longer connected to static ground.
+  standing. Destructible structures share the same collider set: glued
+  pieces that break under impulses, blasts and impacts, and fall when
+  nothing holds them up. See [Destructible structures](#destructible-structures).
 
 The persisted scene owns authored data. A play session owns its changing
 state. The graphical runner projects that state into Bevy's world. Replacing
@@ -460,6 +456,34 @@ Deleting an object also removes the densities and bond strengths that name
 it. Duplicating a structure group copies its densities and the bond strengths
 between its own pieces. A move that separates a pair with a set bond
 strength is refused until the bond is removed from the file.
+
+`SceneColliders::with_structures(scene, statics)` builds static colliders
+for the objects `statics` chooses and simulates every structure's pieces in
+the same Rapier world, so rays and characters see pieces wherever they are.
+Games call `step()` once per fixed 1/60 s tick (`STEP_SECONDS`). Queue
+pushes with `apply_impulse(id, point, impulse)`, in newton-seconds, or
+`blast(Blast { center, impulse, radius })`, which pushes every piece in
+range at its nearest point, falling off linearly to the radius. Static
+objects absorb pushes. Read back `pieces()` or `piece(id)` for each piece's
+centre, rotation, velocity, and whether it is loose or asleep, and
+`broken_bonds()` and `released()` for what changed in the last step. A
+renderer draws pieces from these poses and keeps no physics state.
+
+A piece that reaches an anchor through intact glue is supported. Supported
+pieces are fixed bodies, so standing structures never sag or jitter. A push
+on a supported piece loads its glue instead of moving it: the push is
+shared evenly between the piece's intact bonds, and a bond carries the
+shares from both sides. Spread over one step as a force, a share larger
+than the glue breaks the bond, so glue fails first where pushes are
+largest. Pieces that lose support become dynamic, take the pushes that
+broke them free, and stay glued to each other by joints that break when
+their force, or their torque over half the contact width, exceeds the glue.
+A falling chunk can break on landing, and a loose piece that strikes a
+supported piece loads that piece's glue on the next step. The model ignores
+the weight a supported piece carries and the torque of an off-centre push.
+Rigid contact makes landing forces brief and large: two 75 kg blocks set
+down from 2 cm load their glue to about 12 kN. Set glue well above the
+weight a bond carries.
 
 ## Desktop UI
 

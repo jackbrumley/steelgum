@@ -6,13 +6,17 @@
 //! Rapier's `enhanced-determinism` feature keeps results identical across
 //! platforms, which headless playtests rely on.
 //!
-//! It covers static scene boxes, ray queries and capsule character movement.
-//! Rigid bodies and joints will build on the same collider set.
+//! It covers static scene boxes, ray queries, capsule character movement and
+//! destructible structures of glued pieces that share the same collider set,
+//! so queries see pieces wherever they have moved.
 
 use std::collections::HashMap;
 
 mod character;
+mod structures;
+mod support;
 pub use character::{CharacterLimits, CharacterMove, CharacterShape};
+pub use structures::{Blast, BrokenBond, ImpulseError, PieceState, STEP_SECONDS};
 
 use rapier3d::prelude::{
     Collider, ColliderBuilder, ColliderHandle, PhysicsWorld, QueryFilter, Ray, Vector,
@@ -37,6 +41,7 @@ pub struct SceneColliders {
     world: PhysicsWorld,
     ids: HashMap<ColliderHandle, String>,
     handles: HashMap<String, ColliderHandle>,
+    structures: structures::Structures,
 }
 
 /// An object ID that has no collider in this set.
@@ -51,6 +56,28 @@ impl std::fmt::Display for UnknownObject {
 
 impl std::error::Error for UnknownObject {}
 
+/// A collider that [`SceneColliders::move_objects`] cannot move.
+#[derive(Debug, PartialEq, Eq)]
+pub enum MoveError {
+    UnknownObject(String),
+    /// The object is a simulated structure piece. Push it with an impulse.
+    Simulated(String),
+}
+
+impl std::fmt::Display for MoveError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownObject(id) => UnknownObject(id.clone()).fmt(formatter),
+            Self::Simulated(id) => write!(
+                formatter,
+                "object {id:?} is a simulated structure piece and moves only by impulses"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MoveError {}
+
 impl SceneColliders {
     /// Colliders for every solid object in the scene.
     pub fn solids(scene: &Scene) -> Self {
@@ -61,46 +88,64 @@ impl SceneColliders {
     /// such as shots that pass through some solid objects.
     pub fn from_objects<'a>(objects: impl IntoIterator<Item = &'a SceneObject>) -> Self {
         let mut world = PhysicsWorld::new();
-        let mut ids = HashMap::new();
-        let mut handles = HashMap::new();
+        world.integration_parameters.dt = STEP_SECONDS;
+        let mut colliders = Self {
+            world,
+            ids: HashMap::new(),
+            handles: HashMap::new(),
+            structures: structures::Structures::default(),
+        };
         for object in objects {
             let [x, y, z] = object.size.map(|size| size / 2.);
             let collider =
                 ColliderBuilder::cuboid(x, y, z).translation(Vector::from_array(object.center));
-            let handle = world.insert_collider(collider, None);
-            ids.insert(handle, object.id.clone());
-            handles.insert(object.id.clone(), handle);
+            let handle = colliders.world.insert_collider(collider, None);
+            colliders.index(handle, &object.id);
         }
-        // A step with no moving bodies builds the broad phase used by queries.
-        world.step();
-        Self {
-            world,
-            ids,
-            handles,
-        }
+        colliders
     }
 
-    /// Move one object's collider, such as a door that has lifted at runtime.
-    ///
-    /// Queries see the new position at once. Move several objects with
-    /// [`Self::move_objects`] to refresh the broad phase only once.
-    pub fn move_object(&mut self, id: &str, center: [f32; 3]) -> Result<(), UnknownObject> {
+    /// Name a collider and put it in the broad phase, so queries see it
+    /// before the first step.
+    fn index(&mut self, handle: ColliderHandle, id: &str) {
+        self.ids.insert(handle, id.to_owned());
+        self.handles.insert(id.to_owned(), handle);
+        self.refresh(handle);
+    }
+
+    /// Update the broad phase for one collider without advancing the
+    /// simulation, so moving a door never moves a falling piece.
+    fn refresh(&mut self, handle: ColliderHandle) {
+        let aabb = self.world.colliders[handle].compute_aabb();
+        self.world
+            .broad_phase
+            .set_aabb(&self.world.integration_parameters, handle, aabb);
+    }
+
+    /// Move one static object's collider, such as a door that has lifted at
+    /// runtime. Queries see the new position at once.
+    pub fn move_object(&mut self, id: &str, center: [f32; 3]) -> Result<(), MoveError> {
         self.move_objects([(id, center)])
     }
 
-    /// Move several objects' colliders, then refresh the broad phase once.
+    /// Move several static objects' colliders. Queries see the new positions
+    /// at once, and the simulation does not advance.
     pub fn move_objects<'a>(
         &mut self,
         moves: impl IntoIterator<Item = (&'a str, [f32; 3])>,
-    ) -> Result<(), UnknownObject> {
+    ) -> Result<(), MoveError> {
         for (id, center) in moves {
             let handle = *self
                 .handles
                 .get(id)
-                .ok_or_else(|| UnknownObject(id.to_owned()))?;
-            self.world.colliders[handle].set_translation(Vector::from_array(center));
+                .ok_or_else(|| MoveError::UnknownObject(id.to_owned()))?;
+            let collider = &mut self.world.colliders[handle];
+            if collider.parent().is_some() {
+                return Err(MoveError::Simulated(id.to_owned()));
+            }
+            collider.set_translation(Vector::from_array(center));
+            self.refresh(handle);
         }
-        self.world.step();
         Ok(())
     }
 
@@ -297,7 +342,7 @@ mod tests {
         assert_eq!(hit.object_id, "far-wall");
         assert_eq!(
             colliders.move_object("missing", [0., 0., 0.]),
-            Err(UnknownObject("missing".to_owned()))
+            Err(MoveError::UnknownObject("missing".to_owned()))
         );
     }
 

@@ -75,9 +75,14 @@ pub(crate) fn capture_game(
             tail(&log, 40)
         );
     }
-    let captures: Vec<_> = shots
-        .iter()
-        .filter_map(|shot| shot["name"].as_str())
+    // Scripted steps save their own screenshots before their shot's.
+    let names = shots.iter().flat_map(|shot| {
+        let steps = shot["input"].as_array().into_iter().flatten();
+        steps
+            .filter_map(|step| step["shot"].as_str())
+            .chain(shot["name"].as_str())
+    });
+    let captures: Vec<_> = names
         .map(|name| {
             let path = directory.join(format!("{name}.png"));
             json!({"name": name, "png_path": path, "saved": path.is_file()})

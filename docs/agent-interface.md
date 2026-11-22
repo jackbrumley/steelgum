@@ -50,7 +50,7 @@ for setup and arguments.
 | `steelgum_scene` | No | A saved scene's objects, groups and fingerprint |
 | `steelgum_validate` | No | Scene, link and binding errors; coplanar warnings |
 | `steelgum_edit_object` | No | Change an object's center, size, color, solid flag or typed properties; through the open window's Undo history when it shows the scene |
-| `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history |
+| `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. `cargo dev --playtest` runs the same operation from a shell |
 | `steelgum_play` | No | Build the game and screenshot listed views in a real game window, returned inline |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
@@ -73,16 +73,18 @@ These are plans, in rough order. Each one follows the principles above.
 | `describe` | Schemas for scenes, the manifest and game-registered object properties | Typed object properties |
 | `capture` (headless) | A scene, object, model asset or game camera preset, rendered offscreen with a given camera and lighting | An offscreen Bevy renderer outside the window |
 | `inspect_asset` | Model bounds, bones, materials, animation clips and a thumbnail | glTF loading in Steelgum |
-| `build` | Cargo build with diagnostics | Moving the build job out of the editor |
-| Playtest comparison | Compare a run with the previous one for the same route | Reading the editor's run history in the command layer |
-| Scripted `play` | Drive the real game with recorded input for a number of ticks, and return frames, telemetry and game state | Feeding route input into the graphical game loop |
+| `build` | Cargo build with diagnostics | Exposing `steelgum::job::CargoBuild`, which the editor and playtests already share |
+| Playtest comparison | Compare a run with the previous one for the same route | None. `steelgum::playtest::history` already reads the saved runs |
+| Scripted `play` telemetry | Return game state and telemetry alongside the frames of a scripted `steelgum_play` shot | A game state report in the runner interface |
 | `changes` | Git status and diffs grouped like the Changes panel | Moving the grouping into the command layer |
 | `logs` | Build, game and update logs | None |
 | `edit_input` | Change an input action's default bindings, rejecting conflicts | Exposing `save_input_bindings`; see [Input actions](input-actions.md) |
 
-`steelgum_run_playtest` calls the editor's own playtest job rather than a
-copy. Moving that job into the `steelgum` crate, beside scene validation, is
-still planned so the CLI can share it without the desktop binary.
+The playtest job lives in the `steelgum` crate (`steelgum::playtest`, with
+the shared build and process handling in `steelgum::job`). **Build Game →
+Playtests**, `steelgum_run_playtest` and `cargo dev --playtest` all call it,
+so a route builds, runs and passes the same way from each. The MCP server
+itself still ships inside the desktop binary as `steelgum --mcp`.
 
 ### Runner capture interface, version 1
 
@@ -105,9 +107,26 @@ the optional `weapon` names a game catalogue weapon to equip first. The
 optional `orbit` (`{"yaw_degrees": 90, "pitch_degrees": 5, "distance": 2}`)
 shows the player's body from a camera circling them: yaw 0 looks at their
 front and 90 at their left side, pitch within ±80° and distance 0.5–20 m.
+Its optional `height` (0–3 m above the player's feet) sets the point the
+camera circles, for framing hands or feet up close.
 With `aim`, the body shoulders the weapon, for checking poses and holds.
 The optional `stance` is `stand` (the default), `crouch` or `prone`. The
-first shot waits at least 240 frames while assets load. Groundsector
+first shot waits at least 240 frames while assets load.
+
+The optional `input` plays a script once the player is placed. Each step
+holds input actions from the project's `input` section for `frames` frames
+by pressing each action's first binding without modifiers, so the game reads
+them like a player's keys. `turn_degrees` turns the view over the step as
+`[yaw, pitch]`, left and up positive, and `shot` saves a screenshot when the
+step ends. The shot's own screenshot follows the script and `wait_frames`:
+
+```json
+{"name": "walk-and-fire", "position": [0, 5.5], "weapon": "m4a1", "input": [
+  {"actions": ["move-forward"], "frames": 90, "shot": "walked"},
+  {"frames": 30, "turn_degrees": [-20, 0]},
+  {"actions": ["aim", "fire"], "frames": 20}
+]}
+``` Groundsector
 implements this in `src/capture.rs`. Steelgum keeps the ten latest capture
 runs per worktree in its state directory.
 
@@ -134,6 +153,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |
 | 2026-11-22 | Adding Groundsector CI against Steelgum `dev` | No single command checks a game project against the current engine, so the workflow repeats fmt, Clippy and test steps and their `--locked` handling | A `cargo dev verify-game <path>` command that runs fmt, Clippy, tests and scene validation for a game, for local use and game CI |
 | 2026-11-22 | Designing input actions for Groundsector | Finding every key the game reads meant grepping `KeyCode` and `MouseButton` across its source | A runner report, through MCP, of the inputs a running game reads that are not authored actions |
+| 2026-11-22 | Moving the playtest job into the `steelgum` crate | Checking that callers and Groundsector still build meant a full Cargo build of each, and nothing listed which public `steelgum` items a game uses | A command that reports which `steelgum` APIs dependent games and apps call, so an agent can check a crate change without building them |
 | 2026-11-22 | Reviewing Groundsector's skeleton for weapon handling | No way to see the soldier's body from outside in a given pose and weapon, so hand, shoulder and head placement can only be judged from Blender renders or by Jack playing | `steelgum_play` shots with a third-person orbit camera (yaw, pitch, distance around the player) and a stance, plus `inspect_asset` listing a GLB's bones |
 
 ## Editor work for agents

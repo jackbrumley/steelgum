@@ -1,0 +1,195 @@
+//! JSON documents edited as text, so a tool's change touches only the values
+//! it changed and the rest of the file keeps its layout for review in Git.
+//!
+//! [`Node`] keeps object keys in file order and numbers as their written
+//! literals, so a round trip never reorders keys or reformats numbers. An edit
+//! builds a new tree, and [`rewrite`] replaces only the spans that differ,
+//! rendering new values in the style of their neighbours.
+
+mod rewrite;
+
+use std::fmt;
+
+use serde::de::{self, Deserializer, MapAccess, Visitor};
+use serde::{Deserialize, Serialize, Serializer};
+use serde_json::value::RawValue;
+
+pub use rewrite::{Numbers, rewrite};
+
+/// A JSON value with object keys in document order and numbers as literals.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Node {
+    Null,
+    Bool(bool),
+    /// The number's literal text, for example `0.5` or `12`.
+    Number(String),
+    String(String),
+    Array(Vec<Node>),
+    Object(Vec<(String, Node)>),
+}
+
+impl Node {
+    /// Parse JSON text, keeping key order and number literals.
+    pub fn parse(text: &str) -> Result<Self, serde_json::Error> {
+        let raw: &RawValue = serde_json::from_str(text)?;
+        Self::from_raw(raw.get())
+    }
+
+    fn from_raw(text: &str) -> Result<Self, serde_json::Error> {
+        let text = text.trim();
+        Ok(match text.as_bytes().first() {
+            Some(b'{') => {
+                let Entries(entries) = serde_json::from_str(text)?;
+                Self::Object(
+                    entries
+                        .into_iter()
+                        .map(|(key, raw)| Ok((key, Self::from_raw(raw.get())?)))
+                        .collect::<Result<_, serde_json::Error>>()?,
+                )
+            }
+            Some(b'[') => {
+                let items: Vec<&RawValue> = serde_json::from_str(text)?;
+                Self::Array(
+                    items
+                        .into_iter()
+                        .map(|raw| Self::from_raw(raw.get()))
+                        .collect::<Result<_, _>>()?,
+                )
+            }
+            Some(b'"') => Self::String(serde_json::from_str(text)?),
+            Some(b't' | b'f') => Self::Bool(serde_json::from_str(text)?),
+            Some(b'n') => {
+                serde_json::from_str::<()>(text)?;
+                Self::Null
+            }
+            _ => {
+                serde_json::from_str::<serde_json::Number>(text)?;
+                Self::Number(text.to_owned())
+            }
+        })
+    }
+
+    /// Convert a value. Object keys keep the value's own iteration order.
+    pub fn from_value(value: &serde_json::Value) -> Self {
+        use serde_json::Value;
+        match value {
+            Value::Null => Self::Null,
+            Value::Bool(value) => Self::Bool(*value),
+            Value::Number(number) => Self::Number(number.to_string()),
+            Value::String(text) => Self::String(text.clone()),
+            Value::Array(items) => Self::Array(items.iter().map(Self::from_value).collect()),
+            Value::Object(map) => Self::Object(
+                map.iter()
+                    .map(|(key, value)| (key.clone(), Self::from_value(value)))
+                    .collect(),
+            ),
+        }
+    }
+
+    /// Serialize a typed value, keeping its field order and number formatting.
+    pub fn from_serialize(value: &impl Serialize) -> Result<Self, serde_json::Error> {
+        Self::parse(&serde_json::to_string(value)?)
+    }
+
+    /// Compact JSON text.
+    pub fn to_json(&self) -> String {
+        let mut text = String::new();
+        rewrite::render_compact(self, false, &mut text);
+        text
+    }
+
+    /// The value as `serde_json::Value`, for typed parsing and schema checks.
+    pub fn to_value(&self) -> Result<serde_json::Value, serde_json::Error> {
+        serde_json::from_str(&self.to_json())
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Null => "null",
+            Self::Bool(_) => "boolean",
+            Self::Number(_) => "number",
+            Self::String(_) => "string",
+            Self::Array(_) => "array",
+            Self::Object(_) => "object",
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Self> {
+        match self {
+            Self::Object(entries) => entries
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value),
+            _ => None,
+        }
+    }
+
+    /// The value at an RFC 6901 JSON Pointer such as `/weapons/0/name`.
+    pub fn pointer(&self, pointer: &str) -> Option<&Self> {
+        let tokens = pointer_tokens(pointer).ok()?;
+        tokens.iter().try_fold(self, |node, token| match node {
+            Self::Object(_) => node.get(token),
+            Self::Array(items) => token.parse::<usize>().ok().and_then(|at| items.get(at)),
+            _ => None,
+        })
+    }
+}
+
+impl Serialize for Node {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let raw = RawValue::from_string(self.to_json()).map_err(serde::ser::Error::custom)?;
+        raw.serialize(serializer)
+    }
+}
+
+/// Split an RFC 6901 pointer into unescaped reference tokens.
+pub fn pointer_tokens(pointer: &str) -> Result<Vec<String>, String> {
+    if pointer.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(rest) = pointer.strip_prefix('/') else {
+        return Err(format!("JSON Pointer {pointer:?} must start with '/'"));
+    };
+    rest.split('/')
+        .map(|token| {
+            if token
+                .match_indices('~')
+                .any(|(at, _)| !matches!(token.as_bytes().get(at + 1), Some(b'0' | b'1')))
+            {
+                return Err(format!(
+                    "JSON Pointer {pointer:?} has an invalid '~' escape"
+                ));
+            }
+            Ok(token.replace("~1", "/").replace("~0", "~"))
+        })
+        .collect()
+}
+
+/// Object entries in document order, borrowing each value's text.
+struct Entries<'a>(Vec<(String, &'a RawValue)>);
+
+impl<'de: 'a, 'a> Deserialize<'de> for Entries<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct EntryVisitor;
+        impl<'de> Visitor<'de> for EntryVisitor {
+            type Value = Entries<'de>;
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut entries: Vec<(String, &'de RawValue)> = Vec::new();
+                while let Some((key, value)) = map.next_entry::<String, &'de RawValue>()? {
+                    if entries.iter().any(|(existing, _)| *existing == key) {
+                        return Err(de::Error::custom(format!("duplicate key {key:?}")));
+                    }
+                    entries.push((key, value));
+                }
+                Ok(Entries(entries))
+            }
+        }
+        deserializer.deserialize_map(EntryVisitor)
+    }
+}
+
+#[cfg(test)]
+mod tests;

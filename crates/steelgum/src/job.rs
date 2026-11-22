@@ -149,7 +149,7 @@ impl Executable {
 }
 
 impl CargoBuild {
-    /// Build the binary with Steelgum's CPU budget and return its path, or
+    /// Build the binary and return its path, or
     /// `None` when cancelled. Compiler messages go to the job's output.
     pub fn run(&self, release: bool, control: &JobControl) -> Result<Option<PathBuf>, JobError> {
         let cargo = self

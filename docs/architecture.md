@@ -234,8 +234,7 @@ Assets live under a separate project directory and supported formats can
 be previewed in the workspace.
 
 The installed workspace launches a sibling player for its bundled example.
-Project builds use the shared Cargo CPU budget, and play sessions launch the
-built binary with the saved scene.
+Play sessions launch the built binary with the saved scene.
 
 **Build Game → Playtests** discovers JSON routes in the project's `playtests/`
 folder when it has a Cargo runner. A route declares the scene path relative to
@@ -249,10 +248,10 @@ result's **Inspect** action to switch to the scene and select the relevant
 object. Steelgum keeps five completed runs per route and worktree in local
 state. Use **History** to view a saved result and **Compare** to choose a
 baseline. The viewer shows pass/fail, tick, and assertion changes. Captures
-are saved with each result when the scene fingerprint matches. Playtests share
-the build CPU budget on Linux. The playtest job is `steelgum::playtest` in the
-core crate, so `cargo dev --playtest` and the `steelgum_run_playtest` MCP tool
-run and record routes the same way without a window.
+are saved with each result when the scene fingerprint matches. The playtest
+job is `steelgum::playtest` in the core crate, so `cargo dev --playtest` and
+the `steelgum_run_playtest` MCP tool run and record routes the same way
+without a window.
 
 **Play Scene** and **Play from Start** pause the viewport render worker and
 open **Play Session** in its place. The panel follows the Cargo build log

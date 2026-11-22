@@ -23,12 +23,8 @@ compile error leaves the previous window open and shows diagnostics in
 the terminal. Scene edits in an open worktree refresh inside the window.
 Press **Ctrl+C** to stop the watcher.
 
-On Linux, the watcher uses `taskset` and `nice` to build at lower priority
-on at most half the available logical CPUs. On a single-CPU system it uses
-one lower-priority job. The desktop window itself uses the normal CPU
-settings. To leave more room for other apps, run `STEELGUM_BUILD_CPUS=2
-cargo dev`. On Windows the watcher limits Cargo jobs to half the available
-logical CPUs.
+The watcher builds with every CPU at normal priority. To leave room for
+other apps, cap Cargo's jobs with `CARGO_BUILD_JOBS=4 cargo dev`.
 To open a project on launch, pass its worktree to the watcher. An optional
 second argument selects a scene. Launching without arguments reopens the
 last project.

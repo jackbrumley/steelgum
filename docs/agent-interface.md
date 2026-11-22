@@ -127,6 +127,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |
 | 2026-11-22 | Adding Groundsector CI against Steelgum `dev` | No single command checks a game project against the current engine, so the workflow repeats fmt, Clippy and test steps and their `--locked` handling | A `cargo dev verify-game <path>` command that runs fmt, Clippy, tests and scene validation for a game, for local use and game CI |
 | 2026-11-22 | Designing input actions for Groundsector | Finding every key the game reads meant grepping `KeyCode` and `MouseButton` across its source | A runner report, through MCP, of the inputs a running game reads that are not authored actions |
+| 2026-11-22 | Reviewing Groundsector's skeleton for weapon handling | No way to see the soldier's body from outside in a given pose and weapon, so hand, shoulder and head placement can only be judged from Blender renders or by Jack playing | `steelgum_play` shots with a third-person orbit camera (yaw, pitch, distance around the player) and a stance, plus `inspect_asset` listing a GLB's bones |
 
 ## Editor work for agents
 

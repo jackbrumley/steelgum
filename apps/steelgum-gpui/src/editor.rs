@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use gpui::{Context, FocusHandle, ScrollHandle, Task, Window};
-use steelgum::{project::ProjectManifest, review::SceneReview};
+use steelgum::{materials::MaterialLibrary, project::ProjectManifest, review::SceneReview};
 
 use crate::viewport::{View, Viewport};
 
@@ -41,6 +41,8 @@ pub(crate) struct Project {
     pub(crate) name: String,
     manifest: Option<ProjectManifest>,
     manifest_text: Option<String>,
+    /// The project's validated `materials.json`, if it has one.
+    materials: Option<Arc<MaterialLibrary>>,
     pub(crate) source: Option<(PathBuf, PathBuf)>,
     initial_stamp: Option<SourceStamp>,
     pub(crate) review: Arc<SceneReview>,
@@ -52,6 +54,7 @@ impl Project {
             name: "Door Game example".into(),
             manifest: None,
             manifest_text: None,
+            materials: None,
             source: None,
             initial_stamp: None,
             review: Arc::new(review),
@@ -82,6 +85,7 @@ impl Project {
 struct LoadedProject {
     manifest: Option<ProjectManifest>,
     manifest_text: Option<String>,
+    materials: Option<Arc<MaterialLibrary>>,
     repo: PathBuf,
     path: PathBuf,
     stamp: SourceStamp,
@@ -93,6 +97,7 @@ impl LoadedProject {
         let repo = repo.canonicalize()?;
         let manifest_stamp = SourceStamp::read_manifest(&repo);
         let (manifest, manifest_text) = read_manifest(&repo)?;
+        let materials = read_materials(&repo)?;
         let path = path
             .or_else(|| manifest.as_ref().map(|manifest| manifest.scene.clone()))
             .or_else(|| {
@@ -109,6 +114,7 @@ impl LoadedProject {
         Ok(Self {
             manifest,
             manifest_text,
+            materials,
             repo,
             path,
             stamp,
@@ -122,6 +128,7 @@ impl LoadedProject {
             name,
             manifest: self.manifest,
             manifest_text: self.manifest_text,
+            materials: self.materials,
             source: Some((self.repo, self.path)),
             initial_stamp: Some(self.stamp),
             review: Arc::new(self.review),
@@ -134,6 +141,11 @@ fn read_manifest(repo: &Path) -> Result<(Option<ProjectManifest>, Option<String>
         Some((manifest, text)) => (Some(manifest), Some(text)),
         None => (None, None),
     })
+}
+
+/// Read and validate the material library, including its texture files.
+fn read_materials(repo: &Path) -> Result<Option<Arc<MaterialLibrary>>> {
+    Ok(MaterialLibrary::load(repo)?.map(Arc::new))
 }
 
 pub(crate) struct ReviewWindow {
@@ -278,6 +290,7 @@ impl ReviewWindow {
             project_root: self.project.source.as_ref().map(|(root, _)| root.clone()),
             rendering,
             render_scene,
+            materials: self.project.materials.clone(),
             environment: self.preview_lighting(),
             before: self.before,
             selection: self.selected.clone(),

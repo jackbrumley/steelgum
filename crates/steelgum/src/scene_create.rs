@@ -82,6 +82,7 @@ pub fn create_scene(
                 rotation: None,
                 behavior: None,
                 properties: std::collections::BTreeMap::new(),
+                material: None,
             });
             format!("{}\n", scene.to_json()?)
         }

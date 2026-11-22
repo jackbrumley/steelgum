@@ -69,6 +69,7 @@ fn edges_and_gaps_do_not_glue() {
         rotation: None,
         behavior: None,
         properties: BTreeMap::new(),
+        material: None,
     };
     let origin = object([0.; 3]);
     assert!(contact(&origin, &object([1., 0., 0.])).is_some());

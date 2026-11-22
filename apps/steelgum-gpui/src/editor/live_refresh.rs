@@ -4,10 +4,11 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use gpui::Context;
+use steelgum::materials::{MATERIALS_FILE, MaterialLibrary};
 use steelgum::project::{MANIFEST_FILE, ProjectManifest};
 use steelgum::review::SceneReview;
 
-use super::{Project, ReviewDraft, ReviewWindow, Tool, read_manifest};
+use super::{Project, ReviewDraft, ReviewWindow, Tool, read_manifest, read_materials};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(750);
 
@@ -17,6 +18,7 @@ type FileStamp = Result<(SystemTime, u64), io::ErrorKind>;
 pub(super) struct SourceStamp {
     scene: FileStamp,
     manifest: FileStamp,
+    materials: FileStamp,
     head: Result<String, String>,
 }
 
@@ -31,10 +33,12 @@ impl SourceStamp {
 
     pub(super) fn read_with_manifest(repo: &Path, scene: &Path, manifest: FileStamp) -> Self {
         let scene = file_stamp(&repo.join(scene));
+        let materials = file_stamp(&repo.join(MATERIALS_FILE));
         let head = SceneReview::worktree_head(repo).map_err(|error| error.to_string());
         Self {
             scene,
             manifest,
+            materials,
             head,
         }
     }
@@ -49,16 +53,19 @@ fn file_stamp(path: &Path) -> FileStamp {
 pub(super) struct ProjectRefresh {
     manifest: Option<ProjectManifest>,
     manifest_text: Option<String>,
+    materials: Option<Arc<MaterialLibrary>>,
     review: SceneReview,
 }
 
 impl ProjectRefresh {
     pub(super) fn read(repo: &Path, scene: &Path) -> Result<Self, String> {
         let (manifest, manifest_text) = read_manifest(repo).map_err(|error| error.to_string())?;
+        let materials = read_materials(repo).map_err(|error| format!("{error:#}"))?;
         let review = SceneReview::from_git(repo, scene).map_err(|error| error.to_string())?;
         Ok(Self {
             manifest,
             manifest_text,
+            materials,
             review,
         })
     }
@@ -186,6 +193,7 @@ impl ReviewWindow {
             Ok(ProjectRefresh {
                 manifest,
                 manifest_text,
+                materials,
                 review,
             }) => {
                 let old_assets = self
@@ -203,6 +211,10 @@ impl ReviewWindow {
                 }
                 self.project.manifest = manifest;
                 self.project.manifest_text = manifest_text;
+                // Keep the loaded textures when the library text is unchanged.
+                if self.project.materials != materials {
+                    self.project.materials = materials;
+                }
                 self.sync_project_settings();
                 if refresh_assets {
                     self.refresh_assets(cx);

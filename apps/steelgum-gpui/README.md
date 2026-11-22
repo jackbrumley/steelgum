@@ -265,6 +265,15 @@ Project tools, which need no window:
   `size`, `background` and `show_bounds` adjust the shot. It renders
   offscreen without a window and returns the images inline with the
   subject's bounds.
+- `steelgum_materials` for the surface materials in `materials.json`,
+  its `working_sha256`, and which objects in a scene use each one.
+- `steelgum_edit_material` for adding a material or replacing one with the
+  same `id`. Pass the library's `working_sha256` as `expected_sha256`, or
+  `null` when the project has no `materials.json` yet. Every texture file is
+  checked before writing.
+- `steelgum_assign_material` for setting the `material` of listed `objects`
+  and every object in listed `groups` in one edit, or clearing it with
+  `null`. Pass the scene's `working_sha256`.
 - `steelgum_flags` for the objects people flagged with **Flag for Review →
   Save Flag and Copy**, with their note, scene, object ID and the copied
   request. Pass `include_resolved: true` to include handled flags.

@@ -42,6 +42,8 @@ pub enum SceneEditError {
     Manifest(String),
     #[error("{0}")]
     Batch(String),
+    #[error(transparent)]
+    Material(#[from] crate::materials::MaterialError),
 }
 
 pub type RenameError = SceneEditError;
@@ -89,6 +91,11 @@ pub enum SceneEdit {
         properties: ObjectProperties,
     },
     Group(crate::scene_groups::GroupEdit),
+    /// Set or clear the surface material of several objects in one edit.
+    Material {
+        ids: Vec<String>,
+        material: Option<String>,
+    },
 }
 
 /// The exact bytes on either side of an editor operation, used for safe history.
@@ -111,6 +118,13 @@ pub fn apply_scene_edit(
         }
         _ => None,
     };
+    if let SceneEdit::Material {
+        material: Some(material),
+        ..
+    } = &command
+    {
+        crate::materials::require(worktree, material)?;
+    }
     let destination = match &command {
         SceneEdit::Properties { properties, .. } => match &properties.behavior {
             Some(Behavior::EnterScene { scene, arrival }) => Some((scene.clone(), arrival.clone())),
@@ -231,6 +245,7 @@ pub(crate) fn edit_text(
                 rotation: None,
                 behavior: None,
                 properties: BTreeMap::new(),
+                material: None,
             };
             Ok((append_object(source, &object)?, object.id))
         }
@@ -294,11 +309,14 @@ pub(crate) fn edit_text(
             Ok((changed, id))
         }
         SceneEdit::Group(edit) => crate::scene_groups::edit(source, &scene, edit),
+        SceneEdit::Material { ids, material } => {
+            crate::materials::assign(source, &scene, &ids, material.as_deref())
+        }
     }
 }
 
 /// Raise the scene's `version` to at least `minimum`, keeping all other text.
-fn raise_version(source: &str, minimum: u32) -> Result<String, SceneEditError> {
+pub(crate) fn raise_version(source: &str, minimum: u32) -> Result<String, SceneEditError> {
     #[derive(Deserialize)]
     struct Version<'a> {
         #[serde(borrow)]
@@ -342,7 +360,11 @@ pub(crate) fn append_object(source: &str, object: &SceneObject) -> Result<String
     Ok(changed)
 }
 
-fn object_range(source: &str, scene: &Scene, id: &str) -> Result<(usize, usize), SceneEditError> {
+pub(crate) fn object_range(
+    source: &str,
+    scene: &Scene,
+    id: &str,
+) -> Result<(usize, usize), SceneEditError> {
     let index = scene
         .objects()
         .iter()

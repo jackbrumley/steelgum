@@ -474,6 +474,7 @@ impl ReviewWindow {
             SceneEdit::Properties { .. } if commit.is_some() => "transform",
             SceneEdit::Properties { .. } => "edit",
             SceneEdit::Group(_) => "group",
+            SceneEdit::Material { .. } => "material",
         };
         let properties = matches!(edit, SceneEdit::Properties { .. });
         let creates = matches!(

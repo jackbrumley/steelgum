@@ -12,6 +12,7 @@ pub mod job;
 pub mod json_patch;
 pub mod json_schema;
 pub mod json_text;
+pub mod materials;
 pub mod object_properties;
 pub mod pause_menu;
 pub mod playtest;
@@ -36,13 +37,15 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Version 2 added object groups, version 3 typed object properties and
-/// version 4 destructible structures, object rotation and group properties.
-/// Older scenes load unchanged and gain the version an edit first needs.
-const SCENE_VERSION: u32 = 4;
+/// version 4 destructible structures, object rotation and group properties,
+/// and version 5 surface materials. Older scenes load unchanged and gain the
+/// version an edit first needs.
+const SCENE_VERSION: u32 = 5;
 const FIRST_GROUP_VERSION: u32 = 2;
 pub(crate) const FIRST_PROPERTIES_VERSION: u32 = 3;
 /// Structures, rotation and group properties arrived together in one version.
 pub(crate) const FIRST_STRUCTURE_ROTATION_VERSION: u32 = 4;
+pub(crate) const FIRST_MATERIAL_VERSION: u32 = 5;
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 128;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -65,6 +68,9 @@ pub struct SceneObject {
     /// Typed gameplay values, declared in the project's `object_properties`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub properties: std::collections::BTreeMap<String, object_properties::PropertyValue>,
+    /// A surface material from the project's `materials.json`, drawn instead of the flat colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<String>,
 }
 
 /// A renderer-independent behavior definition attached to an authored object.
@@ -164,6 +170,10 @@ pub enum SceneError {
         "{0:?} has invalid properties: keys must be stable IDs and values finite numbers, true or false, or short text"
     )]
     InvalidProperties(String),
+    #[error("surface materials need scene version {FIRST_MATERIAL_VERSION} or later")]
+    MaterialNeedsVersion,
+    #[error("object {0:?} names a material that is not a valid stable ID")]
+    InvalidMaterialId(String),
     #[error(
         "group {0:?} needs a unique ID, a valid name and at least one existing object that no other group lists"
     )]
@@ -239,6 +249,14 @@ impl Scene {
                 }
                 if !object_properties::well_formed(&object.properties) {
                     return Err(SceneError::InvalidProperties(object.id.clone()));
+                }
+            }
+            if let Some(material) = &object.material {
+                if scene.version < FIRST_MATERIAL_VERSION {
+                    return Err(SceneError::MaterialNeedsVersion);
+                }
+                if !valid_id(material) {
+                    return Err(SceneError::InvalidMaterialId(object.id.clone()));
                 }
             }
         }

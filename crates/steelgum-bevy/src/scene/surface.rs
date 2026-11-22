@@ -1,0 +1,209 @@
+//! Bevy materials for a project's surface material library.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use steelgum::SceneObject;
+use steelgum::materials::{MaterialLibrary, SurfaceMaterial, UvMapping};
+
+use super::texture::load_texture;
+
+/// Drawn on an object whose material the library lacks, so the gap is obvious.
+const MISSING: Color = Color::srgb(1., 0., 1.);
+
+/// The library's materials with their textures loaded, shared by every object that uses them.
+#[derive(Default, Resource)]
+pub struct SurfaceMaterials {
+    library: Option<Arc<MaterialLibrary>>,
+    surfaces: HashMap<String, Surface>,
+}
+
+struct Surface {
+    template: StandardMaterial,
+    base_color: [u8; 3],
+    uv: UvMapping,
+    object_tint: bool,
+}
+
+/// A texture that could not be decoded.
+#[derive(Debug)]
+pub struct SurfaceError {
+    pub material: String,
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+impl fmt::Display for SurfaceError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "material {:?} texture {}: {}",
+            self.material,
+            self.path.display(),
+            self.reason
+        )
+    }
+}
+
+impl std::error::Error for SurfaceError {}
+
+impl SurfaceMaterials {
+    /// Decode every texture of a validated library, in parallel, into `images`.
+    pub fn load(
+        root: &Path,
+        library: Arc<MaterialLibrary>,
+        images: &mut Assets<Image>,
+    ) -> Result<Self, SurfaceError> {
+        let mut wanted: Vec<(&str, &Path, bool)> = Vec::new();
+        for material in &library.materials {
+            for (role, path) in material.textures.paths() {
+                let srgb = role == "base_color";
+                if !wanted
+                    .iter()
+                    .any(|(_, seen, linear)| *seen == path && *linear == srgb)
+                {
+                    wanted.push((material.id.as_str(), path, srgb));
+                }
+            }
+        }
+        let decoded = decode_all(root, &wanted)?;
+        let mut handles = HashMap::new();
+        for ((_, path, srgb), image) in wanted.iter().zip(decoded) {
+            handles.insert((path.to_path_buf(), *srgb), images.add(image));
+        }
+        let texture = |path: &Option<PathBuf>, srgb: bool| {
+            path.as_ref()
+                .map(|path| handles[&(path.clone(), srgb)].clone())
+        };
+        let surfaces = library
+            .materials
+            .iter()
+            .map(|material| {
+                let orm = texture(&material.textures.orm, false);
+                let surface = Surface {
+                    template: StandardMaterial {
+                        base_color: srgb(material.base_color),
+                        base_color_texture: texture(&material.textures.base_color, true),
+                        normal_map_texture: texture(&material.textures.normal, false),
+                        metallic_roughness_texture: orm.clone(),
+                        occlusion_texture: orm,
+                        perceptual_roughness: material.roughness,
+                        metallic: material.metallic,
+                        ..default()
+                    },
+                    base_color: material.base_color,
+                    uv: material.uv,
+                    object_tint: material.object_tint,
+                };
+                (material.id.clone(), surface)
+            })
+            .collect();
+        Ok(Self {
+            library: Some(library),
+            surfaces,
+        })
+    }
+
+    /// The library these materials were loaded from.
+    pub fn library(&self) -> Option<&Arc<MaterialLibrary>> {
+        self.library.as_ref()
+    }
+
+    pub fn definition(&self, id: &str) -> Option<&SurfaceMaterial> {
+        self.library.as_ref()?.material(id)
+    }
+
+    /// The object's material and, for a textured surface, how its UVs are laid out.
+    pub(super) fn material_for(
+        &self,
+        object: &SceneObject,
+        unlit: bool,
+    ) -> (StandardMaterial, Option<UvMapping>) {
+        let Some(id) = &object.material else {
+            return (flat(object.color, unlit), None);
+        };
+        let Some(surface) = self.surfaces.get(id) else {
+            return (
+                StandardMaterial {
+                    base_color: MISSING,
+                    unlit,
+                    ..default()
+                },
+                None,
+            );
+        };
+        let mut material = surface.template.clone();
+        if surface.object_tint {
+            material.base_color = tint(surface.base_color, object.color);
+        }
+        material.unlit = unlit;
+        (material, Some(surface.uv))
+    }
+}
+
+/// The untextured look of an object without a material.
+pub(super) fn flat(color: [u8; 3], unlit: bool) -> StandardMaterial {
+    StandardMaterial {
+        base_color: srgb(color),
+        perceptual_roughness: 0.9,
+        unlit,
+        ..default()
+    }
+}
+
+/// The material's base colour multiplied by an object's colour.
+///
+/// A white base gives the object's colour exactly, so a game that compares or
+/// swaps an object's colour on its material sees the authored value.
+fn tint(base: [u8; 3], object: [u8; 3]) -> Color {
+    if base == [255; 3] {
+        return srgb(object);
+    }
+    let [base, object] = [base, object].map(|color| srgb(color).to_linear());
+    Color::LinearRgba(LinearRgba::rgb(
+        base.red * object.red,
+        base.green * object.green,
+        base.blue * object.blue,
+    ))
+}
+
+fn srgb([r, g, b]: [u8; 3]) -> Color {
+    Color::srgb_u8(r, g, b)
+}
+
+/// Decode textures on all available cores, keeping the request order.
+fn decode_all(root: &Path, wanted: &[(&str, &Path, bool)]) -> Result<Vec<Image>, SurfaceError> {
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let chunk = wanted.len().div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = wanted
+            .chunks(chunk)
+            .map(|batch| {
+                scope.spawn(move || {
+                    batch
+                        .iter()
+                        .map(|(material, path, srgb)| {
+                            load_texture(&root.join(path), *srgb).map_err(|reason| SurfaceError {
+                                material: (*material).to_owned(),
+                                path: path.to_path_buf(),
+                                reason,
+                            })
+                        })
+                        .collect::<Result<Vec<_>, _>>()
+                })
+            })
+            .collect();
+        let mut images = Vec::with_capacity(wanted.len());
+        for worker in workers {
+            images.extend(worker.join().map_err(|_| SurfaceError {
+                material: String::new(),
+                path: root.to_owned(),
+                reason: "a texture decoding thread panicked".into(),
+            })??);
+        }
+        Ok(images)
+    })
+}

@@ -234,13 +234,38 @@ pub(super) fn definitions() -> Vec<Value> {
         "description": "Typed properties declared in steelgum.json object_properties. In set_object and set_group, null removes one.",
         "additionalProperties": {"type": ["number", "string", "boolean", "null"]}
     });
+    let color = json!({"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3});
+    let material = json!({"type": ["string", "null"], "description": "A surface material ID from steelgum_materials; null clears it."});
+    // Built apart from the tool, whose schema would exceed json!'s recursion limit.
+    let op = json!({
+        "type": "object", "required": ["op"],
+        "properties": {
+            "op": {"enum": ["create_object", "duplicate_object", "set_object", "delete_object",
+                            "create_group", "set_group", "assign", "ungroup", "delete_group",
+                            "duplicate_group", "move", "rotate"]},
+            "id": {"type": "string"}, "new_id": {"type": "string"},
+            "name": {"type": "string"},
+            "center": vector, "size": vector, "offset": vector,
+            "rotation": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+            "color": color,
+            "solid": {"type": "boolean"},
+            "behavior": {"type": ["object", "null"]},
+            "material": material,
+            "properties": properties,
+            "group": {"type": ["string", "null"]},
+            "parent": {"type": "string"},
+            "members": ids, "ids": ids,
+            "yaw_degrees": {"type": "number"},
+            "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+        }
+    });
     vec![
         json!({
             "name": EDIT_SCENE_TOOL,
             "description": "Apply a batch of scene operations all or nothing. Pass working_sha256 from steelgum_scene; a changed file is rejected. The whole result is validated before one write, and unchanged objects keep their exact text. Operations by `op`:\n\
-        - create_object: id, center, size; optional name, color, solid (default true), rotation, behavior, properties, group\n\
+        - create_object: id, center, size; optional name, color, solid (default true), rotation, behavior, properties, material, group\n\
         - duplicate_object: id; optional new_id, name, offset (default: beside it along X)\n\
-        - set_object: id; any of name, center, size, color, solid, rotation, behavior, properties (null clears rotation or behavior)\n\
+        - set_object: id; any of name, center, size, color, solid, rotation, behavior, properties, material (null clears rotation, behavior or material)\n\
         - delete_object: id\n\
         - create_group: members; optional id, name, parent, properties\n\
         - set_group: id; optional name, properties\n\
@@ -257,27 +282,7 @@ pub(super) fn definitions() -> Vec<Value> {
                     "expected_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
                     "ops": {
                         "type": "array", "minItems": 1, "maxItems": steelgum::scene_ops::MAX_SCENE_OPS,
-                        "items": {
-                            "type": "object", "required": ["op"],
-                            "properties": {
-                                "op": {"enum": ["create_object", "duplicate_object", "set_object", "delete_object",
-                                                "create_group", "set_group", "assign", "ungroup", "delete_group",
-                                                "duplicate_group", "move", "rotate"]},
-                                "id": {"type": "string"}, "new_id": {"type": "string"},
-                                "name": {"type": "string"},
-                                "center": vector, "size": vector, "offset": vector,
-                                "rotation": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
-                                "color": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},
-                                "solid": {"type": "boolean"},
-                                "behavior": {"type": ["object", "null"]},
-                                "properties": properties,
-                                "group": {"type": ["string", "null"]},
-                                "parent": {"type": "string"},
-                                "members": ids, "ids": ids,
-                                "yaw_degrees": {"type": "number"},
-                                "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
-                            }
-                        }
+                        "items": op
                     }
                 }
             },

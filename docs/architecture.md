@@ -549,6 +549,80 @@ supports draft 2020-12's structural and numeric keywords and local `$ref`s;
 a schema that uses any other keyword, such as `pattern`, is rejected rather
 than partly checked.
 
+### Surface materials
+
+A project's surface materials live in `materials.json` beside
+`steelgum.json`. Each material has a stable `id`, a display `name`, PBR
+factors, optional texture maps and a UV layout. A scene object names one
+with `"material": "concrete"` and is drawn with it instead of its flat
+`color`. Scenes with materials use scene version 5. Assigning the first
+material raises an older scene to version 5 and keeps the rest of its text;
+older scenes load unchanged, so no migration is needed.
+
+```json
+{
+  "version": 1,
+  "materials": [
+    {
+      "id": "concrete",
+      "name": "Concrete",
+      "roughness": 1.0,
+      "textures": {
+        "base_color": "assets/textures/concrete/color.png",
+        "normal": "assets/textures/concrete/normal.png",
+        "orm": "assets/textures/concrete/orm.png"
+      },
+      "uv": {"projection": "world_box", "tile_size": 2.0}
+    },
+    {
+      "id": "painted-steel",
+      "name": "Painted steel",
+      "object_tint": true,
+      "roughness": 1.0,
+      "metallic": 1.0,
+      "textures": {"base_color": "assets/textures/painted-steel/color.png"},
+      "uv": {"projection": "object_box", "tile_size": 1.0}
+    }
+  ]
+}
+```
+
+- `base_color` is an sRGB factor, white by default, multiplied with the
+  colour texture. With `object_tint`, each object's own `color` multiplies it
+  too, so one painted material serves many colours.
+- `roughness` and `metallic` multiply the ORM texture's green and blue
+  channels. Use 1 with an ORM texture and the real value without one.
+- Textures are project-relative 8-bit PNG files of at most 8192 pixels a
+  side and 64 MiB. `base_color` is sRGB. `normal` is a tangent-space normal
+  map in the OpenGL convention, green up. `orm` packs linear occlusion (red),
+  roughness (green) and metallic (blue), as glTF does.
+- `uv.tile_size` is the metres one texture repeat covers on every face.
+  `world_box` projects each face along its axis from world coordinates, so a
+  box of any size tiles without stretching and neighbouring boxes continue
+  the pattern. `object_box` measures from the object's minimum corner, so
+  the pattern moves with the object. Vertical faces are upright. A rotated
+  object projects along its own axes, so its texture turns with it.
+
+Loading the library checks its IDs, factors, tile sizes and every texture
+file. `steelgum_validate` also reports objects that name a missing material.
+The renderer (`steelgum_bevy::scene::SurfaceMaterials`) decodes each texture
+once, builds its mip levels, and gives each textured object a unit cube with
+UVs and tangents from its size. The game runner, the editor viewport and
+`steelgum_render` all draw through `scene_mesh`. An object whose material
+is missing at draw time is magenta; games should reject such scenes at load
+with `steelgum::materials::check_references`.
+
+The MCP tools `steelgum_materials`, `steelgum_edit_material` and
+`steelgum_assign_material` list the library, add or replace a material, and
+set the material of objects or groups. Batched scene edits
+(`steelgum_edit_scene`) also take `material` in `create_object` and
+`set_object`, checked against the library. They call
+`steelgum::materials::save_material` and the `SceneEdit::Material` scene
+edit, with the same stale checks as other edits. `steelgum_render` draws
+objects with their materials and shows `materials` as a row of 1 m swatch
+cubes. The editor does not yet have a material picker; assign materials
+through MCP.
+
 ## Desktop UI
 
 The native editor keeps colour, spacing, typography, radii, and control sizes

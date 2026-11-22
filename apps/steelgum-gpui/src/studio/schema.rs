@@ -3,13 +3,13 @@
 use serde_json::{Value, json};
 
 use super::TOOL;
-use super::request::{DEFAULT_SIZE, MAX_PITCH, MAX_VIEWS};
+use super::request::{DEFAULT_SIZE, MAX_PITCH, MAX_SWATCHES, MAX_VIEWS};
 
 pub(crate) fn definition() -> Value {
     let point = json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
     json!({
         "name": TOOL,
-        "description": "Render still PNGs of one thing in isolation, on a plain background with studio lighting: no scene, HUD or motion. The subject is a model asset (a .glb or .gltf file, or a Steelgum preview model .json such as a posed body export), or scene objects and groups by stable ID, drawn with their preview models or as boxes. Each view is an orbit camera or an orthographic side view. Returns each image inline and the subject's world bounds; render a fitted view first, then use the bounds to aim close-ups with focus and distance. Views use world axes, as steelgum_play does: orbit yaw 0 and ortho front look from -Z toward +Z, the front of a subject facing -Z; yaw 90 and ortho left look from -X. Images over 1 MiB are returned only by png_path. Runs offscreen without a window; the first render takes a few seconds while shaders compile.",
+        "description": "Render still PNGs of one thing in isolation, on a plain background with studio lighting: no scene, HUD or motion. The subject is a model asset (a .glb or .gltf file, or a Steelgum preview model .json such as a posed body export), scene objects and groups by stable ID, drawn with their preview models or as boxes with their surface materials, or surface material swatches. Each view is an orbit camera or an orthographic side view. Returns each image inline and the subject's world bounds; render a fitted view first, then use the bounds to aim close-ups with focus and distance. Views use world axes, as steelgum_play does: orbit yaw 0 and ortho front look from -Z toward +Z, the front of a subject facing -Z; yaw 90 and ortho left look from -X. Images over 1 MiB are returned only by png_path. Runs offscreen without a window; the first render takes a few seconds while shaders compile.",
         "inputSchema": {
             "type": "object", "additionalProperties": false,
             "required": ["views"],
@@ -18,6 +18,7 @@ pub(crate) fn definition() -> Value {
                 "scene": {"type": "string", "minLength": 1, "description": "Project-relative scene for objects and groups. Defaults to the starting scene."},
                 "objects": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Stable object IDs to render, with their preview models when steelgum.json binds one."},
                 "groups": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Group IDs whose objects to render."},
+                "materials": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_SWATCHES, "description": "Surface material IDs from steelgum_materials, shown as 1 m swatch cubes reading left to right from the front. Use this alone, without asset, scene, objects or groups."},
                 "views": {
                     "type": "array", "minItems": 1, "maxItems": MAX_VIEWS,
                     "items": {

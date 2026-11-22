@@ -466,6 +466,7 @@ mod tests {
             review: Arc::new(crate::demo().unwrap()),
             rendering: None,
             render_scene: None,
+            materials: None,
             project_root: None,
             environment: None,
             before: false,

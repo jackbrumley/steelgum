@@ -46,12 +46,13 @@ struct Outcome {
 pub(crate) fn render(root: &Path, state: &Path, arguments: Value) -> Result<Value> {
     let args: RenderArgs = serde_json::from_value(arguments)?;
     request::validate(&args)?;
-    let pieces = subject::pieces(root, &args)?;
+    let (pieces, materials) = subject::subject(root, &args)?;
     let directory = crate::editor::capture_directory(state, root)?;
     let job = Job {
         root: root.to_owned(),
         directory: directory.clone(),
         pieces,
+        materials,
         views: args.views,
         focus: args.focus,
         size: args.size.unwrap_or(DEFAULT_SIZE),

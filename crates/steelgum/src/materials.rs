@@ -1,0 +1,330 @@
+//! A project's surface material library: PBR factors, optional texture maps
+//! and box-projected UVs, referenced by scene objects through stable IDs.
+//!
+//! The library lives in `materials.json` beside `steelgum.json`. Loading it
+//! checks every texture file, so renderers receive a library they can draw.
+
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[cfg(test)]
+use crate::SceneError;
+use crate::project::{ProjectError, resolve_project_path};
+use crate::{Scene, valid_id, valid_name};
+
+mod assign;
+mod edit;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use assign::{assign, require};
+pub use edit::{MaterialEditReceipt, save_material};
+
+/// The library file, relative to the project root.
+pub const MATERIALS_FILE: &str = "materials.json";
+const LIBRARY_VERSION: u32 = 1;
+pub const MAX_MATERIALS: usize = 256;
+/// Largest accepted texture edge, in pixels.
+pub const MAX_TEXTURE_EDGE: u32 = 8192;
+const MAX_TEXTURE_BYTES: u64 = 64 * 1024 * 1024;
+const TILE_RANGE: std::ops::RangeInclusive<f32> = 0.01..=1000.;
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialLibrary {
+    pub version: u32,
+    pub materials: Vec<SurfaceMaterial>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceMaterial {
+    pub id: String,
+    pub name: String,
+    /// sRGB factor multiplied with the base colour texture.
+    #[serde(default = "white", skip_serializing_if = "is_white")]
+    pub base_color: [u8; 3],
+    /// Also multiply by each object's own `color`, so one material can be painted many colours.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub object_tint: bool,
+    /// Perceptual roughness, multiplied with the ORM texture's green channel.
+    pub roughness: f32,
+    /// Metallic factor, multiplied with the ORM texture's blue channel.
+    #[serde(default)]
+    pub metallic: f32,
+    #[serde(default, skip_serializing_if = "MaterialTextures::is_empty")]
+    pub textures: MaterialTextures,
+    pub uv: UvMapping,
+}
+
+/// Project-relative 8-bit PNG files.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialTextures {
+    /// Albedo in sRGB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_color: Option<PathBuf>,
+    /// Tangent-space normal map, OpenGL convention (green points up the image).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal: Option<PathBuf>,
+    /// Linear occlusion (red), roughness (green) and metallic (blue).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orm: Option<PathBuf>,
+}
+
+/// How texture coordinates are laid on an object's box faces.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct UvMapping {
+    pub projection: UvProjection,
+    /// Metres covered by one repeat of the textures, on every face.
+    pub tile_size: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UvProjection {
+    /// Each face is projected along its axis from world coordinates, so
+    /// neighbouring boxes continue the same pattern and any size tiles evenly.
+    WorldBox,
+    /// As `world_box`, measured from the object's minimum corner, so the
+    /// pattern moves with the object.
+    ObjectBox,
+}
+
+#[derive(Debug, Error)]
+pub enum MaterialError {
+    #[error("could not read {path}: {source}")]
+    Read { path: PathBuf, source: io::Error },
+    #[error("could not parse {path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error("unsupported material library version {0}, expected {LIBRARY_VERSION}")]
+    UnsupportedVersion(u32),
+    #[error("a material library holds at most {MAX_MATERIALS} materials")]
+    TooMany,
+    #[error(
+        "material ID {0:?} must be unique and contain only lowercase ASCII letters, digits, hyphens, or underscores"
+    )]
+    InvalidId(String),
+    #[error("material {0:?} needs a display name of up to 128 characters on one line")]
+    InvalidName(String),
+    #[error("material {0:?} needs roughness and metallic factors from 0 to 1")]
+    InvalidFactors(String),
+    #[error("material {0:?} needs a tile size from 0.01 to 1000 metres")]
+    InvalidTile(String),
+    #[error("material {material:?} texture {path}: {reason}")]
+    Texture {
+        material: String,
+        path: PathBuf,
+        reason: String,
+    },
+    #[error("object {object:?} uses material {material:?}, which {MATERIALS_FILE} does not define")]
+    UnknownMaterial { object: String, material: String },
+    #[error("{MATERIALS_FILE} defines no material {0:?}")]
+    Undefined(String),
+    #[error("{MATERIALS_FILE} changed on disk. Read it again before editing")]
+    Stale,
+    #[error("could not save {path}: {source}")]
+    Write { path: PathBuf, source: io::Error },
+}
+
+const fn white() -> [u8; 3] {
+    [255; 3]
+}
+
+fn is_white(color: &[u8; 3]) -> bool {
+    *color == white()
+}
+
+impl MaterialTextures {
+    pub fn is_empty(&self) -> bool {
+        self.paths().next().is_none()
+    }
+
+    /// Each set texture with its role name.
+    pub fn paths(&self) -> impl Iterator<Item = (&'static str, &Path)> {
+        [
+            ("base_color", &self.base_color),
+            ("normal", &self.normal),
+            ("orm", &self.orm),
+        ]
+        .into_iter()
+        .filter_map(|(role, path)| Some((role, path.as_deref()?)))
+    }
+}
+
+impl MaterialLibrary {
+    /// Read and fully validate the project's library, or return `None` when it has none.
+    pub fn load(root: &Path) -> Result<Option<Self>, MaterialError> {
+        Ok(Self::load_with_text(root)?.map(|(library, _)| library))
+    }
+
+    /// The validated library and the exact text it was read from.
+    pub fn load_with_text(root: &Path) -> Result<Option<(Self, String)>, MaterialError> {
+        let path = root.join(MATERIALS_FILE);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(MaterialError::Read { path, source }),
+        };
+        let library = Self::parse(&text).map_err(|error| match error {
+            MaterialError::Parse { source, .. } => MaterialError::Parse {
+                path: path.clone(),
+                source,
+            },
+            other => other,
+        })?;
+        library.check_files(root)?;
+        Ok(Some((library, text)))
+    }
+
+    /// Parse and check the library's own rules, without touching texture files.
+    pub fn parse(text: &str) -> Result<Self, MaterialError> {
+        let library: Self = serde_json::from_str(text).map_err(|source| MaterialError::Parse {
+            path: PathBuf::from(MATERIALS_FILE),
+            source,
+        })?;
+        library.validate()?;
+        Ok(library)
+    }
+
+    pub fn validate(&self) -> Result<(), MaterialError> {
+        if self.version != LIBRARY_VERSION {
+            return Err(MaterialError::UnsupportedVersion(self.version));
+        }
+        if self.materials.len() > MAX_MATERIALS {
+            return Err(MaterialError::TooMany);
+        }
+        let mut ids = HashSet::new();
+        for material in &self.materials {
+            if !valid_id(&material.id) || !ids.insert(material.id.as_str()) {
+                return Err(MaterialError::InvalidId(material.id.clone()));
+            }
+            material.validate()?;
+        }
+        Ok(())
+    }
+
+    /// Check that every texture is an 8-bit PNG inside the project, within the size limits.
+    pub fn check_files(&self, root: &Path) -> Result<(), MaterialError> {
+        for material in &self.materials {
+            for (_, path) in material.textures.paths() {
+                let invalid = |reason: String| MaterialError::Texture {
+                    material: material.id.clone(),
+                    path: path.to_owned(),
+                    reason,
+                };
+                let resolved = resolve_project_path(root, path).map_err(|error| match error {
+                    ProjectError::Read { source, .. } => invalid(source.to_string()),
+                    other => invalid(other.to_string()),
+                })?;
+                png_size(&resolved).map_err(invalid)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn material(&self, id: &str) -> Option<&SurfaceMaterial> {
+        self.materials.iter().find(|material| material.id == id)
+    }
+}
+
+impl SurfaceMaterial {
+    fn validate(&self) -> Result<(), MaterialError> {
+        if !valid_name(&self.name) {
+            return Err(MaterialError::InvalidName(self.id.clone()));
+        }
+        if ![self.roughness, self.metallic]
+            .into_iter()
+            .all(|factor| (0. ..=1.).contains(&factor))
+        {
+            return Err(MaterialError::InvalidFactors(self.id.clone()));
+        }
+        if !TILE_RANGE.contains(&self.uv.tile_size) {
+            return Err(MaterialError::InvalidTile(self.id.clone()));
+        }
+        for (role, path) in self.textures.paths() {
+            if crate::project::validate_relative(path).is_err()
+                || path.extension().and_then(|extension| extension.to_str()) != Some("png")
+            {
+                return Err(MaterialError::Texture {
+                    material: self.id.clone(),
+                    path: path.to_owned(),
+                    reason: format!("the {role} texture must be a project-relative .png file"),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Check that every object's material exists, so a renderer never meets an unknown ID.
+pub fn check_references(
+    library: Option<&MaterialLibrary>,
+    scene: &Scene,
+) -> Result<(), MaterialError> {
+    for object in scene.objects() {
+        if let Some(material) = &object.material
+            && library
+                .and_then(|library| library.material(material))
+                .is_none()
+        {
+            return Err(MaterialError::UnknownMaterial {
+                object: object.id.clone(),
+                material: material.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Read a PNG's dimensions from its header and check the limits Steelgum renders.
+pub fn png_size(path: &Path) -> Result<[u32; 2], String> {
+    let length = std::fs::metadata(path)
+        .map_err(|error| error.to_string())?
+        .len();
+    if length > MAX_TEXTURE_BYTES {
+        return Err(format!(
+            "the file is {length} bytes; the limit is {MAX_TEXTURE_BYTES}"
+        ));
+    }
+    let mut header = Vec::with_capacity(26);
+    File::open(path)
+        .and_then(|file| file.take(26).read_to_end(&mut header))
+        .map_err(|error| format!("could not read a PNG header: {error}"))?;
+    if header.len() < 26 || header[..8] != *b"\x89PNG\r\n\x1a\n" || header[12..16] != *b"IHDR" {
+        return Err("not a PNG file".into());
+    }
+    let edge = |offset: usize| {
+        u32::from_be_bytes(
+            header[offset..offset + 4]
+                .try_into()
+                .expect("a four-byte slice"),
+        )
+    };
+    let size = [edge(16), edge(20)];
+    if !size
+        .into_iter()
+        .all(|edge| (1..=MAX_TEXTURE_EDGE).contains(&edge))
+    {
+        return Err(format!(
+            "{} × {} pixels; each edge must be 1 to {MAX_TEXTURE_EDGE}",
+            size[0], size[1]
+        ));
+    }
+    if header[24] > 8 {
+        return Err(format!(
+            "{}-bit channels; save it with 8-bit channels",
+            header[24]
+        ));
+    }
+    Ok(size)
+}

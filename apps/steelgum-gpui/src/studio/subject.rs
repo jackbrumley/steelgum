@@ -1,17 +1,72 @@
-//! Resolve a render subject from the project: one model asset, or scene
-//! objects with the preview models the manifest binds to them.
+//! Resolve a render subject from the project: one model asset, scene
+//! objects with the preview models the manifest binds to them, or a row of
+//! material swatches.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use steelgum::materials::{MaterialLibrary, check_references};
 use steelgum::project::{ProjectManifest, resolve_project_path};
 use steelgum::rendering::model::StaticModel;
 use steelgum::scene_links::read_scene;
 
 use super::request::{Piece, RenderArgs};
 
-pub(crate) fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
+/// Swatch cubes are this many metres on a side, spaced by half that again.
+const SWATCH: f32 = 1.;
+
+/// The pieces to draw, and the material library when any of them uses a material.
+pub(crate) fn subject(
+    root: &Path,
+    args: &RenderArgs,
+) -> Result<(Vec<Piece>, Option<MaterialLibrary>)> {
+    if !args.materials.is_empty() {
+        let library = MaterialLibrary::load(root)?
+            .context("The project has no materials.json to take swatches from")?;
+        return Ok((swatches(&library, &args.materials)?, Some(library)));
+    }
+    let pieces = pieces(root, args)?;
+    let uses_materials = pieces.iter().any(|piece| {
+        matches!(
+            piece,
+            Piece::Box {
+                material: Some(_),
+                ..
+            }
+        )
+    });
+    let library = if uses_materials {
+        MaterialLibrary::load(root)?
+    } else {
+        None
+    };
+    Ok((pieces, library))
+}
+
+/// One cube per material in a row along −X, centred on the origin and resting on y = 0,
+/// so the list reads left to right from the front (−Z).
+fn swatches(library: &MaterialLibrary, ids: &[String]) -> Result<Vec<Piece>> {
+    let spacing = SWATCH * 1.5;
+    let start = -(ids.len() as f32 - 1.) * spacing * 0.5;
+    ids.iter()
+        .enumerate()
+        .map(|(index, id)| {
+            library
+                .material(id)
+                .with_context(|| format!("materials.json has no material {id:?}"))?;
+            Ok(Piece::Box {
+                center: [-(start + index as f32 * spacing), SWATCH * 0.5, 0.],
+                size: [SWATCH; 3],
+                color: [255; 3],
+                rotation: None,
+                material: Some(id.clone()),
+            })
+        })
+        .collect()
+}
+
+fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
     if let Some(asset) = &args.asset {
         return Ok(vec![model(root, asset, [0.; 3])?]);
     }
@@ -20,6 +75,7 @@ pub(crate) fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
     let scene_path = args.scene.clone().unwrap_or(manifest.scene);
     let file = read_scene(root, &scene_path)?;
     let scene = &file.scene;
+    check_references(MaterialLibrary::load(root)?.as_ref(), scene)?;
     // Keep the request's order but render each object once.
     let mut ids = Vec::new();
     let mut seen = BTreeSet::new();
@@ -69,6 +125,7 @@ pub(crate) fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
                     size: object.size,
                     color: object.color,
                     rotation: object.rotation,
+                    material: object.material.clone(),
                 }),
             }
         })
@@ -159,6 +216,7 @@ mod tests {
                 size: [10., 2., 1.],
                 color: [9, 9, 9],
                 rotation: None,
+                material: None,
             }
         );
         // The default anchor puts the model's origin at the bottom centre.
@@ -169,6 +227,37 @@ mod tests {
                 origin: [0., 0., 0.]
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_material_swatches_and_rejects_unknown_ones() -> Result<()> {
+        let folder = project()?;
+        let root = folder.path().canonicalize()?;
+        std::fs::write(
+            root.join("materials.json"),
+            r#"{"version":1,"materials":[{"id":"paint","name":"Paint","roughness":0.5,
+                "uv":{"projection":"world_box","tile_size":1}}]}"#,
+        )?;
+        let request = |ids: serde_json::Value| -> Result<_> {
+            let args: RenderArgs = serde_json::from_value(
+                json!({"materials": ids, "views": [{"name": "front", "ortho": "front"}]}),
+            )?;
+            validate(&args)?;
+            subject(&root, &args)
+        };
+        let (pieces, library) = request(json!(["paint", "paint"]))?;
+        assert_eq!(pieces.len(), 2);
+        assert!(library.is_some_and(|library| library.material("paint").is_some()));
+        let Piece::Box {
+            center, material, ..
+        } = &pieces[0]
+        else {
+            panic!("swatches are boxes");
+        };
+        assert_eq!((center[0], material.as_deref()), (0.75, Some("paint")));
+        let unknown = request(json!(["marble"])).unwrap_err().to_string();
+        assert!(unknown.contains("no material \"marble\""), "{unknown}");
         Ok(())
     }
 

@@ -97,6 +97,7 @@ pub(crate) struct View {
     pub project_root: Option<std::path::PathBuf>,
     pub rendering: Option<Arc<steelgum::rendering::ProjectRendering>>,
     pub render_scene: Option<usize>,
+    pub materials: Option<Arc<steelgum::materials::MaterialLibrary>>,
     pub environment: Option<steelgum::rendering::RenderEnvironment>,
     pub before: bool,
     pub selection: Option<String>,
@@ -117,6 +118,11 @@ impl View {
     pub fn same_rendering(&self, other: &Self) -> bool {
         self.project_root == other.project_root
             && self.render_scene == other.render_scene
+            && match (&self.materials, &other.materials) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
             && match (&self.rendering, &other.rendering) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
                 (None, None) => true,
@@ -353,6 +359,7 @@ mod tests {
             review: Arc::new(crate::demo().unwrap()),
             rendering: None,
             render_scene: None,
+            materials: None,
             project_root: None,
             environment: None,
             before: false,

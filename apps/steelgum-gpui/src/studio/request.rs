@@ -7,6 +7,7 @@ use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const MAX_VIEWS: usize = 8;
+pub(crate) const MAX_SWATCHES: usize = 16;
 pub(crate) const DEFAULT_SIZE: [u32; 2] = [768, 768];
 const SIZE_RANGE: std::ops::RangeInclusive<u32> = 64..=1280;
 /// A mid grey that keeps both dark and light parts readable.
@@ -25,6 +26,9 @@ pub(crate) struct RenderArgs {
     pub(crate) objects: Vec<String>,
     #[serde(default)]
     pub(crate) groups: Vec<String>,
+    /// Surface material IDs to show as a row of swatch cubes.
+    #[serde(default)]
+    pub(crate) materials: Vec<String>,
     pub(crate) views: Vec<View>,
     pub(crate) focus: Option<[f32; 3]>,
     pub(crate) size: Option<[u32; 2]>,
@@ -75,7 +79,7 @@ pub(crate) enum Piece {
     Gltf { path: PathBuf, origin: [f32; 3] },
     /// A Steelgum static preview model, by absolute path.
     Preview { path: PathBuf, origin: [f32; 3] },
-    /// A scene object without a preview model.
+    /// A scene object without a preview model, or a material swatch.
     Box {
         center: [f32; 3],
         size: [f32; 3],
@@ -83,6 +87,8 @@ pub(crate) enum Piece {
         /// The object's authored rotation in degrees, as in the scene format.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rotation: Option<[f32; 3]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        material: Option<String>,
     },
 }
 
@@ -93,6 +99,9 @@ pub(crate) struct Job {
     pub(crate) root: PathBuf,
     pub(crate) directory: PathBuf,
     pub(crate) pieces: Vec<Piece>,
+    /// The project's material library when a piece uses a material.
+    #[serde(default)]
+    pub(crate) materials: Option<steelgum::materials::MaterialLibrary>,
     pub(crate) views: Vec<View>,
     pub(crate) focus: Option<[f32; 3]>,
     pub(crate) size: [u32; 2],
@@ -102,9 +111,24 @@ pub(crate) struct Job {
 
 pub(crate) fn validate(args: &RenderArgs) -> Result<()> {
     let picks_objects = !args.objects.is_empty() || !args.groups.is_empty();
+    if !args.materials.is_empty() {
+        ensure!(
+            args.asset.is_none() && !picks_objects && args.scene.is_none(),
+            "Render material swatches on their own, without an asset, scene, objects or groups"
+        );
+        ensure!(
+            args.materials.len() <= MAX_SWATCHES,
+            "Request at most {MAX_SWATCHES} material swatches"
+        );
+        ensure!(
+            args.materials.iter().all(|id| !id.is_empty()),
+            "Material IDs cannot be empty"
+        );
+    }
     match (&args.asset, picks_objects) {
         (Some(_), true) => bail!("Render either an asset or scene objects and groups, not both"),
-        (None, false) => bail!("Name an asset, or scene objects or groups, to render"),
+        (None, false) if !args.materials.is_empty() => {}
+        (None, false) => bail!("Name an asset, scene objects or groups, or materials to render"),
         (Some(asset), false) => {
             ensure!(
                 args.scene.is_none(),
@@ -251,6 +275,11 @@ mod tests {
     fn rejects_an_unclear_subject() {
         let views = json!([{"name": "front", "ortho": "front"}]);
         assert!(error(json!({"views": views})).contains("Name an asset"));
+        assert!(
+            error(json!({"materials": ["concrete"], "objects": ["crate"], "views": views}))
+                .contains("on their own")
+        );
+        assert!(args(json!({"materials": ["concrete"], "views": views})).is_ok());
         assert!(
             error(json!({"asset": "a.glb", "objects": ["crate"], "views": views}))
                 .contains("not both")

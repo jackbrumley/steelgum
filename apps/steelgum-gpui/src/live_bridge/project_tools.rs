@@ -19,6 +19,7 @@ use super::authoring_tools;
 use crate::editor::{discover_scenes, scene_sha256};
 use crate::{agent_activity, review_flags};
 
+mod material_tools;
 mod play_schema;
 
 pub(super) const PROJECT_TOOL: &str = "steelgum_project";
@@ -113,6 +114,7 @@ pub(super) fn call(
         RENDER_TOOL => {
             root().and_then(|root| crate::studio::render(root, context.state()?, arguments))
         }
+        _ if material_tools::handles(name) => material_tools::call(name, arguments, root())?,
         _ => authoring_tools::call(
             name,
             arguments,
@@ -165,7 +167,9 @@ fn log_activity(context: &ProjectContext, name: &str, result: Result<Value>) -> 
                 "failed"
             }
         ),
-        _ => match authoring_tools::summary(name, &value) {
+        _ => match authoring_tools::summary(name, &value)
+            .or_else(|| material_tools::summary(name, &value))
+        {
             Some(summary) => summary,
             None => return Ok(value),
         },
@@ -254,9 +258,14 @@ fn validate(root: &Path) -> Result<Value> {
             .as_deref()
             .is_some_and(|rendering| rendering.editor_only(id))
     };
+    let materials = material_tools::load_for_validation(root);
+    if let Err(error) = &materials {
+        errors.push(json!({"kind": "materials", "message": error}));
+    }
     for path in discover_scenes(root, &manifest.scene, &manifest.scene)? {
         match read_scene(root, &path) {
             Ok(file) => {
+                errors.extend(material_tools::scene_errors(&materials, &path, &file.scene));
                 if let Err(error) = steelgum::object_properties::validate_scene(
                     &manifest.object_properties,
                     &file.scene,
@@ -409,7 +418,7 @@ pub(super) fn definitions() -> Vec<Value> {
 fn base_definitions() -> Vec<Value> {
     let no_arguments = json!({"type": "object", "additionalProperties": false});
     let read_only = json!({"readOnlyHint": true});
-    vec![
+    let mut definitions = vec![
         json!({
             "name": PROJECT_TOOL,
             "description": "Read the project's steelgum.json manifest, scene files, and playtest routes. Works without a Steelgum window.",
@@ -494,7 +503,9 @@ fn base_definitions() -> Vec<Value> {
             },
             "annotations": {"readOnlyHint": false, "idempotentHint": false, "openWorldHint": false},
         }),
-    ]
+    ];
+    definitions.extend(material_tools::definitions());
+    definitions
 }
 
 #[cfg(test)]

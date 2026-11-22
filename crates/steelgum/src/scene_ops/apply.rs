@@ -9,8 +9,8 @@ use crate::scene_edit::{SceneEdit, SceneEditError, edit_text, unique_id};
 use crate::scene_groups::GroupEdit;
 use crate::scene_rotation::{wrap_degrees, yaw_about};
 use crate::{
-    Behavior, FIRST_PROPERTIES_VERSION, FIRST_STRUCTURE_ROTATION_VERSION, Scene, SceneDocument,
-    SceneError, SceneObject, valid_id, valid_name,
+    Behavior, FIRST_MATERIAL_VERSION, FIRST_PROPERTIES_VERSION, FIRST_STRUCTURE_ROTATION_VERSION,
+    Scene, SceneDocument, SceneError, SceneObject, valid_id, valid_name,
 };
 
 pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), SceneEditError> {
@@ -25,6 +25,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             rotation,
             behavior,
             properties,
+            material,
             group,
         } => typed(source, |document| {
             fresh_id(document, &id)?;
@@ -39,6 +40,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                 rotation,
                 behavior,
                 properties,
+                material,
             });
             if let Some(group) = group {
                 group_mut(document, &group)?.members.push(id.clone());
@@ -82,6 +84,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             rotation,
             behavior,
             properties,
+            material,
         } => typed(source, |document| {
             check_name(&id, name.as_deref())?;
             let object = object_mut(document, &id)?;
@@ -95,6 +98,9 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             }
             if let Some(behavior) = behavior {
                 object.behavior = behavior;
+            }
+            if let Some(material) = material {
+                object.material = material;
             }
             apply_properties(&mut object.properties, properties);
             Ok(id)
@@ -288,6 +294,12 @@ fn typed(
     let mut document = scene.document;
     let id = edit(&mut document)?;
     let needs = if document
+        .objects
+        .iter()
+        .any(|object| object.material.is_some())
+    {
+        FIRST_MATERIAL_VERSION
+    } else if document
         .objects
         .iter()
         .any(|object| object.rotation.is_some())

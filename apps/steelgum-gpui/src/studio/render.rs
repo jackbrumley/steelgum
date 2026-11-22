@@ -25,7 +25,7 @@ use bevy::window::ExitCondition;
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 use steelgum::rendering::model::StaticModel;
-use steelgum_bevy::scene::static_model_parts;
+use steelgum_bevy::scene::{SceneAssets, SurfaceMaterials, scene_mesh, static_model_parts};
 
 use super::camera::{self, Bounds, Pose, Projection};
 use super::request::{Job, Piece};
@@ -162,6 +162,14 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
     let cube = world
         .resource_mut::<Assets<Mesh>>()
         .add(Cuboid::new(1., 1., 1.));
+    let surfaces = match job.materials.clone() {
+        Some(library) => SurfaceMaterials::load(
+            &job.root,
+            std::sync::Arc::new(library),
+            &mut world.resource_mut::<Assets<Image>>(),
+        )?,
+        None => SurfaceMaterials::default(),
+    };
     let mut scenes = Vec::new();
     for piece in &job.pieces {
         match piece {
@@ -200,24 +208,35 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
             Piece::Box {
                 center,
                 size,
-                color: [r, g, b],
+                color,
                 rotation,
+                material,
             } => {
-                let material =
-                    world
-                        .resource_mut::<Assets<StandardMaterial>>()
-                        .add(StandardMaterial {
-                            base_color: Color::srgb_u8(*r, *g, *b),
-                            perceptual_roughness: 0.9,
-                            ..default()
-                        });
-                world.spawn((
-                    Mesh3d(cube.clone()),
-                    MeshMaterial3d(material),
-                    Transform::from_translation(Vec3::from_array(*center))
-                        .with_rotation(steelgum_bevy::scene::authored_rotation(*rotation))
-                        .with_scale(Vec3::from_array(*size)),
-                ));
+                let object = steelgum::SceneObject {
+                    id: "studio-box".into(),
+                    name: None,
+                    center: *center,
+                    size: *size,
+                    color: *color,
+                    solid: true,
+                    behavior: None,
+                    properties: Default::default(),
+                    material: material.clone(),
+                    rotation: *rotation,
+                };
+                let bundle = world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+                    scene_mesh(
+                        &object,
+                        &mut SceneAssets {
+                            cube: cube.clone(),
+                            meshes: &mut meshes,
+                            materials: &mut world.resource_mut::<Assets<StandardMaterial>>(),
+                            surfaces: &surfaces,
+                        },
+                        false,
+                    )
+                });
+                world.spawn(bundle);
             }
         }
     }

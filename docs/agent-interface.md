@@ -55,7 +55,10 @@ for setup and arguments.
 | `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route or registered game data, or create a route or folder document; checked by Steelgum's rules, the game's schema and the game's check command before writing |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. `cargo dev --playtest` runs the same operation from a shell |
 | `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline. Version 2 runners render offscreen with no window |
-| `steelgum_render` | No | Still PNGs of one model asset or a few scene objects in isolation, rendered offscreen, returned inline |
+| `steelgum_render` | No | Still PNGs of one model asset, a few scene objects or material swatches in isolation, rendered offscreen, returned inline |
+| `steelgum_materials` | No | The surface material library, its fingerprint and which objects use each material |
+| `steelgum_edit_material` | No | Add or replace a surface material in `materials.json`, validating every texture |
+| `steelgum_assign_material` | No | Set or clear the material of objects and groups in a saved scene, in one edit |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
 | `steelgum_status` | Yes | Open project, selection, build state |
@@ -119,12 +122,13 @@ itself still ships inside the desktop binary as `steelgum --mcp`.
 
 ### Isolated renders
 
-`steelgum_render` shows one thing with nothing around it: a model asset, or
-a few scene objects or groups by stable ID. It draws on a plain background
+`steelgum_render` shows one thing with nothing around it: a model asset,
+a few scene objects or groups by stable ID, or a row of surface material
+swatches (`"materials": ["concrete", "gravel"]`, 1 m cubes reading left to right from the front). It draws on a plain background
 with a key, fill and rim light that follow the camera, and no scene, HUD or
 motion. Scene objects use the preview model `steelgum.json` binds to them,
-or their box. Posed bodies work through preview model JSON, such as
-Groundsector's `groundsector --export-body-previews DIR` output.
+or their box with its surface material. Posed bodies work through preview
+model JSON, such as Groundsector's `groundsector --export-body-previews DIR` output.
 
 ```json
 {"asset": "assets/base-body/previews/male-aim-m4a1.json",

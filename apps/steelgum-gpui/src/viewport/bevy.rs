@@ -2,7 +2,7 @@
 use std::sync::{Arc, Mutex};
 
 use steelgum_bevy::scene::{
-    EnclosureGuide, SceneLighting, SceneMesh, camera_style, enclosure_grid, scene_mesh,
+    EnclosureGuide, SceneLighting, SceneMesh, camera_style, enclosure_grid,
 };
 
 use super::{EditMode, TransformHandle, TransformPreview, View};
@@ -32,6 +32,7 @@ mod gizmo;
 mod grid;
 mod models;
 mod presentation;
+mod room;
 mod screenshot;
 mod surface;
 mod worker;
@@ -286,7 +287,7 @@ impl Renderer {
                     .size = extent(size);
             }
             if scene_changed || appearance_changed || flat_changed || overlays_changed {
-                rebuild_room(world, view, &frame);
+                room::rebuild(world, view, &frame);
             }
             if scene_changed || appearance_changed {
                 rebuild_game_grid(world, view);
@@ -376,30 +377,6 @@ fn publish(target: Res<Target>, images: Res<RenderAssets<GpuImage>>, frame: Res<
         && let Ok(mut slot) = frame.0.lock()
     {
         *slot = Some((*image.texture_view).clone());
-    }
-}
-
-fn rebuild_room(world: &mut World, view: &View, frame: &FrameInput<'_>) {
-    let previous = world
-        .query_filtered::<Entity, With<SceneMesh>>()
-        .iter(world)
-        .collect::<Vec<_>>();
-    for entity in previous {
-        world.despawn(entity);
-    }
-    let mesh = world.resource::<Cube>().0.clone();
-    let models = models::load(world, view, frame.flat_lighting());
-    for object in frame.visible_objects() {
-        if models.spawn(world, object) {
-            continue;
-        }
-        let bundle = scene_mesh(
-            object,
-            mesh.clone(),
-            &mut world.resource_mut::<Assets<StandardMaterial>>(),
-            frame.flat_lighting(),
-        );
-        world.spawn(bundle);
     }
 }
 

@@ -6,10 +6,15 @@ use bevy::{
 };
 use steelgum::{SceneObject, rendering::RenderEnvironment};
 
+mod box_mesh;
 mod grid;
 mod model;
+mod surface;
+mod texture;
+pub use box_mesh::box_mesh;
 pub use grid::{EnclosureGuide, enclosure_grid};
 pub use model::{ModelPart, static_model_parts};
+pub use surface::{SurfaceError, SurfaceMaterials};
 
 pub struct SceneLighting {
     pub background: ClearColor,
@@ -58,10 +63,24 @@ pub struct SceneMesh {
     pub rest_y: f32,
 }
 
+/// The shared assets that turn scene objects into meshes.
+pub struct SceneAssets<'a> {
+    /// A unit cube for objects drawn in a flat colour.
+    pub cube: Handle<Mesh>,
+    pub meshes: &'a mut Assets<Mesh>,
+    pub materials: &'a mut Assets<StandardMaterial>,
+    pub surfaces: &'a SurfaceMaterials,
+}
+
+/// An authored box, drawn with its surface material or its flat colour.
+///
+/// A textured object gets its own unit cube whose UVs follow its size, so
+/// its transform can still scale it like the shared cube. An object naming a
+/// material the library lacks is drawn magenta; validate scenes with
+/// `steelgum::materials::check_references` first.
 pub fn scene_mesh(
     object: &SceneObject,
-    cube: Handle<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    assets: &mut SceneAssets<'_>,
     unlit: bool,
 ) -> (
     SceneMesh,
@@ -69,19 +88,18 @@ pub fn scene_mesh(
     MeshMaterial3d<StandardMaterial>,
     Transform,
 ) {
-    let [r, g, b] = object.color;
+    let (material, uv) = assets.surfaces.material_for(object, unlit);
+    let mesh = match uv {
+        Some(uv) => assets.meshes.add(box_mesh(object.center, object.size, uv)),
+        None => assets.cube.clone(),
+    };
     (
         SceneMesh {
             id: object.id.clone(),
             rest_y: object.center[1],
         },
-        Mesh3d(cube),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb_u8(r, g, b),
-            perceptual_roughness: 0.9,
-            unlit,
-            ..default()
-        })),
+        Mesh3d(mesh),
+        MeshMaterial3d(assets.materials.add(material)),
         Transform::from_translation(Vec3::from_array(object.center))
             .with_rotation(scene_rotation(object))
             .with_scale(Vec3::from_array(object.size)),

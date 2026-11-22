@@ -11,14 +11,23 @@ use std::sync::{
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+mod playtest;
+
 const APP_NAME: &str = "steelgum-gpui";
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-const USAGE: &str = "Usage: cargo dev [--build-only | WORKTREE [SCENE_PATH_RELATIVE_TO_WORKTREE]]";
+const USAGE: &str = "Usage: cargo dev [--build-only | WORKTREE [SCENE_PATH_RELATIVE_TO_WORKTREE]]
+       cargo dev --playtest WORKTREE ROUTE_PATH_RELATIVE_TO_WORKTREE [--release]";
 
 type Snapshot = BTreeMap<PathBuf, (SystemTime, u64)>;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = std::env::args_os().skip(1).collect::<Vec<_>>();
+    if arguments.first().is_some_and(|flag| flag == "--playtest") {
+        if !playtest::run(&arguments[1..], USAGE)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let build_only = match arguments.as_mut_slice() {
         [] => false,
         [flag] if flag == "--build-only" => true,

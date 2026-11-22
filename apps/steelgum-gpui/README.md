@@ -46,6 +46,18 @@ The directory pins Rust 1.99.1. On Debian-based Linux systems, the build uses
 window you need a graphical session and a supported GPU adapter. Use the MSVC
 Rust target and Windows build tools for the Windows experiment.
 
+To run one playtest route without opening the desktop app, pass the game's
+worktree and the route's path inside it. Add `--release` for a release build:
+
+```sh
+cargo dev --playtest /path/to/game playtests/route.json
+```
+
+It builds the project's Cargo runner, runs the route, prints the result as
+JSON and exits with status 1 when the route fails. It uses the same operation
+as **Build Game → Playtests** and saves the result to that route's
+**History**. Press **Ctrl+C** to stop the build or run.
+
 Run `cargo dev --build-only` from the repository root to build and link the
 same binary the watcher starts, without opening a window. The full repository
 verification runs this command. If the linker reports `-lxkbcommon-x11`

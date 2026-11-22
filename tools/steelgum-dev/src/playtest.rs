@@ -1,0 +1,37 @@
+//! `cargo dev --playtest`: run one playtest route without the desktop app.
+//!
+//! It calls the same Steelgum operation as **Build Game → Playtests** and the
+//! `steelgum_run_playtest` MCP tool, and saves the result to that route's
+//! history in the editor.
+
+use std::error::Error;
+use std::ffi::OsString;
+use std::path::Path;
+
+use steelgum::job::JobControl;
+use steelgum::playtest::run_and_record;
+
+/// Print the run as JSON and return whether the route passed.
+pub(crate) fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn Error>> {
+    let (worktree, route, release) = match arguments {
+        [worktree, route] => (worktree, route, false),
+        [worktree, route, flag] if flag == "--release" => (worktree, route, true),
+        _ => return Err(usage.into()),
+    };
+    let worktree = Path::new(worktree)
+        .canonicalize()
+        .map_err(|error| format!("Could not open {}: {error}", Path::new(worktree).display()))?;
+    let state = steelgum::state::directory()
+        .ok_or("No Steelgum state directory is available. Set STEELGUM_STATE_DIR")?;
+    let control = JobControl::default();
+    // Children run in their own process group, so Ctrl+C must stop them through the job.
+    ctrlc::set_handler({
+        let control = control.clone();
+        move || control.cancel()
+    })?;
+    let route = Path::new(route);
+    let run = run_and_record(&worktree, &state, route, release, &control)
+        .map_err(|error| format!("Playtest {} could not run: {error}", route.display()))?;
+    println!("{}", serde_json::to_string_pretty(&run)?);
+    Ok(run.passed)
+}

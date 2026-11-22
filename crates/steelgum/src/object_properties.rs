@@ -135,26 +135,7 @@ pub fn validate_object(
                 object: object.id.clone(),
                 property: property.clone(),
             })?;
-        let expected = match (&definition.kind, value) {
-            (PropertyKind::Number { min, max, .. }, PropertyValue::Number(number))
-                if (*min..=*max).contains(number) =>
-            {
-                None
-            }
-            (PropertyKind::Number { min, max, .. }, _) => {
-                Some(format!("it must be a number from {min} to {max}"))
-            }
-            (PropertyKind::Choice { choices }, PropertyValue::Text(text))
-                if choices.contains(text) =>
-            {
-                None
-            }
-            (PropertyKind::Choice { choices }, _) => {
-                Some(format!("it must be one of {}", choices.join(", ")))
-            }
-            (PropertyKind::Flag, PropertyValue::Flag(_)) => None,
-            (PropertyKind::Flag, _) => Some("it must be true or false".to_owned()),
-        };
+        let expected = expected_value(&definition.kind, value).err();
         if let Some(expected) = expected {
             return Err(PropertyError::InvalidValue {
                 object: object.id.clone(),
@@ -165,6 +146,30 @@ pub fn validate_object(
         }
     }
     Ok(())
+}
+
+/// Check one value against its declared kind, returning what was expected on a mismatch.
+///
+/// Scene objects and game-declared capture shot fields share this rule.
+pub fn expected_value(kind: &PropertyKind, value: &PropertyValue) -> Result<(), String> {
+    match (kind, value) {
+        (PropertyKind::Number { min, max, .. }, PropertyValue::Number(number))
+            if (*min..=*max).contains(number) =>
+        {
+            Ok(())
+        }
+        (PropertyKind::Number { min, max, .. }, _) => {
+            Err(format!("it must be a number from {min} to {max}"))
+        }
+        (PropertyKind::Choice { choices }, PropertyValue::Text(text)) if choices.contains(text) => {
+            Ok(())
+        }
+        (PropertyKind::Choice { choices }, _) => {
+            Err(format!("it must be one of {}", choices.join(", ")))
+        }
+        (PropertyKind::Flag, PropertyValue::Flag(_)) => Ok(()),
+        (PropertyKind::Flag, _) => Err("it must be true or false".to_owned()),
+    }
 }
 
 /// Check every object in a scene against the declarations.
@@ -193,7 +198,7 @@ pub(crate) fn well_formed(properties: &BTreeMap<String, PropertyValue>) -> bool 
         })
 }
 
-fn describe(value: &PropertyValue) -> String {
+pub fn describe(value: &PropertyValue) -> String {
     match value {
         PropertyValue::Flag(flag) => flag.to_string(),
         PropertyValue::Number(number) => number.to_string(),

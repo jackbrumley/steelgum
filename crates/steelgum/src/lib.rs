@@ -1,6 +1,7 @@
 //! Steelgum's authored scene data and validation.
 
 pub mod build;
+pub mod capture;
 pub mod day_cycle;
 mod file_edit;
 pub mod game_settings;

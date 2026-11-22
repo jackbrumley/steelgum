@@ -1,0 +1,133 @@
+use super::*;
+
+fn interface() -> CaptureInterface {
+    CaptureInterface::parse(
+        r#"{"version": 2, "offscreen": true,
+            "shot_fields": [{"id": "view", "label": "View", "kind": "choice",
+                             "choices": ["first_person", "third_person"]}],
+            "orbit_targets": ["feet", "hands"],
+            "motions": ["walk", "crouch_walk"]}"#,
+    )
+    .unwrap()
+}
+
+fn plan_error(interface: &CaptureInterface, shots: Value) -> String {
+    let Value::Array(shots) = shots else {
+        unreachable!("test shots are arrays")
+    };
+    plan(interface, shots).unwrap_err().to_string()
+}
+
+#[test]
+fn passes_declared_fields_through_and_asks_for_offscreen() {
+    let shots = vec![
+        json!({"name": "third", "position": [0, 11], "view": "third_person",
+                            "orbit": {"yaw_degrees": 30, "distance": 1.2, "target": "feet"}}),
+    ];
+    let plan = plan(&interface(), shots.clone()).unwrap();
+    assert_eq!(
+        plan.list,
+        json!({"version": 2, "offscreen": true, "shots": shots})
+    );
+    assert_eq!(plan.images, vec![PlannedImage::Shot("third".into())]);
+}
+
+#[test]
+fn names_unknown_and_invalid_game_fields() {
+    let interface = interface();
+    let unknown = plan_error(
+        &interface,
+        json!([{"name": "a", "position": [0, 0], "lens": 2}]),
+    );
+    assert!(
+        unknown.contains("unknown field \"lens\"") && unknown.contains("declares view"),
+        "{unknown}"
+    );
+    let wrong = plan_error(
+        &interface,
+        json!([{"name": "a", "position": [0, 0], "view": "top"}]),
+    );
+    assert!(
+        wrong.contains("view is \"top\", but it must be one of first_person, third_person"),
+        "{wrong}"
+    );
+    let target = plan_error(
+        &interface,
+        json!([{"name": "a", "position": [0, 0],
+                "orbit": {"yaw_degrees": 0, "distance": 1, "target": "elbow"}}]),
+    );
+    assert!(target.contains("targets: feet, hands"), "{target}");
+    let both = plan_error(
+        &interface,
+        json!([{"name": "a", "position": [0, 0],
+                "orbit": {"yaw_degrees": 0, "distance": 1, "height": 0.2, "focus": [0, 0, 0]}}]),
+    );
+    assert!(both.contains("one of height, focus or target"), "{both}");
+}
+
+#[test]
+fn expands_a_pose_strip_through_one_cycle() {
+    let shots = vec![
+        json!({"name": "gait", "position": [0, 11], "stance": "crouch",
+                            "pose": {"motion": "crouch_walk", "phase": 0.5, "strip": 4}}),
+    ];
+    let plan = plan(&interface(), shots).unwrap();
+    let listed = plan.list["shots"].as_array().unwrap();
+    let phases: Vec<_> = listed
+        .iter()
+        .map(|shot| shot["pose"]["phase"].as_f64().unwrap())
+        .collect();
+    assert_eq!(phases, [0.5, 0.75, 0.0, 0.25]);
+    assert_eq!(listed[1]["name"], "gait-2");
+    assert_eq!(listed[0].get("wait_frames"), None);
+    assert_eq!(listed[1]["wait_frames"], STRIP_WAIT_FRAMES);
+    assert!(listed.iter().all(|shot| shot["stance"] == "crouch"));
+    assert_eq!(
+        plan.images,
+        vec![PlannedImage::Strip {
+            name: "gait".into(),
+            frames: (1..=4).map(|index| format!("gait-{index}")).collect()
+        }]
+    );
+    let motion = plan_error(
+        &interface(),
+        json!([{"name": "a", "position": [0, 0], "pose": {"motion": "swim"}}]),
+    );
+    assert!(motion.contains("motions: walk, crouch_walk"), "{motion}");
+    let clash = plan_error(
+        &interface(),
+        json!([{"name": "a", "position": [0, 0], "pose": {"motion": "walk", "strip": 2}},
+               {"name": "a-1", "position": [0, 0]}]),
+    );
+    assert!(clash.contains("\"a-1\" is used twice"), "{clash}");
+}
+
+#[test]
+fn a_version_1_runner_gets_its_shots_unchanged_or_a_named_refusal() {
+    let old = CaptureInterface::version_1();
+    let shots = vec![json!({"name": "a", "position": [0, 0], "view": "third_person"})];
+    let plan = plan(&old, shots.clone()).unwrap();
+    assert_eq!(plan.list, json!({"version": 1, "shots": shots}));
+    let pose = plan_error(
+        &old,
+        json!([{"name": "a", "position": [0, 0], "pose": {"motion": "walk"}}]),
+    );
+    assert!(
+        pose.contains("pose needs runner capture interface version 2"),
+        "{pose}"
+    );
+}
+
+#[test]
+fn rejects_an_interface_that_redefines_engine_fields() {
+    let error = CaptureInterface::parse(
+        r#"{"version": 2, "shot_fields": [{"id": "stance", "label": "Stance", "kind": "flag"}]}"#,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("\"stance\""), "{error}");
+    let version = CaptureInterface::parse(r#"{"version": 3}"#)
+        .unwrap_err()
+        .to_string();
+    assert!(version.contains("version 3"), "{version}");
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "steelgum": {
+      "command": "apps/steelgum-gpui/target/debug/steelgum-gpui",
+      "args": ["--mcp", "--project", "../groundsector"]
+    }
+  }
+}

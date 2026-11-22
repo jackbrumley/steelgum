@@ -105,7 +105,8 @@ the optional `weapon` names a game catalogue weapon to equip first. The
 optional `orbit` (`{"yaw_degrees": 90, "pitch_degrees": 5, "distance": 2}`)
 shows the player's body from a camera circling them: yaw 0 looks at their
 front and 90 at their left side, pitch within ±80° and distance 0.5–20 m.
-With `aim`, the body shoulders the weapon, for checking poses and holds. The
+With `aim`, the body shoulders the weapon, for checking poses and holds.
+The optional `stance` is `stand` (the default), `crouch` or `prone`. The
 first shot waits at least 240 frames while assets load. Groundsector
 implements this in `src/capture.rs`. Steelgum keeps the ten latest capture
 runs per worktree in its state directory.

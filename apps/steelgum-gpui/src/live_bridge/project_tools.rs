@@ -492,6 +492,7 @@ pub(super) fn definitions() -> Vec<Value> {
                                 "pitch_degrees": {"type": "number", "minimum": -88, "maximum": 88},
                                 "aim": {"type": "boolean", "description": "Raise the weapon to the sights."},
                                 "weapon": {"type": "string", "minLength": 1, "description": "Game catalogue weapon to equip for this shot, such as m4a1."},
+                                "stance": {"type": "string", "enum": ["stand", "crouch", "prone"], "description": "The player's stance for this shot. Default stand."},
                                 "orbit": {
                                     "type": "object",
                                     "additionalProperties": false,

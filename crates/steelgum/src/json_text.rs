@@ -151,11 +151,12 @@ impl Node {
     }
 
     /// The value at an RFC 6901 JSON Pointer such as `/weapons/0/name`.
+    /// Array tokens may also be `key=value`, as in [`array_index`].
     pub fn pointer(&self, pointer: &str) -> Option<&Self> {
         let tokens = pointer_tokens(pointer).ok()?;
         tokens.iter().try_fold(self, |node, token| match node {
             Self::Object(_) => node.get(token),
-            Self::Array(items) => token.parse::<usize>().ok().and_then(|at| items.get(at)),
+            Self::Array(items) => array_index(items, token).ok().map(|at| &items[at]),
             _ => None,
         })
     }
@@ -189,6 +190,39 @@ pub fn pointer_tokens(pointer: &str) -> Result<Vec<String>, String> {
             Ok(token.replace("~1", "/").replace("~0", "~"))
         })
         .collect()
+}
+
+/// The index an array pointer token names: a number, or `key=value`, which
+/// selects the one item whose `key` field is that string or number.
+pub fn array_index(items: &[Node], token: &str) -> Result<usize, String> {
+    if let Some((key, wanted)) = token.split_once('=') {
+        let matches: Vec<usize> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| match item.get(key) {
+                Some(Node::String(text)) => text == wanted,
+                Some(Node::Number(literal)) => literal == wanted,
+                _ => false,
+            })
+            .map(|(at, _)| at)
+            .collect();
+        return match matches[..] {
+            [at] => Ok(at),
+            [] => Err(format!("no item has {key} = {wanted:?}")),
+            _ => Err(format!("several items have {key} = {wanted:?}")),
+        };
+    }
+    if token.is_empty()
+        || !token.bytes().all(|byte| byte.is_ascii_digit())
+        || token.len() > 1 && token.starts_with('0')
+    {
+        return Err(format!("{token:?} is not an array index"));
+    }
+    token
+        .parse::<usize>()
+        .ok()
+        .filter(|at| *at < items.len())
+        .ok_or_else(|| format!("index {token} is past the end of the array"))
 }
 
 /// Object entries in document order, borrowing each value's text.

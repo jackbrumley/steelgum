@@ -311,7 +311,8 @@ impl Writer<'_> {
             let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
             render_pretty(value, &indent, &mut out);
         } else {
-            let spaced = text.contains(": ") || text.contains(", ") || text.len() < 2;
+            // An empty container gives no evidence, so it gets the spaced style.
+            let spaced = text.contains(": ") || text.contains(", ") || text.len() <= 2;
             render_compact(value, spaced, &mut out);
         }
         out

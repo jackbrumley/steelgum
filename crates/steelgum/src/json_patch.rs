@@ -10,7 +10,7 @@
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::json_text::{Node, pointer_tokens};
+use crate::json_text::{Node, array_index, pointer_tokens};
 
 /// One patch operation.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -180,38 +180,6 @@ fn merge(target: &mut Node, patch: &serde_json::Value) {
             }
         }
     }
-}
-
-/// Find the index an array token names: a number, or a `key=value` match.
-fn array_index(items: &[Node], token: &str) -> Result<usize, String> {
-    if let Some((key, wanted)) = token.split_once('=') {
-        let matches: Vec<usize> = items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| match item.get(key) {
-                Some(Node::String(text)) => text == wanted,
-                Some(Node::Number(literal)) => literal == wanted,
-                _ => false,
-            })
-            .map(|(at, _)| at)
-            .collect();
-        return match matches[..] {
-            [at] => Ok(at),
-            [] => Err(format!("no item has {key} = {wanted:?}")),
-            _ => Err(format!("several items have {key} = {wanted:?}")),
-        };
-    }
-    if token.is_empty()
-        || !token.bytes().all(|byte| byte.is_ascii_digit())
-        || token.len() > 1 && token.starts_with('0')
-    {
-        return Err(format!("{token:?} is not an array index"));
-    }
-    token
-        .parse::<usize>()
-        .ok()
-        .filter(|at| *at < items.len())
-        .ok_or_else(|| format!("index {token} is past the end of the array"))
 }
 
 fn child_mut<'a>(node: &'a mut Node, token: &str) -> Result<&'a mut Node, String> {

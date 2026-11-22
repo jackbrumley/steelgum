@@ -140,12 +140,26 @@ impl SceneColliders {
         direction: [f32; 3],
         max_distance: f32,
     ) -> Vec<RayHit> {
+        self.ray_hits_with(origin, direction, max_distance, |_| false)
+    }
+
+    /// Like [`Self::ray_hits`], passing through the objects `skip` names,
+    /// such as fallen actors.
+    pub fn ray_hits_with(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+        skip: impl Fn(&str) -> bool,
+    ) -> Vec<RayHit> {
         let Some(ray) = ray(origin, direction) else {
             return Vec::new();
         };
+        let keep = |handle: ColliderHandle, _: &Collider| !skip(&self.ids[&handle]);
+        let filter = QueryFilter::default().predicate(&keep);
         let mut hits: Vec<_> = self
             .world
-            .query_pipeline()
+            .query_pipeline_with_filter(filter)
             .intersect_ray(ray, max_distance, true)
             .map(|(handle, _, hit)| self.hit(&ray, handle, hit.time_of_impact, hit.normal))
             .collect();
@@ -257,6 +271,16 @@ mod tests {
             .map(|hit| hit.object_id)
             .collect();
         assert_eq!(ids, ["near-wall", "far-wall"]);
+    }
+
+    #[test]
+    fn ray_hits_with_passes_through_skipped_objects() {
+        let ids: Vec<_> = colliders()
+            .ray_hits_with([0., 1., 0.], [0., 0., -1.], 100., |id| id == "near-wall")
+            .into_iter()
+            .map(|hit| hit.object_id)
+            .collect();
+        assert_eq!(ids, ["far-wall"]);
     }
 
     #[test]

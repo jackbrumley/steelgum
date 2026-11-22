@@ -326,7 +326,10 @@ impl ReviewWindow {
                                         .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
                                 ),
                         )
-                    }),
+                    })
+                    // Properties open between the preview bar and the
+                    // selection bar, so neither bar's controls are covered.
+                    .child(self.properties_overlay(window, cx)),
             )
             .child(
                 bar()

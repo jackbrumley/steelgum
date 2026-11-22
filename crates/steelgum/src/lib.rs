@@ -219,7 +219,7 @@ impl Scene {
         self.groups().iter().find(|group| group.id == id)
     }
 
-    /// The group that lists an object, if any.
+    /// The group that directly lists an object or group, if any.
     pub fn group_of(&self, object: &str) -> Option<&SceneGroup> {
         self.groups()
             .iter()

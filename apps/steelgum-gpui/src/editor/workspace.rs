@@ -332,6 +332,20 @@ impl ReviewWindow {
             })
     }
 
+    /// Properties float over the content, so opening them never resizes it.
+    /// Navigation still takes its own width.
+    pub(super) fn properties_overlay(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right_0()
+            .flex()
+            .occlude()
+            .child(self.pane(window, cx))
+            .into_any_element()
+    }
+
     fn pane(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let tool = self.tool.or(self.closing_pane);
         let width = self.sidebar_width(Sidebar::Properties, window);
@@ -460,18 +474,10 @@ impl Render for ReviewWindow {
                             self.scene(window, cx)
                         })
                     })
-                    // Properties float over the scene, so opening them never
-                    // resizes the viewport. Navigation still takes its own width.
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .right_0()
-                            .flex()
-                            .occlude()
-                            .child(self.pane(window, cx)),
-                    ),
+                    // The scene places Properties under its own toolbar.
+                    .when(self.projects.closed || play_panel_visible, |body| {
+                        body.child(self.properties_overlay(window, cx))
+                    }),
             )
             .child(self.sidebar_drag_events(cx))
     }

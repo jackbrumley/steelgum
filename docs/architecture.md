@@ -356,27 +356,37 @@ plate and its stand. Scene version 2 stores groups in an optional
 ```
 
 Group and object IDs share one namespace. A group needs a display name and
-at least one member. An object belongs to at most one group. Members keep
-their own world positions, so games, collisions and renderers read objects
-as before. Version 1 scenes load unchanged. The first group edit raises a
-version 1 file to version 2 and keeps every object's text.
+at least one member. Members are object or group IDs, so groups can nest:
+Groundsector's "Plate targets" group holds one group per plate and stand.
+Every object or group belongs to at most one parent group, and no group
+contains itself. Members keep their own world positions, so games,
+collisions and renderers read objects as before. Version 1 scenes load
+unchanged. The first group edit raises a version 1 file to version 2 and
+keeps every object's text.
 
-The Objects list shows each group at its first member, folded by default.
-Click the arrow to fold or unfold it. Selecting a member or searching
-unfolds the group. Shift+click objects in the list or the viewport to add
-them to the selection or remove them. Ctrl stays free for the fly camera.
-With several objects selected, use **Group → Group Selected** or **Add to**.
-With one object selected, use **New Group** or **Add to**, and **Remove from
-Group** to take objects out. Each of these is one undoable edit. A
-selected group lists its members and offers **Move Group**, which moves
-every member so the group's bounds centre lands on the entered position,
-**Duplicate Group**, **Ungroup** and **Rename**. Duplicating a group copies
-its members beside it and points door triggers inside the group at the
-copied doors. Duplicating a grouped object adds the copy to the same group.
-Deleting the last member removes the group.
+The Objects list shows each top-level group at its first object, folded by
+default, with nested groups indented inside it. Click the arrow to fold or
+unfold a group. Selecting something inside a group or searching unfolds it.
+Shift+click objects or groups in the list, or objects in the viewport, to
+add them to the selection or remove them. Ctrl stays free for the fly
+camera. With several items selected, use **Group → Group Selected** or
+**Add to**. Grouping items that share a parent keeps the new group in that
+parent. With one item selected, use **New Group** or **Add to**, and
+**Remove from Group** to take it out of its parent. A group cannot join
+itself or a group inside it. Each of these is one undoable edit.
 
-The viewport outlines every selected object and every member of a selected
-group. It does not yet drag a group as one item.
+A selected group lists its members and offers **Move Group**, which moves
+every object inside it, nested groups included, so the group's bounds
+centre lands on the entered position. It also offers **Duplicate Group**,
+**Ungroup** and **Rename**. Duplicating a group copies its nested groups
+and objects beside it and points door triggers inside the group at the
+copied doors. Ungrouping hands the members to the parent group. Duplicating
+a grouped object adds the copy to the same group. Deleting the last object
+in a group removes the group, and an emptied parent goes with it.
+
+The viewport outlines every selected object and every object inside a
+selected group. It does not yet drag a group as one item. Properties open
+over the viewport, between the preview bar and the selection bar.
 Gameplay bindings still name single objects.
 Undo and Redo cover group edits like any other scene edit.
 

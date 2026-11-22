@@ -6,7 +6,7 @@ use gpui::{
     AnyElement, ClickEvent, Context, FocusHandle, KeyDownEvent, SharedString, Window, div,
     prelude::*,
 };
-use steelgum::SceneObject;
+use steelgum::Scene;
 use steelgum::scene_edit::{GroupEdit, SceneEdit};
 
 use super::definitions::scene_authoring::parse_vector;
@@ -37,69 +37,84 @@ pub(super) struct ObjectEntry {
 }
 
 pub(super) enum EntryKind {
-    Group { expanded: bool },
-    Object { nested: bool },
+    Group { expanded: bool, depth: usize },
+    Object { depth: usize },
 }
 
 impl ReviewWindow {
-    /// The Objects list rows in scene order. A group appears at its first
-    /// member and lists its members below it while expanded. A group also
-    /// expands while a search matches or one of its members is selected.
+    /// The Objects list rows in scene order. Each top-level group appears at
+    /// its first object and lists its members, nested groups included, while
+    /// expanded. A group also expands while a search matches inside it or
+    /// while something inside it is selected.
     pub(super) fn object_entries(&self) -> Vec<ObjectEntry> {
         let scene = self.scene_revision();
         let query = self.child_query(Tool::Objects);
-        let matches =
-            |object: &SceneObject| matches_entry(&object_label(object), &object.id, &query);
         let mut entries = Vec::new();
         let mut listed = HashSet::new();
         for object in scene.objects() {
-            let Some(group) = scene.group_of(&object.id) else {
-                if matches(object) {
-                    entries.push(ObjectEntry {
-                        id: object.id.clone(),
-                        kind: EntryKind::Object { nested: false },
-                    });
-                }
-                continue;
-            };
-            if !listed.insert(group.id.as_str()) {
-                continue;
+            let mut top = object.id.as_str();
+            while let Some(parent) = scene.group_of(top) {
+                top = &parent.id;
             }
-            let named = matches_entry(&group.name, &group.id, &query);
-            let shown: Vec<&SceneObject> = group
-                .members
-                .iter()
-                .filter_map(|member| scene.object(member))
-                .filter(|member| named || matches(member))
-                .collect();
-            if shown.is_empty() {
-                continue;
-            }
-            let expanded = !query.is_empty()
-                || self.groups.expanded.contains(&group.id)
-                || self
-                    .selected
-                    .as_ref()
-                    .is_some_and(|selected| group.members.contains(selected));
-            entries.push(ObjectEntry {
-                id: group.id.clone(),
-                kind: EntryKind::Group { expanded },
-            });
-            if expanded {
-                entries.extend(shown.into_iter().map(|member| ObjectEntry {
-                    id: member.id.clone(),
-                    kind: EntryKind::Object { nested: true },
-                }));
+            if listed.insert(top) {
+                self.push_entry(scene, top, 0, &query, &mut entries);
             }
         }
         entries
+    }
+
+    fn push_entry(
+        &self,
+        scene: &Scene,
+        id: &str,
+        depth: usize,
+        query: &str,
+        entries: &mut Vec<ObjectEntry>,
+    ) {
+        if scene.object(id).is_some() {
+            if matches_item(scene, id, query) {
+                entries.push(ObjectEntry {
+                    id: id.to_owned(),
+                    kind: EntryKind::Object { depth },
+                });
+            }
+            return;
+        }
+        let Some(group) = scene.group(id) else {
+            return;
+        };
+        if !matches_item(scene, id, query) {
+            return;
+        }
+        let selected_inside = self
+            .selected_items()
+            .iter()
+            .any(|item| item != id && scene.is_within(item, id));
+        let expanded = !query.is_empty() || self.groups.expanded.contains(id) || selected_inside;
+        entries.push(ObjectEntry {
+            id: id.to_owned(),
+            kind: EntryKind::Group { expanded, depth },
+        });
+        if expanded {
+            // A group whose own name matches shows everything inside it.
+            let query = if matches_entry(&group.name, &group.id, query) {
+                ""
+            } else {
+                query
+            };
+            for member in &group.members {
+                self.push_entry(scene, member, depth + 1, query, entries);
+            }
+        }
     }
 
     pub(super) fn group_row(&self, id: &str, expanded: bool, cx: &mut Context<Self>) -> AnyElement {
         let Some(group) = self.scene_revision().group(id) else {
             return div().into_any_element();
         };
-        let active = self.tool == Some(Tool::Objects) && self.selected.as_deref() == Some(id);
+        let active = self.tool == Some(Tool::Objects)
+            && (self.selected.as_deref() == Some(id)
+                || self.extra_selection.iter().any(|extra| extra == id));
         let (select, toggle) = (id.to_owned(), id.to_owned());
         sidebar_folder_item(
             SharedString::from(format!("group-{id}")),
@@ -133,9 +148,13 @@ impl ReviewWindow {
             group.members.len()
         )))
         .tab_stop(self.menu_open)
-        .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
+        .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
             view.show_tool(Tool::Objects);
-            view.select_object(select.clone(), cx);
+            if event.modifiers().shift {
+                view.toggle_selection(select.clone(), cx);
+            } else {
+                view.select_object(select.clone(), cx);
+            }
             view.objects_focus.focus(window, cx);
         }))
         .into_any_element()
@@ -148,16 +167,16 @@ impl ReviewWindow {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if !self.extra_selection.is_empty() {
+            // Several selected items show the shared selection panel instead.
+            return None;
+        }
         let scene = self.scene_revision();
         let group = scene.group(id)?;
         let (center, size) = scene.group_bounds(id)?;
         let editable = !self.before
             && self.tool == Some(Tool::Objects)
             && self.project.review.working_text().is_some();
-        let members = group
-            .members
-            .iter()
-            .filter_map(|member| scene.object(member));
         let pane = div()
             .flex()
             .flex_col()
@@ -169,8 +188,9 @@ impl ReviewWindow {
                     .child(group.name.clone()),
             )
             .child(note(format!(
-                "Group · {} objects · ID {}",
+                "Group · {} members · {} objects · ID {}",
                 group.members.len(),
+                scene.group_objects(id).len(),
                 group.id
             )))
             .child(note(format!("Position · {}", vector(center))))
@@ -182,11 +202,11 @@ impl ReviewWindow {
                     .mt(SPACE_2)
                     .child("Members"),
             )
-            .children(members.map(|member| {
-                let select = member.id.clone();
+            .children(group.members.iter().map(|member| {
+                let select = member.clone();
                 sidebar_item(
-                    SharedString::from(format!("group-member-{}", member.id)),
-                    object_label(member),
+                    SharedString::from(format!("group-member-{member}")),
+                    self.object_title(member),
                     false,
                 )
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
@@ -274,42 +294,45 @@ impl ReviewWindow {
                     pane.child(input)
                 })
                 .when_some(self.rename_control(cx), |pane, control| pane.child(control))
+                .when_some(self.object_group_controls(cx), |pane, controls| {
+                    pane.child(controls)
+                })
             }
         };
         Some(pane.into_any_element())
     }
 
-    /// The selected objects, primary first. Groups are not part of it.
-    pub(super) fn selected_objects(&self) -> Vec<String> {
+    /// The selected objects and groups, primary first.
+    pub(super) fn selected_items(&self) -> Vec<String> {
         let scene = self.scene_revision();
         self.selected
             .iter()
             .chain(self.extra_selection.iter())
-            .filter(|id| scene.object(id).is_some())
+            .filter(|id| scene.object(id).is_some() || scene.group(id).is_some())
             .cloned()
             .collect()
     }
 
-    /// Objects the viewport outlines besides the primary selection.
+    /// Objects the viewport outlines besides the primary selected object:
+    /// the other selected objects and every object in a selected group.
     pub(super) fn highlighted_objects(&self) -> Vec<String> {
         let scene = self.scene_revision();
-        match self.selected.as_deref().and_then(|id| scene.group(id)) {
-            Some(group) => group.members.clone(),
-            None => self.extra_selection.clone(),
+        let mut outlined = Vec::new();
+        for item in self.selected_items() {
+            if scene.group(&item).is_some() {
+                outlined.extend(scene.group_objects(&item).iter().map(|o| o.id.clone()));
+            } else if self.selected.as_ref() != Some(&item) {
+                outlined.push(item);
+            }
         }
+        outlined
     }
 
-    /// Shift+click: add an object to the selection, or remove it if selected.
+    /// Shift+click: add an object or group to the selection, or remove it.
     pub(super) fn toggle_selection(&mut self, id: String, cx: &mut Context<Self>) {
-        let scene = self.scene_revision();
-        let is_object = |id: &str| scene.object(id).is_some();
-        // Only objects form a multiple selection. A group or nothing starts fresh.
-        let Some(current) = self.selected.clone().filter(|current| is_object(current)) else {
+        let Some(current) = self.selected.clone() else {
             return self.select_object(id, cx);
         };
-        if !is_object(&id) {
-            return self.select_object(id, cx);
-        }
         if current == id {
             match self.extra_selection.pop() {
                 Some(next) => self.selected = Some(next),
@@ -329,11 +352,10 @@ impl ReviewWindow {
 
     /// Properties for several selected objects.
     pub(super) fn selection_details(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let objects = self.selected_objects();
+        let objects = self.selected_items();
         if objects.len() < 2 {
             return None;
         }
-        let scene = self.scene_revision();
         let pane = div()
             .flex()
             .flex_col()
@@ -341,27 +363,20 @@ impl ReviewWindow {
             .child(
                 div()
                     .text_size(TYPE_CONTROL)
-                    .child(format!("{} objects selected", objects.len())),
+                    .child(format!("{} items selected", objects.len())),
             )
-            .child(note("Shift+click adds or removes an object."))
-            .children(
-                objects
-                    .iter()
-                    .filter_map(|id| scene.object(id))
-                    .map(|object| {
-                        let select = object.id.clone();
-                        sidebar_item(
-                            SharedString::from(format!("selected-{}", object.id)),
-                            object_label(object),
-                            false,
-                        )
-                        .on_click(cx.listener(
-                            move |view, _: &ClickEvent, _, cx| {
-                                view.select_object(select.clone(), cx);
-                            },
-                        ))
-                    }),
-            )
+            .child(note("Shift+click adds or removes an object or group."))
+            .children(objects.iter().map(|id| {
+                let select = id.clone();
+                sidebar_item(
+                    SharedString::from(format!("selected-{id}")),
+                    self.object_title(id),
+                    false,
+                )
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    view.select_object(select.clone(), cx);
+                }))
+            }))
             .when_some(self.object_group_controls(cx), |pane, controls| {
                 pane.child(controls)
             });
@@ -376,24 +391,25 @@ impl ReviewWindow {
         {
             return None;
         }
-        let objects = self.selected_objects();
+        let objects = self.selected_items();
         if objects.is_empty() {
             return None;
         }
         let scene = self.project.review.after();
         let several = objects.len() > 1;
+        let only_groups = objects.iter().all(|id| scene.group(id).is_some());
         let pane = div().mt(SPACE_2).flex().flex_col().gap(SPACE_1).child(
             div()
                 .font_weight(WEIGHT_HEADING)
                 .text_size(TYPE_CONTROL)
-                .child("Group"),
+                .child(if only_groups { "Parent group" } else { "Group" }),
         );
         let assign = |group: Option<String>| {
             let objects = objects.clone();
             cx.listener(move |view: &mut Self, _: &ClickEvent, _, cx| {
                 view.queue_scene_edit(
                     SceneEdit::Group(GroupEdit::Assign {
-                        objects: objects.clone(),
+                        members: objects.clone(),
                         group: group.clone(),
                     }),
                     cx,
@@ -429,6 +445,12 @@ impl ReviewWindow {
             );
         }
         let create = objects.clone();
+        // A group cannot join itself or anything inside it.
+        let targets: Vec<_> = scene
+            .groups()
+            .iter()
+            .filter(|group| !objects.iter().any(|item| scene.is_within(&group.id, item)))
+            .collect();
         let pane = pane
             .when(!several, |pane| {
                 pane.child(note(
@@ -448,16 +470,14 @@ impl ReviewWindow {
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.queue_scene_edit(
                         SceneEdit::Group(GroupEdit::Create {
-                            objects: create.clone(),
+                            members: create.clone(),
                         }),
                         cx,
                     );
                 })),
             )
-            .when(!scene.groups().is_empty(), |pane| {
-                pane.child(note("Add to"))
-            })
-            .children(scene.groups().iter().map(|group| {
+            .when(!targets.is_empty(), |pane| pane.child(note("Add to")))
+            .children(targets.into_iter().map(|group| {
                 sidebar_row(
                     SharedString::from(format!("join-group-{}", group.id)),
                     group.name.clone(),
@@ -548,4 +568,21 @@ impl ReviewWindow {
 
 fn vector([x, y, z]: [f32; 3]) -> String {
     format!("{x}, {y}, {z}")
+}
+
+/// True when an object or group, or anything inside the group, matches the search.
+fn matches_item(scene: &Scene, id: &str, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    if let Some(object) = scene.object(id) {
+        return matches_entry(&object_label(object), &object.id, query);
+    }
+    scene.group(id).is_some_and(|group| {
+        matches_entry(&group.name, &group.id, query)
+            || group
+                .members
+                .iter()
+                .any(|member| matches_item(scene, member, query))
+    })
 }

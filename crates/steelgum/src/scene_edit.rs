@@ -22,6 +22,8 @@ pub enum SceneEditError {
     MissingGroup(String),
     #[error("select at least one object")]
     NoObjects,
+    #[error("group {0:?} cannot hold itself or a group that contains it")]
+    GroupCycle(String),
     #[error("the scene changed on disk. Refresh the scene and try again")]
     Stale,
     #[error("could not access the scene at {path}: {source}")]

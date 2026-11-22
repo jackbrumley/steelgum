@@ -196,14 +196,16 @@ impl ReviewWindow {
                 pane.child(sidebar_note("No objects in this revision."))
             })
             .children(self.object_entries().into_iter().map(|entry| {
-                match entry.kind {
-                    EntryKind::Group { expanded } => self.group_row(&entry.id, expanded, cx),
-                    EntryKind::Object { nested: false } => self.object_row(&entry.id, None, cx),
-                    EntryKind::Object { nested: true } => div()
-                        .pl(SIDEBAR_CHILD_INDENT)
-                        .child(self.object_row(&entry.id, None, cx))
-                        .into_any_element(),
-                }
+                let (row, depth) = match entry.kind {
+                    EntryKind::Group { expanded, depth } => {
+                        (self.group_row(&entry.id, expanded, cx), depth)
+                    }
+                    EntryKind::Object { depth } => (self.object_row(&entry.id, None, cx), depth),
+                };
+                div()
+                    .pl(SIDEBAR_CHILD_INDENT * depth as f32)
+                    .child(row)
+                    .into_any_element()
             }));
         sidebar_list()
             .when_some(self.add_box_button(cx), |pane, button| pane.child(button))

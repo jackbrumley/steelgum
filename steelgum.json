@@ -5,5 +5,9 @@
   "runner": {
     "manifest": "apps/door-game-bevy/Cargo.toml",
     "binary": "steelgum"
-  }
+  },
+  "screens": [
+    {"id": "play-hud", "title": "Play HUD", "kind": "hud",
+     "interaction_prompt": {"anchor": "bottom-left"}}
+  ]
 }

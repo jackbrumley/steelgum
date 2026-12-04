@@ -1,0 +1,35 @@
+{
+  "scene": "examples/door-game/scenes/room.json",
+  "steps": [
+    {"ticks": 20, "actions": ["move-right"]},
+    {
+      "ticks": 48,
+      "actions": ["move-forward"],
+      "expect": [
+        {"state": "interaction.available", "equals": {"object": "lever", "action": "interact", "prompt": "Open the door"}, "label": "The lever's prompt shows", "object": "lever"},
+        {"state": "logic.movers", "equals": {"door": "closed"}, "label": "The door is still shut", "object": "door"}
+      ]
+    },
+    {
+      "ticks": 1,
+      "actions": ["interact"],
+      "expect": [
+        {"event": "interacted", "object": "lever", "label": "Pull the lever", "equals": 1},
+        {"state": "logic.movers", "equals": {"door": "opening"}, "label": "The lever starts the door", "object": "door"}
+      ]
+    },
+    {
+      "ticks": 20,
+      "expect": [
+        {"state": "logic.movers", "equals": {"door": "open"}, "label": "The door is open", "object": "door"},
+        {"state": "logic.triggers", "equals": [], "label": "The plate was never pressed", "object": "plate"}
+      ]
+    },
+    {"ticks": 170}
+  ],
+  "expect": [
+    {"event": "mover-opened", "object": "door", "equals": 1, "label": "Door opened once"},
+    {"event": "mover-closed", "object": "door", "equals": 1, "label": "Door closed three seconds later"},
+    {"state": "logic.movers", "equals": {"door": "closed"}, "label": "The door is shut again", "object": "door"}
+  ]
+}

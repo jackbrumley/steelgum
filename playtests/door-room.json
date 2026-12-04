@@ -5,15 +5,17 @@
       "ticks": 45,
       "actions": ["move-forward"],
       "expect": [
-        {"state": "plate.pressed", "equals": true, "label": "Step on the plate", "object": "plate"},
-        {"state": "door.open", "equals": true, "label": "The plate opens the door", "object": "door"}
+        {"state": "logic.triggers", "equals": ["plate"], "label": "Step on the plate", "object": "plate"},
+        {"state": "logic.movers", "equals": {"door": "open"}, "label": "The plate opens the door", "object": "door"}
       ]
     },
     {"ticks": 90, "actions": ["move-forward"]}
   ],
   "expect": [
     {"state": "goal.reached", "equals": true, "label": "Reach the goal", "object": "goal"},
-    {"event": "door-opened", "object": "door", "label": "Door opened once", "equals": 1},
+    {"event": "trigger-activated", "object": "plate", "label": "The plate triggered once", "equals": 1},
+    {"event": "mover-opened", "object": "door", "label": "Door opened once", "equals": 1},
+    {"event": "interacted", "label": "The lever stayed out of reach", "equals": 0},
     {"state": "player.position", "near": [0, 0.3, -3.86], "within": 0.15, "label": "Walk past the goal"}
   ]
 }

@@ -7,6 +7,7 @@
     {"id": "move-back", "label": "Move back", "context": "play", "bindings": ["KeyS", "ArrowDown"]},
     {"id": "move-left", "label": "Move left", "context": "play", "bindings": ["KeyA", "ArrowLeft"]},
     {"id": "move-right", "label": "Move right", "context": "play", "bindings": ["KeyD", "ArrowRight"]},
+    {"id": "interact", "label": "Interact", "context": "play", "bindings": ["KeyE"]},
     {"id": "restart", "label": "Restart", "context": "play", "bindings": ["KeyR"]},
     {"id": "quit", "label": "Quit", "context": "play", "bindings": ["Escape"]}
   ]

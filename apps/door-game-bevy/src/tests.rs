@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use steelgum::playtest::Report;
 use steelgum_bevy::runner::Runner;
 
 use crate::game::DoorGamePlugin;
@@ -14,10 +15,9 @@ fn runner() -> Runner {
     Runner::new(env!("CARGO_MANIFEST_DIR")).plugin(DoorGamePlugin)
 }
 
-#[test]
-fn the_door_room_route_passes_in_the_real_game() {
+fn play(route: &str) -> Report {
     let report = runner()
-        .playtest(&root().join("playtests/door-room.json"), None)
+        .playtest(&root().join(route), None)
         .expect("the route plays");
     let failed: Vec<_> = report
         .assertions
@@ -26,18 +26,24 @@ fn the_door_room_route_passes_in_the_real_game() {
         .map(|assertion| &assertion.detail)
         .collect();
     assert!(failed.is_empty(), "{failed:?}");
-    assert!(report.goal_reached);
-    assert_eq!(report.ticks, 135);
-    assert_eq!(report.state["goal.reached"], true);
     assert!(
         report.state_problems.is_empty(),
         "{:?}",
         report.state_problems
     );
+    report
+}
+
+#[test]
+fn the_door_room_route_passes_in_the_real_game() {
+    let report = play("playtests/door-room.json");
+    assert!(report.goal_reached);
+    assert_eq!(report.ticks, 135);
+    assert_eq!(report.state["goal.reached"], true);
     let step = report
         .assertions
         .iter()
-        .find(|assertion| assertion.state.as_deref() == Some("door.open"))
+        .find(|assertion| assertion.state.as_deref() == Some("logic.movers"))
         .expect("the step's door assertion");
     assert_eq!(step.tick, Some(45));
     assert!(
@@ -52,17 +58,22 @@ fn the_door_room_route_passes_in_the_real_game() {
 
 #[test]
 fn analog_holds_walk_at_part_speed_in_the_real_game() {
-    let report = runner()
-        .playtest(&root().join("playtests/door-room-analog.json"), None)
-        .expect("the route plays");
-    let failed: Vec<_> = report
-        .assertions
-        .iter()
-        .filter(|assertion| !assertion.passed)
-        .map(|assertion| &assertion.detail)
-        .collect();
-    assert!(failed.is_empty(), "{failed:?}");
+    let report = play("playtests/door-room-analog.json");
     assert_eq!(report.ticks, 90);
+}
+
+#[test]
+fn the_lever_route_opens_the_door_by_interaction() {
+    let report = play("playtests/door-lever.json");
+    assert!(report.goal_reached);
+    let used = report
+        .scene_events
+        .iter()
+        .find(|event| event.kind == "interacted")
+        .expect("the lever was used");
+    assert_eq!(used.object.as_deref(), Some("lever"));
+    assert_eq!(used.label, "Open the door");
+    assert_eq!(report.state["logic.movers"]["door"], "closed");
 }
 
 #[test]
@@ -73,7 +84,7 @@ fn a_wrong_expectation_fails_with_what_the_game_published() {
         &route,
         r#"{"scene": "examples/door-game/scenes/room.json",
             "steps": [{"ticks": 10}],
-            "expect": [{"state": "door.open", "equals": true},
+            "expect": [{"state": "logic.movers", "equals": {"door": "open"}},
                        {"event": "goal-reached"}]}"#,
     )
     .expect("write the route");
@@ -81,10 +92,10 @@ fn a_wrong_expectation_fails_with_what_the_game_published() {
     assert!(!report.goal_reached);
     let door = &report.assertions[0];
     assert!(!door.passed);
-    assert_eq!(door.observed, Some(serde_json::json!(false)));
+    assert_eq!(door.observed, Some(serde_json::json!({"door": "closed"})));
     assert_eq!(
         door.detail,
-        "Expected door.open to equal true. Observed false."
+        r#"Expected logic.movers to equal {"door":"open"}. Observed {"door":"closed"}."#
     );
     assert!(!report.assertions[1].passed);
 }
@@ -106,4 +117,25 @@ fn routes_that_do_not_fit_the_game_are_refused_before_it_runs() {
         error.contains("\"player.speed\" is not a state key"),
         "{error}"
     );
+}
+
+#[test]
+fn a_scene_whose_interactable_names_an_unknown_action_is_refused() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let scene = std::fs::read_to_string(root().join("examples/door-game/scenes/room.json"))
+        .expect("read the room")
+        .replace(r#""action": "interact""#, r#""action": "pull""#);
+    let path = folder.path().join("room.json");
+    std::fs::write(&path, scene).expect("write the scene");
+    let route = folder.path().join("route.json");
+    std::fs::write(
+        &route,
+        r#"{"steps": [{"ticks": 1}], "expect": [{"state": "goal.reached", "equals": false}]}"#,
+    )
+    .expect("write the route");
+    let error = match runner().playtest(&route, Some(&path)) {
+        Ok(_) => panic!("the scene was accepted"),
+        Err(error) => error,
+    };
+    assert!(error.contains("/objects/9/interactable/action"), "{error}");
 }

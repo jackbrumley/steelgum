@@ -1,0 +1,99 @@
+use steelgum::logic::{Logic, MoverPhase};
+
+use super::*;
+
+/// The game and its scene logic, stepped as the runner steps them.
+struct Play {
+    game: DoorGame,
+    logic: Logic,
+}
+
+impl Play {
+    fn new() -> Self {
+        let game = DoorGame::demo_scene().expect("valid demo scene");
+        let logic = Logic::new(game.scene()).expect("valid scene logic");
+        Self { game, logic }
+    }
+
+    fn step(&mut self, input: [f32; 2], interacted: &[String]) {
+        self.game.step(input, &self.logic);
+        self.logic
+            .step(STEP.as_secs_f32(), Some(&self.game.subject()), interacted);
+    }
+
+    fn door(&self) -> MoverPhase {
+        self.logic.phases()["door"]
+    }
+}
+
+#[test]
+fn the_plate_opens_the_door_and_it_closes_three_seconds_after_leaving() {
+    let mut play = Play::new();
+    assert_eq!(play.door(), MoverPhase::Closed);
+    for _ in 0..45 {
+        play.step([0.0, -1.0], &[]);
+    }
+    assert_eq!(play.logic.occupied_triggers(), ["plate"]);
+    assert_eq!(play.door(), MoverPhase::Open);
+
+    let left_plate = (0..25).any(|_| {
+        play.step([1.0, 0.0], &[]);
+        play.logic.occupied_triggers().is_empty()
+    });
+    assert!(left_plate);
+    for _ in 0..149 {
+        play.step([0.0, 0.0], &[]);
+    }
+    assert_eq!(play.door(), MoverPhase::Open);
+    for _ in 0..3 {
+        play.step([0.0, 0.0], &[]);
+    }
+    assert_eq!(play.door(), MoverPhase::Closing);
+}
+
+#[test]
+fn the_closed_door_blocks_the_player_and_the_open_one_lets_them_through() {
+    let mut play = Play::new();
+    // Beside the plate, so the door stays shut.
+    play.game.place_player([-1.2, 2.]);
+    for _ in 0..80 {
+        play.step([0.0, -1.0], &[]);
+    }
+    assert!(play.game.status().player[2] > 0.3, "the partition blocks");
+    let mut play = Play::new();
+    for _ in 0..135 {
+        play.step([0.0, -1.0], &[]);
+    }
+    assert!(play.game.status().won);
+}
+
+#[test]
+fn the_lever_opens_the_door_without_the_plate() {
+    let mut play = Play::new();
+    play.game.place_player([1.12, 1.0]);
+    play.step([0.0, 0.0], &["lever".to_owned()]);
+    assert_eq!(play.door(), MoverPhase::Opening);
+    assert!(play.logic.occupied_triggers().is_empty());
+}
+
+#[test]
+fn the_shipped_input_actions_are_valid() {
+    let input = input().expect("input.json parses");
+    steelgum::input::InputMap::new(input).expect("input.json is a valid input map");
+}
+
+#[test]
+fn the_scene_uses_only_the_shipped_input_actions() {
+    let game = DoorGame::demo_scene().expect("valid demo scene");
+    let input = input().expect("input.json parses");
+    assert!(steelgum::interaction::check_actions(game.scene(), &input).is_empty());
+}
+
+#[test]
+fn a_scripted_player_can_reach_the_goal() {
+    let mut game = DoorGame::demo_scene().expect("valid demo scene");
+    game.run_demo().expect("player can reach the goal");
+    assert!(game.status().won);
+    game.restart();
+    assert!(!game.status().won);
+}

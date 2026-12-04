@@ -212,7 +212,8 @@ impl AssetLook {
         let mut ids = BTreeSet::new();
         for (index, attachment) in self.attachments.iter().enumerate() {
             let at = format!("/attachments/{index}");
-            if !crate::valid_id(&attachment.id) || !ids.insert(attachment.id.as_str()) {
+            if !crate::identity::valid_label(&attachment.id) || !ids.insert(attachment.id.as_str())
+            {
                 problem(
                     format!("{at}/id"),
                     format!(
@@ -282,11 +283,13 @@ pub fn load(root: &Path, path: &Path) -> Result<AssetLook, DocumentError> {
         path: path.to_owned(),
         source,
     })?;
-    crate::kinds::load::<AssetLook>(value, &KindContext { root }).map_err(|source| {
-        DocumentError::Kind {
-            path: path.to_owned(),
-            source,
-        }
+    let context = KindContext {
+        root,
+        document: path,
+    };
+    crate::kinds::load::<AssetLook>(value, &context).map_err(|error| DocumentError::Kind {
+        path: path.to_owned(),
+        error,
     })
 }
 
@@ -305,7 +308,7 @@ pub fn folder(root: &Path) -> Result<Option<PathBuf>, DocumentError> {
 /// creating the file or replacing every field of an existing one. A project
 /// without a folder of looks gets [`DEFAULT_FOLDER`] declared first.
 pub fn save(root: &Path, stem: &str, look: &AssetLook) -> Result<DocumentReceipt, DocumentError> {
-    if !crate::valid_id(stem) {
+    if !crate::identity::valid_label(stem) {
         return Err(DocumentError::Invalid(format!(
             "look file name {stem:?} must use only lowercase letters, digits, - and _"
         )));

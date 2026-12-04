@@ -56,7 +56,11 @@ fn dressed() -> AssetLook {
 
 fn pointers(root: &Path, value: serde_json::Value) -> Vec<String> {
     let kind = engine().get(AssetLook::ID).unwrap();
-    match kind.load(value, &KindContext { root }) {
+    let context = KindContext {
+        root,
+        document: Path::new("looks/walker.json"),
+    };
+    match kind.load(value, &context) {
         Ok(_) => Vec::new(),
         Err(error) => error
             .problems

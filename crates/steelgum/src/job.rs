@@ -12,8 +12,8 @@ use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use crate::error_chain::ErrorChain;
 use thiserror::Error;
@@ -58,7 +58,18 @@ pub struct JobControl(Arc<Signals>);
 #[derive(Default)]
 struct Signals {
     cancelled: AtomicBool,
+    /// When the job is stopped for running too long, if it has a limit.
+    deadline: OnceLock<Instant>,
     output: Mutex<Output>,
+}
+
+/// Why [`wait`] stopped a process before it exited.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopReason {
+    /// Someone cancelled the job.
+    Cancelled,
+    /// The job ran past its deadline.
+    TimedOut,
 }
 
 #[derive(Default)]
@@ -108,6 +119,29 @@ impl JobControl {
 
     pub fn cancelled(&self) -> bool {
         self.0.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// Stop the job's process once `limit` has passed from now. A job's
+    /// first limit holds; it cannot be moved later.
+    pub fn limit(&self, limit: Duration) {
+        // The first deadline stays, so a second call cannot extend a running job.
+        let _first = self.0.deadline.set(Instant::now() + limit);
+    }
+
+    /// Whether the job must stop now, and why. Cancellation wins over a deadline.
+    pub fn stop_reason(&self) -> Option<StopReason> {
+        if self.cancelled() {
+            Some(StopReason::Cancelled)
+        } else if self
+            .0
+            .deadline
+            .get()
+            .is_some_and(|deadline| Instant::now() >= *deadline)
+        {
+            Some(StopReason::TimedOut)
+        } else {
+            None
+        }
     }
 
     /// Whether both handles control the same job.
@@ -274,13 +308,14 @@ pub fn spawn(command: &mut Command) -> io::Result<Child> {
     command.spawn()
 }
 
-/// Wait for a process. On cancellation, stop its process tree and return `None`.
+/// Wait for a process. When the job is cancelled or passes its deadline,
+/// stop its process tree and return `None`; [`JobControl::stop_reason`] says why.
 pub fn wait(child: &mut Child, control: &JobControl) -> io::Result<Option<ExitStatus>> {
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
-        if control.cancelled() {
+        if control.stop_reason().is_some() {
             let pid = child.id();
             #[cfg(unix)]
             let stopped = Command::new("/bin/kill")
@@ -330,6 +365,19 @@ mod tests {
         control.cancel();
         assert!(wait(&mut child, &control)?.is_none());
         assert!(child.try_wait()?.is_some());
+        assert_eq!(control.stop_reason(), Some(StopReason::Cancelled));
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_deadline_stops_a_process_that_runs_too_long() -> io::Result<()> {
+        let mut child = spawn(Command::new("sleep").arg("30"))?;
+        let control = JobControl::default();
+        control.limit(Duration::from_millis(100));
+        control.limit(Duration::from_secs(60));
+        assert!(wait(&mut child, &control)?.is_none());
+        assert_eq!(control.stop_reason(), Some(StopReason::TimedOut));
         Ok(())
     }
 }

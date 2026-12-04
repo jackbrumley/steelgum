@@ -18,6 +18,12 @@ use crate::object_properties::{
 };
 use crate::valid_id;
 
+mod results;
+mod shot_list;
+
+pub use results::{CaptureResults, RESULTS_FILE, RESULTS_VERSION, ScreenshotResult};
+pub use shot_list::{InputStep, Shot, ShotList, WARM_UP_FRAMES};
+
 /// The shot list version Steelgum writes for a runner that describes its interface.
 pub const SHOT_LIST_VERSION: u32 = 2;
 /// The runner prints its capture interface as JSON on stdout and exits.
@@ -259,7 +265,10 @@ fn valid_file_stem(name: &str) -> bool {
 /// Check the fields Steelgum owns and the values of the game's declared fields.
 ///
 /// The runner still checks ranges such as pitch, which it reports by name.
-fn check_shot(interface: &CaptureInterface, shot: &Map<String, Value>) -> Result<(), String> {
+pub(crate) fn check_shot(
+    interface: &CaptureInterface,
+    shot: &Map<String, Value>,
+) -> Result<(), String> {
     let version_2 = interface.version >= SHOT_LIST_VERSION;
     let needs_version_2 = |field: &str| {
         format!(
@@ -325,6 +334,23 @@ fn check_orbit(interface: &CaptureInterface, orbit: &Value) -> Result<(), String
         !ORBIT_FIELDS.contains(&field.as_str()) && !ORBIT_VERSION_2_FIELDS.contains(&field.as_str())
     }) {
         return Err(format!("unknown orbit field {field:?}"));
+    }
+    let number = |field: &str| {
+        orbit
+            .get(field)
+            .map(|value| value.as_f64().unwrap_or(f64::NAN))
+    };
+    if !number("yaw_degrees").is_some_and(f64::is_finite) {
+        return Err("orbit.yaw_degrees must be a finite number".into());
+    }
+    if !number("pitch_degrees").is_none_or(|pitch| (-80.0..=80.0).contains(&pitch)) {
+        return Err("orbit.pitch_degrees must be within ±80°".into());
+    }
+    if !number("distance").is_some_and(|distance| (0.3..=20.0).contains(&distance)) {
+        return Err("orbit.distance must be from 0.3 to 20 m".into());
+    }
+    if !number("height").is_none_or(|height| (0.0..=3.0).contains(&height)) {
+        return Err("orbit.height must be from 0 to 3 m above the feet".into());
     }
     let centres = ["height", "focus", "target"]
         .iter()

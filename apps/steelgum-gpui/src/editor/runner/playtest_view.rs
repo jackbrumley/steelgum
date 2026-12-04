@@ -40,17 +40,22 @@ impl ReviewWindow {
                     let path = route.clone();
                     let title = route_title(route);
                     let key = SharedString::from(format!("playtest-{}", route.display()));
-                    // The name leads, so a narrow sidebar truncates the
-                    // name's end rather than hiding it behind "Run".
+                    // The name leads, so a narrow sidebar cuts the name
+                    // rather than hiding it behind "Run", and keeps both
+                    // ends of names that share a start, such as range-kits
+                    // and range-traversal.
                     let label = format!("Run {title}");
-                    let run =
-                        sidebar_run_command(key, div().truncate().child(title.clone()), false)
-                            .w_auto()
-                            .flex_1()
-                            .min_w_0()
-                            .aria_label(label.clone())
-                            .tooltip(text_tooltip(label))
-                            .tab_stop(!running);
+                    let run = sidebar_run_command(
+                        key,
+                        div().truncate().text_ellipsis_middle().child(title.clone()),
+                        false,
+                    )
+                    .w_auto()
+                    .flex_1()
+                    .min_w_0()
+                    .aria_label(label.clone())
+                    .tooltip(text_tooltip(label))
+                    .tab_stop(!running);
                     let run = if running {
                         run
                     } else {

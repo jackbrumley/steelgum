@@ -96,6 +96,15 @@ Item 7 reads the subject's eye height from `CameraSubject { eye_height }`,
 a component the game or the character controller (item 8, built in
 parallel) keeps up to date per stance, not from the controller's types.
 
+Item 8 is built in Steelgum; Groundsector switches next (see
+[Switching Groundsector to the character controller](#switching-groundsector-to-the-character-controller)).
+It is the `steelgum.character-profile` document kind and the deterministic
+`CharacterMotor` in `steelgum::character`, the filtered body queries in
+`steelgum-physics` that the motor moves through (debris included), and the
+runner kit's `character` feature, which drives the entity a game marks with
+`Character { profile }`. The door game's player walks this way. See
+[Character controller](architecture.md#character-controller).
+
 Item 15 has its first piece. `steelgum_model::rebuild_skeleton`, through
 `steelgum_rebuild_skeleton` and `steelgum --rebuild-skeleton`, rebuilds a flat skinned
 GLB's joint hierarchy from a reference skeleton and keeps its bind pose, so
@@ -316,8 +325,7 @@ set:
    --update-baseline`, and check that the playtests pass and the captures
    are unchanged.
 
-What is not built yet: carrying the player on a moving lift or platform
-(item 8, the character controller), a progress widget for held
+What is not built yet: a progress widget for held
 interactions (item 6), an editor preview of the prompt widget, nested
 fields such as `requires` in the generated Properties form (agents set them
 through `steelgum_edit_object`), and other trigger sources such as timers,
@@ -450,6 +458,96 @@ log space) and its push off surfaces a grazing cast missed
 object lens looks along the object's facing); relayering marked meshes and
 rebuilding lens cameras on a live profile edit; an editor camera preview;
 and typed references from lens object fields.
+
+## Switching Groundsector to the character controller
+
+Item 8 replaces `src/movement.rs` (except the walk cycle),
+`src/movement/traversal.rs`, `src/movement/rubble.rs` and `Stamina` in
+`src/field.rs`. In one change set, Groundsector:
+
+1. **Profile.** Adds `profiles/player.json`, a
+   `steelgum.character-profile` listed in `steelgum.json` `data_documents`
+   as `{"id": "player", "label": "Player", "path": "profiles/player.json",
+   "kind": "steelgum.character-profile"}`, through
+   `steelgum_edit_document`. `schemas/steelgum.character-profile/example.json`
+   in Steelgum is that profile, built from these constants:
+
+   | Groundsector constant | Profile field |
+   |---|---|
+   | `STANDING_HEIGHT` 1.78, `HALF_WIDTH` 0.28 | `stances[stand].shape`: capsule, height 1.78, radius 0.28 |
+   | `EYE_HEIGHT` 1.65 | `stances[stand].eye_height` |
+   | `CROUCH_HEIGHT` 1.40, `CROUCH_EYE_HEIGHT` 1.24 | `stances[crouch]`: capsule height 1.4, eye 1.24 |
+   | `Stance::Prone` height 0.43, eye 0.41, `reach` 0.54 | `stances[prone]`: box `[0.56, 0.43, 1.64]` (width twice `HALF_WIDTH`, length `2 × (0.28 + 0.54)`), eye 0.41 |
+   | `SPEED` 4.5 and the sprint factor 1.65 | `speeds`: stand `walk` 4.5 and `sprint` 7.425 |
+   | `CROUCH_SPEED_FACTOR` 0.52, prone factor 0.25 | crouch `walk` 2.34, prone `walk` 1.125 |
+   | Instant speed changes | `acceleration` 1000 on every stance |
+   | `Stance::Stand` only jumps and sprints | `can_jump` true only standing; only `stand` has a `sprint` speed |
+   | `JUMP_SPEED` 5, `GRAVITY` 15 | `jump.speed`, `gravity` |
+   | `REACH` 0.72 | `reach` |
+   | `MAX_TOP` 1.62 | `climb.max_height`, `vault.max_height`, `vault.max_drop` |
+   | `CLEARANCE` 0.045 | `climb.clearance`, `vault.clearance` |
+   | `PHASE_TICKS` [10, 15, 9] at 60 Hz | `seconds`: rise 0.1667, cross 0.25, drop 0.15 |
+   | Climb destination `entry + 0.38` | `climb.forward` 0.38 |
+   | Vault depth limit 2.65 and landing `exit + 0.12` | `vault.max_depth` 2.65, `vault.beyond` 0.12 |
+   | Obstacle threshold 0.08 and `rubble::STEP_OVER` 0.3 | `step_height` 0.3 |
+   | `STAMINA_TICKS` 180 (1,800 units) | `stamina.pool` 100 (units ÷ 18) |
+   | Sprint 10 units a tick; moving recovery 1; idle recovery 4 | `tiers`: `sprint` -33.333, `walk` 3.333 a second; `idle_per_second` 13.333 |
+   | `recovery_delay` 36 ticks | `recovery_delay_seconds` 0.6 |
+   | `SPRINT_READY` 60 (600 units) | `ready_at` 33.333 |
+   | Jump cost 160, traversal cost 260 | `jump.stamina_cost` 8.889, `climb` and `vault` `stamina_cost` 14.444 |
+   | `LOOK_SENSITIVITY` 0.0025 rad per pixel | `look.degrees_per_pixel` 0.1432 |
+   | `MAX_PITCH` π/2 − 0.02 | `look.pitch_degrees` [-88.85, 88.85] |
+   | Crouch, prone, sprint and jump keys | `controls`: `crouch`, `prone`, `sprint`, `jump` (the game's existing action IDs) |
+
+2. **Runner.** Enables the `character` feature of `steelgum-bevy`, calls
+   `game.characters()` in `GamePlugin::setup`, and spawns the player
+   entity with `Character::new("player")` and a `Transform` at the body's
+   centre (the `player-start` object's floor point plus half the standing
+   height), instead of its own `Subject`. Each ADS change sets
+   `Character::look_scale` (the player's sensitivity percent times the
+   sight's scale).
+3. **Reads.** The camera, body pose and HUD read `CharacterMotion`:
+   `motor().eye(profile)`, `pitch_degrees()`, `yaw_degrees()`,
+   `stance()`, `phase()` (climbing or vaulting replaces
+   `traversal_style`) and `stamina(profile)`; the profile comes from
+   `Res<CharacterProfiles>`. Playtests read `character.stance`,
+   `character.motion`, `character.speed`, `character.stamina` and
+   `character.grounded` instead of the game's own keys. Jump and landing
+   sounds come from `CharacterEvent` messages.
+4. **Debris.** The campaign's `SceneColliders` becomes the runner's
+   `SceneCollision`: blasts, impulses and `step()` go through
+   `ResMut<SceneCollision>::colliders_mut()`, and the runner rebuilds it on
+   a room change. The player now stands on and is blocked by loose pieces
+   through the same colliders.
+5. **Deletes.** `Stance`, `Player`'s position, speed, yaw, pitch,
+   `vertical`, `stance_requested`, `sprinting`, `stamina`, `travel`,
+   `step_among`, `turn`, `request_stance`, `request_jump`, `set_pace`,
+   `check_spawn` (the runner's `character_fits` covers spawn clearance),
+   `body_extent` and `half_extents` in `src/movement.rs`; all of
+   `src/movement/traversal.rs` and `src/movement/rubble.rs`; `Stamina` in
+   `src/field.rs`; and the movement constants above. The walk cycle in
+   `src/movement/gait.rs` stays until item 11 and advances from
+   `CharacterMotion`'s speed and stance.
+6. **Playtests.** The motion model changes in these ways, so expected
+   positions may move and are updated by rerunning the routes with
+   `--trace-state`: steps up to 0.3 m are walked up rather than blocking;
+   a climb or vault starts only at obstacles above 0.3 m (was 0.08 m);
+   the body is a capsule whose rounded sides slide along corners
+   differently from the old box; it rests about 1.4 cm above the floor,
+   Rapier's contact offset; sprinting drains stamina only while moving,
+   and nothing recovers in the air or while climbing; and a held jump
+   key jumps once per press.
+7. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
+   --update-baseline`; the game shrinks by about 1,000 lines.
+
+Still in the game afterwards, each with its porting item: rover driving
+and seating (item 13; while seated the game removes `Character` from the
+player and adds it back on exit, which resets its motor), free look of
+the head and aim-down-sight view scaling (item 7), holding breath (item
+12), and the walk cycle (item 11). Stopping sprint while aiming needs an
+engine change first: today the runner sprints whenever the sprint action
+is held, so a game needs a way to lock a tier, such as a list of locked
+tiers on `Character` that item 12's aim sets.
 
 ## Game code audit
 
@@ -598,6 +696,9 @@ destruction 8; audio 3.
 4. Missions, objectives, timers, sequences, scoring and win or fail states as
    data, plus live game-master tools to test them.
 5. A character controller profile that reloads live into a running game.
+   Built: `steelgum.character-profile`, `CharacterMotor` and the runner's
+   `Character`. Still needed: an editor preview of a profile's shapes,
+   jump arc and traversal paths.
 6. Actors and AI: spawners, behaviours as data, navmesh and perception, shown
    in the editor.
 7. Asset import and a DCC runner (porting item 15): GLB, audio and CC0

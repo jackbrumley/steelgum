@@ -1086,12 +1086,13 @@ entry into **Planned tools** once it is scheduled.
 - Each command's enabled check returns the reason it is disabled, such as
   "No project is open". `steelgum_list_commands` reports it as
   `disabled_reason`, and a refused `steelgum_run_command` names it.
-- `project.open {path}` opens an absolute project folder and
+- `project.open {path}` opens an absolute project folder,
   `project.open_recent {index}` opens an entry of the window state's
-  `recent_projects`. They let an agent recover a window with no project. The
+  `recent_projects` and `project.open_example` opens the bundled Door Game
+  example. They let an agent recover a window with no project. The
   project loads in the background, so the state reports `busy` until it
   finishes. Agents may run them only when **Settings → Agent Access → Agents
-  may open and switch projects** is on, which it is not by default. Neither
+  may open and switch projects** is on, which it is not by default. None
   runs while the window has unsaved project edits. The project menu and the
   command palette are never gated.
 - At startup the editor drops recent projects whose folder is gone. If the

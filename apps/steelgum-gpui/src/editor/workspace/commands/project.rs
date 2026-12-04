@@ -52,6 +52,13 @@ pub(super) static COMMANDS: &[Command] = &[
         description: "The position in the window state's recent_projects, 0 for the most recent.",
     }])
     .switches_project(),
+    Command::new(
+        "project.open_example",
+        "Open Door Game Example",
+        ReviewWindow::project_switch_blocked,
+        |view, _, _, cx| view.open_project_for_command(ProjectAction::Example, cx),
+    )
+    .switches_project(),
 ];
 
 fn folder(path: &str) -> Result<PathBuf> {

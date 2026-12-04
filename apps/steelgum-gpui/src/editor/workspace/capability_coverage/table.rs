@@ -383,6 +383,7 @@ pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
     exempt("studio.toggle_loop", PLAYBACK),
     exempt("project.open", SWITCH_PROJECT),
     exempt("project.open_recent", SWITCH_PROJECT),
+    exempt("project.open_example", SWITCH_PROJECT),
     exempt("history.undo", UNDO),
     exempt("history.redo", UNDO),
     exempt("object.select", VIEW),

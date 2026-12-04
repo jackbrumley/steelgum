@@ -326,7 +326,7 @@ impl ReviewWindow {
             anyhow::bail!("{reason}.");
         }
         self.projects.menu_open = false;
-        self.load_project(action, cx);
+        self.apply_project_action(action, cx);
         Ok(())
     }
 

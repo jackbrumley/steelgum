@@ -443,3 +443,72 @@ fn editing_default_bindings_checks_revision_and_conflicts() {
     assert_eq!(jump.bindings, [binding("KeyJ")]);
     assert!(receipt.after.contains("\"KeyJ\"") && receipt.before.contains("\"Space\""));
 }
+
+#[test]
+fn analog_holds_give_fractional_values_and_axes() {
+    let map = map();
+    let left = map.action("move-left").expect("left");
+    let right = map.action("move-right").expect("right");
+    let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
+    let keys = Keys::default();
+    state.hold(right, 0.5).expect("in range");
+    state.update(&map, &keys);
+    assert!(state.pressed(right) && state.just_pressed(right));
+    assert_eq!(state.value(right), 0.5);
+    assert_eq!(state.axis(left, right), 0.5);
+    state.hold(left, 0.25).expect("in range");
+    state.update(&map, &keys);
+    assert!(!state.just_pressed(right), "a kept hold presses once");
+    assert_eq!(state.axis(left, right), 0.25);
+    state.end_holds();
+    state.update(&map, &keys);
+    assert!(state.just_released(right) && !state.pressed(left));
+    assert_eq!(state.axis(left, right), 0.);
+}
+
+#[test]
+fn a_held_binding_gives_the_full_value_over_a_hold() {
+    let map = map();
+    let right = map.action("move-right").expect("right");
+    let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
+    let mut keys = Keys::default();
+    keys.press("KeyD");
+    state.hold(right, 0.3).expect("in range");
+    state.update(&map, &keys);
+    assert_eq!(state.value(right), 1.);
+}
+
+#[test]
+fn holds_outside_zero_to_one_are_refused() {
+    let map = map();
+    let right = map.action("move-right").expect("right");
+    let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
+    for strength in [-0.1, 1.5, f32::NAN] {
+        assert!(state.hold(right, strength).is_err(), "{strength}");
+    }
+    state.update(&map, &Keys::default());
+    assert!(!state.pressed(right));
+}
+
+#[test]
+fn holds_outside_the_live_context_do_not_press() {
+    let map = map();
+    let observe = map.action("observe").expect("observe");
+    let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
+    state.hold(observe, 1.).expect("in range");
+    state.update(&map, &Keys::default());
+    assert!(!state.pressed(observe));
+    assert_eq!(state.value(observe), 0.);
+}
+
+#[test]
+fn look_turns_last_one_update() {
+    let map = map();
+    let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
+    state.turn([10., 2.]);
+    state.turn([5., -1.]);
+    state.update(&map, &Keys::default());
+    assert_eq!(state.look_degrees(), [15., 1.]);
+    state.update(&map, &Keys::default());
+    assert_eq!(state.look_degrees(), [0., 0.]);
+}

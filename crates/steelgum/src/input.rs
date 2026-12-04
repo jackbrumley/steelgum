@@ -11,7 +11,7 @@ mod state;
 
 pub use binding::{Binding, BindingError, Input, KEY_NAMES, Key, Modifiers, MouseButton, Wheel};
 pub use player::{PlayerBindingIssue, PlayerBindings, PlayerBindingsError};
-pub use state::{ActionState, InputSource};
+pub use state::{ActionState, InputSource, StrengthOutOfRange, valid_strength};
 
 use std::collections::HashSet;
 

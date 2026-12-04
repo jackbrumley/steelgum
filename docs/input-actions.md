@@ -77,6 +77,30 @@ live context releases actions that leave it. An input that is already held
 when its action becomes live presses the action without `just_pressed`, so
 the Escape that opens a menu does not also trigger the menu's Escape action.
 
+## Action values, axes and look
+
+Every action has a value from 0 to 1 each frame. A held binding gives 1.
+An analog hold gives its own strength: `hold(action, strength)` presses the
+action at that strength while it is live, until it changes or
+`end_holds` ends it. Scripted playtest routes hold actions this way, and
+gamepad sticks will when they become bindable. A held binding wins over a
+weaker hold. A hold that starts counts as a press for `just_pressed`.
+
+An axis is a pair of opposing actions, such as move left and move right.
+`axis(negative, positive)` is the difference of their values, from -1 to 1.
+A two-dimensional movement `[x, y]` is the values of two such pairs, so a
+half-speed walk forward and to the left holds `move-forward` at 0.5 and
+`move-left` at 0.5. Games that read `axis` get analog movement with no
+change.
+
+A look turn is the view rotation asked for this frame, as
+`[yaw left, pitch up]` in degrees. `turn(degrees)` asks for one; turns asked
+for before an update add up, and `look_degrees()` returns the frame's total
+until the next update. Scripted routes spread a step's `turn_degrees` over
+its ticks through it. Games add it to their view as they apply a player's
+look. Mouse motion does not feed it yet; games read raw mouse motion
+beside it until mouse look becomes an input (see Planned).
+
 ## Rust API
 
 The `steelgum::input` module is independent of Bevy:
@@ -152,7 +176,8 @@ version fails to load with an error.
   `steelgum_edit_document` on `steelgum.json`, which rejects a conflicting
   binding before writing.
 - Gamepad buttons and analog axes and mouse motion as bindable inputs. Movement and look currently read pairs of digital actions
-  or raw mouse motion.
-- Scripted playtests and the planned `play` tool driving actions by ID
-  instead of keys.
+  or raw mouse motion. Sticks will feed analog holds and mouse motion the
+  look turn.
+- The planned `play` tool driving actions by ID instead of keys. Scripted
+  playtests already hold actions by ID at a strength.
 - HUD prompts that show an action's current binding.

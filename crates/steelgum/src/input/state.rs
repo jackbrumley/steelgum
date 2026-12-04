@@ -1,6 +1,26 @@
-//! Per-frame action state resolved from physical input.
+//! Per-frame action state resolved from physical input, analog holds and
+//! look turns.
+//!
+//! Every action has a value from 0 to 1. A held binding gives 1. An analog
+//! hold, such as a scripted route's or a future gamepad stick's, gives its
+//! own strength. An axis is a pair of opposing actions, so a movement of
+//! `[x, y]` is the values of four actions. A look turn is the view rotation
+//! asked for this frame in degrees, so the game applies scripted turns the
+//! way it applies a player's.
+
+use thiserror::Error;
 
 use super::{ActionId, Binding, ContextId, Input, InputMap};
+
+/// An analog hold outside 0 to 1, or not a number.
+#[derive(Clone, Copy, Debug, Error, PartialEq)]
+#[error("an analog strength must be a number from 0 to 1, not {0}")]
+pub struct StrengthOutOfRange(pub f32);
+
+/// Whether `strength` is a valid analog hold: finite and from 0 to 1.
+pub fn valid_strength(strength: f32) -> bool {
+    strength.is_finite() && (0. ..=1.).contains(&strength)
+}
 
 /// The physical input state a runner reports each frame.
 pub trait InputSource {
@@ -18,6 +38,16 @@ pub struct ActionState {
     pressed: Vec<bool>,
     just_pressed: Vec<bool>,
     just_released: Vec<bool>,
+    /// Each action's value this frame, from 0 to 1.
+    values: Vec<f32>,
+    /// Analog holds by action, kept until changed. Zero is no hold.
+    holds: Vec<f32>,
+    /// Holds that started since the last update, which count as a press.
+    holds_started: Vec<bool>,
+    /// Look turns asked for since the last update, `[yaw left, pitch up]` in degrees.
+    pending_look: [f32; 2],
+    /// This frame's look turn.
+    look: [f32; 2],
 }
 
 impl ActionState {
@@ -28,6 +58,11 @@ impl ActionState {
             pressed: vec![false; count],
             just_pressed: vec![false; count],
             just_released: vec![false; count],
+            values: vec![0.; count],
+            holds: vec![0.; count],
+            holds_started: vec![false; count],
+            pending_look: [0.; 2],
+            look: [0.; 2],
         }
     }
 
@@ -49,6 +84,10 @@ impl ActionState {
     /// frame. An input already held when its action becomes live, after a
     /// context change or a released modifier, presses the action without
     /// triggering it, so the Escape that opens a menu does not also close it.
+    ///
+    /// An analog hold presses its action at its strength while the action
+    /// is live; a held binding still gives the full value. The look turns
+    /// asked for since the last update become this frame's look.
     pub fn update(&mut self, map: &InputMap, source: &impl InputSource) {
         let live = |action: ActionId| map.is_live(action, self.context);
         let held = |binding: &Binding| {
@@ -75,33 +114,69 @@ impl ActionState {
         for (action, _) in map.actions() {
             let index = action.0;
             let was_pressed = self.pressed[index];
-            let (pressed, tapped) = if live(action) {
-                map.bindings(action)
+            let (held, tapped, hold) = if live(action) {
+                let (held, tapped) = map
+                    .bindings(action)
                     .iter()
                     .filter(|binding| effective(binding))
-                    .fold((false, false), |(pressed, tapped), binding| {
+                    .fold((false, false), |(held, tapped), binding| {
                         (
-                            pressed || source.pressed(binding.input),
+                            held || source.pressed(binding.input),
                             tapped || source.just_pressed(binding.input),
                         )
-                    })
+                    });
+                (held, tapped || self.holds_started[index], self.holds[index])
             } else {
-                (false, false)
+                (false, false, 0.)
             };
+            let pressed = held || hold > 0.;
             self.pressed[index] = pressed;
             self.just_pressed[index] = !was_pressed && tapped;
             self.just_released[index] = was_pressed && !pressed;
+            self.values[index] = if held { 1. } else { hold };
+            self.holds_started[index] = false;
         }
+        self.look = std::mem::take(&mut self.pending_look);
+    }
+
+    /// Hold an action at an analog strength from 0 to 1 until changed, as a
+    /// stick would. Zero ends the hold. It applies from the next update.
+    pub fn hold(&mut self, action: ActionId, strength: f32) -> Result<(), StrengthOutOfRange> {
+        if !valid_strength(strength) {
+            return Err(StrengthOutOfRange(strength));
+        }
+        let index = action.0;
+        self.holds_started[index] |= self.holds[index] == 0. && strength > 0.;
+        self.holds[index] = strength;
+        Ok(())
+    }
+
+    /// End every analog hold from the next update.
+    pub fn end_holds(&mut self) {
+        self.holds.fill(0.);
+        self.holds_started.fill(false);
+    }
+
+    /// Ask to turn the view by `[yaw left, pitch up]` degrees in the next
+    /// update. Turns asked for before one update add up.
+    pub fn turn(&mut self, degrees: [f32; 2]) {
+        self.pending_look[0] += degrees[0];
+        self.pending_look[1] += degrees[1];
     }
 
     /// Release every action, for example when the window loses focus.
-    /// Held actions report `just_released` until the next update.
+    /// Held actions report `just_released` until the next update. Analog
+    /// holds and look turns end too.
     pub fn release_all(&mut self) {
         for index in 0..self.pressed.len() {
             self.just_released[index] = self.pressed[index];
             self.pressed[index] = false;
             self.just_pressed[index] = false;
+            self.values[index] = 0.;
         }
+        self.end_holds();
+        self.pending_look = [0.; 2];
+        self.look = [0.; 2];
     }
 
     pub fn pressed(&self, action: ActionId) -> bool {
@@ -116,8 +191,20 @@ impl ActionState {
         self.just_released[action.0]
     }
 
-    /// -1, 0 or 1 from a pair of opposing actions, such as move left and right.
+    /// The action's value this frame: 1 for a held binding, an analog
+    /// hold's strength, or 0.
+    pub fn value(&self, action: ActionId) -> f32 {
+        self.values[action.0]
+    }
+
+    /// -1 to 1 from a pair of opposing actions, such as move left and right.
     pub fn axis(&self, negative: ActionId, positive: ActionId) -> f32 {
-        f32::from(self.pressed(positive)) - f32::from(self.pressed(negative))
+        (self.value(positive) - self.value(negative)).clamp(-1., 1.)
+    }
+
+    /// The view turn asked for this frame, `[yaw left, pitch up]` in
+    /// degrees. Games add it to their view as they would a player's look.
+    pub fn look_degrees(&self) -> [f32; 2] {
+        self.look
     }
 }

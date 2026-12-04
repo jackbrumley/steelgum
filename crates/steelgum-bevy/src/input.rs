@@ -13,7 +13,7 @@ use bevy::{
 };
 use steelgum::input::{
     ActionId, ActionState, Binding, ContextId, Input, InputMap, InputSource, Key, Modifiers,
-    MouseButton as AuthoredButton, Wheel,
+    MouseButton as AuthoredButton, StrengthOutOfRange, Wheel,
 };
 
 /// Adds [`InputActions`] and updates it every frame after Bevy reads input.
@@ -90,8 +90,36 @@ impl InputActions {
         self.state.just_released(action)
     }
 
+    /// The action's value from 0 to 1: a held binding gives 1, an analog hold its strength.
+    pub fn value(&self, action: ActionId) -> f32 {
+        self.state.value(action)
+    }
+
+    /// -1 to 1 from a pair of opposing actions, analog holds included.
     pub fn axis(&self, negative: ActionId, positive: ActionId) -> f32 {
         self.state.axis(negative, positive)
+    }
+
+    /// The view turn asked for this frame, `[yaw left, pitch up]` in degrees.
+    /// Scripted routes turn the view through it; add it to the view as a
+    /// player's look.
+    pub fn look_degrees(&self) -> [f32; 2] {
+        self.state.look_degrees()
+    }
+
+    /// Hold an action at an analog strength from 0 to 1 from the next frame.
+    pub fn hold(&mut self, action: ActionId, strength: f32) -> Result<(), StrengthOutOfRange> {
+        self.state.hold(action, strength)
+    }
+
+    /// End every analog hold from the next frame.
+    pub fn end_holds(&mut self) {
+        self.state.end_holds();
+    }
+
+    /// Turn the view by `[yaw left, pitch up]` degrees in the next frame.
+    pub fn turn(&mut self, degrees: [f32; 2]) {
+        self.state.turn(degrees);
     }
 
     /// Release every action, for example when the window loses focus.

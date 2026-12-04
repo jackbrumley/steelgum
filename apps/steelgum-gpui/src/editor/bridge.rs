@@ -51,7 +51,9 @@ impl ReviewWindow {
             .and_then(|path| Session::start(&path));
         match result {
             Ok(session) => self.serve_agent_bridge(session, cx),
-            Err(error) => eprintln!("Could not start the Steelgum live agent bridge: {error:#}"),
+            Err(error) => steelgum::log::error(format_args!(
+                "Could not start the Steelgum live agent bridge: {error:#}"
+            )),
         }
     }
 
@@ -68,7 +70,9 @@ impl ReviewWindow {
                 {
                     Ok(requests) => requests,
                     Err(error) => {
-                        eprintln!("Could not read Steelgum live requests: {error:#}");
+                        steelgum::log::error(format_args!(
+                            "Could not read Steelgum live requests: {error:#}"
+                        ));
                         break;
                     }
                 };
@@ -122,7 +126,9 @@ impl ReviewWindow {
                         })
                         .await;
                     if let Err(error) = answered {
-                        eprintln!("Could not answer a Steelgum live request: {error:#}");
+                        steelgum::log::error(format_args!(
+                            "Could not answer a Steelgum live request: {error:#}"
+                        ));
                     }
                 }
             }

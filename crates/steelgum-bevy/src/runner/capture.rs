@@ -130,7 +130,7 @@ fn resolve_inputs(
             match pressed {
                 Ok(pressed) => steps.push(pressed),
                 Err(error) => {
-                    eprintln!("Steelgum runner: {error}");
+                    steelgum::log::error(format_args!("Steelgum runner: {error}"));
                     exit.write(AppExit::error());
                     return;
                 }
@@ -247,7 +247,9 @@ fn finish(mut run: ResMut<CaptureRun>, mut exit: MessageWriter<AppExit>) {
     if !run.saved.iter().all(|path| path.is_file()) {
         if waited >= SAVE_TIMEOUT_FRAMES {
             let missing: Vec<_> = run.saved.iter().filter(|path| !path.is_file()).collect();
-            eprintln!("Steelgum runner: screenshots were not written: {missing:?}");
+            steelgum::log::error(format_args!(
+                "Steelgum runner: screenshots were not written: {missing:?}"
+            ));
             exit.write(AppExit::error());
             run.progress = Progress::Finished;
         } else {
@@ -265,10 +267,10 @@ fn finish(mut run: ResMut<CaptureRun>, mut exit: MessageWriter<AppExit>) {
         .map_err(|error| error.to_string())
         .and_then(|json| std::fs::write(&path, json).map_err(|error| error.to_string()));
     if let Err(error) = written {
-        eprintln!(
+        steelgum::log::error(format_args!(
             "Steelgum runner: could not write {}: {error}",
             path.display()
-        );
+        ));
         exit.write(AppExit::error());
         return;
     }

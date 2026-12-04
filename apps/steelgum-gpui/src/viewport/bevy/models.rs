@@ -31,10 +31,10 @@ pub(super) fn load<'a>(world: &mut World, view: &'a View, unlit: bool) -> Models
         let asset = binding.asset.as_path();
         let parts = models.assets.entry(asset).or_insert_with(|| {
             load_asset(world, root, asset, unlit).unwrap_or_else(|error| {
-                eprintln!(
+                steelgum::log::warn(format_args!(
                     "Could not load preview model {}: {error:#}",
                     asset.display()
-                );
+                ));
                 Vec::new()
             })
         });

@@ -199,7 +199,7 @@ impl Settings {
                     "Steelgum restored default settings and backed up invalid settings to {}",
                     backup.display()
                 );
-                eprintln!("{message}: {error}");
+                steelgum::log::warn(format_args!("{message}: {error}"));
                 Ok((Self::default(), Some(message)))
             }
         }

@@ -127,7 +127,9 @@ impl NavigationInput {
     pub fn observe_window(&self, window: &Window, cx: &gpui::App) {
         match x11::Keyboard::connect(window, cx) {
             Ok(keyboard) => *self.x11_keyboard.borrow_mut() = keyboard,
-            Err(error) => eprintln!("Could not check X11 viewport key state: {error:#}"),
+            Err(error) => steelgum::log::warn(format_args!(
+                "Could not check X11 viewport key state: {error:#}"
+            )),
         }
     }
 
@@ -230,7 +232,9 @@ impl NavigationInput {
         if let Some(checker) = keyboard.as_mut()
             && let Err(error) = check(checker)
         {
-            eprintln!("Could not check X11 viewport key state: {error:#}");
+            steelgum::log::warn(format_args!(
+                "Could not check X11 viewport key state: {error:#}"
+            ));
             *keyboard = None;
         }
     }

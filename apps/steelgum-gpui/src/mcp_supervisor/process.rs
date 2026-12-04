@@ -119,7 +119,9 @@ fn read_client(events: &Sender<Event>) {
             Ok(_) if line.trim_ascii().is_empty() => continue,
             Ok(_) => Event::Client(trim_line(line)),
             Err(error) => {
-                eprintln!("steelgum mcp: could not read from the MCP client: {error}");
+                steelgum::log::error(format_args!(
+                    "steelgum mcp: could not read from the MCP client: {error}"
+                ));
                 Event::ClientClosed
             }
         };
@@ -318,7 +320,7 @@ impl Host for ProcessHost {
     }
 
     fn log(&mut self, message: &str) {
-        eprintln!("steelgum mcp: {message}");
+        steelgum::log::warn(format_args!("steelgum mcp: {message}"));
     }
 }
 
@@ -334,7 +336,9 @@ fn read_worker(generation: u64, stdout: impl Read, events: &Sender<Event>, done:
         let line = match line {
             Ok(line) => trim_line(line),
             Err(error) => {
-                eprintln!("steelgum mcp: could not read from MCP worker {generation}: {error}");
+                steelgum::log::error(format_args!(
+                    "steelgum mcp: could not read from MCP worker {generation}: {error}"
+                ));
                 break;
             }
         };
@@ -372,10 +376,10 @@ impl Waiter {
                 if since.elapsed() > STOP_GRACE
                     && let Err(error) = self.child.kill()
                 {
-                    eprintln!(
+                    steelgum::log::error(format_args!(
                         "steelgum mcp: could not stop MCP worker {}: {error}",
                         self.generation
-                    );
+                    ));
                 }
             }
             thread::sleep(Duration::from_millis(100));
@@ -386,7 +390,10 @@ impl Waiter {
         if let Some(copy) = &self.copy
             && let Err(error) = std::fs::remove_file(copy)
         {
-            eprintln!("steelgum mcp: could not remove {}: {error}", copy.display());
+            steelgum::log::warn(format_args!(
+                "steelgum mcp: could not remove {}: {error}",
+                copy.display()
+            ));
         }
         // Sending fails only after the supervisor has stopped listening.
         let _ = self
@@ -412,7 +419,7 @@ fn client_pid() -> Option<u32> {
         );
         let parent = system.process(own).and_then(|process| process.parent());
         if parent.is_none() {
-            eprintln!("steelgum mcp: could not find the MCP client's process ID");
+            steelgum::log::warn("steelgum mcp: could not find the MCP client's process ID");
         }
         parent.map(|pid| pid.as_u32())
     }

@@ -20,6 +20,7 @@ use std::cell::RefCell;
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::rc::Rc;
 
 use anyhow::{Context as _, Result, bail};
@@ -29,7 +30,18 @@ use steelgum::review::SceneReview;
 
 const DEMO: &str = include_str!("../../../examples/door-game/scenes/room.json");
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
+    steelgum::log::init("steelgum");
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            steelgum::log::error(format_args!("{error:#}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
     let mut arguments = env::args_os().skip(1).collect::<Vec<_>>();
     if let Some(result) = cli::dispatch(&arguments) {
         return result;

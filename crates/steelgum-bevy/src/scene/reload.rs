@@ -215,7 +215,9 @@ fn apply_materials(
     match SurfaceMaterials::load(live.root(), Arc::clone(&reload.document), &mut images) {
         Ok(loaded) => *surfaces = loaded,
         Err(error) => {
-            warn!("Steelgum live reload kept the last valid materials: {error}");
+            steelgum::log::warn(format_args!(
+                "Steelgum live reload kept the last valid materials: {error}"
+            ));
             rejected.write(ReloadRejected {
                 path: reload.path.clone(),
                 reason: error.to_string(),

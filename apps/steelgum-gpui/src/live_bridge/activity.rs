@@ -54,13 +54,17 @@ fn client_directory(client: Option<u32>) -> Option<PathBuf> {
         let link = format!("/proc/{pid}/cwd");
         match std::fs::read_link(&link) {
             Ok(folder) => return Some(folder),
-            Err(error) => eprintln!("Could not read the MCP client's folder from {link}: {error}"),
+            Err(error) => steelgum::log::warn(format_args!(
+                "Could not read the MCP client's folder from {link}: {error}"
+            )),
         }
     }
     match std::env::current_dir() {
         Ok(folder) => Some(folder),
         Err(error) => {
-            eprintln!("Could not read the MCP server's starting folder: {error}");
+            steelgum::log::warn(format_args!(
+                "Could not read the MCP server's starting folder: {error}"
+            ));
             None
         }
     }

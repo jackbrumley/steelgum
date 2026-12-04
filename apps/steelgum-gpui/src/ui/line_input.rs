@@ -403,7 +403,7 @@ fn paint(
                 window,
                 cx,
             ) {
-                eprintln!("Could not draw an input field: {error}");
+                steelgum::log::error(format_args!("Could not draw an input field: {error}"));
             }
             if show_caret {
                 window.paint_quad(fill(

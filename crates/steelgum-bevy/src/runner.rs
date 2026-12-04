@@ -72,6 +72,15 @@ pub trait GamePlugin: Send + Sync + 'static {
     }
 }
 
+/// The program's file stem, which names it in usage text and its log.
+fn program_name(program: Option<&OsString>) -> String {
+    program
+        .map(Path::new)
+        .and_then(Path::file_stem)
+        .and_then(|stem| stem.to_str())
+        .map_or_else(|| "game".to_owned(), str::to_owned)
+}
+
 /// The standard game binary. See the module documentation.
 pub struct Runner {
     manifest_dir: PathBuf,
@@ -93,25 +102,22 @@ impl Runner {
         self
     }
 
-    /// Run with the process's command line.
+    /// Run with the process's command line, logging to the program's
+    /// Steelgum log (see `steelgum::log`).
     pub fn run(self) -> AppExit {
-        self.run_with(std::env::args_os())
+        let arguments: Vec<OsString> = std::env::args_os().collect();
+        steelgum::log::init(&program_name(arguments.first()));
+        self.run_with(arguments)
     }
 
     /// Run with a command line whose first item is the program.
     pub fn run_with(self, arguments: impl IntoIterator<Item = OsString>) -> AppExit {
         let mut arguments = arguments.into_iter();
-        let program = arguments
-            .next()
-            .as_deref()
-            .map(Path::new)
-            .and_then(Path::file_stem)
-            .and_then(|stem| stem.to_str())
-            .map_or_else(|| "game".to_owned(), str::to_owned);
+        let program = program_name(arguments.next().as_ref());
         match self.dispatch(&program, arguments.collect()) {
             Ok(exit) => exit,
             Err(error) => {
-                eprintln!("{program}: {error}");
+                steelgum::log::error(format_args!("{program}: {error}"));
                 AppExit::error()
             }
         }

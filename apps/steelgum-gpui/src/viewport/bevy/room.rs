@@ -57,7 +57,7 @@ fn sync(world: &mut World, view: &View) {
             SurfaceMaterials::load(root, library, &mut world.resource_mut::<Assets<Image>>())
                 .unwrap_or_else(|error| {
                     // Objects with materials draw magenta until the texture is fixed.
-                    eprintln!("Could not load surface materials: {error}");
+                    steelgum::log::warn(format_args!("Could not load surface materials: {error}"));
                     SurfaceMaterials::default()
                 })
         }

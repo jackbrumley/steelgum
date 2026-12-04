@@ -323,7 +323,7 @@ impl Surface {
                     Ok(worker) => slot.insert(worker),
                     Err(failure) => {
                         let message = format!("Viewport could not start: {failure:#}");
-                        eprintln!("{message}");
+                        steelgum::log::error(&message);
                         *error.borrow_mut() = Some(message);
                         let _ = ready.try_send(());
                         return;

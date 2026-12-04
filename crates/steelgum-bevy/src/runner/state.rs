@@ -87,7 +87,7 @@ impl GameState {
     /// Each problem is reported once, however often the game repeats it.
     fn problem(&mut self, message: String) {
         if !self.problems.contains(&message) {
-            error!("Steelgum runner: state {message}");
+            steelgum::log::error(format_args!("Steelgum runner: state {message}"));
             self.problems.push(message);
         }
     }

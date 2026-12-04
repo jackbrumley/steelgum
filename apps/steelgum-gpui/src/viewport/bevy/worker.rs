@@ -150,7 +150,7 @@ impl<P: Painter> Worker<P> {
                         .unwrap_or("The render thread panicked")
                         .to_owned(),
                 };
-                eprintln!("Viewport could not render: {error}");
+                steelgum::log::error(format_args!("Viewport could not render: {error}"));
                 let mut state = requests.lock();
                 state.stopped = true;
                 state.error = Some(error);

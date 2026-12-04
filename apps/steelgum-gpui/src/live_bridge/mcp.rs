@@ -235,7 +235,9 @@ impl Session {
                 Ok(value)
             }
             Err(failure) => {
-                eprintln!("Steelgum could not log a failed {name} call: {problem}");
+                steelgum::log::error(format_args!(
+                    "Steelgum could not log a failed {name} call: {problem}"
+                ));
                 Err(failure)
             }
         }

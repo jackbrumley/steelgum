@@ -291,10 +291,10 @@ fn rebuild_game_grid(world: &mut World, view: &View) {
                 world.spawn(bundle);
             }
         }
-        Err(error) => eprintln!(
+        Err(error) => steelgum::log::warn(format_args!(
             "Could not draw the enclosure grid in {}: {error}",
             profile.scene.display()
-        ),
+        )),
     }
 }
 

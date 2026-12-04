@@ -73,7 +73,10 @@ impl Plugin for LiveReloadPlugin {
         }
         match ProjectWatcher::new(&self.root) {
             Ok(watcher) => {
-                info!("Steelgum live reload follows {}", self.root.display());
+                steelgum::log::info(format_args!(
+                    "Steelgum live reload follows {}",
+                    self.root.display()
+                ));
                 app.insert_resource(LiveReload {
                     watcher,
                     interval: self.interval,
@@ -82,10 +85,10 @@ impl Plugin for LiveReloadPlugin {
                 .add_systems(PreUpdate, poll.in_set(LiveReloadSystems::Poll));
             }
             // The game still runs from the data it loaded; the log says why edits will not appear.
-            Err(error) => error!(
+            Err(error) => steelgum::log::error(format_args!(
                 "Steelgum live reload is off: could not read {}: {error}",
                 self.root.display()
-            ),
+            )),
         }
     }
 }
@@ -217,7 +220,10 @@ fn poll(
     for reload in live.watcher.poll() {
         match reload {
             Reload::Document { path, kind, value } => {
-                info!("Steelgum live reload: {} changed", path.display());
+                steelgum::log::info(format_args!(
+                    "Steelgum live reload: {} changed",
+                    path.display()
+                ));
                 documents.write(DocumentReloaded {
                     path,
                     kind,
@@ -225,17 +231,20 @@ fn poll(
                 });
             }
             Reload::Scene { path, scene } => {
-                info!("Steelgum live reload: {} changed", path.display());
+                steelgum::log::info(format_args!(
+                    "Steelgum live reload: {} changed",
+                    path.display()
+                ));
                 scenes.write(SceneReloaded {
                     path,
                     scene: Arc::new(scene),
                 });
             }
             Reload::Rejected { path, reason } => {
-                warn!(
+                steelgum::log::warn(format_args!(
                     "Steelgum live reload kept the last valid {}: {reason}",
                     path.display()
-                );
+                ));
                 rejected.write(ReloadRejected { path, reason });
             }
         }
@@ -260,7 +269,10 @@ fn dispatch<T: EngineKind + Send + Sync + 'static>(
             }
             Err(error) => {
                 let reason = format!("the checked document does not fit {}: {error}", T::ID);
-                error!("Steelgum live reload: {}: {reason}", changed.path.display());
+                steelgum::log::error(format_args!(
+                    "Steelgum live reload: {}: {reason}",
+                    changed.path.display()
+                ));
                 rejected.write(ReloadRejected {
                     path: changed.path.clone(),
                     reason,

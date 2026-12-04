@@ -106,6 +106,7 @@ checks. That page plans the rest.
 | Concern | Owner | Use | Never elsewhere |
 | --- | --- | --- | --- |
 | Desktop app settings | `gpui/settings.rs` | `Settings::path`, `Settings::load` | Read or write `settings.json` elsewhere. |
+| Diagnostic logging: log files, line format, levels, rotation and the panic hook | `steelgum/log.rs` | `steelgum::log::init` first in each program's `main` (`gpui/main.rs`, `Runner::run`), then `steelgum::log::error`, `warn` and `info` | Print a diagnostic with `eprintln!`, `println!` or a Bevy, `log` or `tracing` macro. Only the modules listed in `scripts/hygiene_output.py`, whose printing is a command's own output, may print; `scripts/hygiene.py` enforces this. |
 | Per-user folders: local state, configuration, home and `%LOCALAPPDATA%` | `crates/steelgum-user-folders/src/lib.rs` | `steelgum_user_folders::state`, `config`, `home`, `local_app_data` | Read `HOME`, `USERPROFILE`, `XDG_*`, `APPDATA`, `LOCALAPPDATA` or `STEELGUM_STATE_DIR`, or call `dirs::` or `home_dir`, elsewhere. `scripts/hygiene.py` enforces this (`user-folder-owner`). |
 | Editor paths to the state and config folders | `gpui/user_dirs.rs` | `user_dirs::state`, `user_dirs::config`; test builds get a private temporary pair | Call `steelgum_user_folders` from other editor code. A test enforces this. |
 | Recent projects | `gpui/editor/recent.rs` | `recent_projects`, `Project::reopen` (with the fallback to the next recent project), `Project::remember`, `forget_active_project` | Track recent projects elsewhere. |
@@ -146,8 +147,3 @@ other copies.
   (`code_paths`) counts them for the game audit, and
   `steelgum/references/code.rs` (`code_files`) walks the same set for ID
   string literals. Each names the other; change both together.
-- **Diagnostic logging.** Only update messages have an owner
-  (`steelgum_update::log_message`). Other diagnostics go to `eprintln!` from
-  about twenty modules, including `steelgum/job.rs`,
-  `steelgum/verify_game.rs`, `gpui/mcp_supervisor/process.rs` and
-  `gpui/viewport/bevy.rs`, with no shared format or destination.

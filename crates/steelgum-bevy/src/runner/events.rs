@@ -127,10 +127,10 @@ impl GameEvents {
             .or_insert_with(|| match std::fs::read(root.join(scene)) {
                 Ok(bytes) => Some(steelgum::playtest::fingerprint(&bytes)),
                 Err(error) => {
-                    warn!(
+                    steelgum::log::warn(format_args!(
                         "Steelgum runner: could not read {} for its fingerprint: {error}",
                         scene.display()
-                    );
+                    ));
                     None
                 }
             })
@@ -197,6 +197,8 @@ fn send_telemetry(
 fn emit(packet: &Packet) {
     match serde_json::to_string(packet) {
         Ok(json) => eprintln!("{PREFIX}{json}"),
-        Err(error) => error!("Steelgum runner: could not write telemetry: {error}"),
+        Err(error) => steelgum::log::error(format_args!(
+            "Steelgum runner: could not write telemetry: {error}"
+        )),
     }
 }

@@ -252,7 +252,7 @@ fn report_events(
     for (_, kind, label, id) in changes.into_iter().filter(|(happened, ..)| *happened) {
         let position = objects.object(id).map(|object| object.center);
         if let Err(error) = events.scene_event(scene, kind, label, Some(id), position) {
-            error!("Door game: {error}");
+            steelgum::log::error(format_args!("Door game: {error}"));
         }
     }
     *previous = status;

@@ -29,6 +29,34 @@ that identity before the first release and preserve it afterward. The
 `XDG_CONFIG_HOME` on Linux and `%USERPROFILE%\.config\steelgum` on Windows.
 Keep project data in the project, separate from application settings and logs.
 
+## Logging and crashes
+
+`steelgum::log` (`crates/steelgum/src/log.rs`) owns diagnostic logging for
+the editor, the MCP server, game runners and their command lines. These
+are intentional variations from App Standard section 3:
+
+- Logs live in the per-user state folder (`steelgum_user_folders::state`),
+  as `logs/<program>.log`, not in `<config>/debug/`. Logs are state, and the
+  state folder already holds playtest history. The update log, which
+  `steelgum-update` owns, stays at `<config>/debug/update.log`.
+- The editor, the MCP supervisor, its workers and several agents' servers
+  run at once and share one log per program. Each line names its process,
+  `[2026-12-04T10:15:30.123Z] WARN [pid 4120]: message`, and a log is moved
+  to `<program>.previous.log` only when it passes 1 MiB at start-up,
+  instead of on every start.
+- Timestamps are UTC RFC 3339 with milliseconds. Local time with an offset
+  needs a time-zone dependency the headless workspace does not have.
+- Levels are `ERROR`, `WARN` and `INFO`, called directly rather than through
+  the `log` crate, because Bevy's `LogPlugin` claims the global `log` logger
+  in runners and renders. There is no level setting yet.
+- Every entry is also written to standard error. A `SESSION START` entry
+  records the program, Steelgum version, build profile, platform, desktop
+  and session type, executable and arguments. The panic hook writes the
+  panic message, location and thread before the default hook runs.
+
+Still to do: `cargo dev` does not start the log yet, and the diagnostics UI
+(Copy log, Open log, System info) remains first-release work.
+
 ## Update design
 
 1. Read the canonical GitHub repository's `releases/latest` API. Compare the
@@ -104,8 +132,8 @@ format when both are present.
   installs, migration to `.deb` and `.rpm`, native reinstalls and removal.
   Promote only after those jobs and the release notes pass.
 - Run the graphical release candidate on Linux and Windows and verify the F6
-  dialogs, background check, restart, and Open Update Log. The general desktop
-  session log, crash reporting and diagnostics UI remain first-release work.
+  dialogs, background check, restart, and Open Update Log. The diagnostics UI
+  for the session log remains first-release work.
 - Test fresh install, re-install and update on Linux and Windows. Verify
   failure and relaunch behaviour, including a failed digest check and paths
   with spaces. Check the real site and updater URLs before promotion.

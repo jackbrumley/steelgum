@@ -384,12 +384,14 @@ impl SceneColliders {
             let Some(handle) = bond.joint.filter(|_| bond.intact) else {
                 continue;
             };
-            let impulses = self
-                .world
-                .impulse_joints
-                .get(handle)
-                .expect("live joint")
-                .impulses;
+            // Only this loop removes a bond's joint, and it breaks the bond
+            // as it does, so an intact bond's joint is live. A joint Rapier no
+            // longer holds has let go all the same: record the bond as broken.
+            let Some(joint) = self.world.impulse_joints.get(handle) else {
+                self.structures.break_bond(index);
+                continue;
+            };
+            let impulses = joint.impulses;
             let linear = Vector::from_slice(&impulses[..3]).length();
             let angular = Vector::from_slice(&impulses[3..]).length();
             let load = (linear + angular / bond.lever) / substep;

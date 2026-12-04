@@ -20,7 +20,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let command = args.next();
     let command = command
         .as_deref()
-        .map(|argument| argument.to_str().unwrap_or_default());
+        .map(|argument| argument.to_str().ok_or_else(invalid_usage))
+        .transpose()?;
     let path = args.next();
     if args.next().is_some() {
         return Err(invalid_usage().into());

@@ -28,7 +28,11 @@ use steelgum::{Scene, SceneObject};
 /// An authored rotation as Rapier's scaled axis, composed in the scene
 /// format's order: yaw about Y, then pitch about X, then roll about Z.
 fn scaled_axis(rotation: Option<[f32; 3]>) -> Vector {
-    let [pitch, yaw, roll] = rotation.unwrap_or_default().map(f32::to_radians);
+    // An object without a rotation is not turned.
+    let Some(rotation) = rotation else {
+        return Vector::ZERO;
+    };
+    let [pitch, yaw, roll] = rotation.map(f32::to_radians);
     let turn = |axis: Vector, angle: f32| Rotation::from_scaled_axis(axis * angle);
     (turn(Vector::Y, yaw) * turn(Vector::X, pitch) * turn(Vector::Z, roll)).to_scaled_axis()
 }

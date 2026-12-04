@@ -358,25 +358,42 @@ where
             })
         })
         .collect::<Result<_>>()?;
-    let target_names = mesh
-        .extras()
-        .as_ref()
-        .and_then(|extras| serde_json::from_str::<serde_json::Value>(extras.get()).ok())
-        .and_then(|extras| {
-            extras["targetNames"].as_array().map(|names| {
-                names
-                    .iter()
-                    .filter_map(|name| name.as_str().map(str::to_owned))
-                    .collect()
-            })
-        })
-        .unwrap_or_default();
+    let target_names = match mesh.extras() {
+        Some(extras) => morph_target_names(extras.get())
+            .map_err(|reason| ModelError::invalid(format!("mesh {name}: {reason}")))?,
+        // Exporters name morph targets in the mesh extras; a mesh without
+        // extras has unnamed targets.
+        None => Vec::new(),
+    };
+    // glTF leaves a mesh's default morph weights out when it has no targets.
+    let weights = mesh.weights().map_or_else(Vec::new, <[f32]>::to_vec);
     Ok(Mesh {
         name,
         primitives,
-        weights: mesh.weights().map(<[f32]>::to_vec).unwrap_or_default(),
+        weights,
         target_names,
     })
+}
+
+/// The morph target names an exporter stores as `targetNames` in a mesh's
+/// extras. Extras without that field name no targets.
+fn morph_target_names(extras: &str) -> std::result::Result<Vec<String>, String> {
+    let extras: serde_json::Value = serde_json::from_str(extras)
+        .map_err(|error| format!("extras are not valid JSON: {}", ErrorChain(&error)))?;
+    let Some(names) = extras.get("targetNames") else {
+        return Ok(Vec::new());
+    };
+    let names = names
+        .as_array()
+        .ok_or("extras.targetNames must be a list of names")?;
+    names
+        .iter()
+        .map(|name| {
+            name.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "extras.targetNames must hold only strings".to_owned())
+        })
+        .collect()
 }
 
 fn read_primitive<'s, F>(primitive: &gltf::Primitive, data: F) -> Result<Primitive>
@@ -483,10 +500,12 @@ fn read_material(material: gltf::Material) -> Material {
         }
     }
     Material {
-        name: material.name().map_or_else(
-            || format!("material{}", material.index().unwrap_or_default()),
-            str::to_owned,
-        ),
+        name: match (material.name(), material.index()) {
+            (Some(name), _) => name.to_owned(),
+            (None, Some(index)) => format!("material{index}"),
+            // glTF's default material, used by primitives that name none.
+            (None, None) => "default".to_owned(),
+        },
         base_color: pbr.base_color_factor(),
         metallic: pbr.metallic_factor(),
         roughness: pbr.roughness_factor(),

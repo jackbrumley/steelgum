@@ -179,13 +179,12 @@ pub fn inspect(model: &Model, options: &InspectOptions) -> Result<Inspection> {
 /// Rest-pose positions of every primitive, in the order `skin` lists them.
 fn rest_positions(model: &Model, rig: Option<&Skeleton>) -> Result<Vec<Vec<Vec3>>> {
     let rest = model.rest_nodes();
-    let instances = model.nodes.iter().filter(|node| node.mesh.is_some());
-    if instances.clone().next().is_none() {
+    let mut instances = model.nodes.iter().filter_map(|node| node.mesh).peekable();
+    if instances.peek().is_none() {
         return Ok(Vec::new());
     }
     let triangles = instances
-        .clone()
-        .flat_map(|node| &model.meshes[node.mesh.unwrap_or_default()].primitives)
+        .flat_map(|mesh| &model.meshes[mesh].primitives)
         .all(|primitive| primitive.mode == "triangles");
     if let (true, Some(rig)) = (triangles, rig) {
         let world = rig.world(&rig.rest_pose());

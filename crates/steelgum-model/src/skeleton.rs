@@ -147,11 +147,12 @@ impl Model {
                 continue;
             }
             // A root joint's curve is relative to the nodes above it, which the skeleton folds in.
-            let base = match self.joint_ancestor(channel.node, &joints) {
-                Some(parent) => {
-                    rest[parent].inverse() * rest[node.parent.expect("a joint ancestor")]
-                }
-                None => node.parent.map_or(Mat4::IDENTITY, |parent| rest[parent]),
+            let base = match node.parent {
+                None => Mat4::IDENTITY,
+                Some(parent) => match self.joint_ancestor(channel.node, &joints) {
+                    Some(ancestor) => rest[ancestor].inverse() * rest[parent],
+                    None => rest[parent],
+                },
             };
             let track = tracks.entry(node.name.clone()).or_default();
             let (times, values, interpolation) = keys(channel);

@@ -115,6 +115,10 @@ pub fn scene_rotation(object: &SceneObject) -> Quat {
 
 /// A scene-format rotation `[x, y, z]` in degrees as a quaternion.
 pub fn authored_rotation(rotation: Option<[f32; 3]>) -> Quat {
-    let [pitch, yaw, roll] = rotation.unwrap_or_default().map(f32::to_radians);
+    // An object without a rotation is not turned.
+    let Some(rotation) = rotation else {
+        return Quat::IDENTITY;
+    };
+    let [pitch, yaw, roll] = rotation.map(f32::to_radians);
     Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll)
 }

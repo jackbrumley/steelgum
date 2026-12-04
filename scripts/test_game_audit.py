@@ -188,13 +188,18 @@ class GameAuditTest(GameFixture, unittest.TestCase):
 
     def test_engine_domain_flags(self):
         reasons = {(flag.path, flag.line): flag.reason for flag in self.flags("engine-domain")}
-        self.assertIn("camera (Camera3d)", reasons["src/main.rs", 14])
-        self.assertIn("asset (AssetServer)", reasons["src/main.rs", 13])
-        self.assertIn("app (.add_systems)", reasons["src/menu.rs", 4])
-        self.assertIn("input (ButtonInput", reasons["src/menu.rs", 8])
-        self.assertIn("physics (penetration)", reasons["src/ordnance.rs", 2])
-        # The crate root's App::new and add_plugins are the thin entry point.
+        # Engine API use is one flag per file and domain, at its first use.
+        self.assertEqual(reasons["src/main.rs", 13],
+                         "Touches the engine's asset domain on 1 line, first AssetServer")
+        self.assertEqual(reasons["src/main.rs", 14],
+                         "Touches the engine's camera domain on 1 line, first Camera3d")
+        self.assertEqual(reasons["src/menu.rs", 8],
+                         "Touches the engine's input domain on 1 line, first ButtonInput<")
+        self.assertEqual(reasons["src/ordnance.rs", 2], "Engine-owned physics (penetration)")
+        # App wiring is not a domain: registering systems is counted as lines.
+        self.assertNotIn(("src/menu.rs", 4), reasons)
         self.assertNotIn(("src/main.rs", 10), reasons)
+        self.assertEqual(len(reasons), 4)
 
     def test_tuning_constant_flags(self):
         found = {(flag.line, flag.reason) for flag in self.flags("tuning-constant")
@@ -395,8 +400,11 @@ class GameAuditTest(GameFixture, unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("1. Runner kit:", output)
         self.assertIn("Top 10 files by lines:", output)
+        self.assertIn("Top 10 files by flags:", output)
+        self.assertIn("1  external-tooling (3 lines)", output)
         self.assertRegex(output.splitlines()[-1],
-                         r"^Game code: \d+ lines \(\d+ test\) · \d+ flags · ledger OK$")
+                         r"^Game code: \d+ lines \(\d+ test\) · \d+ flags · "
+                         r"1 content script \(3 lines\) · ledger OK$")
 
 
 class PortingPlanTest(unittest.TestCase):

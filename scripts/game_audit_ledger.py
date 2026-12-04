@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 import re
 
-from game_audit_scan import CATEGORIES, RULES_VERSION
+from game_audit_scan import CATEGORIES, RULES_VERSION, reclassify_engine_input
 
 
 LEDGER_NAME = "steelgum-game-ledger.json"
@@ -31,6 +31,13 @@ REBASELINE_FIELDS = ("date", "rules_version", "previous_rules_version", "reason"
                      "before", "after")
 # Shares are rough fractions of a mixed file; allow for rounding.
 SHARE_TOLERANCE = 0.01
+# Porting items that own input. A file mapped to one of them reads raw keys to
+# implement that engine feature, such as a rebind screen or capture injecting
+# input, so its raw-input flags count as engine-domain.
+ENGINE_INPUT_ITEMS = {
+    1: "the runner kit's capture and playtests drive input",
+    6: "the input runtime owns key handling and the rebind screen",
+}
 
 
 class LedgerError(ValueError):
@@ -170,17 +177,36 @@ def ports_of(entry):
     return list(entry["port_items"]) if "port_items" in entry else [entry["port_item"]]
 
 
+def input_owners(files):
+    """Map each file whose port items own input to the reason, for the scan."""
+    owners = {}
+    for path, entry in files.items():
+        owning = [port for port in ports_of(entry) if port in ENGINE_INPUT_ITEMS]
+        if owning:
+            owners[path] = f"port item {owning[0]}, {ENGINE_INPUT_ITEMS[owning[0]]}"
+    return owners
+
+
+def apply_hints(inventory, files):
+    """Apply what the ledger's mapping tells the scan; call before measuring."""
+    reclassify_engine_input(inventory, input_owners(files))
+
+
 def migrate(ledger):
     """Return the ledger upgraded to the current version, without writing it.
 
     Version 1 had no rules version or rebaseline history; its counts were
-    measured with audit rules version 1. Version 2 adds both, and files
-    mapped to several port items.
+    measured with audit rules version 1. Version 2 adds both, the `style`
+    category and files mapped to several port items.
     """
     _expect(isinstance(ledger, dict), "The ledger must be an object.")
     version = ledger.get("version")
     if version == 1:
         ledger = dict(ledger, version=2, rules_version=1, rebaselines=[])
+        baseline = ledger.get("baseline")
+        if isinstance(baseline, dict) and isinstance(baseline.get("flags"), dict):
+            # Rules version 1 counted colours as tuning-constant.
+            ledger["baseline"] = dict(baseline, flags=dict(baseline["flags"], style=0))
         version = 2
     _expect(version == LEDGER_VERSION,
             f"Ledger version must be 1 or {LEDGER_VERSION}, not {version!r}.")
@@ -425,6 +451,7 @@ def initial(inventory, items):
             files[path] = {"port_item": UNMAPPED, "note": ""}
         else:
             files[path] = {"port_item": number, "note": f"Matched `{pattern}` in the porting plan."}
+    apply_hints(inventory, files)
     return {
         "version": LEDGER_VERSION,
         "rules_version": RULES_VERSION,

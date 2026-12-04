@@ -72,6 +72,18 @@ class MixedFileTest(GameFixture, unittest.TestCase):
         self.assertIn("src/main.rs  (", output)
         self.assertIn("[mixed: 2 60%, 1 30%, game-rule]", output)
 
+    def test_files_owning_input_report_raw_input_as_engine_work(self):
+        with (self.game / "src/main.rs").open("a", encoding="utf-8") as main:
+            main.write("fn quit() -> KeyCode { KeyCode::KeyQ }\n")
+        ledger = self.init()
+        self.assertEqual(ledger["baseline"]["flags"]["raw-input"], 2)
+        code, report = self.report()
+        self.assertEqual(code, 0, report["ledger"]["errors"])
+        main = [flag for flag in report["flags"] if flag["path"] == "src/main.rs"
+                and "KeyQ" in flag["reason"]]
+        self.assertEqual([flag["category"] for flag in main], ["engine-domain"])
+        self.assertIn("port item 1", main[0]["reason"])
+
     def test_mixed_entries_are_strict(self):
         ledger = self.init()
         broken = {

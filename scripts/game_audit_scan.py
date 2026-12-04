@@ -1,17 +1,26 @@
 """Inventory a game's code and flag the parts Steelgum should own.
 
-The scan is heuristic by design. It reads source text without compiling it, so
-each rule below names the pattern it looks for and the reason it counts. The
-rules aim to over-report slightly: a false positive costs a line in the ledger,
-while a missed engine dependency hides debt.
-
-Lines of code are non-blank lines that are not only a comment.
+This module finds the code files, counts their lines, marks test code and
+applies the rules in game_audit_rules.py, which documents each rule and the
+reason it counts. Lines of code are non-blank lines that are not only a
+comment.
 """
 
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import re
+
+from game_audit_rules import (
+    ARRAY_LENGTH, CATEGORIES, CONST_ITEM, FILE_DOMAINS, INCLUDE, JSON_MACRO,
+    LARGE_JSON_LINES, NAME_SIGNALS, NON_NUMERIC_TYPE, NUMBER, PATH_CALL, PATH_LIKE,
+    RAW_INPUT, RULES_VERSION, RUST_NUMBER, SIGNALS, TEST_SIGNATURE, TOOLING,
+    TRIVIAL_VALUES, TUNABLE_ASSIGNMENT, FIXED_NAME_WORDS, is_fixed_constant,
+    is_style_constant, name_words,
+)
+
+__all__ = ["CATEGORIES", "RULES_VERSION", "Flag", "CodeFile", "Inventory", "scan",
+           "reclassify_engine_input"]
 
 
 SKIPPED_DIRECTORIES = {
@@ -21,109 +30,7 @@ SCRIPT_SUFFIXES = {".py", ".sh", ".ps1", ".js", ".mjs", ".cjs", ".ts"}
 RUST_ROOTS = ("src", "tests", "benches", "examples")
 TEST_ROOTS = ("tests", "benches")
 
-# The version of the rules below. Bump it whenever a change to the rules
-# alters what the scan counts, so ledgers measured with older rules are
-# rebaselined deliberately with --rebaseline-rules-changed.
-RULES_VERSION = 1
-
-CATEGORIES = (
-    "engine-domain",
-    "tuning-constant",
-    "embedded-data",
-    "raw-input",
-    "external-tooling",
-)
-
-# Bevy and engine-owned domains. Most Bevy names arrive through the prelude,
-# so the rules match type and method names as well as `bevy::` paths.
-ENGINE_DOMAINS = (
-    ("rendering", r"\b(?:Mesh3d|MeshMaterial3d|StandardMaterial|Mesh::(?:new|from)|"
-     r"PointLight|DirectionalLight|SpotLight|AmbientLight|RenderLayers|Gizmos|"
-     r"NotShadowCaster|NotShadowReceiver|Screenshot|"
-     r"bevy::(?:render|pbr|core_pipeline|light|mesh|image|capture|camera::visibility))\b"),
-    ("ui", r"\b(?:Node\s*\{|Text::new|Text\(|Text2d|TextFont|TextColor|TextLayout|"
-     r"BackgroundColor|BorderColor|UiRect|Interaction|ImageNode|bevy::(?:ui|text))"),
-    ("audio", r"\b(?:AudioPlayer|AudioSource|PlaybackSettings|SpatialListener|AudioSink|"
-     r"bevy::audio)\b"),
-    ("input", r"\b(?:ButtonInput\s*<|AccumulatedMouse\w+|MouseMotion|MouseWheel|"
-     r"Gamepad\b|bevy::input)"),
-    ("camera", r"\b(?:Camera3d|Camera2d|Camera\s*\{|Projection::|PerspectiveProjection|"
-     r"OrthographicProjection|bevy::camera(?!::visibility))"),
-    ("asset", r"\b(?:AssetServer|asset_server\.load|Handle\s*<|Assets\s*<|"
-     r"bevy::(?:asset|scene|gltf))"),
-    ("window", r"\b(?:PrimaryWindow|Window\s*\{|WindowMode|CursorOptions|CursorGrabMode|"
-     r"bevy::(?:window|winit))"),
-    ("app", r"(?:\bApp::new\b|\.add_systems\b|\.add_plugins\b|\bimpl\s+Plugin\s+for\b|"
-     r"\.init_resource\b|\.insert_resource\b|\.add_message\b|\.add_event\b|"
-     r"\.configure_sets\b)"),
-    ("skinning", r"\b(?:SkinnedMesh\w*|AnimationPlayer|AnimationGraph|AnimationClip|"
-     r"inverse_bind\w*|skin_\w+|\w+_skin)\b"),
-    ("particles", r"\b(?:[Pp]article\w*|[Ee]mitter\w*)\b"),
-)
-# A crate root keeps a thin entry point: building the App and adding the
-# game's plugin. Everything else registered by game code is engine work.
-THIN_PLUGIN = re.compile(r"\bApp::new\b|\.add_plugins\b|\bimpl\s+Plugin\s+for\b")
-CRATE_ROOTS = {"src/main.rs", "src/lib.rs"}
-
-# Physics stepping and collision queries outside `steelgum_physics` calls.
-PHYSICS = re.compile(
-    r"\b(?:ray_?cast\w*|sweep\w*|penetrat\w*|collid\w*|collision\w*|aabb\w*|"
-    r"(?:\w+_)?vel(?:ocity)?(?:\.[xyz]|\[\d\])?\s*[-+]=)",
-    re.IGNORECASE,
-)
-
-RAW_INPUT = re.compile(
-    r"\b(?:KeyCode::\w+|MouseButton::\w+|GamepadButton\w*|ButtonInput\s*<\s*(?:KeyCode|MouseButton)\s*>)")
-
-INCLUDE = re.compile(r"\b(include_str|include_bytes)!")
-JSON_MACRO = re.compile(r"\bjson!\s*[(\[{]")
-LARGE_JSON_LINES = 8
-STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
-ASSET_PATH = re.compile(
-    r"(?:^|/)assets/|\.(?:glb|gltf|png|jpe?g|ktx2|wav|ogg|mp3|flac|fbx|obj)$",
-    re.IGNORECASE,
-)
-
-CONST_ITEM = re.compile(
-    r"^\s*(?:pub(?:\([^)]*\))?\s+)?(const|static)\s+(?:mut\s+)?([A-Z_][A-Z0-9_]*)\s*:"
-    r"\s*([^=]+?)\s*=\s*(.*)$"
-)
-NON_NUMERIC_TYPE = re.compile(r"&(?:'static\s+)?(?:str|\[&)|\bbool\b|\bAtomicBool\b")
-NUMBER = re.compile(
-    r"(?<![\w.])\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?(?:_?(?:f32|f64|[ui](?:8|16|32|64|128|size)))?\b"
-    r"|(?<![\w.])\d[\d_]*\.(?![\w.])"
-)
-TUNABLE = (
-    r"speed|height|fov|gravity|ticks?|radius|damage|range|velocity|accel\w*|jump|"
-    r"distance|reach|stamina|recoil|spread|duration|delay|cooldown|volume|mass|"
-    r"friction|impulse|health|sensitivity|zoom|timeout|frames|rate|force|strength|"
-    r"illuminance|brightness|intensity|lift|weight|drag|angle|pitch|yaw"
-)
-TUNABLE_ASSIGNMENT = re.compile(
-    rf"(?:\blet\s+(?:mut\s+)?|^\s*|[{{,(]\s*)\"?(\w*(?:{TUNABLE})\w*)\"?\s*"
-    rf"(?::\s*[\w<>\[\]; ]+\s*=|=|:)\s*(-?\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?\w*)\s*[,;}})]?\s*$",
-    re.IGNORECASE,
-)
-# Zero and one are resets and identities, not tuning.
-TRIVIAL_VALUES = {0.0, 1.0, -1.0}
-RUST_NUMBER = re.compile(
-    r"(-?\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?)(?:_?[fiu]\d+|_?[iu]size)?")
-
-TOOLING = (
-    ("Blender", re.compile(r"^\s*(?:import|from)\s+bpy\b|\bblender\b.*(?:-b|--background)")),
-    ("download", re.compile(
-        r"\burllib\.request\b|\brequests\.(?:get|post)\b|\burlretrieve\b|"
-        r"(?:^|[\s;|&(])(?:curl|wget)\s|\bInvoke-WebRequest\b|\bfetch\(")),
-    ("content bake", re.compile(
-        r"\bexport_scene\b|\bsave_as_mainfile\b|\bbpy\.ops\.\w+\.export|\bwrite_bytes\(|"
-        r"\bwrite_text\(|\bopen\(.*['\"][wa]b?['\"]|\bjson\.dump\(|\.save\(|\.write\(\w+,")),
-    ("asset processing", re.compile(
-        r"\.(?:glb|gltf|wav|png|fbx|obj|blend)\b|\b(?:read_glb|wave\.open)\b")),
-)
-# Names in test function signatures describe behaviour, not engine API use.
-NAME_RULES = {"physics", "skinning", "particles"}
-TEST_SIGNATURE = re.compile(r"^\s*(?:pub\s+)?(?:async\s+)?fn\s")
-
+# Lexing Rust: char literals, raw strings, test attributes and module files.
 CHAR_LITERAL = re.compile(r"b?'(?:\\.[^']*|[^\\'])'")
 RAW_STRING = re.compile(r'b?r(#*)"')
 CFG_TEST = re.compile(r"#\[cfg\((?:all\()?test\b")
@@ -138,12 +45,19 @@ class Flag:
     category: str
     reason: str
     test: bool = False
+    # The code a flag weighs: a script's lines of code for external-tooling.
+    lines: int = 0
+    # The key or button a raw-input flag names.
+    subject: str = ""
 
     def as_dict(self):
-        return {
+        value = {
             "path": self.path, "line": self.line, "category": self.category,
             "reason": self.reason, "test": self.test,
         }
+        if self.lines:
+            value["lines"] = self.lines
+        return value
 
 
 @dataclass
@@ -176,6 +90,26 @@ class Inventory:
             counts[flag.category] += 1
         return counts
 
+    def flag_lines(self):
+        """Return the lines of code that weighted flags cover, per category."""
+        weights = dict.fromkeys(CATEGORIES, 0)
+        for flag in self.flags():
+            weights[flag.category] += flag.lines
+        return weights
+
+
+def reclassify_engine_input(inventory, owners):
+    """Count raw input as engine work in files that implement engine-owned input.
+
+    `owners` maps a file path to the reason it owns input, which the ledger
+    derives from the file's porting items.
+    """
+    for path, owner in owners.items():
+        item = inventory.files.get(path)
+        for flag in item.flags if item else ():
+            if flag.category == "raw-input":
+                flag.category = "engine-domain"
+                flag.reason = f"{flag.subject} implements engine-owned input: {owner}"
 
 def code_paths(game):
     """Yield every code file in the game, relative to its root, in sorted order."""
@@ -371,38 +305,80 @@ def embedded_data(text, plain, bare, index):
         length = json_block_length(bare, index, found.start())
         if length >= LARGE_JSON_LINES:
             return f"json! block of {length} lines"
-    for literal in STRING.findall(text):
-        if ASSET_PATH.search(literal):
+    for call in PATH_CALL.finditer(text):
+        literal = call.group("literal")
+        if not call.group("join") or PATH_LIKE.search(literal):
             return f'hard-coded asset path "{literal}"'
     return None
 
 
+def constant_flag(name, kind, type_name, value, array_lengths):
+    """Return the category and reason for a const or static item, or None."""
+    if NON_NUMERIC_TYPE.search(type_name):
+        return None
+    if is_style_constant(name, type_name, value):
+        return "style", f"colour {kind} {name} belongs in an authored theme"
+    if NUMBER.search(value) and not is_fixed_constant(name, type_name, array_lengths):
+        return "tuning-constant", f"numeric {kind} {name}"
+    return None
+
+
+def assignment_flag(text):
+    """Return the reason a literal assigned to a tunable name is tuning, or None."""
+    assignment = TUNABLE_ASSIGNMENT.search(text)
+    if not assignment:
+        return None
+    name, number = assignment.groups()
+    value = RUST_NUMBER.fullmatch(number)
+    if (not value or float(value.group(1).replace("_", "")) in TRIVIAL_VALUES
+            or name_words(name) & FIXED_NAME_WORDS):
+        return None
+    return f"literal {number} assigned to {name}"
+
+
+def file_domain_flags(path, uses, tests):
+    """Yield one engine-domain flag per engine domain the file touches."""
+    for name, lines in uses.items():
+        first, found = lines[0]
+        count = len(lines)
+        plural = "line" if count == 1 else "lines"
+        yield Flag(path, first + 1, "engine-domain",
+                   f"Touches the engine's {name} domain on {count} {plural}, first {found}",
+                   all(index in tests for index, _ in lines))
+
+
 def rust_flags(path, code, bare, tests):
-    def flag(index, category, reason):
-        return Flag(path, index + 1, category, reason, index in tests)
+    def flag(index, category, reason, subject=""):
+        return Flag(path, index + 1, category, reason, index in tests, subject=subject)
 
+    uses = {}
+    array_lengths = set(ARRAY_LENGTH.findall("\n".join(bare)))
     for index, (text, plain) in enumerate(zip(code, bare)):
-        domains = []
-        signature = index in tests and TEST_SIGNATURE.match(plain)
-        for name, pattern in ENGINE_DOMAINS:
-            found = re.search(pattern, plain)
-            if not found or (signature and name in NAME_RULES):
-                continue
-            if name == "app" and (index in tests or (
-                path in CRATE_ROOTS and THIN_PLUGIN.search(plain)
-            )):
-                continue
-            domains.append(f"{name} ({found.group(0).strip()})")
-        if "steelgum_physics" not in plain and not signature:
-            found = PHYSICS.search(plain)
+        for name, pattern in FILE_DOMAINS:
+            found = pattern.search(plain)
             if found:
-                domains.append(f"physics ({found.group(0).strip()})")
-        if domains:
-            yield flag(index, "engine-domain", "Engine-owned " + ", ".join(domains))
+                uses.setdefault(name, []).append((index, found.group(0).strip()))
 
+        test = index in tests
+        signature = test and TEST_SIGNATURE.match(plain)
+        signals = []
+        for name, pattern in SIGNALS:
+            if (signature and name in NAME_SIGNALS) or (
+                    name == "physics" and "steelgum_physics" in plain):
+                continue
+            found = pattern.search(plain)
+            if found:
+                signals.append(f"{name} ({found.group(0).strip()})")
+        if signals:
+            yield flag(index, "engine-domain", "Engine-owned " + ", ".join(signals))
+
+        # Tests press keys, load fixtures and pick values on purpose.
+        if test:
+            continue
         found = RAW_INPUT.search(plain)
         if found:
-            yield flag(index, "raw-input", f"{found.group(0)} instead of an authored input action")
+            yield flag(index, "raw-input",
+                       f"{found.group(0)} instead of an authored input action", found.group(0))
 
         embedded = embedded_data(text, plain, bare, index)
         if embedded:
@@ -412,15 +388,14 @@ def rust_flags(path, code, bare, tests):
         if constant and not plain.lstrip().startswith(("const fn", "pub const fn")):
             kind, name, type_name, _ = constant.groups()
             value = const_value(bare, index).split("=", 1)[1]
-            if not NON_NUMERIC_TYPE.search(type_name) and NUMBER.search(value):
-                yield flag(index, "tuning-constant", f"numeric {kind} {name}")
+            found = constant_flag(name, kind, type_name, value, array_lengths)
+            if found:
+                yield flag(index, *found)
             continue
-        assignment = TUNABLE_ASSIGNMENT.search(text)
-        if assignment:
-            name, number = assignment.groups()
-            value = RUST_NUMBER.fullmatch(number)
-            if value and float(value.group(1).replace("_", "")) not in TRIVIAL_VALUES:
-                yield flag(index, "tuning-constant", f"literal {number} assigned to {name}")
+        reason = assignment_flag(text)
+        if reason:
+            yield flag(index, "tuning-constant", reason)
+    yield from file_domain_flags(path, uses, tests)
 
 
 def script_flags(path, code):
@@ -432,8 +407,10 @@ def script_flags(path, code):
     if found:
         first = min(found.values())
         kinds = ", ".join(sorted(found, key=found.get))
+        lines = sum(1 for line in code if line.strip())
         yield Flag(path, first + 1, "external-tooling",
-                   f"Script produces content outside Steelgum: {kinds}", False)
+                   f"Script of {lines} lines produces content outside Steelgum: {kinds}",
+                   False, lines=lines)
 
 
 def counted(code, selected):

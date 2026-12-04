@@ -93,8 +93,14 @@ def summary(inventory, check):
         state = "ledger OK"
     else:
         state = f"ledger FAILED ({len(check.errors)} errors)"
+    scripts = inventory.flag_counts()["external-tooling"]
+    tooling = ""
+    if scripts:
+        script_lines = inventory.flag_lines()["external-tooling"]
+        noun = "script" if scripts == 1 else "scripts"
+        tooling = f" · {scripts} content {noun} ({script_lines:,} lines)"
     return (f"Game code: {inventory.lines:,} lines ({inventory.test_lines:,} test) · "
-            f"{flags:,} flags · {state}")
+            f"{flags:,} flags{tooling} · {state}")
 
 
 def flag_text(counts):
@@ -144,9 +150,17 @@ def text_report(game, inventory, rows, items, check, list_flags):
         lines.append(f"    {row['lines']:>6,}  {row['path']}  · {flags} flags · "
                      f"port item {row['port_item']}")
     lines.append("")
+    lines.append(f"Top {TOP_FILES} files by flags:")
+    by_flags = sorted(rows, key=lambda row: (-sum(row["flags"].values()), row["path"]))
+    for row in by_flags[:TOP_FILES]:
+        lines.append(f"    {sum(row['flags'].values()):>6,}  {row['path']}  "
+                     f"({flag_text(row['flags'])})")
+    lines.append("")
     lines.append("Flags by category:")
+    weights = inventory.flag_lines()
     for name, count in inventory.flag_counts().items():
-        lines.append(f"    {count:>6,}  {name}")
+        weight = f" ({weights[name]:,} lines)" if weights[name] else ""
+        lines.append(f"    {count:>6,}  {name}{weight}")
 
     if list_flags:
         lines.append("")
@@ -169,7 +183,8 @@ def json_report(game, inventory, rows, check, ledger):
     return json.dumps({
         "game": str(game),
         "summary": summary(inventory, check),
-        "totals": ledgers.measured(inventory) | {"files": len(inventory.files)},
+        "totals": ledgers.measured(inventory) | {
+            "files": len(inventory.files), "flag_lines": inventory.flag_lines()},
         "allowance": ledgers.allowance(ledger) if ledger else None,
         "files": rows,
         "flags": [flag.as_dict() for flag in inventory.flags()],
@@ -255,6 +270,7 @@ def main(argv=None):
         except ledgers.LedgerError as error:
             check = ledgers.Check(errors=[f"{ledger_path} is malformed: {error}"])
         else:
+            ledgers.apply_hints(inventory, ledger["files"])
             if args.update_baseline:
                 ledger = update_baseline(args, inventory, ledger, game)
             elif args.rebaseline_rules_changed:

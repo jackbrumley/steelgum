@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{DEFAULT_COLOR, PropertyChanges, SceneOp};
 use crate::json_text::{Node, Numbers, rewrite};
 use crate::object_properties::PropertyValue;
-use crate::scene_edit::{SceneEdit, SceneEditError, edit_text, unique_id};
+use crate::scene_edit::{SceneEdit, SceneEditError, edit_text, refuse_door_targets, unique_id};
 use crate::scene_groups::GroupEdit;
 use crate::scene_rotation::{wrap_degrees, yaw_about};
 use crate::{
@@ -171,6 +171,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                 .into_iter()
                 .map(|object| object.id.clone())
                 .collect();
+            refuse_door_targets(&scene, &doomed)?;
             typed(source, |document| {
                 document
                     .objects

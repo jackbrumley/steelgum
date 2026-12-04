@@ -222,7 +222,7 @@ everything else through Steelgum. An audit of Groundsector's history on
 | Game data, such as Groundsector's arsenal catalogue | Hand-tuned hand frames, sight anchors and icons; checked only by `cargo test` | `steelgum_edit_document` once the game registers it under `data_documents`. Groundsector embeds the catalogue with `include_str!`, so it needs a `--check-catalogue FILE` command for the check to see the candidate |
 | Capture shot lists | Passed to `steelgum_play`, never saved | None needed |
 | Asset imports: GLBs, audio, textures | Made by Blender scripts and copied in | Planned: `import_asset` |
-| IDs repeated across files | Preview models, editor-only objects, gameplay bindings and catalogue IDs kept in step by hand | `steelgum_find_references` lists every place an ID appears; `steelgum_rename_id` renames objects, groups and materials everywhere. Deleting an object warns about `steelgum.json` entries that name it. Catalogue IDs in game data are found as untyped matches but not renamed |
+| IDs repeated across files | Preview models, editor-only objects, gameplay bindings and catalogue IDs kept in step by hand | `steelgum_find_references` lists every place an ID appears; `steelgum_rename_id` renames objects, groups and materials everywhere. Deleting an object is refused while any document still names it. Catalogue IDs in game data are found as untyped matches but not renamed |
 
 Still missing from the editor: manifest and data document edits do not
 enter the open window's Undo history, and rotation has no field in the
@@ -382,11 +382,27 @@ An agent authors a new one in three calls:
 every check and writes nothing. A document dry run returns `changes`, each
 written value before and after, the planned `text` (up to 64 KiB) and
 `planned_sha256`. A scene dry run returns the changed IDs, the new
-`objects` and `groups` with the current ones under `before`, any
-`warnings`, and `planned_sha256`. In both, the file's own fingerprint
+`objects` and `groups` with the current ones under `before`, what a
+delete would leave naming a missing object under `dangling`, and
+`planned_sha256`. In both, the file's own fingerprint
 stays in `sha256` or `working_sha256`, so the same call without `dry_run`
 applies the change. A dry run never goes through the open window and is not
 logged as agent activity.
+
+A scene delete, `delete_object` or `delete_group` in `steelgum_edit_scene`
+or the editor's Delete, must leave nothing naming what it removes. A trigger
+in the scene whose `open_door_on_enter` target is deleted refuses the
+operation from the deleter's side, for example "deleting exit-door leaves
+switch-pad's open_door_on_enter target missing"; delete or change the
+trigger earlier in the same batch. References in other documents, such as a
+playtest route's expected objects, `steelgum.json` gameplay bindings and
+editor-only objects, or another scene's exit arrival, come from the same
+search as `steelgum_find_references`, run on the scene as the batch leaves
+it. They are listed under `dangling` with `references`, untyped matches,
+`code` lines and unsearchable `problems`. A dry run lists them, and a real
+delete is refused while any typed reference or problem remains; remove or
+change them first. An entry that applies to every scene, such as an
+editor-only object, still resolves while another scene defines the ID.
 
 A running game applies these edits live when it adds
 `steelgum_bevy::live_reload::LiveReloadPlugin` and runs with

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde_json::json;
 
 use super::*;
@@ -55,14 +57,99 @@ fn plans_a_batch_without_writing() {
     let on_disk = std::fs::read_to_string(folder.path().join("room.json")).unwrap();
     assert_eq!(on_disk, SCENE, "a plan never writes");
     assert_eq!(planned.deleted, ["north-wall"]);
-    assert!(
-        planned.warnings[0].contains("north-wall"),
-        "{:?}",
-        planned.warnings
+    let left: Vec<_> = (planned.dangling.references.iter())
+        .map(|reference| (reference.file.clone(), reference.pointer.as_str()))
+        .collect();
+    assert_eq!(
+        left,
+        [(
+            PathBuf::from("steelgum.json"),
+            "/rendering/editor_only_objects/0"
+        )],
+        "a dry run lists what a delete leaves"
     );
+    let refused = apply_scene_ops(folder.path(), Path::new("room.json"), SCENE, &batch)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("deleting north-wall")
+            && refused.contains("steelgum.json /rendering/editor_only_objects/0"),
+        "{refused}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        SCENE
+    );
+
+    forget_editor_only(&folder);
+    let planned = plan_scene_ops(folder.path(), Path::new("room.json"), SCENE, &batch).unwrap();
+    assert!(planned.dangling.is_clear(), "{:?}", planned.dangling);
     let applied = apply_scene_ops(folder.path(), Path::new("room.json"), SCENE, &batch).unwrap();
     assert_eq!(applied.after, planned.after);
-    assert_eq!(applied.warnings, planned.warnings);
+}
+
+/// Drop the manifest's editor-only entry for `north-wall`.
+fn forget_editor_only(folder: &tempfile::TempDir) {
+    let manifest = MANIFEST.replace(r#""editor_only_objects":["north-wall"]"#, r#""editor_only_objects":[]"#);
+    assert_ne!(manifest, MANIFEST);
+    std::fs::write(folder.path().join("steelgum.json"), manifest).unwrap();
+}
+
+#[test]
+fn a_refused_delete_names_what_still_needs_the_object() {
+    let folder = project();
+    let root = folder.path();
+    let scene = SCENE.replace(
+        "\n  ]\n}",
+        r#",
+    {"id": "switch-pad", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false,
+     "behavior": {"kind": "open_door_on_enter", "target": "south-wall", "lift": 2}}
+  ]
+}"#,
+    );
+    assert_ne!(scene, SCENE);
+    std::fs::write(root.join("room.json"), &scene).unwrap();
+    let error = apply(&folder, json!([{"op": "delete_object", "id": "south-wall"}]))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        "operation 0 (delete_object): deleting south-wall leaves switch-pad's open_door_on_enter target missing. Change or delete switch-pad first, in the same batch"
+    );
+    let group = apply(&folder, json!([{"op": "delete_group", "group": "walls"}]))
+        .unwrap_err()
+        .to_string();
+    assert!(group.contains("deleting south-wall leaves switch-pad's"), "{group}");
+
+    // A playtest route names the wall too, so the delete waits for it.
+    std::fs::create_dir_all(root.join("playtests")).unwrap();
+    std::fs::write(
+        root.join("playtests/open.json"),
+        r#"{"scene": "room.json", "expected_trigger": "switch-pad", "expected_door": "south-wall", "steps": [{"forward": 1, "ticks": 10}]}"#,
+    )
+    .unwrap();
+    let batch = json!([
+        {"op": "delete_object", "id": "switch-pad"},
+        {"op": "delete_object", "id": "south-wall"}
+    ]);
+    let planned = plan_scene_ops(root, Path::new("room.json"), &scene, &ops(batch.clone())).unwrap();
+    let left: Vec<_> = (planned.dangling.references.iter())
+        .map(|reference| (reference.file.clone(), reference.pointer.clone()))
+        .collect();
+    assert_eq!(
+        left,
+        [
+            (PathBuf::from("playtests/open.json"), "/expected_door".to_owned()),
+            (PathBuf::from("playtests/open.json"), "/expected_trigger".to_owned()),
+        ]
+    );
+    let refused = apply(&folder, batch.clone()).unwrap_err().to_string();
+    assert!(refused.contains("playtests/open.json /expected_door"), "{refused}");
+    assert_eq!(std::fs::read_to_string(root.join("room.json")).unwrap(), scene);
+
+    std::fs::remove_file(root.join("playtests/open.json")).unwrap();
+    let deleted = apply(&folder, batch).unwrap();
+    assert_eq!(deleted.deleted, ["south-wall", "switch-pad"]);
 }
 
 #[test]
@@ -190,12 +277,16 @@ fn moves_ungroups_and_deletes_groups() {
     assert_eq!(scene.group(&copy).unwrap().name, "Upper walls");
     assert_eq!(scene.group_objects(&copy)[0].center, [0., 5.6, -5.]);
 
-    let deleted = apply(&folder, json!([{"op": "delete_group", "group": "walls"}])).unwrap();
-    assert_eq!(deleted.deleted, ["north-wall", "south-wall", "walls"]);
-    assert_eq!(
-        deleted.warnings,
-        ["steelgum.json /rendering/editor_only_objects/0 still names deleted \"north-wall\""]
+    let delete_walls = json!([{"op": "delete_group", "group": "walls"}]);
+    let refused = apply(&folder, delete_walls.clone()).unwrap_err().to_string();
+    assert!(
+        refused.contains("steelgum.json /rendering/editor_only_objects/0"),
+        "{refused}"
     );
+    forget_editor_only(&folder);
+    let deleted = apply(&folder, delete_walls).unwrap();
+    assert_eq!(deleted.deleted, ["north-wall", "south-wall", "walls"]);
+    assert!(deleted.dangling.is_clear());
     let ungrouped = apply(&folder, json!([{"op": "ungroup", "group": &copy}])).unwrap();
     assert!(
         Scene::from_json(&ungrouped.after)

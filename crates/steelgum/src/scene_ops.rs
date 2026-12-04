@@ -11,8 +11,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Deserializer};
 
-use crate::json_text::Node;
 use crate::object_properties::PropertyValue;
+use crate::references::{Dangling, dangling_references};
 use crate::scene_edit::{SceneEditError, edit_scene};
 use crate::{Behavior, Scene};
 
@@ -141,12 +141,16 @@ pub struct SceneOpsReceipt {
     pub deleted: Vec<String>,
     /// The object or group the editor should select afterwards.
     pub select: Option<String>,
-    /// Problems the batch did not cause but leaves in place, such as
-    /// `steelgum.json` entries that still name a deleted object.
-    pub warnings: Vec<String>,
+    /// What still names a deleted object or group, from the same search
+    /// `steelgum_find_references` runs: references in this scene and in
+    /// other documents, such as playtest routes and `steelgum.json`. A batch
+    /// is written only when there are none.
+    pub dangling: Dangling,
 }
 
 /// Apply a batch to the scene text the caller read and write it once.
+/// A batch that would leave references to a deleted object or group is
+/// refused; [`plan_scene_ops`] lists them.
 pub fn apply_scene_ops(
     worktree: &Path,
     scene_path: &Path,
@@ -155,8 +159,40 @@ pub fn apply_scene_ops(
 ) -> Result<SceneOpsReceipt, SceneEditError> {
     edit_scene(worktree, scene_path, expected, |source| {
         let receipt = plan_scene_ops(worktree, scene_path, source, ops)?;
+        refuse_dangling(&receipt)?;
         Ok((receipt.after.clone(), receipt))
     })
+}
+
+/// Refuse a delete that other places still name, from the deleter's side.
+fn refuse_dangling(receipt: &SceneOpsReceipt) -> Result<(), SceneEditError> {
+    let dangling = &receipt.dangling;
+    if dangling.is_clear() {
+        return Ok(());
+    }
+    let mut lines: Vec<String> = (dangling.references.iter())
+        .map(|reference| {
+            format!(
+                "{} {} ({}) names {:?}",
+                reference.file.display(),
+                reference.pointer,
+                reference.label,
+                reference.id
+            )
+        })
+        .collect();
+    lines.extend(dangling.problems.iter().map(|problem| {
+        format!(
+            "{} could not be searched and may name it: {}",
+            problem.file.display(),
+            problem.message
+        )
+    }));
+    Err(SceneEditError::DeleteLeavesReferences(format!(
+        "deleting {} would leave references to missing objects, so nothing was written:\n{}\nRemove or change them first, for example with steelgum_edit_document, or delete the objects that hold them in the same batch. A dry run lists them under dangling",
+        receipt.deleted.join(", "),
+        lines.join("\n")
+    )))
 }
 
 /// Run every check of [`apply_scene_ops`] on the scene text and return the
@@ -170,8 +206,18 @@ pub fn plan_scene_ops(
     let (after, select) = apply_text(source, ops)?;
     let receipt = summarize(source, after, select)?;
     validate(worktree, scene_path, &receipt)?;
+    if receipt.deleted.is_empty() {
+        return Ok(receipt);
+    }
+    let dangling = dangling_references(worktree, scene_path, &receipt.after, &receipt.deleted)
+        .map_err(|error| {
+            SceneEditError::DeleteLeavesReferences(format!(
+                "could not search the project for references to {}: {error}",
+                receipt.deleted.join(", ")
+            ))
+        })?;
     Ok(SceneOpsReceipt {
-        warnings: manifest_references(worktree, &receipt.deleted),
+        dangling,
         ..receipt
     })
 }
@@ -251,7 +297,7 @@ fn summarize(
         changed,
         select: select.filter(|id| new_ids.contains(id)),
         after,
-        warnings: Vec::new(),
+        dangling: Dangling::default(),
     })
 }
 
@@ -306,54 +352,6 @@ fn validate(
         }
     }
     Ok(())
-}
-
-/// `steelgum.json` values that still name a deleted object or group.
-fn manifest_references(worktree: &Path, deleted: &[String]) -> Vec<String> {
-    if deleted.is_empty() {
-        return Vec::new();
-    }
-    let text = match std::fs::read_to_string(worktree.join(crate::project::MANIFEST_FILE)) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(error) => {
-            return vec![format!(
-                "Could not check steelgum.json for references: {error}"
-            )];
-        }
-    };
-    let manifest = match Node::parse(&text) {
-        Ok(manifest) => manifest,
-        Err(error) => {
-            return vec![format!(
-                "Could not check steelgum.json for references: {error}"
-            )];
-        }
-    };
-    let mut found = Vec::new();
-    let mut pending = vec![(String::new(), &manifest)];
-    while let Some((pointer, node)) = pending.pop() {
-        match node {
-            Node::String(text) if deleted.contains(text) => found.push(format!(
-                "steelgum.json {pointer} still names deleted {text:?}"
-            )),
-            Node::Array(items) => pending.extend(
-                items
-                    .iter()
-                    .enumerate()
-                    .map(|(at, item)| (format!("{pointer}/{at}"), item)),
-            ),
-            Node::Object(entries) => pending.extend(entries.iter().map(|(key, value)| {
-                (
-                    format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1")),
-                    value,
-                )
-            })),
-            _ => {}
-        }
-    }
-    found.sort();
-    found
 }
 
 mod apply;

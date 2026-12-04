@@ -347,8 +347,11 @@ Project tools, which need no window:
   `rotation` and `behavior`), and create, assign, ungroup, delete,
   duplicate, move and rotate groups. The batch is validated as a whole and
   written once, through the window's Undo history when it shows the scene.
-  The result lists created, changed and deleted IDs, and warns about
-  `steelgum.json` entries that still name a deleted object.
+  The result lists created, changed and deleted IDs. A delete is refused
+  while anything still names the deleted object: a trigger in the scene
+  that opens it, or a reference in another document found by the
+  `steelgum_find_references` search, which the result lists under
+  `dangling`.
 - `steelgum_documents` lists the JSON documents tools can edit:
   `steelgum.json`, the routes in `playtests/` and the game's registered
   `data_documents`. Pass `document` to read one with its `sha256`, and

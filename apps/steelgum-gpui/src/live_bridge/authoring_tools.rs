@@ -215,7 +215,7 @@ pub(crate) fn scene_ops_reply(
         "select": receipt.select,
         "objects": touched,
         "groups": groups,
-        "warnings": receipt.warnings,
+        "dangling": receipt.dangling,
         "through_window": through_window,
         "undo": if through_window {
             "The open Steelgum window recorded this edit in its Undo history."
@@ -300,7 +300,7 @@ pub(super) fn definitions() -> Vec<Value> {
         - create_object: id, center, size; optional name, color, solid (default true), rotation, behavior, properties, material, group\n\
         - duplicate_object: id; optional new_id, name, offset (default: beside it along X)\n\
         - set_object: id; any of name, center, size, color, solid, rotation, behavior, properties, material (null clears rotation, behavior or material)\n\
-        - delete_object: id\n\
+        - delete_object: id. A delete must leave nothing naming the object: a trigger in the scene that opens it is refused from the deleter's side, and references in other documents (playtest routes, steelgum.json, other scenes' exits), found by the steelgum_find_references search, are listed under dangling and refuse the write until they are removed. A dry run lists them without refusing\n\
         - create_group: members; optional id, name, parent, properties\n\
         - set_group: id; optional name, properties\n\
         - assign: members, group (null takes them out of their groups)\n\

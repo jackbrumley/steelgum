@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use gpui::{AnyElement, Context, div, prelude::*};
 use steelgum::{
     project::{AuthoredScreen, ManifestEditReceipt, delete_screen},
-    scene_edit::{SceneEdit, SceneEditReceipt, apply_scene_edit},
+    scene_edit::SceneEditReceipt,
+    scene_ops::{SceneOp, apply_scene_ops},
 };
 
 use super::assets::remove_asset;
@@ -139,8 +140,17 @@ impl ReviewWindow {
                         DeleteTarget::Object(id, _) => {
                             let expected =
                                 expected.ok_or_else(|| anyhow::anyhow!("No working scene"))?;
-                            apply_scene_edit(&root, &scene, &expected, SceneEdit::Delete { id })
-                                .map(Deleted::Object)
+                            // The batch command agents use, so a delete that
+                            // other documents still name is refused here too.
+                            let delete = [SceneOp::DeleteObject { id: id.clone() }];
+                            apply_scene_ops(&root, &scene, &expected, &delete)
+                                .map(|receipt| {
+                                    Deleted::Object(SceneEditReceipt {
+                                        before: receipt.before,
+                                        after: receipt.after,
+                                        object_id: id,
+                                    })
+                                })
                                 .map_err(anyhow::Error::from)
                         }
                         DeleteTarget::Screen(screen) => delete_screen(&root, &screen)

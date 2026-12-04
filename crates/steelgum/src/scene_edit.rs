@@ -1,6 +1,6 @@
 //! Validated edits of authored scene properties.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -44,6 +44,13 @@ pub enum SceneEditError {
     Batch(String),
     #[error(transparent)]
     Material(#[from] crate::materials::MaterialError),
+    #[error(
+        "deleting {deleted} leaves {holder}'s open_door_on_enter target missing. Change or delete {holder} first, in the same batch"
+    )]
+    DeleteLeavesDoorTarget { deleted: String, holder: String },
+    /// Other documents still name what a delete removes.
+    #[error("{0}")]
+    DeleteLeavesReferences(String),
 }
 
 pub type RenameError = SceneEditError;
@@ -251,6 +258,7 @@ pub(crate) fn edit_text(
         }
         SceneEdit::Delete { id } => {
             let (start, end) = object_range(source, &scene, &id)?;
+            refuse_door_targets(&scene, &BTreeSet::from([id.clone()]))?;
             let changed = crate::file_edit::remove_json(source, start, end);
             let mut groups = scene.groups().to_vec();
             crate::scene_groups::remove_member(&mut groups, &id);
@@ -313,6 +321,29 @@ pub(crate) fn edit_text(
             crate::materials::assign(source, &scene, &ids, material.as_deref())
         }
     }
+}
+
+/// Refuse to delete an object a remaining trigger opens, and say so from the
+/// deleter's side. Scene validation would otherwise only say the trigger's
+/// target is invalid.
+pub(crate) fn refuse_door_targets(
+    scene: &Scene,
+    doomed: &BTreeSet<String>,
+) -> Result<(), SceneEditError> {
+    for holder in scene.objects() {
+        if doomed.contains(&holder.id) {
+            continue;
+        }
+        if let Some(Behavior::OpenDoorOnEnter { target, .. }) = &holder.behavior
+            && doomed.contains(target)
+        {
+            return Err(SceneEditError::DeleteLeavesDoorTarget {
+                deleted: target.clone(),
+                holder: holder.id.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Raise the scene's `version` to at least `minimum`, keeping all other text.

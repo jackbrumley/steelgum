@@ -54,6 +54,13 @@ the agent's process ID in `STEELGUM_MCP_CLIENT_PID`, because its own parent
 is the supervisor. See
 [Fresh tools after a rebuild](../apps/steelgum-gpui/README.md#fresh-tools-after-a-rebuild).
 
+Claude Code keeps each tool's input schema from the time it connected.
+After a schema change, such as a new argument, the supervisor's hot swap
+and `list_changed` may not refresh the schemas the client shows, so the
+agent may still see the old arguments. Reconnect the client (`/mcp` in
+Claude Code) to load the new schemas. The server itself already serves
+them: `tools/list` returns the current schema.
+
 | Tool | Needs a window | Purpose |
 |---|---|---|
 | `steelgum_project` | No | Manifest, scene files and playtest routes |

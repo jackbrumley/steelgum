@@ -148,6 +148,20 @@ propose it and ask.
 - A versioned migration for shipped project data is not a shim. It is a
   supported feature and needs a test.
 
+## File formats
+
+[Data formats](docs/data-formats.md) holds the rules and the plan.
+
+- Every file Steelgum writes carries a top-level `"kind"` and `"version"`.
+  A missing one is an error; never assume a version.
+- Changing a format means a new version: bump it, add the migration step
+  with its before and after fixtures, and commit the new schema snapshot
+  in `schemas/<kind id>/`. The kind history test fails otherwise.
+- Never upgrade authored data silently. Loaders refuse an older version
+  and name `steelgum --upgrade-project`, which rewrites the project as one
+  diff. Only per-user files upgrade on load, and their owner writes the
+  result back and reports it.
+
 ## File size
 
 - Plan a split when a source file passes 600 lines. A source file must stay

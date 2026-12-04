@@ -358,7 +358,11 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "viewport.scene_start",
         "Go to Scene Start",
-        project_open,
+        |view| {
+            project_open(view).or_else(|| {
+                (!view.has_scene_start()).then_some("This scene has no editor camera start")
+            })
+        },
         |view, _, _, cx| {
             ensure!(
                 view.apply_scene_start_camera(),

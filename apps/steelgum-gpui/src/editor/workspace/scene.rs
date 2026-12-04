@@ -65,6 +65,13 @@ impl ReviewWindow {
         cx.notify();
     }
 
+    /// Whether the shown scene's rendering profile sets an editor camera start.
+    pub(in crate::editor) fn has_scene_start(&self) -> bool {
+        self.viewport_view()
+            .scene_rendering()
+            .is_some_and(|profile| profile.editor_camera_start.is_some())
+    }
+
     pub(in crate::editor) fn apply_scene_start_camera(&mut self) -> bool {
         let view = self.viewport_view();
         let Some(start) = view
@@ -130,9 +137,7 @@ impl ReviewWindow {
                 "Drag to look · Hold right-click to zoom · WASD to move · Space/Ctrl up/down"
             }));
         let view = self.viewport_view();
-        let has_scene_start = view
-            .scene_rendering()
-            .is_some_and(|profile| profile.editor_camera_start.is_some());
+        let has_scene_start = self.has_scene_start();
         let source = self.project.source.as_ref();
         let title = source.and_then(|(_, path)| path.file_stem()).map_or_else(
             || "Door Room".into(),

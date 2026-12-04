@@ -18,6 +18,8 @@ use super::authoring_tools;
 use crate::editor::{discover_scenes, scene_sha256};
 use crate::review_flags;
 
+#[cfg(test)]
+mod animation_tests;
 mod material_tools;
 mod play_schema;
 pub(crate) mod reference_tools;
@@ -38,6 +40,7 @@ pub(super) const PLAY_TOOL: &str = "steelgum_play";
 pub(super) const RENDER_TOOL: &str = crate::studio::TOOL;
 pub(super) const INSPECT_ASSET_TOOL: &str = crate::studio::inspect::TOOL;
 pub(super) const RERIG_ASSET_TOOL: &str = crate::studio::rerig::TOOL;
+pub(super) const ANIMATION_STRIP_TOOL: &str = crate::studio::animation::TOOL;
 
 /// The project folder and local state that headless tools act on.
 pub(crate) struct ProjectContext {
@@ -126,6 +129,8 @@ pub(super) fn call(
         }
         INSPECT_ASSET_TOOL => root().and_then(|root| crate::studio::inspect::call(root, arguments)),
         RERIG_ASSET_TOOL => root().and_then(|root| crate::studio::rerig::call(root, arguments)),
+        ANIMATION_STRIP_TOOL => root()
+            .and_then(|root| crate::studio::animation::call(root, context.state()?, arguments)),
         _ if material_tools::handles(name) => material_tools::call(name, arguments, root())?,
         _ if reference_tools::handles(name) => reference_tools::call(name, arguments, root())?,
         _ => authoring_tools::call(
@@ -400,6 +405,7 @@ fn base_definitions() -> Vec<Value> {
         crate::studio::definition(),
         crate::studio::inspect::definition(),
         crate::studio::rerig::definition(),
+        crate::studio::animation::definition(),
         json!({
             "name": RESOLVE_FLAG_TOOL,
             "description": "Mark a review flag as handled, with a short note saying what changed.",

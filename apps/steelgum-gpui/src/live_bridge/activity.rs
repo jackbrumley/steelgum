@@ -147,6 +147,10 @@ pub(super) fn describe(name: &str, arguments: &Value, result: &Result<Value>) ->
                 .filter_map(|capture| image(capture, &capture["name"]))
                 .collect();
         }
+        // A strip's grid image mixes several cameras, so it records none.
+        project_tools::ANIMATION_STRIP_TOOL => {
+            entry.images = image(value, &json!("strip")).into_iter().collect();
+        }
         // A window or panel capture names its target and has no camera.
         CAPTURE_TOOL if value["target"].is_string() => {
             entry.images = image(value, &value["target"]).into_iter().collect();
@@ -232,6 +236,11 @@ fn summary(name: &str, arguments: &Value, value: &Value) -> String {
         }
         PLAY_TOOL => format!("Captured {} game view(s)", count(&value["captures"])),
         RENDER_TOOL => format!("Rendered {} isolated view(s)", count(&value["captures"])),
+        project_tools::ANIMATION_STRIP_TOOL => format!(
+            "Drew clip {} at {} time(s)",
+            text(&value["clip"]["name"]),
+            count(&value["frames"])
+        ),
         RUN_PLAYTEST_TOOL => format!(
             "Playtest {} {}",
             text(&value["result"]["route"]),

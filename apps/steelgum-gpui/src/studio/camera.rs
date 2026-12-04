@@ -93,8 +93,9 @@ impl From<Pose> for crate::agent_activity::Camera {
     }
 }
 
-/// Place the camera for one view. `aspect` is width over height.
-fn pose(view: &View, focus: [f32; 3], bounds: &Bounds, aspect: f32) -> Pose {
+/// Place the camera for one view. `aspect` is width over height. Renders
+/// call it through [`Job::camera`]; animation strips call it per frame.
+pub(crate) fn pose(view: &View, focus: [f32; 3], bounds: &Bounds, aspect: f32) -> Pose {
     let reach = bounds.reach(focus).max(0.01);
     match (view.orbit, view.ortho) {
         (Some(orbit), _) => orbit_pose(orbit, focus, reach, aspect),

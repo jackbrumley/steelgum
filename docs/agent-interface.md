@@ -69,6 +69,7 @@ is the supervisor. See
 | `steelgum_render` | No | Still PNGs of one model asset, skinned assets posed on one skeleton, a few scene objects or material swatches in isolation, rendered offscreen, returned inline; optional clearance between posed assets |
 | `steelgum_inspect_asset` | No | A glTF model's meshes, materials, bounds, skeleton, skins, animation clips and morph targets, with warnings such as a flat rig. `steelgum --inspect-asset MODEL.glb` prints the same report |
 | `steelgum_rerig_asset` | No | Rebuild a skinned GLB's joint hierarchy from a reference skeleton by joint name and write a new GLB inside the project, keeping mesh, weights, materials and bind pose; `dry_run` reports the matches and bind-pose error. `steelgum --rerig-asset` runs it from a shell |
+| `steelgum_animation_strip` | No | Any clip on skinned assets at chosen times from several views, as one labelled PNG grid or separate frames, with ground, skeleton, joint trail and contact overlays; returns root positions, contact states and each contact joint's slide in metres. `steelgum --animation-strip` runs the same operation |
 | `steelgum_materials` | No | The surface material library, its fingerprint and which objects use each material |
 | `steelgum_edit_material` | No | Add or replace a surface material in `materials.json`, validating every texture |
 | `steelgum_assign_material` | No | Set or clear the material of objects and groups in a saved scene, in one edit |
@@ -176,7 +177,6 @@ These are plans, in rough order. Each one follows the principles above.
 | Authoring CLI | `steelgum --edit-scene` and `steelgum --edit-document`, so scripts such as Groundsector's preview baker stop rewriting `steelgum.json` themselves | None. The commands exist in `steelgum::scene_ops` and `steelgum::documents` |
 | `describe` | Schemas for scenes, the manifest and game-registered object properties | Typed object properties |
 | `capture` (headless) | A whole scene or a game camera preset, rendered offscreen with the scene's own lighting | `steelgum_render`'s offscreen renderer, extended to scene lighting |
-| Animation viewer | Frame strips from several angles, turntable, treadmill, scrubbing and contact overlays on chosen joints, for any clip | `steelgum::animation` sampling and `steelgum-model` skinning |
 | Clip export contract | A runner command that writes `.clip.json` files through `ClipBuilder`, with engine-owned `seconds`, `fps` and travel and game-declared parameters | `steelgum::animation::ClipBuilder` |
 | `build` | Cargo build with diagnostics | Exposing `steelgum::job::CargoBuild`, which the editor and playtests already share |
 | Playtest comparison | Compare a run with the previous one for the same route | None. `steelgum::playtest::history` already reads the saved runs |
@@ -532,6 +532,60 @@ in the character's own space, posed at the origin, in any order and any
 subset, and attachments relative to a joint (`Placement::Local`) or in the
 character's space (`Placement::Character`). Unknown joint names are errors
 that name them. `ClipFile::new(skeleton, clip).to_json()` gives the file.
+
+### Animation strips
+
+`steelgum_animation_strip` draws one clip on skinned assets at several times
+and from several views in one offscreen render, and measures the motion.
+`steelgum --animation-strip [--project PATH] REQUEST.json OUT_DIR` runs the
+same operation: it reads the tool's arguments from `REQUEST.json`, with
+paths relative to the project (the current folder by default), writes the
+images to `OUT_DIR` and prints the result.
+
+```json
+{"assets": [{"path": "assets/character.glb"}, {"path": "assets/boots.glb"}],
+ "clip": {"file": "anims/walk.clip.json"},
+ "times": {"count": 6},
+ "views": [{"name": "side", "ortho": "left"},
+           {"name": "three-quarter", "orbit": {"yaw_degrees": 35, "pitch_degrees": 12}},
+           {"name": "foot", "orbit": {"yaw_degrees": 90, "distance": 0.6}, "focus_joint": "foot_l"}],
+ "travel": "root_motion",
+ "overlays": {"skeleton": true, "trails": ["foot_l", "foot_r"],
+              "contacts": {"joints": ["foot_l", "foot_r"]}}}
+```
+
+- `assets`, `skeleton` and `clip` work as in `steelgum_render`: assets bind
+  to one skeleton by joint name, and the clip is a `.clip.json` `file` or a
+  GLB `animation`. Clip attachments are drawn.
+- `times` is a list of seconds, `{"count": N}` spread evenly over the clip
+  with both ends included, or `{"fps": F, "from": A, "to": B}`, with `from`
+  and `to` defaulting to the clip's start and end.
+- `views` are `steelgum_render` views. A view without `focus` or
+  `focus_joint` keeps one camera fitted to every drawn frame, so travel shows.
+  A `focus_joint` view follows that joint in each frame.
+  `turntable_degrees_per_second` turns every orbit view with clip time.
+- `travel` is `root_motion` (the default), `in_place`, or `treadmill`: on
+  the spot, with the ground and trails scrolling back by the root's travel.
+  Treadmill subtracts the root's translation only.
+- `mode` `strip` (the default) returns one PNG inline: a row per view, named
+  on the left, and a column per time, labelled in seconds. At most 24 times
+  and 6 views. `frames` writes `VIEW-NNN.png` per view and time index and
+  lists them under `images` without inlining them; at most 600 images.
+- `overlays.ground` (on by default) is a checked floor at the lowest vertex
+  of every asset in the rest pose. `skeleton` draws bones and joints through
+  the body. `trails` draws the paths of the named joints over the whole clip.
+  `contacts` rings the ground under each named joint, green while it is
+  within `threshold` metres of the ground. The default threshold is the
+  joint's rest height above the ground plus 3 cm.
+
+The result reports `ground_height`, and per drawn frame the `time`, the
+`root` position with root motion and each contact joint's state. Under
+`contacts`, each joint has its `threshold`, total `slide` (horizontal metres
+travelled while in contact), `contact_seconds` and `intervals` with `start`,
+`end` and `slide`. Contacts and slide are measured over the whole clip at 60
+samples per second with root motion applied, whatever the travel or the
+drawn times, so a planted foot shows a slide near 0. Posed assets are drawn
+with material colours, not textures.
 
 ### Runner capture interface, version 2
 

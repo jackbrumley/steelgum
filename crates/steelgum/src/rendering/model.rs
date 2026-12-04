@@ -28,7 +28,7 @@ pub struct StaticModel {
     pub parts: Vec<MeshPart>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MeshPart {
     pub positions: Vec<[f32; 3]>,

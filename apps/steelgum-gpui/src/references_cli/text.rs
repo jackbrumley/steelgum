@@ -111,19 +111,17 @@ fn scenes(scenes: &[PathBuf]) -> String {
     if scenes.is_empty() {
         return String::new();
     }
-    let names: Vec<_> = scenes.iter().map(|scene| scene.display().to_string()).collect();
+    let names: Vec<_> = scenes
+        .iter()
+        .map(|scene| scene.display().to_string())
+        .collect();
     format!(" in {}", names.join(", "))
 }
 
 fn code(lines: &mut Vec<String>, code: &[CodeReference]) {
     let title = "Code warnings: game code spells the ID out, and a rename cannot change it. Port this code to Steelgum";
     section(lines, title, code, |found| {
-        format!(
-            "{}:{}: {}",
-            found.file.display(),
-            found.line,
-            found.text
-        )
+        format!("{}:{}: {}", found.file.display(), found.line, found.text)
     });
 }
 

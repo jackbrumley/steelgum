@@ -204,33 +204,39 @@ fn validate_pose(pose: &PoseArgs) -> Result<()> {
         );
     }
     if let Some(clip) = &pose.clip {
-        match (&clip.file, &clip.animation) {
-            (Some(file), None) => {
-                ensure!(
-                    clip.asset.is_none(),
-                    "clip asset applies only with an animation name"
-                );
-                ensure!(
-                    file.to_string_lossy()
-                        .ends_with(steelgum::animation::CLIP_EXTENSION),
-                    "{} is not a {} clip file",
-                    file.display(),
-                    steelgum::animation::CLIP_EXTENSION
-                );
-            }
-            (None, Some(name)) => {
-                ensure!(!name.is_empty(), "clip animation cannot be empty");
-                if let Some(asset) = &clip.asset {
-                    model_path(asset)?;
-                }
-            }
-            _ => bail!("A clip needs a file, or an animation name, not both"),
-        }
+        validate_clip(clip)?;
     }
     Ok(())
 }
 
-fn model_path(path: &Path) -> Result<()> {
+/// Check a clip source names a `.clip.json` file or a GLB animation, not both.
+pub(super) fn validate_clip(clip: &ClipSource) -> Result<()> {
+    match (&clip.file, &clip.animation) {
+        (Some(file), None) => {
+            ensure!(
+                clip.asset.is_none(),
+                "clip asset applies only with an animation name"
+            );
+            ensure!(
+                file.to_string_lossy()
+                    .ends_with(steelgum::animation::CLIP_EXTENSION),
+                "{} is not a {} clip file",
+                file.display(),
+                steelgum::animation::CLIP_EXTENSION
+            );
+        }
+        (None, Some(name)) => {
+            ensure!(!name.is_empty(), "clip animation cannot be empty");
+            if let Some(asset) = &clip.asset {
+                model_path(asset)?;
+            }
+        }
+        _ => bail!("A clip needs a file, or an animation name, not both"),
+    }
+    Ok(())
+}
+
+pub(super) fn model_path(path: &Path) -> Result<()> {
     let extension = path.extension().and_then(|extension| extension.to_str());
     ensure!(
         matches!(extension, Some("glb" | "gltf")),

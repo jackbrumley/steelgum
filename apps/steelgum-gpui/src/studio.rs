@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use steelgum::job::{JobControl, spawn, wait};
 
+pub(crate) mod animation;
 mod camera;
 pub(crate) mod inspect;
 mod posed;
@@ -73,7 +74,7 @@ pub(crate) fn render(root: &Path, state: &Path, arguments: Value) -> Result<Valu
     };
     let job_path = directory.join(JOB_FILE);
     std::fs::write(&job_path, serde_json::to_vec_pretty(&job)?)?;
-    let log = run_child(&job_path)?;
+    let log = run_child(JOB_FLAG, &job_path, RENDER_TIMEOUT)?;
     let outcome: Outcome = serde_json::from_slice(
         &std::fs::read(directory.join(RESULT_FILE)).context("The renderer wrote no result")?,
     )?;
@@ -125,11 +126,12 @@ fn own_executable() -> Result<PathBuf> {
     }
 }
 
-/// Run the render process and return its log, stopping it if it takes too long.
-fn run_child(job: &Path) -> Result<String> {
+/// Run a render process with `flag JOB` and return its log, stopping it
+/// if it takes longer than `timeout`.
+fn run_child(flag: &str, job: &Path, timeout: Duration) -> Result<String> {
     let mut command = std::process::Command::new(own_executable()?);
     command
-        .arg(JOB_FLAG)
+        .arg(flag)
         .arg(job)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -145,7 +147,7 @@ fn run_child(job: &Path) -> Result<String> {
     let (finished, timer) = mpsc::channel::<()>();
     let watchdog = control.clone();
     std::thread::spawn(move || {
-        if timer.recv_timeout(RENDER_TIMEOUT) == Err(mpsc::RecvTimeoutError::Timeout) {
+        if timer.recv_timeout(timeout) == Err(mpsc::RecvTimeoutError::Timeout) {
             watchdog.cancel();
         }
     });
@@ -157,7 +159,7 @@ fn run_child(job: &Path) -> Result<String> {
     match status {
         None => bail!(
             "The renderer took longer than {} s and was stopped\n{}",
-            RENDER_TIMEOUT.as_secs(),
+            timeout.as_secs(),
             crate::editor::tail(&log, 40)
         ),
         Some(status) if !status.success() => bail!(

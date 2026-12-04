@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow, bail};
 use glam::{Mat4, Vec3};
 use serde_json::{Value, json};
-use steelgum::animation::{ClipFile, Pose, Skeleton};
+use steelgum::animation::{Clip, ClipFile, Pose, Skeleton};
 use steelgum::project::resolve_project_path;
 use steelgum::rendering::model::{MeshPart, StaticModel};
 use steelgum_model::clearance::{Pairs, Surface, measure};
@@ -19,7 +19,9 @@ use steelgum_model::skinning::{PosedPart, rest, skin};
 use steelgum_model::{Aabb, Model};
 
 use super::camera::Bounds;
-use super::posed_request::{DEFAULT_GAP, PoseArgs, assets, clearance_pairs};
+use super::posed_request::{
+    ClipSource, DEFAULT_GAP, PoseArgs, SkinnedAsset, assets, clearance_pairs,
+};
 use super::request::{Piece, RenderArgs};
 
 /// A joint with no geometry of its own is framed in a box this many metres across.
@@ -32,53 +34,115 @@ pub(crate) struct Posed {
     pub(crate) report: Value,
 }
 
-struct Loaded {
-    path: PathBuf,
-    model: Model,
+/// Skinned assets loaded with the skeleton they share.
+pub(super) struct Rig {
+    pub(super) assets: Vec<(SkinnedAsset, Model)>,
+    pub(super) skeleton_path: PathBuf,
+    pub(super) skeleton_model: Model,
+    pub(super) skeleton: Skeleton,
+}
+
+impl Rig {
+    /// Load `assets` and the skeleton: `skeleton`, or the first asset with a skin.
+    pub(super) fn load(
+        root: &Path,
+        assets: Vec<SkinnedAsset>,
+        skeleton: Option<&Path>,
+    ) -> Result<Self> {
+        let assets = assets
+            .into_iter()
+            .map(|asset| {
+                let model = load(root, &asset.path)?;
+                Ok((asset, model))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let (skeleton_path, skeleton_model) = match skeleton {
+            Some(path) => (path.to_owned(), load(root, path)?),
+            None => {
+                let (asset, model) = assets
+                    .iter()
+                    .find(|(_, model)| !model.joint_nodes().is_empty())
+                    .context("No asset has a skin, so there is no skeleton to pose")?;
+                (asset.path.clone(), model.clone())
+            }
+        };
+        let skeleton = skeleton_model
+            .skeleton()
+            .with_context(|| format!("Reading the skeleton of {}", skeleton_path.display()))?;
+        for (asset, _) in &assets {
+            for joint in &asset.hide_joints {
+                skeleton.require(joint)?;
+            }
+        }
+        Ok(Self {
+            assets,
+            skeleton_path,
+            skeleton_model,
+            skeleton,
+        })
+    }
+
+    /// Skin one asset with joint world matrices, leaving out its hidden
+    /// joints' triangles. Returns the parts and the triangles hidden.
+    pub(super) fn skin(&self, index: usize, world: &[Mat4]) -> Result<(Vec<PosedPart>, usize)> {
+        let (asset, model) = &self.assets[index];
+        let mut parts = skin(model, &self.skeleton, world)
+            .with_context(|| format!("Posing {}", asset.path.display()))?;
+        let joints: BTreeSet<String> = asset.hide_joints.iter().cloned().collect();
+        let dropped = if joints.is_empty() {
+            0
+        } else {
+            parts.iter_mut().map(|part| part.hide_joints(&joints)).sum()
+        };
+        Ok((parts, dropped))
+    }
+
+    /// A clip from a `.clip.json` file, or an animation in a GLB, and where it came from.
+    pub(super) fn clip(&self, root: &Path, source: &ClipSource) -> Result<(Clip, String)> {
+        match (&source.file, &source.animation) {
+            (Some(file), _) => {
+                // Any skeleton with the clip's joints can play it; the file's
+                // own skeleton is reported so a mismatch is visible.
+                let clip_file = ClipFile::read(&resolve_project_path(root, file)?)?;
+                clip_file.validate(&self.skeleton).with_context(|| {
+                    format!(
+                        "{} was made for {}",
+                        file.display(),
+                        clip_file.skeleton.display()
+                    )
+                })?;
+                Ok((clip_file.clip, file.display().to_string()))
+            }
+            (None, Some(name)) => {
+                let (model, asset) = match &source.asset {
+                    Some(asset) => (load(root, asset)?, asset.as_path()),
+                    None => (self.skeleton_model.clone(), self.skeleton_path.as_path()),
+                };
+                Ok((
+                    model.clip(name, &self.skeleton)?,
+                    format!("{}#{name}", asset.display()),
+                ))
+            }
+            (None, None) => bail!("A clip needs a file or an animation name"),
+        }
+    }
 }
 
 pub(crate) fn resolve(root: &Path, args: &RenderArgs, directory: &Path) -> Result<Posed> {
     let assets = assets(args);
-    let loaded = assets
-        .iter()
-        .map(|asset| {
-            Ok(Loaded {
-                path: asset.path.clone(),
-                model: load(root, &asset.path)?,
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let (skeleton_path, skeleton_model) = match &args.skeleton {
-        Some(path) => (path.clone(), load(root, path)?),
-        None => {
-            let first = loaded
-                .iter()
-                .find(|asset| !asset.model.joint_nodes().is_empty())
-                .context("No asset has a skin, so there is no skeleton to pose")?;
-            (first.path.clone(), first.model.clone())
-        }
-    };
-    let skeleton = skeleton_model
-        .skeleton()
-        .with_context(|| format!("Reading the skeleton of {}", skeleton_path.display()))?;
+    let rig = Rig::load(root, assets.clone(), args.skeleton.as_deref())?;
+    let skeleton = &rig.skeleton;
     let default_pose = PoseArgs::default();
     let pose_args = args.pose.as_ref().unwrap_or(&default_pose);
-    let (pose, mut extras, pose_report) =
-        pose(root, &skeleton, &skeleton_model, &skeleton_path, pose_args)?;
+    let (pose, mut extras, pose_report) = pose(root, &rig, pose_args)?;
     let world = skeleton.world(&pose);
 
     let mut pieces = Vec::new();
     let mut posed: Vec<(PathBuf, Vec<PosedPart>)> = Vec::new();
     let mut hidden = Vec::new();
-    for (number, (asset, loaded)) in assets.iter().zip(&loaded).enumerate() {
-        let mut parts = skin(&loaded.model, &skeleton, &world)
-            .with_context(|| format!("Posing {}", asset.path.display()))?;
+    for (number, (asset, _)) in rig.assets.iter().enumerate() {
+        let (parts, dropped) = rig.skin(number, &world)?;
         if !asset.hide_joints.is_empty() {
-            for joint in &asset.hide_joints {
-                skeleton.require(joint)?;
-            }
-            let joints: BTreeSet<String> = asset.hide_joints.iter().cloned().collect();
-            let dropped: usize = parts.iter_mut().map(|part| part.hide_joints(&joints)).sum();
             hidden.push(json!({"asset": asset.path, "triangles_hidden": dropped}));
         }
         let meshes = parts.iter().map(PosedPart::to_mesh_part).collect();
@@ -109,7 +173,7 @@ pub(crate) fn resolve(root: &Path, args: &RenderArgs, directory: &Path) -> Resul
         .map(|(view, joint)| {
             Ok((
                 view.name.clone(),
-                joint_region(&skeleton, &world, &posed, joint)?,
+                joint_region(skeleton, &world, &posed, joint)?,
             ))
         })
         .collect::<Result<BTreeMap<_, _>>>()?;
@@ -122,7 +186,7 @@ pub(crate) fn resolve(root: &Path, args: &RenderArgs, directory: &Path) -> Resul
         None => None,
     };
     let mut report = json!({
-        "skeleton": skeleton_path,
+        "skeleton": rig.skeleton_path,
         "joints": skeleton.joints().len(),
         "pose": pose_report,
     });
@@ -150,49 +214,19 @@ pub(crate) fn resolve(root: &Path, args: &RenderArgs, directory: &Path) -> Resul
     })
 }
 
-fn load(root: &Path, path: &Path) -> Result<Model> {
+pub(super) fn load(root: &Path, path: &Path) -> Result<Model> {
     let full = resolve_project_path(root, path)?;
     Ok(Model::load(&full)?)
 }
 
 /// The pose, any extra geometry the pose source brings, and a report of where it came from.
-fn pose(
-    root: &Path,
-    skeleton: &Skeleton,
-    skeleton_model: &Model,
-    skeleton_path: &Path,
-    args: &PoseArgs,
-) -> Result<(Pose, Vec<Vec<MeshPart>>, Value)> {
+fn pose(root: &Path, rig: &Rig, args: &PoseArgs) -> Result<(Pose, Vec<Vec<MeshPart>>, Value)> {
+    let skeleton = &rig.skeleton;
     let time = args.time.unwrap_or(0.);
     let mut extras = Vec::new();
     let (mut pose, mut report) = match (&args.clip, &args.fit_preview) {
         (Some(source), _) => {
-            let (clip, from) = match (&source.file, &source.animation) {
-                (Some(file), _) => {
-                    // Any skeleton with the clip's joints can play it; the file's
-                    // own skeleton is reported so a mismatch is visible.
-                    let clip_file = ClipFile::read(&resolve_project_path(root, file)?)?;
-                    clip_file.validate(skeleton).with_context(|| {
-                        format!(
-                            "{} was made for {}",
-                            file.display(),
-                            clip_file.skeleton.display()
-                        )
-                    })?;
-                    (clip_file.clip, file.display().to_string())
-                }
-                (None, Some(name)) => {
-                    let (model, asset) = match &source.asset {
-                        Some(asset) => (load(root, asset)?, asset.as_path()),
-                        None => (skeleton_model.clone(), skeleton_path),
-                    };
-                    (
-                        model.clip(name, skeleton)?,
-                        format!("{}#{name}", asset.display()),
-                    )
-                }
-                (None, None) => bail!("A clip needs a file or an animation name"),
-            };
+            let (clip, from) = rig.clip(root, source)?;
             let report = json!({"clip": clip.name, "from": from, "time": time,
                 "duration": clip.duration, "in_place": args.in_place});
             (clip.sample(skeleton, time), report)
@@ -211,7 +245,7 @@ fn pose(
                         .collect()
                 })
                 .collect();
-            let fitted = steelgum_model::fit::fit(skeleton_model, skeleton, &posed)?;
+            let fitted = steelgum_model::fit::fit(&rig.skeleton_model, skeleton, &posed)?;
             extras.push(model.parts.into_iter().skip(fitted.parts_matched).collect());
             let report = json!({"fit_preview": preview, "fit": fitted.report});
             (fitted.pose, report)
@@ -230,7 +264,7 @@ fn pose(
 }
 
 /// An attachment's geometry in its own space.
-fn attachment_parts(root: &Path, asset: &Path) -> Result<Vec<MeshPart>> {
+pub(super) fn attachment_parts(root: &Path, asset: &Path) -> Result<Vec<MeshPart>> {
     let path = resolve_project_path(root, asset)?;
     match asset.extension().and_then(|extension| extension.to_str()) {
         Some("glb" | "gltf") => Ok(rest(&Model::load(&path)?)?
@@ -247,7 +281,7 @@ fn attachment_parts(root: &Path, asset: &Path) -> Result<Vec<MeshPart>> {
     }
 }
 
-fn transformed(mut part: MeshPart, matrix: Mat4) -> MeshPart {
+pub(super) fn transformed(mut part: MeshPart, matrix: Mat4) -> MeshPart {
     for position in &mut part.positions {
         *position = matrix
             .transform_point3(Vec3::from_array(*position))
@@ -271,24 +305,17 @@ fn write(directory: &Path, stem: &str, parts: Vec<MeshPart>) -> Result<Piece> {
 }
 
 /// The box around the geometry `joint` and the joints below it move, or around the joints themselves.
-fn joint_region(
+pub(super) fn joint_region(
     skeleton: &Skeleton,
     world: &[Mat4],
     posed: &[(PathBuf, Vec<PosedPart>)],
     joint: &str,
 ) -> Result<Bounds> {
-    let root = skeleton.require(joint)?;
+    let inside = steelgum_model::motion::below(skeleton, skeleton.require(joint)?);
     let joints = skeleton.joints();
-    let mut inside = vec![false; joints.len()];
-    inside[root] = true;
-    for index in root + 1..joints.len() {
-        inside[index] = joints[index].parent.is_some_and(|parent| inside[parent]);
-    }
-    let names: BTreeSet<&str> = joints
+    let names: BTreeSet<&str> = inside
         .iter()
-        .zip(&inside)
-        .filter(|(_, inside)| **inside)
-        .map(|(joint, _)| joint.name.as_str())
+        .map(|&index| joints[index].name.as_str())
         .collect();
     let mut region = Aabb::EMPTY;
     for (_, parts) in posed {
@@ -301,12 +328,10 @@ fn joint_region(
         }
     }
     if region.is_empty() {
-        for (index, matrix) in world.iter().enumerate() {
-            if inside[index] {
-                let head = matrix.w_axis.truncate();
-                region.include(head - Vec3::splat(BARE_JOINT * 0.5));
-                region.include(head + Vec3::splat(BARE_JOINT * 0.5));
-            }
+        for &index in &inside {
+            let head = world[index].w_axis.truncate();
+            region.include(head - Vec3::splat(BARE_JOINT * 0.5));
+            region.include(head + Vec3::splat(BARE_JOINT * 0.5));
         }
     }
     if region.is_empty() {

@@ -54,7 +54,8 @@ pub(super) struct Rendered {
 }
 
 pub(super) fn render(job: &Job) -> Result<Rendered> {
-    let mut app = studio_app(job)?;
+    let mut app = studio_app(&job.root, job.size, job.background)?;
+    app.add_systems(Update, draw_overlay);
     let scenes = spawn_pieces(&mut app, job)?;
     wait_for_assets(&mut app, &scenes)?;
     for _ in 0..SETTLE_FRAMES {
@@ -78,9 +79,14 @@ pub(super) fn render(job: &Job) -> Result<Rendered> {
     Ok(Rendered { bounds, shots })
 }
 
-fn studio_app(job: &Job) -> Result<App> {
-    let root = job
-        .root
+/// A windowless app that renders `size` pixels on a `background` colour,
+/// with studio lights that follow its one camera.
+pub(super) fn studio_app(
+    root: &std::path::Path,
+    size: [u32; 2],
+    background: [u8; 3],
+) -> Result<App> {
+    let root = root
         .to_str()
         .ok_or_else(|| anyhow!("The project path must be valid UTF-8 for the asset server"))?;
     let mut app = App::new();
@@ -106,8 +112,7 @@ fn studio_app(job: &Job) -> Result<App> {
             .disable::<PipelinedRenderingPlugin>()
             .disable::<TerminalCtrlCHandlerPlugin>()
             .disable::<InputPlugin>(),
-    )
-    .add_systems(Update, draw_overlay);
+    );
     // The renderer creates its GPU device on a task; wait for it like `App::run` does.
     while app.plugins_state() == PluginsState::Adding {
         bevy::tasks::tick_global_task_pools_on_main_thread();
@@ -116,13 +121,13 @@ fn studio_app(job: &Job) -> Result<App> {
     app.finish();
     app.cleanup();
 
-    let [r, g, b] = job.background;
+    let [r, g, b] = background;
     app.insert_resource(ClearColor(Color::srgb_u8(r, g, b)));
     app.insert_resource(GlobalAmbientLight {
         brightness: 450.,
         ..default()
     });
-    let [width, height] = job.size;
+    let [width, height] = size;
     let mut target = Image::new_target_texture(width, height, TextureFormat::Rgba8UnormSrgb, None);
     target.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let world = app.world_mut();
@@ -231,7 +236,8 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
     Ok(scenes)
 }
 
-fn spawn_static(world: &mut World, model: StaticModel, origin: [f32; 3]) {
+/// Spawn a static model's parts under one parent, and return the parent.
+pub(super) fn spawn_static(world: &mut World, model: StaticModel, origin: [f32; 3]) -> Entity {
     let parts = world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
         static_model_parts(
             model,
@@ -249,6 +255,7 @@ fn spawn_static(world: &mut World, model: StaticModel, origin: [f32; 3]) {
     for part in parts {
         world.spawn((part, Transform::IDENTITY, ChildOf(parent)));
     }
+    parent
 }
 
 fn wait_for_assets(app: &mut App, scenes: &[Handle<WorldAsset>]) -> Result<()> {
@@ -309,7 +316,7 @@ fn subject_bounds(world: &mut World) -> Result<Bounds> {
     })
 }
 
-fn place_camera(world: &mut World, pose: Pose) -> Result<()> {
+pub(super) fn place_camera(world: &mut World, pose: Pose) -> Result<()> {
     let projection = match pose.projection {
         Projection::Perspective { fov_y_radians } => {
             bevy::camera::Projection::Perspective(PerspectiveProjection {
@@ -340,7 +347,8 @@ fn place_camera(world: &mut World, pose: Pose) -> Result<()> {
     Ok(())
 }
 
-fn capture(app: &mut App) -> Result<Vec<u8>> {
+/// Render one frame of the studio camera and return it as a PNG.
+pub(super) fn capture(app: &mut App) -> Result<Vec<u8>> {
     let target = {
         let world = app.world_mut();
         let mut cameras = world.query_filtered::<&RenderTarget, With<StudioCamera>>();

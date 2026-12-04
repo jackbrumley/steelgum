@@ -55,6 +55,18 @@ fn main() -> Result<()> {
     }
     if arguments
         .first()
+        .is_some_and(|argument| argument == studio::animation::JOB_FLAG)
+    {
+        return studio::animation::run_job(&arguments[1..]);
+    }
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == studio::animation::CLI_FLAG)
+    {
+        return studio::animation::run_cli(&arguments[1..]);
+    }
+    if arguments
+        .first()
         .is_some_and(|argument| argument == "--mcp")
     {
         return mcp_supervisor::run(&arguments[1..]);
@@ -87,6 +99,7 @@ fn main() -> Result<()> {
             println!(
                 "       steelgum --rerig-asset ASSET.glb --skeleton REFERENCE.glb (--output OUT.glb [--overwrite] | --dry-run)"
             );
+            println!("       steelgum --animation-strip [--project PATH] REQUEST.json OUT_DIR");
             println!("       steelgum [--scene PATH] [--capture PATH]");
             return Ok(());
         }

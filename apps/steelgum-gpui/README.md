@@ -365,6 +365,16 @@ Project tools, which need no window:
   `joints_only` or `joint` (one joint and those below it) to shorten the
   report. `steelgum --inspect-asset MODEL.glb [--joints-only] [--joint NAME]`
   prints the same report.
+- `steelgum_animation_strip` for viewing a clip on skinned `assets` at
+  several `times` and from several `views`, with `travel` `root_motion`,
+  `in_place` or `treadmill`. `mode` `strip` returns one labelled PNG grid,
+  a row per view and a column per time; `frames` writes one PNG per view
+  and time. Overlays draw the `ground`, the `skeleton`, joint `trails` and
+  ground `contacts`. The result lists per frame the time, root position and
+  contact states, and per contact joint its slide in metres while on the
+  ground and its contact intervals. `steelgum --animation-strip [--project
+  PATH] REQUEST.json OUT_DIR` runs the same operation. See
+  [Agent interface](../../docs/agent-interface.md#animation-strips).
 - `steelgum_materials` for the surface materials in `materials.json`,
   its `working_sha256`, and which objects in a scene use each one.
 - `steelgum_edit_material` for adding a material or replacing one with the

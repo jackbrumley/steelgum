@@ -166,7 +166,12 @@ impl Session {
         let logged_arguments = Value::Object(arguments.clone());
         let (result, images) =
             if let Some(result) = project_tools::call(name, arguments.clone(), &self.project) {
-                let images = matches!(name, project_tools::PLAY_TOOL | project_tools::RENDER_TOOL);
+                let images = matches!(
+                    name,
+                    project_tools::PLAY_TOOL
+                        | project_tools::RENDER_TOOL
+                        | project_tools::ANIMATION_STRIP_TOOL
+                );
                 (result, images)
             } else if let Some(query) = editor_tools::parse(name, &arguments) {
                 (query.and_then(&mut *invoke), false)
@@ -460,6 +465,7 @@ mod tests {
                 project_tools::RENDER_TOOL,
                 project_tools::INSPECT_ASSET_TOOL,
                 project_tools::RERIG_ASSET_TOOL,
+                project_tools::ANIMATION_STRIP_TOOL,
                 project_tools::RESOLVE_FLAG_TOOL,
                 "steelgum_materials",
                 "steelgum_edit_material",

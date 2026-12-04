@@ -11,7 +11,7 @@ pub(crate) use super::posed_request::{ClearanceArgs, PoseArgs, SkinnedAsset};
 pub(crate) const MAX_VIEWS: usize = 8;
 pub(crate) const MAX_SWATCHES: usize = 16;
 pub(crate) const DEFAULT_SIZE: [u32; 2] = [768, 768];
-const SIZE_RANGE: std::ops::RangeInclusive<u32> = 64..=1280;
+pub(crate) const SIZE_RANGE: std::ops::RangeInclusive<u32> = 64..=1280;
 /// A mid grey that keeps both dark and light parts readable.
 pub(crate) const DEFAULT_BACKGROUND: [u8; 3] = [118, 122, 128];
 pub(crate) const MAX_PITCH: f32 = 89.;
@@ -194,7 +194,7 @@ pub(crate) fn validate(args: &RenderArgs) -> Result<()> {
     Ok(())
 }
 
-fn validate_view(view: &View) -> Result<()> {
+pub(crate) fn validate_view(view: &View) -> Result<()> {
     let name = &view.name;
     ensure!(
         !name.is_empty()
@@ -255,7 +255,7 @@ fn validate_view(view: &View) -> Result<()> {
     Ok(())
 }
 
-fn finite(point: [f32; 3]) -> bool {
+pub(crate) fn finite(point: [f32; 3]) -> bool {
     point.iter().all(|value| value.is_finite())
 }
 

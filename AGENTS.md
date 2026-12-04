@@ -71,6 +71,13 @@ game working".
   The ledger entry then names the Tool requests row that removes it.
 - Every capability must also work for a human developer without an AI,
   through the editor or a CLI command that calls the same operation.
+- Guide a new developer through every step. A feature that needs an
+  external tool or library (Blender, Git, the Rust toolchain, a GPU driver,
+  ALSA) registers it with the one dependency owner, with its minimum version
+  and the exact install commands for each OS. The editor checks these at
+  launch and explains what is missing and how to install it. An error at the
+  point of use names the missing piece and the fix, never a bare
+  "command not found".
 
 ## Tool requests
 

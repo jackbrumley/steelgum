@@ -60,23 +60,6 @@ pub(super) fn summary(name: &str, value: &Value) -> Option<String> {
     }
 }
 
-/// Report material reference errors for one scene, for `steelgum_validate`.
-pub(super) fn scene_errors(
-    library: &Result<Option<MaterialLibrary>, String>,
-    scene_path: &Path,
-    scene: &steelgum::Scene,
-) -> Option<Value> {
-    let library = library.as_ref().ok()?;
-    check_references(library.as_ref(), scene).err().map(
-        |error| json!({"scene": scene_path, "kind": "materials", "message": error.to_string()}),
-    )
-}
-
-/// Load the library for `steelgum_validate`, reporting a bad library once.
-pub(super) fn load_for_validation(root: &Path) -> Result<Option<MaterialLibrary>, String> {
-    MaterialLibrary::load(root).map_err(|error| error.to_string())
-}
-
 fn library_sha256(text: Option<&str>) -> Option<String> {
     text.map(scene_sha256)
 }

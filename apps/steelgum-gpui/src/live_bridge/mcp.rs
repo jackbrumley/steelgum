@@ -381,6 +381,7 @@ mod tests {
                 "steelgum_materials",
                 "steelgum_edit_material",
                 "steelgum_assign_material",
+                "steelgum_verify_game",
                 super::super::authoring_tools::EDIT_SCENE_TOOL,
                 super::super::authoring_tools::DOCUMENTS_TOOL,
                 super::super::authoring_tools::EDIT_DOCUMENT_TOOL,

@@ -212,9 +212,14 @@ Project tools, which need no window:
 - `steelgum_scene` for a saved scene's objects, groups, and
   `working_sha256`. It reads the starting scene unless you pass `scene`.
   Pass `id_prefix` to filter objects.
-- `steelgum_validate` for scene parsing errors, broken scene links reachable
-  from the starting scene, invalid gameplay bindings, and coplanar face
-  warnings.
+- `steelgum_validate` for a compatibility report of the whole project:
+  `steelgum.json`, `materials.json`, every scene, playtest route and
+  registered data document. Each error has a `file`, the JSON Pointer
+  `field`, a `kind` such as `unknown_field`, `newer_version`, `invalid`,
+  `reference` or `schema`, and a `message`. Coplanar faces are warnings.
+- `steelgum_verify_game` for the `cargo dev verify-game` sequence: the
+  compatibility report, the Steelgum path dependency check, `cargo fmt`,
+  Clippy and `cargo test` in the game. Builds can take minutes.
 - `steelgum_edit_object` for changing an object's `center`, `size`,
   `color`, `solid` flag, or typed `properties` in a saved scene. Properties
   are keyed by the IDs in the manifest's `object_properties`; a value sets

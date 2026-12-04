@@ -9,11 +9,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow, ensure};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use steelgum::gameplay_bindings::validate_gameplay_bindings;
 use steelgum::job::JobControl;
 use steelgum::playtest::{self, run_and_record};
 use steelgum::project::ProjectManifest;
-use steelgum::scene_links::{LinkedScenes, read_scene};
+use steelgum::scene_links::read_scene;
 
 use super::authoring_tools;
 use crate::editor::{discover_scenes, scene_sha256};
@@ -21,6 +20,7 @@ use crate::{agent_activity, review_flags};
 
 mod material_tools;
 mod play_schema;
+mod verify_tool;
 
 pub(super) const PROJECT_TOOL: &str = "steelgum_project";
 pub(super) const SCENE_TOOL: &str = "steelgum_scene";
@@ -94,6 +94,9 @@ pub(super) fn call(
         PROJECT_TOOL => no_arguments(&arguments).and_then(|()| project(root()?)),
         SCENE_TOOL => parse(arguments).and_then(|args| scene(root()?, args)),
         VALIDATE_TOOL => no_arguments(&arguments).and_then(|()| validate(root()?)),
+        verify_tool::VERIFY_GAME_TOOL => {
+            no_arguments(&arguments).and_then(|()| verify_tool::run(root()?))
+        }
         EDIT_TOOL => parse(arguments).and_then(|args| edit_object(root()?, context.state()?, args)),
         FLAGS_TOOL => parse(arguments).and_then(|args| flags(context, args)),
         RESOLVE_FLAG_TOOL => parse(arguments).and_then(|args| resolve_flag(context, args)),
@@ -248,65 +251,11 @@ fn scene(root: &Path, args: SceneArgs) -> Result<Value> {
     }))
 }
 
+/// The compatibility report shared with `cargo dev verify-game`.
 fn validate(root: &Path) -> Result<Value> {
-    let manifest = manifest(root)?;
-    let mut errors = Vec::new();
-    let mut warnings = Vec::new();
-    let rendering = manifest.rendering.clone();
-    let hidden = |id: &str| {
-        rendering
-            .as_deref()
-            .is_some_and(|rendering| rendering.editor_only(id))
-    };
-    let materials = material_tools::load_for_validation(root);
-    if let Err(error) = &materials {
-        errors.push(json!({"kind": "materials", "message": error}));
-    }
-    for path in discover_scenes(root, &manifest.scene, &manifest.scene)? {
-        match read_scene(root, &path) {
-            Ok(file) => {
-                errors.extend(material_tools::scene_errors(&materials, &path, &file.scene));
-                if let Err(error) = steelgum::object_properties::validate_scene(
-                    &manifest.object_properties,
-                    &file.scene,
-                ) {
-                    errors.push(json!({
-                        "scene": path,
-                        "kind": "object_properties",
-                        "message": error.to_string(),
-                    }));
-                }
-                warnings.extend(file.scene.rendered_coplanar_overlaps(hidden).map(|[a, b]| {
-                    json!({
-                        "scene": path,
-                        "kind": "coplanar_faces",
-                        "objects": [a.id, b.id],
-                        "message": "These boxes share an outward face on the same plane and can flicker.",
-                    })
-                }))
-            }
-            Err(error) => errors.push(json!({"scene": path, "message": error.to_string()})),
-        }
-    }
-    match LinkedScenes::load(root, &manifest.scene) {
-        Ok(linked) => {
-            if let Err(error) =
-                validate_gameplay_bindings(root, &manifest.gameplay_bindings, &linked)
-            {
-                errors.push(json!({"kind": "gameplay_binding", "message": error.to_string()}));
-            }
-        }
-        Err(error) => errors.push(json!({
-            "scene": manifest.scene,
-            "kind": "scene_links",
-            "message": error.to_string(),
-        })),
-    }
-    Ok(json!({
-        "valid": errors.is_empty(),
-        "errors": errors,
-        "warnings": warnings,
-    }))
+    Ok(serde_json::to_value(
+        steelgum::compatibility::check_project(root),
+    )?)
 }
 
 #[derive(Deserialize)]
@@ -439,7 +388,7 @@ fn base_definitions() -> Vec<Value> {
         }),
         json!({
             "name": VALIDATE_TOOL,
-            "description": "Validate every project scene, the links reachable from the starting scene, and gameplay bindings. Also lists coplanar face warnings.",
+            "description": "Check that the project loads with this Steelgum: steelgum.json, materials.json, every scene, playtest route and registered data document. Each error names its file, the JSON Pointer of the field and the reason, with kinds such as unknown_field and newer_version for files written for a newer engine, and reference for broken links, bindings and materials. Also lists coplanar face warnings.",
             "inputSchema": no_arguments,
             "annotations": read_only,
         }),
@@ -505,6 +454,7 @@ fn base_definitions() -> Vec<Value> {
         }),
     ];
     definitions.extend(material_tools::definitions());
+    definitions.push(verify_tool::definition());
     definitions
 }
 

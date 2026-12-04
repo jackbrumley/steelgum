@@ -345,6 +345,9 @@ impl ReviewWindow {
             Destination::Browser => {
                 self.scenes.include(path.to_owned());
                 self.expand_tool(Some(Tool::Scenes));
+                // A project opened since the last scan lists only the scene
+                // it shows until the Scenes list is read.
+                self.load_scenes_for_search(cx);
             }
             Destination::Changes => self.select_changed_file(path.to_owned(), cx),
             Destination::Event(mut event) => {

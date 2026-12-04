@@ -2252,7 +2252,10 @@ dependencies = [
  "door-game",
  "rfd",
  "serde_json",
+ "steelgum",
+ "steelgum-bevy",
  "steelgum-update",
+ "tempfile",
 ]
 
 [[package]]
@@ -4777,6 +4780,16 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "steelgum-bevy"
+version = "0.1.1"
+dependencies = [
+ "bevy",
+ "serde",
+ "serde_json",
+ "steelgum",
 ]
 
 [[package]]

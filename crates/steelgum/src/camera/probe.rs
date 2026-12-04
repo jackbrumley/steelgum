@@ -4,6 +4,8 @@
 use glam::{Mat3, Vec3};
 
 use super::solve::CollisionProbe;
+use crate::Scene;
+use crate::logic::Logic;
 
 /// One solid box: its centre, its rotation and half its size along its own axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,6 +31,27 @@ impl BoxProbe {
 
     pub fn boxes(&self) -> &[SolidBox] {
         &self.boxes
+    }
+
+    /// The scene's solid objects where its logic has them now: movers
+    /// where they have travelled and objects the game placed.
+    pub fn solids(scene: &Scene, logic: &Logic) -> Self {
+        let boxes = scene
+            .objects()
+            .iter()
+            .filter(|object| object.solid)
+            .map(|object| {
+                let pose = logic.pose(object);
+                // The scene matrix is row-major; its columns are the box's axes.
+                let axes = Mat3::from_cols_array_2d(&pose.rotation_matrix()).transpose();
+                SolidBox {
+                    center: Vec3::from_array(pose.center),
+                    axes,
+                    half_extents: Vec3::from_array(object.size) / 2.,
+                }
+            })
+            .collect();
+        Self { boxes }
     }
 }
 
@@ -107,6 +130,25 @@ mod tests {
             probe.clear_fraction(Vec3::new(0., 1., 3.), Vec3::new(0., 1., 10.), 0.),
             1.
         );
+    }
+
+    #[test]
+    fn a_scene_gives_its_solid_objects_where_its_logic_has_them() {
+        let scene = Scene::from_json(
+            r#"{"version": 6, "objects": [
+                {"id": "floor", "center": [0, -0.1, 0], "size": [10, 0.2, 10], "color": [1, 2, 3], "solid": false},
+                {"id": "wall", "center": [0, 1, 3], "size": [10, 2, 1], "color": [1, 2, 3], "solid": true,
+                 "rotation": [0, 90, 0]}
+            ]}"#,
+        )
+        .expect("a scene");
+        let logic = Logic::new(&scene).expect("scene logic");
+        let probe = BoxProbe::solids(&scene, &logic);
+        assert_eq!(probe.boxes().len(), 1);
+        let wall = probe.boxes()[0];
+        assert_eq!(wall.half_extents, Vec3::new(5., 1., 0.5));
+        // A quarter turn of yaw points the wall's local X along world -Z.
+        assert!((wall.axes * Vec3::X).distance(Vec3::NEG_Z) < 1e-5);
     }
 
     #[test]

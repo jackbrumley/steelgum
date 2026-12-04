@@ -6,7 +6,7 @@ use glam::Vec3;
 
 use super::CameraProfile;
 use super::blend::Blend;
-use super::rig::{EyePoint, FovMode, Rig, RigView};
+use super::rig::{EyePoint, FovMode, OrbitCenter, Rig, RigView};
 use super::solve::{
     CameraPose, CollisionProbe, ShoulderState, SubjectPose, first_person, orbit, shoulder,
 };
@@ -116,11 +116,14 @@ impl CameraRuntime {
         }
     }
 
-    /// The hidden regions of the active rig: what its camera leaves out.
-    pub fn hidden_regions(&self) -> &[String] {
+    /// Whether the active rig places its camera from the subject. An orbit
+    /// round a fixed point that does not follow the view needs no subject.
+    pub fn needs_subject(&self) -> bool {
         match &self.rig().view {
-            RigView::FirstPerson(rig) => &rig.hidden.regions,
-            RigView::Shoulder(_) | RigView::Orbit(_) => &[],
+            RigView::Orbit(view) => {
+                view.follows_view || matches!(view.center, OrbitCenter::Subject { .. })
+            }
+            RigView::FirstPerson(_) | RigView::Shoulder(_) => true,
         }
     }
 

@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use serde_json::json;
-use steelgum::capture::{Shot, ShotList};
+use steelgum::capture::{CaptureInterface, Shot, ShotList};
 use steelgum::check_exit::CheckExit;
 use steelgum::declaration::GameDeclaration;
 use steelgum::error_chain::ErrorChain;
@@ -34,6 +34,7 @@ use steelgum::playtest::Report;
 use steelgum::playtest::scripted::ScriptedRoute;
 
 mod app;
+mod camera;
 mod capture;
 mod cli;
 mod commands;
@@ -54,6 +55,10 @@ mod setup;
 mod state;
 mod surfaces;
 
+pub use camera::{
+    ActiveCamera, CameraCollision, CameraPlugin, CameraRegion, CameraRequest, CameraSubject,
+    CameraSystems, LayerPlan, LensCamera, RigCamera, SubjectMesh,
+};
 pub use capture::ShotStage;
 pub use commands::GameCommand;
 pub use cursor::{CursorCapture, CursorPlugin, CursorState, PointerClick};
@@ -183,7 +188,10 @@ impl Runner {
                 println!("{name} {version}");
             }
             Command::Describe => print(json!(&*declaration))?,
-            Command::CaptureInterface => print(json!(declaration.capture_interface()))?,
+            Command::CaptureInterface => {
+                let project = Project::find(&self.manifest_dir)?;
+                print(json!(capture_interface(&declaration, project.as_ref())?))?;
+            }
             Command::Game { flag, value } => {
                 let project = Project::find(&self.manifest_dir)?;
                 let (_, handler) = setup
@@ -214,7 +222,10 @@ impl Runner {
         };
         let scene = scene(run.scene.as_deref(), route.as_ref(), project.as_ref())?;
         let shots = match &run.mode {
-            ModeArgs::Capture { shots, .. } => Some(read_shots(shots, &declaration, game)?),
+            ModeArgs::Capture { shots, .. } => {
+                let interface = capture_interface(&declaration, project.as_ref())?;
+                Some(read_shots(shots, &interface, game)?)
+            }
             _ => None,
         };
         let offscreen = shots.as_ref().is_some_and(|list| list.offscreen);
@@ -342,19 +353,32 @@ fn read_route(
     Ok(route)
 }
 
+/// The capture interface the declaration implies, with the camera rigs of
+/// the project's camera profile, which a shot's `rig` names.
+fn capture_interface(
+    declaration: &GameDeclaration,
+    project: Option<&Project>,
+) -> Result<CaptureInterface, String> {
+    let mut interface = declaration.capture_interface();
+    if let Some(project) = project {
+        interface.rigs = steelgum::camera::rig_names(&project.root)
+            .map_err(|message| format!("The camera profile: {message}"))?;
+    }
+    Ok(interface)
+}
+
 fn read_shots(
     path: &Path,
-    declaration: &GameDeclaration,
+    interface: &CaptureInterface,
     game: &dyn GamePlugin,
 ) -> Result<ShotList, String> {
-    let list =
-        ShotList::parse(&read_text(path)?, &declaration.capture_interface()).map_err(|error| {
-            format!(
-                "Invalid shot list {}: {}",
-                path.display(),
-                ErrorChain(&error)
-            )
-        })?;
+    let list = ShotList::parse(&read_text(path)?, interface).map_err(|error| {
+        format!(
+            "Invalid shot list {}: {}",
+            path.display(),
+            ErrorChain(&error)
+        )
+    })?;
     for shot in &list.shots {
         game.check_shot(shot)
             .map_err(|message| format!("Shot {:?}: {message}", shot.name))?;

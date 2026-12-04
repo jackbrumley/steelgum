@@ -1,0 +1,224 @@
+//! The camera plugin in a bare app: no window or renderer, so it runs
+//! without a GPU, as headless playtests do.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use bevy::camera::RenderTarget;
+use bevy::camera::visibility::RenderLayers;
+use serde_json::{Value, json};
+use steelgum::camera::{CameraProfile, FovMode};
+use steelgum::capture::{CaptureInterface, ShotList};
+use steelgum::declaration::DeclarationBuilder;
+
+use super::*;
+use crate::runner::state::{self, GameState};
+
+fn profile() -> CameraProfile {
+    let value = json!({
+        "kind": "steelgum.camera-profile",
+        "version": 1,
+        "default_rig": "overview",
+        "rigs": [
+            {
+                "id": "eyes",
+                "view": {
+                    "kind": "first_person",
+                    "eye": {"kind": "subject"},
+                    "offset": [0, 0, 0],
+                    "hidden": {"regions": ["head"], "joints": ["head"], "joint_weight": 0.5}
+                },
+                "fov": {"default_degrees": 70, "aim_degrees": 50, "zoom_degrees": 20, "blend_seconds": 0},
+                "near_clip": 0.02
+            },
+            {
+                "id": "overview",
+                "view": {
+                    "kind": "orbit",
+                    "center": {"kind": "point", "position": [0, 0, 0]},
+                    "distance": 10,
+                    "yaw_degrees": 0,
+                    "pitch_degrees": 45,
+                    "follows_view": false,
+                    "pitch_limits_degrees": [-89, 89]
+                },
+                "fov": {"default_degrees": 50, "aim_degrees": 50, "zoom_degrees": 50, "blend_seconds": 0},
+                "near_clip": 0.1
+            }
+        ],
+        "lenses": [{
+            "id": "optic",
+            "view": {"kind": "active_camera"},
+            "fov_degrees": 70,
+            "magnification": 4,
+            "near_clip": 0.05,
+            "target_size": [256, 128],
+            "display": {"kind": "overlay", "screen_fraction": 0.7},
+            "shown": {"kind": "fov_mode", "mode": "zoom"}
+        }]
+    });
+    serde_json::from_value(value).expect("a profile")
+}
+
+/// A bare app with the camera plugin, a subject standing at `[1, 0, 2]`
+/// with its eye 1.5 m up, looking along -Z, and the state the runner publishes.
+fn app(renders: bool) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Mesh>()
+        .init_asset::<Image>()
+        .init_asset::<StandardMaterial>();
+    let declaration = DeclarationBuilder::default()
+        .state(steelgum::camera::RIG_STATE)
+        .state(steelgum::camera::FOV_MODE_STATE)
+        .build()
+        .expect("a declaration");
+    app.insert_resource(GameState::new(Arc::new(declaration)));
+    state::configure(&mut app);
+    app.add_plugins(CameraPlugin::new(
+        Some((PathBuf::from("camera.json"), profile())),
+        renders,
+    ));
+    app.world_mut().spawn((
+        CameraSubject { eye_height: 1.5 },
+        Transform::from_xyz(1., 0., 2.),
+    ));
+    app.update();
+    app
+}
+
+fn camera(app: &mut App) -> (Transform, RenderLayers, Projection) {
+    let mut query = app
+        .world_mut()
+        .query_filtered::<(&Transform, &RenderLayers, &Projection), With<RigCamera>>();
+    let (transform, layers, projection) = query.single(app.world()).expect("one rig camera");
+    (*transform, layers.clone(), projection.clone())
+}
+
+fn published(app: &App, key: &str) -> Option<Value> {
+    app.world().resource::<GameState>().get(key).cloned()
+}
+
+#[test]
+fn the_runner_starts_on_the_default_rig_and_publishes_it() {
+    let mut app = app(false);
+    let (transform, _, _) = camera(&mut app);
+    // 10 m from the origin, 45° up, looking down at it.
+    let side = 10. * 45f32.to_radians().sin();
+    assert!(transform.translation.distance(Vec3::new(0., side, side)) < 1e-3);
+    assert_eq!(published(&app, "camera.rig"), Some(json!("overview")));
+    assert_eq!(published(&app, "camera.fov_mode"), Some(json!("default")));
+}
+
+#[test]
+fn a_request_switches_rig_and_mode() {
+    let mut app = app(false);
+    app.world_mut()
+        .write_message(CameraRequest::UseRig("eyes".into()));
+    app.world_mut()
+        .write_message(CameraRequest::UseMode(FovMode::Aim));
+    app.update();
+    let (transform, _, projection) = camera(&mut app);
+    assert!(transform.translation.distance(Vec3::new(1., 1.5, 2.)) < 1e-4);
+    let Projection::Perspective(perspective) = projection else {
+        panic!("a perspective camera");
+    };
+    assert!((perspective.fov - 50f32.to_radians()).abs() < 1e-5);
+    assert_eq!(perspective.near, 0.02);
+    assert_eq!(app.world().resource::<ActiveCamera>().rig(), "eyes");
+    assert_eq!(published(&app, "camera.fov_mode"), Some(json!("aim")));
+    // An unknown rig is refused and the camera stays.
+    app.world_mut()
+        .write_message(CameraRequest::UseRig("drone".into()));
+    app.update();
+    assert_eq!(app.world().resource::<ActiveCamera>().rig(), "eyes");
+}
+
+#[test]
+fn a_first_person_rig_leaves_out_its_hidden_regions() {
+    let plan = LayerPlan::new(&profile());
+    let head = plan.region("head").expect("a head layer");
+    let full_body = plan.full_body().expect("a full-body layer");
+    let [(_, trimmed)] = plan.joint_sets() else {
+        panic!("one set of hidden joints");
+    };
+    let profile = profile();
+    let eyes = plan.camera(profile.rig("eyes").expect("eyes"));
+    let overview = plan.camera(profile.rig("overview").expect("overview"));
+    assert!(eyes.intersects(&RenderLayers::layer(0)));
+    assert!(!eyes.intersects(&RenderLayers::layer(head)));
+    assert!(!eyes.intersects(&RenderLayers::layer(full_body)));
+    assert!(eyes.intersects(&RenderLayers::layer(*trimmed)));
+    assert!(overview.intersects(&RenderLayers::layer(head)));
+    assert!(overview.intersects(&RenderLayers::layer(full_body)));
+    assert!(!overview.intersects(&RenderLayers::layer(*trimmed)));
+    assert_eq!(plan.lit(), [head, full_body]);
+    assert_eq!(plan.region("tail"), None);
+    // A marked mesh moves to its region's layer, and the rig camera follows the rig.
+    let mut app = app(false);
+    let mesh = app.world_mut().spawn(CameraRegion("head".into())).id();
+    app.world_mut()
+        .write_message(CameraRequest::UseRig("eyes".into()));
+    app.update();
+    assert_eq!(
+        app.world().get::<RenderLayers>(mesh),
+        Some(&RenderLayers::layer(head))
+    );
+    assert_eq!(camera(&mut app).1, eyes);
+}
+
+#[test]
+fn a_lens_draws_into_an_image_of_its_size_while_shown() {
+    let mut app = app(true);
+    let mut lenses = app
+        .world_mut()
+        .query::<(&LensCamera, &Camera, &RenderTarget, &Projection)>();
+    let (lens, camera, target, projection) = lenses.single(app.world()).expect("one lens camera");
+    assert_eq!(lens.lens, "optic");
+    assert!(!camera.is_active, "the optic draws only in zoom");
+    let RenderTarget::Image(target) = target else {
+        panic!("the lens draws into an image");
+    };
+    let images = app.world().resource::<Assets<Image>>();
+    let image = images.get(&target.handle).expect("the lens image");
+    assert_eq!(image.size(), UVec2::new(256, 128));
+    let Projection::Perspective(perspective) = projection else {
+        panic!("a perspective lens");
+    };
+    let expected = profile().lenses[0].magnified_fov_degrees().to_radians();
+    assert!((perspective.fov - expected).abs() < 1e-6);
+    app.world_mut()
+        .write_message(CameraRequest::UseMode(FovMode::Zoom));
+    app.update();
+    let camera = lenses.single(app.world()).expect("one lens camera").1;
+    assert!(camera.is_active);
+}
+
+#[test]
+fn a_capture_shot_shows_its_named_rig_headless() {
+    let mut app = app(false);
+    let mut interface = CaptureInterface::version_1();
+    interface.version = steelgum::capture::SHOT_LIST_VERSION;
+    interface.rigs = vec!["eyes".into(), "overview".into()];
+    let list = ShotList::parse(
+        r#"{"version": 2, "shots": [
+            {"name": "eyes", "position": [1, 2], "rig": "eyes"},
+            {"name": "plain", "position": [1, 2]}]}"#,
+        &interface,
+    )
+    .expect("a shot list");
+    let stage = |shot: &steelgum::capture::Shot| ShotStage {
+        shot: shot.clone(),
+        frame: 0,
+        first: false,
+    };
+    app.insert_resource(stage(&list.shots[0]));
+    app.update();
+    assert_eq!(published(&app, "camera.rig"), Some(json!("eyes")));
+    let (transform, _, _) = camera(&mut app);
+    assert!(transform.translation.distance(Vec3::new(1., 1.5, 2.)) < 1e-4);
+    // A shot without a rig goes back to the default one.
+    app.insert_resource(stage(&list.shots[1]));
+    app.update();
+    assert_eq!(published(&app, "camera.rig"), Some(json!("overview")));
+}

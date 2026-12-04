@@ -40,13 +40,15 @@ impl Default for GameSetup {
     fn default() -> Self {
         let mut declaration = DeclarationBuilder::default();
         // Every runner renders captures offscreen and publishes the state of
-        // the scene logic it runs.
+        // the scene logic and camera it runs.
         declaration
             .offscreen(true)
             .state(steelgum::logic::MOVERS_STATE)
             .state(steelgum::logic::TRIGGERS_STATE)
             .state(steelgum::interaction::AVAILABLE_STATE)
-            .state(steelgum::interaction::PROGRESS_STATE);
+            .state(steelgum::interaction::PROGRESS_STATE)
+            .state(steelgum::camera::RIG_STATE)
+            .state(steelgum::camera::FOV_MODE_STATE);
         Self {
             declaration,
             version: None,

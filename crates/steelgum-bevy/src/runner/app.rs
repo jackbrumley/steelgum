@@ -14,6 +14,7 @@ use bevy::winit::WinitPlugin;
 use steelgum::declaration::GameDeclaration;
 use steelgum::input::{ContextId, InputMap};
 
+use super::camera::CameraPlugin;
 use super::logic::SceneLogic;
 use super::session::{Project, RunMode, RunOptions, Session};
 use super::setup::GameSetup;
@@ -105,11 +106,18 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     events::plugin(&mut app, project.map(|project| project.root.clone()));
     commands::plugin(&mut app);
     lockstep::clock_plugin(&mut app);
+    let camera = CameraPlugin::new(
+        camera_profile(project)?,
+        display != Display::Headless && session.loads_assets(),
+    );
+    // The sun also lights the parts a rig hides, so they keep their shadows.
+    let mut sun_layers = setup.sun_layers.clone();
+    sun_layers.extend(camera.lit_layers());
     environment::plugin(
         &mut app,
         time_of_day,
         display != Display::Headless,
-        &setup.sun_layers,
+        &sun_layers,
     );
     if session.scripted() {
         lockstep::plugin(&mut app, setup.step);
@@ -150,6 +158,7 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         ));
     }
     logic::plugin(&mut app, scene_logic(&session)?);
+    app.add_plugins(camera);
     // A rules-only playtest builds no HUD widgets: nothing draws them.
     if session.loads_assets() {
         prompt::plugin(
@@ -169,6 +178,17 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         logic.check(world.get_resource(), world.resource())?;
     }
     Ok(app)
+}
+
+/// The project's camera profile, when it lists one.
+fn camera_profile(
+    project: Option<&Project>,
+) -> Result<Option<(std::path::PathBuf, steelgum::camera::CameraProfile)>, String> {
+    let Some(project) = project else {
+        return Ok(None);
+    };
+    steelgum::camera::load_profile(&project.root)
+        .map_err(|message| format!("The camera profile: {message}"))
 }
 
 /// The session's scene, loaded for its movers, triggers and interactables.

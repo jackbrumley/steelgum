@@ -54,6 +54,9 @@ pub const MAX_RIGS: usize = 32;
 pub const MAX_LENSES: usize = 8;
 /// The most hidden regions across a profile's rigs: each takes a render layer.
 pub const MAX_REGIONS: usize = 8;
+/// The most different sets of hidden joints across a profile's rigs: each
+/// takes a render layer and a trimmed twin of every subject mesh.
+pub const MAX_JOINT_SETS: usize = 8;
 /// The steepest pitch any rig reaches, in degrees either way.
 pub const MAX_PITCH_DEGREES: f32 = 89.;
 
@@ -119,6 +122,12 @@ impl EngineKind for CameraProfile {
             problem(
                 "/rigs".into(),
                 format!("the rigs hide more than {MAX_REGIONS} regions in all"),
+            );
+        }
+        if self.joint_sets().len() > MAX_JOINT_SETS {
+            problem(
+                "/rigs".into(),
+                format!("the rigs hide more than {MAX_JOINT_SETS} different sets of joints"),
             );
         }
         let mut lenses = BTreeSet::new();
@@ -262,6 +271,44 @@ impl CameraProfile {
             .map(String::as_str)
             .collect();
         regions.into_iter().collect()
+    }
+
+    /// Every different set of hidden joints, in rig order, each once. A
+    /// runner draws one trimmed twin of each subject mesh per set.
+    pub fn joint_sets(&self) -> Vec<JointSet> {
+        let mut sets: Vec<JointSet> = Vec::new();
+        for rig in &self.rigs {
+            if let Some(set) = JointSet::of(rig)
+                && !sets.contains(&set)
+            {
+                sets.push(set);
+            }
+        }
+        sets
+    }
+}
+
+/// Joints a rig leaves out, sorted, with the weight that hides a vertex.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JointSet {
+    pub joints: Vec<String>,
+    pub joint_weight: f32,
+}
+
+impl JointSet {
+    /// The joints `rig` hides, or `None` when it hides none.
+    pub fn of(rig: &Rig) -> Option<Self> {
+        let RigView::FirstPerson(view) = &rig.view else {
+            return None;
+        };
+        if view.hidden.joints.is_empty() {
+            return None;
+        }
+        let joints: BTreeSet<&String> = view.hidden.joints.iter().collect();
+        Some(Self {
+            joints: joints.into_iter().cloned().collect(),
+            joint_weight: view.hidden.joint_weight,
+        })
     }
 }
 

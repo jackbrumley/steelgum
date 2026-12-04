@@ -43,7 +43,8 @@ fn first_person_sits_at_the_eye_and_looks_with_the_subject() {
     assert!(pose.rotation.angle_between(view_rotation(30., 10.)) < 1e-4);
     assert_eq!(pose.near_clip, 0.02);
     assert_eq!(pose.fov_degrees, 70.);
-    assert_eq!(runtime.hidden_regions(), ["head"]);
+    assert_eq!(runtime.rig().hidden_regions(), ["head"]);
+    assert!(runtime.needs_subject());
 }
 
 #[test]
@@ -67,6 +68,7 @@ fn a_joint_eye_is_found_by_name_or_reported() {
 #[test]
 fn the_overview_orbits_its_point_looking_down() {
     let mut runtime = runtime("overview");
+    assert!(!runtime.needs_subject());
     let pose = runtime.solve(&subject(70., 0.), &NoCollision, FRAME);
     let pitch = 30f32.to_radians();
     assert!(close(

@@ -195,6 +195,16 @@ pub enum FovMode {
     Zoom,
 }
 
+impl Rig {
+    /// The regions of the subject's meshes this rig's camera leaves out.
+    pub fn hidden_regions(&self) -> &[String] {
+        match &self.view {
+            RigView::FirstPerson(view) => &view.hidden.regions,
+            RigView::Shoulder(_) | RigView::Orbit(_) => &[],
+        }
+    }
+}
+
 impl FovModes {
     pub fn degrees(&self, mode: FovMode) -> f32 {
         match mode {

@@ -3,8 +3,8 @@
 Rust rules look at code, not at what code says about itself, so `RustSource`
 splits a file into code with comments and string contents blanked, and the
 comment text on each line. It also marks the lines that only build for tests:
-`#[cfg(test)]` and `#[test]` items, and files that a `#[cfg(test)] mod x;`
-declaration or a test file name puts under test.
+`#[cfg(test)]`, `#[cfg(all(test, ...))]` and `#[test]` items, and files
+that a `#[cfg(test)] mod x;` declaration or a test file name puts under test.
 """
 
 from dataclasses import dataclass, field
@@ -169,7 +169,11 @@ def item_end(code, start):
     return len(code)
 
 
-TEST_ATTRIBUTE = re.compile(r"#\[\s*(?:cfg\s*\(\s*test\s*\)|test)\s*\]")
+# `#[cfg(test)]`, `#[test]`, and `#[cfg(all(...))]` with `test` among its
+# flat conditions, such as `all(test, target_os = "linux")`. A nested
+# condition such as `all(not(test), ...)` does not make an item test-only.
+TEST_ATTRIBUTE = re.compile(
+    r"#\[\s*(?:cfg\s*\(\s*(?:test|all\s*\([^()\]]*\btest\b[^()\]]*\))\s*\)|test)\s*\]")
 ATTRIBUTE = re.compile(r"\s*#!?\[")
 TEST_MOD_DECLARATION = re.compile(
     r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:#\[\s*path\s*=\s*\"([^\"]+)\"\s*\]\s*)?"

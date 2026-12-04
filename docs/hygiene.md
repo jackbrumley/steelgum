@@ -35,8 +35,8 @@ inside a string does not count. Only `todo-comment`, `rustfmt::skip` and the
 comment part of `backward-compatibility-forbidden` read comments, and only
 `user-folder-owner` reads string literals: a literal that is exactly a
 folder variable's name. Test code is exempt from the
-ledgered rules and `name-character-rule`: `#[cfg(test)]` and `#[test]` items, files a
-`#[cfg(test)] mod name;` declaration brings in, `tests.rs` and `*_tests.rs`
+ledgered rules and `name-character-rule`: `#[cfg(test)]`,
+`#[cfg(all(test, ...))]` and `#[test]` items, files a `#[cfg(test)] mod name;` declaration brings in, `tests.rs` and `*_tests.rs`
 modules, and files under `tests/` or `benches/`.
 
 Writing into a String cannot fail, so `silent-fallback` accepts

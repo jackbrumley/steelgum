@@ -120,19 +120,11 @@
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
       },
-      "apps/steelgum-gpui/src/editor/bridge.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
       "apps/steelgum-gpui/src/editor/pause_menu.rs": {
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
       },
       "apps/steelgum-gpui/src/editor/project_changes_git.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "apps/steelgum-gpui/src/editor/scene_file_form.rs": {
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
       },

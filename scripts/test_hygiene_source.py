@@ -46,6 +46,18 @@ class TestMarkingTest(unittest.TestCase):
         self.assertTrue(source.is_test(5))
         self.assertFalse(source.is_test(7))
 
+    def test_cfg_all_with_test_marks_test_code(self):
+        source = rust("""\
+            #[cfg(all(test, target_os = "linux"))]
+            mod tests {
+                fn helper() {}
+            }
+            #[cfg(all(not(test), unix))]
+            fn real() {}
+            """)
+        self.assertTrue(source.is_test(3))
+        self.assertFalse(source.is_test(6))
+
     def test_cfg_test_use_ends_at_semicolon(self):
         source = rust("#[cfg(test)]\nuse a::b;\nfn real() {}\n")
         self.assertTrue(source.is_test(2))

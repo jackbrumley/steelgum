@@ -782,6 +782,89 @@ declared fields, in `ShotStage`. Steelgum asks a runner for `--describe`
 before `--capture-interface` (see
 [Game declaration and scripted playtests](#game-declaration-and-scripted-playtests)).
 
+## Tool naming
+
+This section owns the words MCP tool names use. The capability coverage test
+reads its tables, so a name and its vocabulary cannot drift apart.
+
+A tool name is `steelgum_`, an optional verb, then an optional noun, in
+lower-case words joined by `_`. With the client's `mcp__steelgum__` prefix it
+fits in 64 characters.
+
+- A tool that changes something starts with a verb from **Verbs**. A
+  read-only tool (`readOnlyHint`) may be a bare noun, such as
+  `steelgum_scene`.
+- The noun is the rest of the name. It is an ID kind that the identity index
+  registers (`IdKind`: `object`, `material`, `scene`, `asset`,
+  `input_action` and the rest), or a word from **Nouns**. A tool that returns
+  many adds `s`, as in `steelgum_materials`.
+- Each verb and noun has exactly one meaning. A verb or noun no tool uses is
+  removed.
+- No name starts with a word from **Not verbs**. Use the word beside it.
+- Adding a verb or noun needs Jack's explicit approval, recorded with its date
+  in **Approved**. Agents do not add one on their own; they ask.
+
+### Verbs
+
+| Verb | Meaning | Approved |
+| --- | --- | --- |
+| `assign` | Set one reference on many objects or groups | 2026-12-04 |
+| `capture` | Take pixels from the open window | 2026-12-04 |
+| `edit` | Change or create project data, validated, with a stale check | 2026-12-04 |
+| `find` | Search the project for matches | 2026-12-04 |
+| `inspect` | Report on one asset file | 2026-12-04 |
+| `list` | Return many entries from the open window | 2026-12-04 |
+| `play` | Build and run the game to take shots | 2026-12-04 |
+| `rebuild` | Write a new project file from an existing one with one structure replaced; the source is unchanged | 2026-12-04 |
+| `rename` | Change an ID and every reference to it | 2026-12-04 |
+| `render` | Draw project content offscreen | 2026-12-04 |
+| `resolve` | Close a review flag | 2026-12-04 |
+| `run` | Start a job or a registered command and report its result | 2026-12-04 |
+| `validate` | Check project files without building | 2026-12-04 |
+| `verify` | Run checks that build the game | 2026-12-04 |
+
+### Nouns
+
+Nouns for things that are not an `IdKind` record.
+
+| Noun | Meaning | Approved |
+| --- | --- | --- |
+| `animation_strip` | Images of one clip on skinned assets at chosen times, with its measurements | 2026-12-04 |
+| `command` | A registered editor command, run by ID | 2026-12-04 |
+| `document` | A project data file of a registered document kind | 2026-12-04 |
+| `editor_command` | A registered editor command, listed with its arguments and whether it can run | 2026-12-04 |
+| `flag` | A review flag a person left for an agent | 2026-12-04 |
+| `game` | The game the project builds | 2026-12-04 |
+| `id` | A record's readable ID, its label | 2026-12-04 |
+| `playtest` | A playtest route and its run | 2026-12-04 |
+| `project` | The project: its manifest, scenes and routes | 2026-12-04 |
+| `reference` | A place in project data that names an ID | 2026-12-04 |
+| `server` | The MCP server and the Steelgum build serving it | 2026-12-04 |
+| `skeleton` | A skinned asset's joint hierarchy | 2026-12-04 |
+| `status` | The open window's state | 2026-12-04 |
+
+### Not verbs
+
+| Word | Use instead |
+| --- | --- |
+| `add` | `edit` |
+| `change` | `edit` |
+| `check` | `validate` or `verify` |
+| `create` | `edit` |
+| `delete` | `edit` |
+| `execute` | `run` |
+| `fetch` | a bare noun read tool |
+| `get` | a bare noun read tool |
+| `launch` | `run` or `play` |
+| `modify` | `edit` |
+| `read` | a bare noun read tool |
+| `remove` | `edit` |
+| `search` | `find` |
+| `set` | `edit` or `assign` |
+| `show` | a bare noun read tool |
+| `start` | `run` |
+| `update` | `edit` |
+
 ## Capability coverage
 
 Every Steelgum operation should be reachable from MCP and from a human
@@ -812,12 +895,8 @@ desktop crate can read. The test fails when:
   the operation now has both surfaces;
 - an MCP tool is missing from **Available tools**, or a row there names no
   tool;
-- a tool name breaks the convention: `steelgum_` and lower-case words joined
-  by `_`, at most 64 characters with the client's `mcp__steelgum__` prefix,
-  never starting with a synonym such as `get`, `update` or `create`. A tool
-  that changes something starts with a verb from the table's `VERBS`, each
-  with one meaning; a read-only tool (`readOnlyHint`) may be a bare noun, such
-  as `steelgum_scene`.
+- a tool name breaks the rules in [Tool naming](#tool-naming), or a verb or
+  noun there has no tool, no meaning or no approval date.
 
 Editor commands that only change what the window shows (panels, settings
 pages, selection, the camera, the play session) are exempt with that reason.

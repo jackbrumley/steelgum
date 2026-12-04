@@ -81,6 +81,12 @@ data that should replace game code. Add it to **Tool requests** in
 [Agent interface](docs/agent-interface.md) with the task that needed it. This
 applies to engine work and to work on games such as Groundsector.
 
+MCP tool names use only the verbs and nouns in **Tool naming** in
+[Agent interface](docs/agent-interface.md), and the capability coverage test
+enforces it. Adding a verb or noun needs Jack's explicit approval, recorded
+with its date in the table's **Approved** column. Do not add one on your own:
+propose it and ask.
+
 ## Code and architecture
 
 - Fix errors at their source. Validate files and other external data at their

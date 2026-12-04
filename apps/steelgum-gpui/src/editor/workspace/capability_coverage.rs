@@ -17,17 +17,10 @@ use serde_json::Value;
 use super::commands;
 use crate::{cli, live_bridge, mcp_supervisor};
 
+mod naming;
 mod table;
 
-use table::{
-    Exemption, MISSING_SURFACES, NAMING_EXEMPTIONS, OPERATIONS, SURFACES_WITHOUT_OPERATION,
-    SYNONYMS, VERBS,
-};
-
-const TOOL_PREFIX: &str = "steelgum_";
-/// Claude Code names a tool `mcp__<server>__<tool>`, within 64 characters.
-const CLIENT_PREFIX: &str = "mcp__steelgum__";
-const CLIENT_NAME_LIMIT: usize = 64;
+use table::{Exemption, MISSING_SURFACES, OPERATIONS, SURFACES_WITHOUT_OPERATION};
 
 struct Registries {
     tools: BTreeMap<String, Value>,
@@ -311,19 +304,44 @@ fn every_operation_reaches_mcp_and_a_person_or_records_why_not() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// The rows of a Markdown table under `heading`, as their cells.
+/// The rows of the Markdown tables under `heading`, as their cells, up to
+/// the next heading of the same or a higher level outside a code block.
 fn section_rows<'a>(document: &'a str, heading: &str) -> Vec<Vec<&'a str>> {
-    let start = document
-        .find(&format!("\n{heading}\n"))
-        .unwrap_or_else(|| panic!("docs/agent-interface.md has no {heading:?} section"));
-    let section = &document[start + heading.len() + 2..];
-    let end = section.find("\n## ").unwrap_or(section.len());
-    section[..end]
-        .lines()
+    let level = heading_level(heading).expect("a Markdown heading");
+    let mut lines = document.lines().skip_while(|line| *line != heading);
+    assert!(
+        lines.next().is_some(),
+        "docs/agent-interface.md has no {heading:?} section"
+    );
+    let mut in_code = false;
+    let table: Vec<&str> = lines
+        .take_while(|line| {
+            if line.starts_with("```") {
+                in_code = !in_code;
+            }
+            in_code || heading_level(line).is_none_or(|next| next > level)
+        })
         .filter(|line| line.starts_with('|'))
-        .skip(2)
-        .map(|line| line.trim_matches('|').split(" | ").map(str::trim).collect())
+        .collect();
+    let separator = |line: &str| {
+        line.chars()
+            .all(|character| matches!(character, '|' | '-' | ':' | ' '))
+    };
+    table
+        .iter()
+        .enumerate()
+        // A table's header is the row above its separator.
+        .filter(|(index, line)| {
+            !separator(line) && !table.get(index + 1).is_some_and(|next| separator(next))
+        })
+        .map(|(_, line)| line.trim_matches('|').split(" | ").map(str::trim).collect())
         .collect()
+}
+
+/// The number of `#` that start a Markdown heading line.
+fn heading_level(line: &str) -> Option<usize> {
+    let level = line.len() - line.trim_start_matches('#').len();
+    (level > 0 && line[level..].starts_with(' ')).then_some(level)
 }
 
 fn agent_interface() -> String {
@@ -367,55 +385,4 @@ fn every_mcp_tool_is_documented() {
         undocumented.is_empty() && stale.is_empty(),
         "Available tools in docs/agent-interface.md: missing {undocumented:?}, not tools {stale:?}"
     );
-}
-
-#[test]
-fn mcp_tool_names_follow_the_convention() {
-    let registries = Registries::load();
-    let verbs: BTreeSet<&str> = VERBS.iter().map(|(verb, _)| *verb).collect();
-    let mut problems = Vec::new();
-    let mut exempted = BTreeSet::new();
-    for (name, definition) in &registries.tools {
-        let Some(words) = name.strip_prefix(TOOL_PREFIX) else {
-            problems.push(format!("{name} does not start with {TOOL_PREFIX}"));
-            continue;
-        };
-        let words: Vec<&str> = words.split('_').collect();
-        if words
-            .iter()
-            .any(|word| word.is_empty() || !word.chars().all(|ch| ch.is_ascii_lowercase()))
-        {
-            problems.push(format!("{name} is not lower-case words joined by _"));
-        }
-        if CLIENT_PREFIX.len() + name.len() > CLIENT_NAME_LIMIT {
-            problems.push(format!(
-                "{CLIENT_PREFIX}{name} is over {CLIENT_NAME_LIMIT} characters"
-            ));
-        }
-        if SYNONYMS.contains(&words[0]) {
-            problems.push(format!(
-                "{name} starts with {:?}, a synonym of a verb in VERBS or of a bare noun read tool",
-                words[0]
-            ));
-        }
-        let read_only = definition["annotations"]["readOnlyHint"] == Value::Bool(true);
-        if !read_only && !verbs.contains(words[0]) {
-            if exemption(NAMING_EXEMPTIONS, name).is_some() {
-                exempted.insert(name.as_str());
-            } else {
-                problems.push(format!(
-                    "{name} changes something, so it starts with a verb from VERBS, or sets readOnlyHint when it only reads"
-                ));
-            }
-        }
-    }
-    for exemption in NAMING_EXEMPTIONS {
-        if !exempted.contains(exemption.id) {
-            problems.push(format!(
-                "{} no longer needs its NAMING_EXEMPTIONS entry",
-                exemption.id
-            ));
-        }
-    }
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

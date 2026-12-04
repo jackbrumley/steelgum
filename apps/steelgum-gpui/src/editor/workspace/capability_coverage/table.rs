@@ -403,40 +403,6 @@ pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
     ),
 ];
 
-/// Verbs an MCP tool name may start with, each with one meaning.
-pub(super) const VERBS: &[(&str, &str)] = &[
-    ("assign", "set one reference on many objects or groups"),
-    ("capture", "take pixels from the open window"),
-    (
-        "edit",
-        "change or create project data, validated, with a stale check",
-    ),
-    ("find", "search the project for matches"),
-    ("inspect", "report on one asset file"),
-    ("list", "many entries from the open window"),
-    ("play", "build and run the game to take shots"),
-    (
-        "rebuild",
-        "write a new project file from an existing one with one structure replaced; the source is unchanged",
-    ),
-    ("rename", "change an ID and every reference to it"),
-    ("render", "draw project content offscreen"),
-    ("resolve", "close a review flag"),
-    (
-        "run",
-        "start a job or a registered command and report its result",
-    ),
-    ("validate", "check project files without building"),
-    ("verify", "run checks that build the game"),
-];
-
-/// Words that would be a second name for one of `VERBS`, or for a bare noun
-/// read tool such as `steelgum_scene`.
-pub(super) const SYNONYMS: &[&str] = &[
-    "add", "change", "check", "create", "delete", "execute", "fetch", "get", "launch", "modify",
-    "read", "remove", "search", "set", "show", "start", "update",
-];
-
 /// Tools allowed to break the naming rule.
 pub(super) const NAMING_EXEMPTIONS: &[Exemption] = &[exempt(
     "steelgum_server",

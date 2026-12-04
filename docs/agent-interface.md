@@ -1127,8 +1127,9 @@ entry into **Planned tools** once it is scheduled.
   `studio.set_speed {speed}`, `studio.toggle_loop` and
   `studio.display {mode}` (`turntable`, `treadmill`, `free`). A model's
   clips are its own GLB animations, then those of other models with the
-  same joint names, then clip files whose skeleton has them. Play stays
-  disabled, with a reason, until a clip is chosen. View:
+  same joint names, then clip files whose skeleton has them. Play, the
+  frame steps and seeking stay disabled until a clip is chosen; their
+  buttons look disabled and give the reason as a tooltip. View:
   `studio.toggle_overlay {overlay}` (`ground`, `skeleton`, `trails`,
   `contacts`), `studio.set_joints {contacts?, trails?}`,
   `studio.orbit {yaw_degrees, pitch_degrees?, distance?}`, `studio.frame`

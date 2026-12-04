@@ -15,11 +15,14 @@ use serde_json::{Map, Value, json};
 use super::sidebar::title;
 use super::{Display, Inspection, Overlay, SPEEDS, Subject};
 use crate::editor::ReviewWindow;
+use crate::editor::workspace::commands;
 use crate::ui::tokens::{
     ACCENT, BORDER, ERROR, MUTED, PANEL, RADIUS_CONTROL, SHELL, SPACE_1, SPACE_2, SPACE_3, TOOLBAR,
     TYPE_CAPTION, WEIGHT_HEADING,
 };
-use crate::ui::{action, note, sidebar_heading, sidebar_item, sidebar_list, text_tooltip};
+use crate::ui::{
+    action, disabled_action, note, sidebar_heading, sidebar_item, sidebar_list, text_tooltip,
+};
 use steelgum::error_chain::ErrorChain;
 
 const SPEED_IDS: [&str; 5] = [
@@ -204,12 +207,22 @@ impl ReviewWindow {
             },
             (_, None) => String::new(),
         };
-        let button =
-            |id: &'static str, label: &'static str, selected: bool, command: &'static str| {
-                action(id, label, selected).on_click(cx.listener(move |view, _, window, cx| {
-                    run(view, command, json!({}), window, cx);
-                }))
-            };
+        // A control whose command cannot run looks disabled and says why.
+        let button = |id: &'static str,
+                      label: SharedString,
+                      selected: bool,
+                      command: &'static str,
+                      value: Value| {
+            match commands::find(command).map(|found| found.disabled_reason(self)) {
+                Ok(Some(reason)) => disabled_action(id, label, reason),
+                Ok(None) => {
+                    action(id, label, selected).on_click(cx.listener(move |view, _, window, cx| {
+                        run(view, command, value.clone(), window, cx);
+                    }))
+                }
+                Err(error) => disabled_action(id, label, ErrorChain(error.as_ref()).to_string()),
+            }
+        };
         div()
             .flex()
             .flex_wrap()
@@ -221,40 +234,40 @@ impl ReviewWindow {
             .border_color(BORDER)
             .child(button(
                 "studio-step-back",
-                "◀ Frame",
+                "◀ Frame".into(),
                 false,
                 "studio.step_back",
+                json!({}),
             ))
             .child(button(
                 "studio-play",
-                if studio.playing() { "Pause" } else { "Play" },
+                if studio.playing() { "Pause" } else { "Play" }.into(),
                 studio.playing(),
                 "studio.toggle_play",
+                json!({}),
             ))
             .child(button(
                 "studio-step-forward",
-                "Frame ▶",
+                "Frame ▶".into(),
                 false,
                 "studio.step_forward",
+                json!({}),
             ))
             .child(button(
                 "studio-loop",
-                "Loop",
+                "Loop".into(),
                 studio.looping,
                 "studio.toggle_loop",
+                json!({}),
             ))
             .child(div().w(px(1.)).h(px(18.)).bg(BORDER))
             .children(SPEEDS.into_iter().zip(SPEED_IDS).map(|(speed, id)| {
-                action(id, format!("{speed}×"), (studio.speed - speed).abs() < 1e-4).on_click(
-                    cx.listener(move |view, _, window, cx| {
-                        run(
-                            view,
-                            "studio.set_speed",
-                            json!({"speed": speed}),
-                            window,
-                            cx,
-                        );
-                    }),
+                button(
+                    id,
+                    format!("{speed}×").into(),
+                    (studio.speed - speed).abs() < 1e-4,
+                    "studio.set_speed",
+                    json!({"speed": speed}),
                 )
             }))
             .child(
@@ -283,6 +296,10 @@ impl ReviewWindow {
                     x: Pixels,
                     window: &mut Window,
                     cx: &mut Context<ReviewWindow>| {
+            // Without a clip there is no time to seek to.
+            if view.studio.duration() <= 0. {
+                return;
+            }
             if let Some(fraction) = SCRUB.with(|scrub| scrub.fraction(x)) {
                 let time = fraction * view.studio.duration();
                 run(view, "studio.seek", json!({"time": time}), window, cx);

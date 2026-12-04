@@ -5,6 +5,9 @@ use gpui::{
 
 use super::{Icon, tokens::*};
 
+/// How visible a disabled control is.
+const DISABLED_OPACITY: f32 = 0.45;
+
 #[derive(Clone, Copy)]
 enum Variant {
     Default,
@@ -12,6 +15,8 @@ enum Variant {
     Quiet,
     Danger,
     Pending,
+    /// A control that cannot run now; its tooltip says why.
+    Disabled,
 }
 
 fn button(
@@ -27,8 +32,9 @@ fn button(
         Variant::Quiet if selected => (SELECTED, ACCENT, CLEAR, SELECTED),
         Variant::Quiet => (CLEAR, TEXT, CLEAR, CLEAR),
         Variant::Danger => (DANGER_SURFACE, DANGER_TEXT, DANGER_BORDER, DANGER_HOVER),
-        Variant::Pending => (TOOLBAR, MUTED, BORDER, TOOLBAR),
+        Variant::Pending | Variant::Disabled => (TOOLBAR, MUTED, BORDER, TOOLBAR),
     };
+    let inert = matches!(variant, Variant::Pending | Variant::Disabled);
     let quiet = matches!(variant, Variant::Quiet);
     div()
         .id(id)
@@ -43,11 +49,13 @@ fn button(
         .py(SPACE_1)
         .rounded(RADIUS_CONTROL)
         .text_size(TYPE_CONTROL)
-        .when(!matches!(variant, Variant::Pending), |button| {
-            button.cursor_pointer()
-        })
+        .when(!inert, |button| button.cursor_pointer())
         .when(matches!(variant, Variant::Pending), |button| {
             button.tab_stop(false).aria_description("In progress")
+        })
+        // Faded as a whole, so it reads as unavailable next to its siblings.
+        .when(matches!(variant, Variant::Disabled), |button| {
+            button.tab_stop(false).opacity(DISABLED_OPACITY)
         })
         .bg(background)
         .text_color(text)
@@ -85,6 +93,19 @@ pub(crate) fn danger_button(id: &'static str, label: &'static str) -> Stateful<D
 
 pub(crate) fn pending_button(id: &'static str, label: &'static str) -> Stateful<Div> {
     button(id, label, Variant::Pending, false)
+}
+
+/// A button that cannot run now: muted, with no hover, showing `reason`
+/// as its tooltip. It takes no click handler.
+pub(crate) fn disabled_action(
+    id: &'static str,
+    content: impl IntoElement,
+    reason: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let reason = reason.into();
+    button(id, content, Variant::Disabled, false)
+        .aria_description(reason.clone())
+        .tooltip(text_tooltip(reason))
 }
 
 pub(crate) fn sidebar_action(

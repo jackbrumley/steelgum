@@ -264,7 +264,7 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "studio.seek",
         "Asset Studio: Go to Time",
-        has_subject,
+        has_clip,
         |view, arguments, _, cx| view.studio_seek(number(arguments, "time")?, cx),
     )
     .arguments(&[Argument {
@@ -275,7 +275,7 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "studio.step_forward",
         "Asset Studio: Next Frame",
-        has_subject,
+        has_clip,
         |view, _, _, cx| {
             view.studio_step(true, cx);
             Ok(())
@@ -284,7 +284,7 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "studio.step_back",
         "Asset Studio: Previous Frame",
-        has_subject,
+        has_clip,
         |view, _, _, cx| {
             view.studio_step(false, cx);
             Ok(())

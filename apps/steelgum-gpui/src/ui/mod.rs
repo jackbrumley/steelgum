@@ -7,9 +7,9 @@ mod sidebar;
 pub(crate) mod tokens;
 
 pub(crate) use button::{
-    action, create_action, danger_button, icon_button, pending_button, primary_button,
-    sidebar_action, sidebar_command, sidebar_create_row, sidebar_folder_item, sidebar_item,
-    sidebar_row, sidebar_section, sidebar_subsection, text_tooltip,
+    action, create_action, danger_button, disabled_action, icon_button, pending_button,
+    primary_button, sidebar_action, sidebar_command, sidebar_create_row, sidebar_folder_item,
+    sidebar_item, sidebar_row, sidebar_section, sidebar_subsection, text_tooltip,
 };
 pub(crate) use field::{field_frame, focus_text_field, search_field};
 pub(crate) use icon::Icon;

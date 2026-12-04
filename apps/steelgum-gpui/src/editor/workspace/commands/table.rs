@@ -171,6 +171,15 @@ pub(super) static COMMANDS: &[Command] = &[
         },
     ),
     Command::new(
+        "panel.agents",
+        "Open Agents",
+        project_open,
+        |view, _, _, cx| {
+            view.open_panel(Tool::Agents, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
         "panel.settings",
         "Open Settings",
         always,

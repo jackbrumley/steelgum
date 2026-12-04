@@ -136,13 +136,21 @@ line.
   other tool, with a summary of errors, warnings or failed steps.
 - `objects` lists IDs the call changed, framed or read by ID: edited and
   created objects, assigned materials, flags, rendered objects, a framed
-  capture, or a `steelgum_scene` read with `id_prefix`.
+  capture, a `steelgum_scene` read with `id_prefix`, the ID a
+  `steelgum_find_references` call searched for, or an object's new ID after
+  `steelgum_rename_id`.
 - `images` come from `steelgum_render`, `steelgum_play` and
   `steelgum_capture`. A camera has `vertical_fov_degrees` for a perspective
   view or `orthographic_height` in metres for an orthographic one.
   `steelgum_render` and `steelgum_capture` report a camera for every image
   and include it in their results. `steelgum_play` images have none, because
-  the game places its own camera from the shot.
+  the game places its own camera from the shot. A `steelgum_capture` of the
+  editor window or a panel is logged under the target's name, with no
+  camera.
+- `steelgum_editor_commands` and `steelgum_run_command` are logged with the
+  command they listed or ran. The `panel.agents` command opens the Agents
+  panel, so an agent can capture it with `steelgum_capture` target
+  `navigation`.
 - An entry that could not copy an image, or a log that could not be
   written, adds `activity_log_error` to the tool's result.
 
@@ -557,7 +565,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Assigning materials to the training lane | Choosing objects meant matching ID prefixes in a script; the editor has no material picker | A material field in **Objects → Edit Properties** and selection by query in `steelgum_assign_material` |
 | 2026-12-04 | Building `cargo dev verify-game` in an agent worktree | In a worktree under `.claude/worktrees`, Cargo joins the `dev` alias from the worktree's and the main checkout's `.cargo/config.toml`, so `cargo dev` passes its arguments twice and fails. Verification needed `cargo run --locked -p steelgum-dev --` instead | A `cargo dev` alias that works in nested worktrees, for example worktrees placed outside the main checkout |
 | 2026-12-04 | Running `cargo dev verify-game` on Groundsector from an agent worktree | Groundsector's `../steelgum` path dependencies always build the main checkout, so a worktree's engine change cannot be verified against the game without moving folders | A way to build a game against a chosen Steelgum checkout, such as a generated Cargo `[patch]` or path override that `verify-game --engine` applies |
-| 2026-12-04 | Building the Agents panel | The new panel could only be checked by launching the editor by hand, and no tool reports where `steelgum_play` placed the camera, so its images carry no camera pose | A live capture of a named editor panel, and a runner capture contract that reports each shot's camera eye, target and field of view |
+| 2026-12-04 | Building the Agents panel | The new panel could only be checked by launching the editor by hand, and no tool reports where `steelgum_play` placed the camera, so its images carry no camera pose | Panel capture done: `panel.agents` and `steelgum_capture` with a panel target. Still needed: a runner capture contract that reports each shot's camera eye, target and field of view |
 
 ## Editor work for agents
 

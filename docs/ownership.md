@@ -22,7 +22,8 @@ else uses, and what must never happen anywhere else.
 | Scene model, scene version and scene validation | `steelgum/lib.rs` | `Scene::from_json`, `Scene::to_json`, `Scene::objects`, `Scene::object`, `Scene::groups` | Parse scene JSON with serde directly, or check scene rules outside the model. |
 | Reading a scene file from a project | `steelgum/scene_links.rs` | `scene_links::read_scene` | Read and parse a scene path by hand. |
 | Stable ID format | `steelgum/lib.rs` (`valid_id`, crate-private) | The validation of the model that holds the ID | Write another character rule for an authored ID. |
-| Finding and renaming stable IDs | `steelgum/references.rs`, `steelgum/references/rename.rs` | `references::find_references`, `references::rename_id` | Search or replace IDs as text. |
+| Finding and renaming stable IDs | `steelgum/references.rs` (`Index::report`, the one search), `steelgum/references/rename.rs` | `references::find_references`, `references::rename_id` | Search or replace IDs as text, or filter references for a rename by a rule of its own. |
+| Scenes a playtest route can reach | `steelgum/scene_links.rs`, `steelgum/playtest.rs` (`RouteInfo::seeds`) | `LinkedScenes::reachable`, `LinkedScenes::reachable_with` | Follow scene exits or a route's transitions by hand. |
 | Project manifest (`steelgum.json`) model and parsing | `steelgum/project.rs` | `ProjectManifest::discover`, `ProjectManifest::parse` | Read `steelgum.json` fields from raw JSON. |
 | Typed manifest edits | `steelgum/project.rs`, `steelgum/project_controls.rs` (`edit_manifest`) | `save_project_settings`, `save_screen`, `create_screen`, `delete_screen`, `save_pause_menu`, `save_day_cycle`, `save_game_setting`, `save_input_bindings` | Write `steelgum.json` outside these functions or `documents::edit`. |
 | Project-relative paths | `steelgum/project.rs` | `project::resolve_project_path` | Join a project path by hand, or follow a symlink out of the worktree. |
@@ -135,6 +136,10 @@ other copies.
 - **Lowercase file and view names.** `steelgum/capture.rs`
   (`valid_file_stem`) and `gpui/studio/request.rs` (view names) each check
   "lowercase letters, digits and hyphens".
+- **Which files are game code.** `scripts/game_audit_scan.py`
+  (`code_paths`) counts them for the game audit, and
+  `steelgum/references/code.rs` (`code_files`) walks the same set for ID
+  string literals. Each names the other; change both together.
 - **Diagnostic logging.** Only update messages have an owner
   (`steelgum_update::log_message`). Other diagnostics go to `eprintln!` from
   about twenty modules, including `steelgum/job.rs`,

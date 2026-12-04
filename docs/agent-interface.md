@@ -789,6 +789,19 @@ entry into **Planned tools** once it is scheduled.
   last project fails to reopen, it opens the next recent project that loads
   and shows a notice naming the failed path. The window state reports the
   failure as `last_project_error` with `path` and `message`.
+- `object.select` and `viewport.focus_object` take an object or a group ID.
+  Focus on a group shows every object in it and frames the group's bounds.
+  Focus fits the bounds to the view with a small margin, so a small object
+  fills most of the frame. The window state reports `selected_kind`.
+- Opening another panel keeps the selection, focus and camera.
+- The drawn viewport lags a command by a frame or more. The window state
+  reports `viewport.camera_moving` until the drawn frame shows the current
+  camera, and viewport and window captures wait for it.
+- The viewport renders on demand, so its FPS readout counts frames drawn in
+  the last half second, not the window's frame rate. A still scene during a
+  capture reads a few FPS without any stall.
+- The Agents panel names a session by its agent labels, or else by the
+  folder the client works in, with the client and PID on a second line.
 
 - **Settings → Agent Access** turns the MCP tools on or off, chooses whether
   agents may open and switch projects, copies the MCP configuration for the

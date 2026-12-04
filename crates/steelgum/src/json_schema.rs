@@ -384,12 +384,29 @@ impl Validator<'_> {
                 .filter(|branch| self.passes(branch, value, depth))
                 .count()
         };
+        // An optional value is one schema or null. A value that is not null
+        // gets that schema's own problems instead of a bare "none matches".
+        let mut optional_branch = None;
         if schema.contains_key("anyOf") && passing("anyOf") == 0 {
-            fail("matches none of the anyOf choices".into());
+            let mut present = all("anyOf")
+                .filter(|branch| branch.get("type").and_then(Value::as_str) != Some("null"));
+            optional_branch = match (value.is_null(), present.next(), present.next()) {
+                (false, Some(branch), None) if all("anyOf").count() == 2 => Some(branch),
+                _ => None,
+            };
+            if optional_branch.is_none() {
+                fail("matches none of the anyOf choices".into());
+            }
         }
+        let mut tagged_branch = None;
         if schema.contains_key("oneOf") {
             let count = passing("oneOf");
-            if count != 1 {
+            // A tagged union names its choice in a constant field. When the
+            // value names one choice, its own problems say more than a count.
+            tagged_branch = (count == 0)
+                .then(|| self.tagged_choice(all("oneOf"), value))
+                .flatten();
+            if count != 1 && tagged_branch.is_none() {
                 fail(format!(
                     "must match exactly one oneOf choice, matches {count}"
                 ));
@@ -401,6 +418,9 @@ impl Validator<'_> {
             fail("matches a schema it must not match".into());
         }
         for branch in all("allOf") {
+            self.check(branch, value, at, problems, depth);
+        }
+        if let Some(branch) = tagged_branch.or(optional_branch) {
             self.check(branch, value, at, problems, depth);
         }
         match value {
@@ -454,6 +474,39 @@ impl Validator<'_> {
             }
             _ => {}
         }
+    }
+}
+
+impl<'a> Validator<'a> {
+    /// The one choice whose constant fields all equal the value's, such as
+    /// `{"type": {"const": "blockout"}}`, when exactly one does.
+    fn tagged_choice(
+        &self,
+        branches: impl Iterator<Item = &'a Value>,
+        value: &Value,
+    ) -> Option<&'a Value> {
+        let object = value.as_object()?;
+        let mut named = branches.filter_map(|branch| {
+            let branch = match branch.get("$ref").and_then(Value::as_str) {
+                Some(reference) => resolve(self.root, reference).ok()?,
+                None => branch,
+            };
+            let constants: Vec<(&String, &Value)> = branch
+                .get("properties")?
+                .as_object()?
+                .iter()
+                .filter_map(|(key, property)| Some((key, property.get("const")?)))
+                .collect();
+            let named = !constants.is_empty()
+                && constants.iter().all(|(key, constant)| {
+                    object
+                        .get(key.as_str())
+                        .is_some_and(|field| same(field, constant))
+                });
+            named.then_some(branch)
+        });
+        let first = named.next()?;
+        named.next().is_none().then_some(first)
     }
 }
 
@@ -582,5 +635,32 @@ mod tests {
         validate(&schema, &json!("a")).unwrap();
         assert!(validate(&schema, &json!(3)).is_err());
         assert!(validate(&schema, &json!(true)).is_err());
+    }
+
+    #[test]
+    fn a_named_choice_or_a_present_optional_reports_its_own_fields() {
+        let schema = json!({
+            "$defs": {"size": {"type": "object", "properties": {"edge": {"type": "integer", "maximum": 9}}}},
+            "type": "object",
+            "properties": {
+                "shape": {"oneOf": [
+                    {"type": "object", "properties": {"kind": {"const": "box"}, "size": {"type": "number"}}, "required": ["kind", "size"]},
+                    {"type": "object", "properties": {"kind": {"const": "ball"}, "radius": {"type": "number"}}, "required": ["kind", "radius"]}
+                ]},
+                "size": {"anyOf": [{"$ref": "#/$defs/size"}, {"type": "null"}]}
+            }
+        });
+        check_schema(&schema).unwrap();
+        let problems = validate(
+            &schema,
+            &json!({"shape": {"kind": "ball", "radius": "big"}, "size": {"edge": 12}}),
+        )
+        .unwrap_err();
+        let pointers: Vec<&str> = problems.iter().map(|p| p.pointer.as_str()).collect();
+        assert_eq!(pointers, ["/shape/radius", "/size/edge"], "{problems:?}");
+        let unnamed = validate(&schema, &json!({"shape": {"kind": "cone"}})).unwrap_err();
+        assert_eq!(unnamed[0].pointer, "/shape");
+        assert!(unnamed[0].message.contains("oneOf"));
+        validate(&schema, &json!({"size": null})).unwrap();
     }
 }

@@ -29,7 +29,23 @@ pub(super) fn server_session() -> Session {
         parent_pid: client_pid(),
         client: None,
         agent: None,
+        client_directory: client_directory(client_pid()),
     }
+}
+
+/// The folder the coding agent works in. On Linux it is read from the
+/// client process. Elsewhere the server's own starting folder stands in,
+/// since the client starts the server, and the supervisor its worker, in
+/// the client's folder unless the MCP configuration names another.
+fn client_directory(client: Option<u32>) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(folder) = client.and_then(|pid| std::fs::read_link(format!("/proc/{pid}/cwd")).ok())
+    {
+        return Some(folder);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = client;
+    std::env::current_dir().ok()
 }
 
 /// The coding agent's process. The MCP supervisor passes it to its worker,

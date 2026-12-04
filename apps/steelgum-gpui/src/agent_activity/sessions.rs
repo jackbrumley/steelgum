@@ -7,7 +7,10 @@ use super::{Entry, Session};
 #[derive(Debug, PartialEq)]
 pub(crate) struct SessionGroup<'a> {
     pub(crate) key: String,
-    pub(crate) name: String,
+    /// What a person scans for: the agent labels, or else the client's folder.
+    pub(crate) title: String,
+    /// The client and process, such as "claude-code 2.1 · PID 4120".
+    pub(crate) detail: String,
     pub(crate) colour: u32,
     pub(crate) entries: Vec<&'a Entry>,
     /// Calls that named an agent, grouped by that label, newest first.
@@ -44,7 +47,8 @@ pub(crate) fn group(entries: &[Entry]) -> Vec<SessionGroup<'_>> {
             Some(index) => index,
             None => {
                 sessions.push(SessionGroup {
-                    name: session_name(&entry.session),
+                    title: String::new(),
+                    detail: session_name(&entry.session),
                     colour: colour(&key),
                     key,
                     entries: Vec::new(),
@@ -75,7 +79,31 @@ pub(crate) fn group(entries: &[Entry]) -> Vec<SessionGroup<'_>> {
             }
         }
     }
+    for session in &mut sessions {
+        session.title = session_title(session);
+    }
     sessions
+}
+
+/// The labels of the session's agents, newest first, or else the folder the
+/// client works in, or else the client's name.
+fn session_title(session: &SessionGroup<'_>) -> String {
+    if !session.agents.is_empty() {
+        let labels: Vec<&str> = session
+            .agents
+            .iter()
+            .map(|agent| agent.label.as_str())
+            .collect();
+        return labels.join(", ");
+    }
+    let latest = &session.latest().session;
+    latest
+        .client_directory
+        .as_deref()
+        .and_then(|folder| folder.file_name().or(Some(folder.as_os_str())))
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .or_else(|| latest.client.as_ref().map(|client| client.name.clone()))
+        .unwrap_or_else(|| "Unknown client".to_owned())
 }
 
 /// The colour of the row an entry appears under: its agent's, or its session's.
@@ -151,6 +179,7 @@ mod tests {
                     version: Some("2.1".to_owned()),
                 }),
                 agent: agent.map(str::to_owned),
+                client_directory: None,
             },
             tool: "steelgum_scene".to_owned(),
             summary: format!("call {seq}"),
@@ -176,7 +205,8 @@ mod tests {
         let sessions = group(&entries);
         assert_eq!(sessions.len(), 2);
         let (first, second) = (&sessions[0], &sessions[1]);
-        assert_eq!(first.name, "claude-code 2.1 · PID 200");
+        assert_eq!(first.detail, "claude-code 2.1 · PID 200");
+        assert_eq!(first.title, "walls, roof-check");
         assert_eq!(first.latest().seq, 7);
         let seqs = |entries: &[&Entry]| entries.iter().map(|entry| entry.seq).collect::<Vec<_>>();
         assert_eq!(seqs(&first.entries), [7, 5, 4, 2]);
@@ -210,8 +240,19 @@ mod tests {
         let entries = [first, restarted];
         let sessions = group(&entries);
         assert_eq!(sessions.len(), 2);
-        assert_eq!(sessions[0].name, "Unknown client · PID 101");
+        assert_eq!(sessions[0].detail, "Unknown client · PID 101");
+        assert_eq!(sessions[0].title, "Unknown client");
+        assert_eq!(sessions[1].title, "claude-code");
         assert_ne!(sessions[0].colour, sessions[1].colour);
+    }
+
+    #[test]
+    fn an_unlabelled_session_is_named_by_its_client_folder() {
+        let mut call = entry(1, 100, None);
+        call.session.client_directory = Some("/home/jack/Coding/groundsector".into());
+        let sessions = group(std::slice::from_ref(&call));
+        assert_eq!(sessions[0].title, "groundsector");
+        assert_eq!(sessions[0].detail, "claude-code 2.1 · PID 100");
     }
 
     #[test]

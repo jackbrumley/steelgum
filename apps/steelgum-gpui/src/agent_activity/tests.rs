@@ -10,6 +10,7 @@ fn session(agent: Option<&str>) -> Session {
             version: Some("2.1.0".to_owned()),
         }),
         agent: agent.map(str::to_owned),
+        client_directory: None,
     }
 }
 

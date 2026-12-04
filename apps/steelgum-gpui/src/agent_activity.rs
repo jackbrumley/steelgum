@@ -74,6 +74,10 @@ pub(crate) struct Session {
     /// The `clientInfo` the client sent with `initialize`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) client: Option<Client>,
+    /// The folder the client works in, such as its project, which names the
+    /// session in the Agents panel when calls carry no agent label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) client_directory: Option<PathBuf>,
     /// The `agent` argument of the call, which a subagent uses to name itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) agent: Option<String>,

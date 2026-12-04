@@ -59,7 +59,7 @@ impl ReviewWindow {
         let row = self.activity_row(
             &group.key,
             group.colour,
-            group.name.clone(),
+            (group.title.clone(), Some(group.detail.clone())),
             group.latest(),
             expanded,
             cx,
@@ -94,7 +94,7 @@ impl ReviewWindow {
         let row = self.activity_row(
             &agent.key,
             agent.colour,
-            agent.label.clone(),
+            (agent.label.clone(), None),
             agent.latest(),
             expanded,
             cx,
@@ -112,12 +112,13 @@ impl ReviewWindow {
         })
     }
 
-    /// A session or agent row: its colour, name, latest call and time.
+    /// A session or agent row: its colour, name, the client and process
+    /// below a session's name, its latest call and time.
     fn activity_row(
         &self,
         key: &str,
         colour: u32,
-        title: String,
+        (title, detail): (String, Option<String>),
         latest: &Entry,
         expanded: bool,
         cx: &mut Context<Self>,
@@ -136,6 +137,9 @@ impl ReviewWindow {
                     .child(div().flex_1().min_w_0().truncate().child(title.clone()))
                     .child(note(clock(&latest.at)).flex_none()),
             )
+            .when_some(detail.clone(), |content, detail| {
+                content.child(note(detail).truncate())
+            })
             .child(
                 note(summary.clone())
                     .truncate()
@@ -157,7 +161,10 @@ impl ReviewWindow {
             },
         )
         .aria_label(format!("{title}: {summary}"))
-        .tooltip(text_tooltip(format!("{title}\n{summary}")))
+        .tooltip(text_tooltip(match &detail {
+            Some(detail) => format!("{title}\n{detail}\n{summary}"),
+            None => format!("{title}\n{summary}"),
+        }))
         .on_click(cx.listener(move |view, _, _, cx| view.toggle_agent_row(&click_key, cx)))
     }
 

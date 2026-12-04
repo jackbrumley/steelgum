@@ -184,8 +184,23 @@ impl MaterialLibrary {
         Ok(Self::load_with_text(root)?.map(|(library, _)| library))
     }
 
+    /// The project's library checked by its own rules, without opening its
+    /// texture files, for runs that draw nothing, such as rules-only
+    /// playtests. Returns `None` when the project has no `materials.json`.
+    pub fn load_definitions(root: &Path) -> Result<Option<Self>, MaterialError> {
+        Ok(Self::read_definitions(root)?.map(|(library, _)| library))
+    }
+
     /// The validated library and the exact text it was read from.
     pub fn load_with_text(root: &Path) -> Result<Option<(Self, String)>, MaterialError> {
+        let Some((library, text)) = Self::read_definitions(root)? else {
+            return Ok(None);
+        };
+        library.check_files(root)?;
+        Ok(Some((library, text)))
+    }
+
+    fn read_definitions(root: &Path) -> Result<Option<(Self, String)>, MaterialError> {
         let path = root.join(MATERIALS_FILE);
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
@@ -199,7 +214,6 @@ impl MaterialLibrary {
             },
             other => other,
         })?;
-        library.check_files(root)?;
         Ok(Some((library, text)))
     }
 

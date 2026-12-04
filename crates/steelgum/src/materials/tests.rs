@@ -123,6 +123,21 @@ fn reports_missing_and_unsupported_textures_at_load() {
 }
 
 #[test]
+fn definitions_load_without_their_texture_files() {
+    let folder = project();
+    let root = folder.path();
+    std::fs::remove_dir_all(root.join("textures")).unwrap();
+    assert!(MaterialLibrary::load(root).is_err());
+    let library = MaterialLibrary::load_definitions(root).unwrap().unwrap();
+    assert!(library.material("concrete").is_some());
+    std::fs::write(root.join(MATERIALS_FILE), "{").unwrap();
+    assert!(matches!(
+        MaterialLibrary::load_definitions(root),
+        Err(MaterialError::Parse { .. })
+    ));
+}
+
+#[test]
 fn saves_new_and_changed_materials_and_rejects_stale_text() {
     let folder = project();
     let root = folder.path();

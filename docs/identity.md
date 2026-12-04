@@ -1,7 +1,9 @@
 # Record identity
 
-This page is a plan. Steps G1 and G2 (the `identity` module and the
-project index) are built. No project format stores a UUID yet.
+This page is a plan. Steps G1 to G4 are built: the `identity` module, the
+project index, `file_edit::replace_many`, and the
+[schema keywords](#schema-keywords) with the migration context. No project
+format stores a UUID yet.
 
 Every persisted record that other data can refer to gets a required,
 immutable UUID as its identity. The readable `id` it has today, such as
@@ -353,9 +355,11 @@ its matches. Per-user files are the exception. They upgrade on load,
 because they hold no references for other files, and an unknown action is
 reported as a `PlayerBindingIssue`, as today.
 
-`kinds.rs` migrations gain a `MigrationContext` argument with the project
-UUID and the index of the old labels, so a registered kind upgrades with the
-same IDs as the rest of the project.
+Every `kinds.rs` migration step receives a `MigrationContext`. Today it
+holds the document's project-relative path, which is the scope of the
+document's labels. The project UUID and the index of the old labels join it
+with the identity module, so a registered kind upgrades with the same IDs as
+the rest of the project.
 
 ### Deterministic IDs for existing records
 
@@ -444,12 +448,12 @@ merge:
 - **Exhaustive record table.** `identity/index.rs` maps every `IdKind` to
   "has a UUID, scope" with a `match` and no wildcard. A new `IdKind` cannot
   compile without a decision.
-- **Kinds declare identity.** A registered kind's schema marks record
-  members with `x-steelgum-record` and reference fields with
-  `x-steelgum-ref: "KIND"`. A test checks that every registered kind's
-  record arrays have `uuid` and marked references. The same keywords later
-  let a game's own schema make its references typed, which retires the
-  untyped matching for that data.
+- **Kinds declare identity.** A registered kind's schema marks its records
+  with `x-steelgum-record: "KIND"` and the fields that name records with
+  `x-steelgum-ref: "KIND"` (see [Schema keywords](#schema-keywords)).
+  Registration fails when a marked record does not require `id` and `uuid`.
+  The same keywords later let a game's own schema make its references
+  typed, which retires the untyped matching for that data.
 - **Hygiene.** `scripts/hygiene.py` fails when `uuid::` appears in Rust
   code outside `crates/steelgum/src/identity*`, and when a `.uid` file in
   the repository has no file beside it.
@@ -460,6 +464,50 @@ merge:
   internal references point inside the copy. Each edit path has a test that
   a `uuid` change is rejected. Label edits have a test that no other file
   changes.
+
+### Schema keywords
+
+Built in step G4, in `crates/steelgum/src/json_schema/identity.rs`. Any
+schema `json_schema::check_schema` accepts may use them: a registered
+kind's derived schema or a game's own data schema.
+
+| Keyword | Goes on | Means |
+| --- | --- | --- |
+| `"x-steelgum-record": "KIND"` | An object schema that requires a string `id` and a string `uuid` | Each value is a record of KIND. `id` is its label and `uuid` its identity. |
+| `"x-steelgum-ref": "KIND"` | A schema whose `type` allows `"string"`, directly or through its `$ref` | Each string value names a record of KIND. |
+| `"x-steelgum-ref": "KIND"` in `propertyNames` | The key schema of a map, such as a structure's `densities` | Each key names a record of KIND. |
+
+KIND is a record kind name: `object`, `material`, `scene`, `asset`,
+`input_action`, `input_context`, `screen`, and the other `IdKind` names in
+`references/kinds.rs`. `check_schema` rejects, with the schema path:
+
+- a KIND that is not an `IdKind` name, listing the accepted names;
+- a record schema whose `type` is not `"object"`, or that does not require
+  string `id` and `uuid` fields;
+- a reference on a schema that does not hold strings;
+- both keywords on one schema;
+- any other `x-` keyword.
+
+A Rust kind sets the keywords with schemars:
+
+```rust
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[schemars(extend("x-steelgum-record" = "material"))]
+struct SurfaceMaterial {
+    id: String,
+    uuid: Uuid,
+    #[schemars(extend("x-steelgum-ref" = "asset"))]
+    normal: Option<String>,
+}
+```
+
+`Kind::identity_sites(value)` and `json_schema::identity::sites(schema,
+value)` list every record and reference in a document with its JSON
+Pointer, its role (record, reference or reference key) and its KIND. The
+project index and the migration use it instead of per-format walks.
+
+No engine kind is marked yet. Surface materials gain the marks with their
+`uuid` field in version 2 (step F3), because a record mark requires `uuid`.
 
 ## Work plan
 

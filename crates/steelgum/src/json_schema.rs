@@ -5,6 +5,11 @@
 //! check is never silently skipped. `pattern` is unsupported because the
 //! engine has no regular expression dependency; validate such rules in the
 //! game's own check command.
+//!
+//! The identity keywords `x-steelgum-record` and `x-steelgum-ref` mark
+//! records and references; [`identity`] checks and reads them.
+
+pub mod identity;
 
 use std::collections::HashSet;
 
@@ -90,8 +95,12 @@ pub fn check_schema(schema: &Value) -> Result<(), String> {
             Value::Object(object) => object,
             _ => return Err(format!("{at}: a schema must be an object or a boolean")),
         };
+        identity::check_keywords(root, object, at)?;
         for (key, value) in object {
-            if !SUPPORTED.contains(&key.as_str()) && !ANNOTATIONS.contains(&key.as_str()) {
+            let known = [SUPPORTED, ANNOTATIONS, identity::KEYWORDS]
+                .iter()
+                .any(|keywords| keywords.contains(&key.as_str()));
+            if !known {
                 return Err(format!(
                     "{at}: unsupported JSON Schema keyword {key:?}. Steelgum supports {}",
                     SUPPORTED.join(", ")
@@ -132,6 +141,11 @@ pub fn check_schema(schema: &Value) -> Result<(), String> {
         Ok(())
     }
     walk(schema, schema, "", 0)
+}
+
+/// A key as one JSON Pointer token.
+fn escape(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
 }
 
 fn resolve<'a>(root: &'a Value, reference: &str) -> Result<&'a Value, String> {
@@ -378,7 +392,7 @@ impl Validator<'_> {
             Value::Object(object) => {
                 let properties = schema.get("properties").and_then(Value::as_object);
                 for (key, child) in object {
-                    let pointer = format!("{at}/{}", key.replace('~', "~0").replace('/', "~1"));
+                    let pointer = format!("{at}/{}", escape(key));
                     if let Some(names) = schema.get("propertyNames") {
                         self.check(
                             names,

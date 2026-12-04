@@ -209,7 +209,12 @@ impl MaterialLibrary {
         };
         let value = serde_json::from_str(text).map_err(parse_error)?;
         let upgraded = crate::kinds::engine_kind::<Self>()
-            .upgrade(value)
+            .upgrade(
+                value,
+                &crate::kinds::MigrationContext {
+                    document: Path::new(MATERIALS_FILE),
+                },
+            )
             .map_err(MaterialError::Version)?;
         let library: Self = serde_json::from_value(upgraded.value).map_err(parse_error)?;
         library.validate()?;

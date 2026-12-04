@@ -7,6 +7,11 @@
 //! check for rules a schema cannot state, such as unique IDs or files that
 //! must exist. Problems carry the JSON Pointer of the value at fault.
 //!
+//! A kind's schema marks its records with `x-steelgum-record` and the fields
+//! that name records with `x-steelgum-ref` (see [`crate::json_schema::identity`]).
+//! Registration rejects a mark with an unknown record kind, and
+//! [`Kind::identity_sites`] lists a document's records and references.
+//!
 //! Tools, the editor and running games all load a kind through
 //! [`Kind::load`], so a document is upgraded and checked the same way
 //! wherever it is read. `steelgum.json` lists a project's documents by kind
@@ -27,6 +32,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 pub use crate::json_schema::Problem;
+pub use crate::json_schema::identity::{IdentitySite, SiteRole};
 
 /// The ID namespace of kinds the engine defines, as in `steelgum.surface-materials`.
 pub const ENGINE_NAMESPACE: &str = "steelgum";
@@ -68,13 +74,35 @@ pub enum Location {
 #[derive(Clone, Copy)]
 pub struct Migration {
     pub from: u32,
-    pub upgrade: fn(&mut Value) -> Result<(), String>,
+    pub upgrade: fn(&mut Value, &MigrationContext<'_>) -> Result<(), String>,
+}
+
+/// What a migration step may consult besides the document.
+///
+/// The identity migration in `docs/identity.md` adds the project UUID and
+/// the index of the labels records had before it, so a kind derives the
+/// same record UUIDs as the rest of the project.
+#[derive(Clone, Copy, Debug)]
+pub struct MigrationContext<'a> {
+    /// The document's project-relative path: the scope of its records' labels.
+    pub document: &'a Path,
 }
 
 /// What a kind's check may consult besides the document.
 pub struct KindContext<'a> {
     /// The project folder, for checking files the document names.
     pub root: &'a Path,
+    /// The document's project-relative path.
+    pub document: &'a Path,
+}
+
+impl KindContext<'_> {
+    /// The context migrations of the same document see.
+    pub fn migration(&self) -> MigrationContext<'_> {
+        MigrationContext {
+            document: self.document,
+        }
+    }
 }
 
 /// Why a document is not a valid document of its kind.
@@ -161,8 +189,18 @@ impl Kind {
         description
     }
 
+    /// Every record and reference the schema marks in a document of this
+    /// kind. Call it on a document [`Kind::load`] accepted.
+    pub fn identity_sites(&self, value: &Value) -> Vec<IdentitySite> {
+        crate::json_schema::identity::sites(&self.schema, value)
+    }
+
     /// Raise a document to the current version, without checking the result.
-    pub fn upgrade(&self, mut value: Value) -> Result<Loaded, KindError> {
+    pub fn upgrade(
+        &self,
+        mut value: Value,
+        context: &MigrationContext<'_>,
+    ) -> Result<Loaded, KindError> {
         let stored = match value.get("version").and_then(Value::as_u64) {
             Some(version) => u32::try_from(version).unwrap_or(u32::MAX),
             None => return Err(self.problem("/version", "needs a whole-number version")),
@@ -187,7 +225,7 @@ impl Kind {
                         format!("Steelgum cannot upgrade version {from} documents"),
                     )
                 })?;
-            (step.upgrade)(&mut value).map_err(|message| {
+            (step.upgrade)(&mut value, context).map_err(|message| {
                 self.problem(
                     "",
                     format!("upgrading version {from} to {}: {message}", from + 1),
@@ -203,7 +241,7 @@ impl Kind {
 
     /// Upgrade a document, then check it against the schema and the kind's rules.
     pub fn load(&self, value: Value, context: &KindContext<'_>) -> Result<Loaded, KindError> {
-        let loaded = self.upgrade(value)?;
+        let loaded = self.upgrade(value, &context.migration())?;
         crate::json_schema::validate(&self.schema, &loaded.value).map_err(|problems| {
             KindError {
                 kind: self.id.clone(),

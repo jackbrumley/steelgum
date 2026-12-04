@@ -358,7 +358,13 @@ pub fn schema_problems(
     })?;
     let mut problems = Vec::new();
     if let Some(kind) = document.kind_id().and_then(|id| kinds::engine().get(id))
-        && let Err(error) = kind.load(value.clone(), &kinds::KindContext { root })
+        && let Err(error) = kind.load(
+            value.clone(),
+            &kinds::KindContext {
+                root,
+                document: &document.path,
+            },
+        )
     {
         problems.extend(error.problems);
     }

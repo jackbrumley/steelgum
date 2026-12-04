@@ -2,7 +2,7 @@ use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::materials::MaterialLibrary;
@@ -30,7 +30,7 @@ impl EngineKind for Profile {
             // Version 1 called the walk speed `speed`.
             Migration {
                 from: 1,
-                upgrade: |value| {
+                upgrade: |value, _| {
                     let object = value.as_object_mut().ok_or("expected an object")?;
                     let speed = object.remove("speed").ok_or("missing speed")?;
                     object.insert("walk_speed".into(), speed);
@@ -40,7 +40,7 @@ impl EngineKind for Profile {
             // Version 2 had a single `stance`.
             Migration {
                 from: 2,
-                upgrade: |value| {
+                upgrade: |value, _| {
                     let object = value.as_object_mut().ok_or("expected an object")?;
                     let stance = object.remove("stance").ok_or("missing stance")?;
                     object.insert("stances".into(), json!([stance]));
@@ -73,6 +73,7 @@ fn registry() -> KindRegistry {
 fn context() -> KindContext<'static> {
     KindContext {
         root: Path::new("."),
+        document: Path::new("profiles/walker.json"),
     }
 }
 
@@ -194,6 +195,7 @@ fn checks_material_rules_with_pointers() {
     let folder = tempfile::tempdir().unwrap();
     let context = KindContext {
         root: folder.path(),
+        document: Path::new("materials.json"),
     };
     let kind = engine_kind::<MaterialLibrary>();
     let library = |materials| json!({"version": 1, "materials": materials});
@@ -219,4 +221,124 @@ fn checks_material_rules_with_pointers() {
 
     let typed: MaterialLibrary = load(library(json!([paint])), &context).unwrap();
     assert_eq!(typed.materials[0].id, "paint");
+}
+
+/// A kind whose records and references are marked, as kinds will be once
+/// their formats carry UUIDs.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Lights {
+    version: u32,
+    lights: Vec<Light>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(extend("x-steelgum-record" = "object"))]
+struct Light {
+    id: String,
+    uuid: String,
+    /// The surface material the light tints.
+    #[schemars(extend("x-steelgum-ref" = "material"))]
+    tints: String,
+}
+
+impl EngineKind for Lights {
+    const ID: &'static str = "steelgum.test-lights";
+    const VERSION: u32 = 2;
+    const LABEL: &'static str = "Test lights";
+    const DESCRIPTION: &'static str = "A kind for identity keyword tests.";
+    const LOCATION: Location = Location::Declared;
+
+    fn migrations() -> Vec<Migration> {
+        // Version 1 had no record UUIDs. The test writes a stand-in built from
+        // the document path, to show that the migration sees its context.
+        vec![Migration {
+            from: 1,
+            upgrade: |value, context| {
+                let scope = context.document.to_string_lossy().into_owned();
+                let lights = value
+                    .get_mut("lights")
+                    .and_then(Value::as_array_mut)
+                    .ok_or("expected a lights list")?;
+                for light in lights {
+                    let object = light.as_object_mut().ok_or("expected a light object")?;
+                    let label = object
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .ok_or("expected a light id")?;
+                    let uuid = format!("{scope}/{label}");
+                    object.insert("uuid".into(), json!(uuid));
+                }
+                Ok(())
+            },
+        }]
+    }
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_kind_marks_its_records_and_references() {
+    let mut registry = KindRegistry::default();
+    registry.register::<Lights>().unwrap();
+    let kind = registry.get(Lights::ID).unwrap();
+    let light = &kind.schema()["$defs"]["Light"];
+    assert_eq!(light["x-steelgum-record"], "object");
+    assert_eq!(light["properties"]["tints"]["x-steelgum-ref"], "material");
+
+    let loaded = kind
+        .load(
+            json!({"version": 1, "lights": [{"id": "lamp", "tints": "glass"}]}),
+            &context(),
+        )
+        .unwrap();
+    assert_eq!(
+        loaded.value["lights"][0]["uuid"], "profiles/walker.json/lamp",
+        "the migration reads the document path from its context"
+    );
+    assert_eq!(
+        kind.identity_sites(&loaded.value),
+        [
+            IdentitySite {
+                pointer: "/lights/0".into(),
+                role: SiteRole::Record,
+                kind: crate::references::IdKind::Object,
+            },
+            IdentitySite {
+                pointer: "/lights/0/tints".into(),
+                role: SiteRole::Reference,
+                kind: crate::references::IdKind::Material,
+            },
+        ]
+    );
+}
+
+#[test]
+fn rejects_a_kind_that_marks_an_unknown_record_kind() {
+    #[derive(Serialize, Deserialize, JsonSchema)]
+    struct Arsenal {
+        version: u32,
+        #[schemars(extend("x-steelgum-ref" = "weapon"))]
+        primary: String,
+    }
+    impl EngineKind for Arsenal {
+        const ID: &'static str = "steelgum.test-arsenal";
+        const VERSION: u32 = 1;
+        const LABEL: &'static str = "Test arsenal";
+        const DESCRIPTION: &'static str = "";
+        const LOCATION: Location = Location::Declared;
+        fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+            Vec::new()
+        }
+    }
+    let error = KindRegistry::default().register::<Arsenal>().unwrap_err();
+    assert!(
+        error.contains("kind \"steelgum.test-arsenal\" derives a schema Steelgum cannot check")
+            && error
+                .contains("/properties/primary/x-steelgum-ref: \"weapon\" is not a record kind"),
+        "{error}"
+    );
 }

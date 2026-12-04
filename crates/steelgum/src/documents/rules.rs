@@ -100,7 +100,11 @@ pub(super) fn check_kind(
     let kind = kinds
         .get(id)
         .ok_or_else(|| DocumentError::Invalid(format!("unknown document kind {id:?}")))?;
-    kind.load(value, &KindContext { root })
+    let context = KindContext {
+        root,
+        document: &document.path,
+    };
+    kind.load(value, &context)
         .map_err(|source| DocumentError::Kind {
             path: document.path.clone(),
             source,

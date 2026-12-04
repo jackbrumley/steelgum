@@ -22,7 +22,7 @@ use thiserror::Error;
 
 use crate::json_patch::{self, PatchOp};
 use crate::json_text::{Node, Numbers, rewrite};
-use crate::kinds::{self, KindError, Location};
+use crate::kinds::{self, KindError, KindRegistry, Location};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 
 mod changes;
@@ -262,6 +262,10 @@ fn manifest(root: &Path) -> Result<ProjectManifest, DocumentError> {
 /// path, a data document ID, or a project-relative JSON file inside
 /// `playtests/` or a registered folder.
 pub fn resolve(root: &Path, name: &str) -> Result<Document, DocumentError> {
+    resolve_in(kinds::engine(), root, name)
+}
+
+fn resolve_in(kinds: &KindRegistry, root: &Path, name: &str) -> Result<Document, DocumentError> {
     let unknown = || DocumentError::Unknown(name.to_owned());
     let document = |path: PathBuf, kind| Document {
         name: name.into(),
@@ -272,7 +276,7 @@ pub fn resolve(root: &Path, name: &str) -> Result<Document, DocumentError> {
     if name == MANIFEST_FILE {
         return Ok(document(MANIFEST_FILE.into(), DocumentKind::Manifest));
     }
-    if let Some(kind) = kinds::engine().fixed(Path::new(name)) {
+    if let Some(kind) = kinds.fixed(Path::new(name)) {
         return Ok(document(
             name.into(),
             DocumentKind::Registered(kind.id().to_owned()),
@@ -393,7 +397,18 @@ pub fn plan(
     initial: Option<&Value>,
     patch: &[PatchOp],
 ) -> Result<DocumentReceipt, DocumentError> {
-    let document = resolve(root, name)?;
+    plan_in(kinds::engine(), root, name, expected_sha256, initial, patch)
+}
+
+fn plan_in(
+    kinds: &KindRegistry,
+    root: &Path,
+    name: &str,
+    expected_sha256: Option<&str>,
+    initial: Option<&Value>,
+    patch: &[PatchOp],
+) -> Result<DocumentReceipt, DocumentError> {
+    let document = resolve_in(kinds, root, name)?;
     let path = document.path.clone();
     let current = read_text(root, &path)?;
     if initial.is_some() && expected_sha256.is_some() {
@@ -401,15 +416,20 @@ pub fn plan(
             "initial content applies only when creating a document".into(),
         ));
     }
-    let (before, original) =
-        starting_point(&document, expected_sha256, current.as_deref(), initial)?;
+    let (before, original) = starting_point(
+        kinds,
+        &document,
+        expected_sha256,
+        current.as_deref(),
+        initial,
+    )?;
     let mut node = original.clone();
     json_patch::apply(&mut node, patch)?;
     let json_error = |source| DocumentError::Json {
         path: path.clone(),
         source,
     };
-    let loaded = check_kind(root, &document, node.to_value().map_err(json_error)?)?;
+    let loaded = check_kind(kinds, root, &document, node.to_value().map_err(json_error)?)?;
     if loaded.migrated_from.is_some() {
         node = Node::from_value(&loaded.value);
     }
@@ -452,6 +472,7 @@ pub fn plan(
 /// The text and tree a patch applies to: the current revision, or a new
 /// document's starting content.
 fn starting_point(
+    kinds: &KindRegistry,
     document: &Document,
     expected_sha256: Option<&str>,
     current: Option<&str>,
@@ -478,15 +499,12 @@ fn starting_point(
                 ));
             }
             // A registered kind starts at its current version, so a patch only adds content.
-            let version = document
-                .kind_id()
-                .and_then(|id| kinds::engine().get(id))
-                .map(|kind| {
-                    Node::Object(vec![(
-                        "version".into(),
-                        Node::Number(kind.version().to_string()),
-                    )])
-                });
+            let version = document.kind_id().and_then(|id| kinds.get(id)).map(|kind| {
+                Node::Object(vec![(
+                    "version".into(),
+                    Node::Number(kind.version().to_string()),
+                )])
+            });
             let start = match initial {
                 Some(initial) => Node::from_value(initial),
                 None => version.unwrap_or(Node::Object(Vec::new())),
@@ -503,6 +521,8 @@ fn document_rules(document: &Document) -> Option<&DataDocument> {
     }
 }
 
+#[cfg(test)]
+mod migration_tests;
 #[cfg(test)]
 #[path = "documents_tests.rs"]
 mod tests;

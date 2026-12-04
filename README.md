@@ -122,6 +122,8 @@ AppImage. To switch from the AppImage, run the System Install command again.
 
 Run `python3 scripts/verify.py` for local verification, or add
 `--headless-only --offline` to verify the headless components using cached
-dependencies. See
+dependencies. Verification needs `cargo install --locked cargo-deny
+cargo-machete`, and `python3 scripts/install_hooks.py` runs it before each
+push to `dev` or `main`; [hygiene](docs/hygiene.md) lists its rules. See
 [agent guidelines](AGENTS.md) for development rules and [release and
 updates](docs/release.md) for the first public release plan.

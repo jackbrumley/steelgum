@@ -84,3 +84,16 @@ cargo install --locked cargo-deny cargo-machete
 - `cargo machete` fails on a dependency that no source file uses. If the
   dependency is genuinely used without being named in code, list it under
   `[package.metadata.cargo-machete] ignored` with a comment saying why.
+
+## Pre-push hook
+
+`python3 scripts/install_hooks.py` sets `core.hooksPath` to `.githooks`. Git
+for Windows runs the same hook through its bundled shell.
+
+The `pre-push` hook runs `python3 scripts/verify.py` when you push to `dev`
+or `main`, and stops the push if it fails. Other branches push without
+checks. A full `verify.py` run on a commit without tracked changes records
+the commit in `verify-passed` in the Git directory. The hook skips a recorded
+commit, so pushing it to `main` after `dev` is instant. The hook refuses a
+push while tracked files have uncommitted changes, because verification would
+then test more than the pushed commit.

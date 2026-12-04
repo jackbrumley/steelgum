@@ -63,6 +63,22 @@ def workspace_checks(directory, lock_flags):
     yield directory, ["cargo", "test", "--workspace", *lock_flags]
 
 
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+
+def record_verified_commit():
+    """Let the pre-push hook skip a commit that passed. Only a full run of a
+    commit without tracked changes counts, so the record matches the commit."""
+    if git("status", "--porcelain", "--untracked-files=no"):
+        print("Tracked files have changes, so this run is not recorded for the pre-push hook.")
+        return
+    commit = git("rev-parse", "HEAD")
+    record = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "verify-passed"
+    with record.open("a", encoding="utf-8") as passed:
+        passed.write(commit + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless-only", action="store_true", help="Skip the desktop and Bevy builds.")
@@ -96,6 +112,8 @@ def main():
 
     scope = "Headless verification" if args.headless_only else "Verification"
     print(f"{scope} passed.")
+    if not args.headless_only:
+        record_verified_commit()
 
 
 if __name__ == "__main__":

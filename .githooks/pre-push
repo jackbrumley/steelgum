@@ -1,0 +1,48 @@
+#!/bin/sh
+# Before pushing to dev or main, run the full verification (scripts/verify.py).
+# A commit that already passed it is recorded in verify-passed in the Git
+# directory, so pushing the same commit again, or to main after dev, is instant.
+# Other branches push without checks.
+#
+# Install: python3 scripts/install_hooks.py
+
+verified_file="$(git rev-parse --git-common-dir)/verify-passed"
+needs_run=""
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/dev | refs/heads/main) ;;
+    *) continue ;;
+  esac
+  case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac
+  if [ -f "$verified_file" ] && grep -q "^$local_sha\$" "$verified_file"; then
+    continue
+  fi
+  needs_run="$local_sha"
+done
+
+[ -z "$needs_run" ] && exit 0
+
+if [ "$(git rev-parse HEAD)" != "$needs_run" ]; then
+  echo "pre-push: $needs_run hasn't passed scripts/verify.py, and it isn't the"
+  echo "checked-out commit. Check it out and run: python3 scripts/verify.py"
+  exit 1
+fi
+
+if ! git diff --quiet HEAD --; then
+  echo "pre-push: tracked files have uncommitted changes, so verification would not"
+  echo "test $(echo "$needs_run" | cut -c1-8) alone. Commit them, or push from a clean worktree."
+  exit 1
+fi
+
+python="$(command -v python3 || command -v python)"
+if [ -z "$python" ]; then
+  echo "pre-push: Python 3 is needed to run scripts/verify.py."
+  exit 1
+fi
+
+echo "pre-push: verifying $(echo "$needs_run" | cut -c1-8) (python3 scripts/verify.py)"
+"$python" "$(git rev-parse --show-toplevel)/scripts/verify.py" </dev/null || {
+  echo "pre-push: verification failed; push stopped."
+  exit 1
+}

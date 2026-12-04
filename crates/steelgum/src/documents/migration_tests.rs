@@ -26,7 +26,7 @@ impl EngineKind for Lighting {
     fn migrations() -> Vec<Migration> {
         vec![Migration {
             from: 1,
-            upgrade: |value| {
+            upgrade: |value, _| {
                 let object = value.as_object_mut().ok_or("expected an object")?;
                 let sun = object.remove("sun").ok_or("missing sun")?;
                 object.insert("sun_lux".into(), sun);

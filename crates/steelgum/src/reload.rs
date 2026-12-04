@@ -183,7 +183,7 @@ impl ProjectWatcher {
             Err(error) => return rejected(format!("the file is not UTF-8 text: {error}")),
         };
         match source {
-            Source::Document(kind) => match self.load_document(kind, &text) {
+            Source::Document(kind) => match self.load_document(path, kind, &text) {
                 Ok((value, migrated_from)) => Reload::Document {
                     path: path.to_owned(),
                     kind: kind.clone(),
@@ -202,13 +202,24 @@ impl ProjectWatcher {
         }
     }
 
-    fn load_document(&self, kind: &str, text: &str) -> Result<(Value, Option<u32>), String> {
+    fn load_document(
+        &self,
+        path: &Path,
+        kind: &str,
+        text: &str,
+    ) -> Result<(Value, Option<u32>), String> {
         let kind = kinds::engine()
             .get(kind)
             .ok_or_else(|| format!("unknown document kind {kind:?}"))?;
         let value = serde_json::from_str(text).map_err(|error| error.to_string())?;
         let loaded = kind
-            .load(value, &KindContext { root: &self.root })
+            .load(
+                value,
+                &KindContext {
+                    root: &self.root,
+                    document: path,
+                },
+            )
             .map_err(|error| error.to_string())?;
         Ok((loaded.value, loaded.migrated_from))
     }

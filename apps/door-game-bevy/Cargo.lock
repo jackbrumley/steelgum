@@ -4783,6 +4783,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "steelgum-user-folders",
  "tempfile",
  "thiserror 2.0.21",
  "uuid",

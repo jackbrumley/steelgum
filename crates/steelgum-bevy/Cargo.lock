@@ -4503,6 +4503,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "steelgum-user-folders",
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
@@ -4517,6 +4518,13 @@ dependencies = [
  "serde_json",
  "steelgum",
  "tempfile",
+]
+
+[[package]]
+name = "steelgum-user-folders"
+version = "0.1.1"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]

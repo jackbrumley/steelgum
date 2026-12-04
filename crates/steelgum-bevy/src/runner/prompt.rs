@@ -1,6 +1,7 @@
 //! The interaction prompt HUD widget: a HUD screen's `interaction_prompt`
-//! shows the available interaction at a corner of the window, naming the
-//! key currently bound to its action, such as `[E]  Pull lever`.
+//! shows the available interaction at a corner or the centre of the window,
+//! moved by its offset, naming the key currently bound to its action, such
+//! as `[E]  Pull lever`.
 //!
 //! It draws on its own render layer with its own 2D camera over the game's
 //! cameras, so a game adds nothing for it. Offscreen captures retarget
@@ -11,7 +12,7 @@ use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use steelgum::interaction::Available;
-use steelgum::project::{HudAnchor, InteractionPrompt, prompt_text};
+use steelgum::project::{InteractionPrompt, PromptAnchor, prompt_text};
 
 use super::logic::SceneLogic;
 use crate::input::InputActions;
@@ -24,9 +25,9 @@ const FONT_SIZE: f32 = 20.;
 const TEXT_COLOR: Color = Color::srgb(0.93, 0.96, 0.94);
 
 /// The prompt text entity.
-#[derive(Component, Clone, Copy, Debug)]
+#[derive(Component, Clone, Debug)]
 pub struct PromptWidget {
-    anchor: HudAnchor,
+    placement: InteractionPrompt,
 }
 
 /// Show the project's interaction prompt widget, if a HUD screen declares one.
@@ -34,12 +35,15 @@ pub(crate) fn plugin(app: &mut App, widget: Option<&InteractionPrompt>) {
     let Some(widget) = widget else {
         return;
     };
-    let anchor = widget.anchor;
-    app.add_systems(Startup, move |commands: Commands| spawn(commands, anchor))
-        .add_systems(PostUpdate, show);
+    let placement = widget.clone();
+    app.add_systems(Startup, move |commands: Commands| {
+        spawn(commands, placement.clone());
+    })
+    .add_systems(PostUpdate, show);
 }
 
-fn spawn(mut commands: Commands, anchor: HudAnchor) {
+fn spawn(mut commands: Commands, placement: InteractionPrompt) {
+    let anchor = text_anchor(placement.anchor);
     commands.spawn((
         Camera2d,
         Camera {
@@ -50,14 +54,14 @@ fn spawn(mut commands: Commands, anchor: HudAnchor) {
         PROMPT_LAYER,
     ));
     commands.spawn((
-        PromptWidget { anchor },
+        PromptWidget { placement },
         Text2d::default(),
         TextFont {
             font_size: FontSize::Px(FONT_SIZE),
             ..default()
         },
         TextColor(TEXT_COLOR),
-        text_anchor(anchor),
+        anchor,
         Transform::default(),
         PROMPT_LAYER,
         Visibility::Hidden,
@@ -99,30 +103,37 @@ fn show(
         if &text.0 != label {
             text.0.clone_from(label);
         }
-        let corner = corner(widget.anchor, size);
-        if transform.translation.truncate() != corner {
-            transform.translation = corner.extend(0.);
+        let point = position(&widget.placement, size);
+        if transform.translation.truncate() != point {
+            transform.translation = point.extend(0.);
         }
     }
 }
 
-/// The corner of a window of `size`, inset, in 2D camera coordinates.
-fn corner(anchor: HudAnchor, size: Vec2) -> Vec2 {
+/// Where the prompt sits in a window of `size`, in 2D camera coordinates
+/// (origin at the centre, y up): its anchor point, a corner inset from the
+/// edges or the centre, moved by its offset, which counts y down.
+fn position(placement: &InteractionPrompt, size: Vec2) -> Vec2 {
     let half = (size / 2. - Vec2::splat(SCREEN_INSET)).max(Vec2::ZERO);
-    match anchor {
-        HudAnchor::TopLeft => Vec2::new(-half.x, half.y),
-        HudAnchor::TopRight => half,
-        HudAnchor::BottomLeft => -half,
-        HudAnchor::BottomRight => Vec2::new(half.x, -half.y),
-    }
+    let anchor = match placement.anchor {
+        PromptAnchor::TopLeft => Vec2::new(-half.x, half.y),
+        PromptAnchor::TopRight => half,
+        PromptAnchor::BottomLeft => -half,
+        PromptAnchor::BottomRight => Vec2::new(half.x, -half.y),
+        PromptAnchor::Center => Vec2::ZERO,
+    };
+    let [right, down] = placement.offset;
+    // Offsets are whole logical pixels up to MAX_PROMPT_OFFSET, exact in f32.
+    anchor + Vec2::new(right as f32, -(down as f32))
 }
 
-fn text_anchor(anchor: HudAnchor) -> Anchor {
+fn text_anchor(anchor: PromptAnchor) -> Anchor {
     match anchor {
-        HudAnchor::TopLeft => Anchor::TOP_LEFT,
-        HudAnchor::TopRight => Anchor::TOP_RIGHT,
-        HudAnchor::BottomLeft => Anchor::BOTTOM_LEFT,
-        HudAnchor::BottomRight => Anchor::BOTTOM_RIGHT,
+        PromptAnchor::TopLeft => Anchor::TOP_LEFT,
+        PromptAnchor::TopRight => Anchor::TOP_RIGHT,
+        PromptAnchor::BottomLeft => Anchor::BOTTOM_LEFT,
+        PromptAnchor::BottomRight => Anchor::BOTTOM_RIGHT,
+        PromptAnchor::Center => Anchor::CENTER,
     }
 }
 
@@ -161,9 +172,16 @@ mod tests {
     }
 
     #[test]
-    fn corners_sit_inside_the_window() {
+    fn corners_sit_inside_the_window_and_offsets_move_down_and_right() {
         let size = Vec2::new(800., 600.);
-        assert_eq!(corner(HudAnchor::BottomLeft, size), Vec2::new(-376., -276.));
-        assert_eq!(corner(HudAnchor::TopRight, size), Vec2::new(376., 276.));
+        let at = |anchor, offset| position(&InteractionPrompt { anchor, offset }, size);
+        assert_eq!(
+            at(PromptAnchor::BottomLeft, [0, 0]),
+            Vec2::new(-376., -276.)
+        );
+        assert_eq!(at(PromptAnchor::TopRight, [0, 0]), Vec2::new(376., 276.));
+        // Below a centred reticle.
+        assert_eq!(at(PromptAnchor::Center, [0, 48]), Vec2::new(0., -48.));
+        assert_eq!(at(PromptAnchor::TopLeft, [10, 20]), Vec2::new(-366., 256.));
     }
 }

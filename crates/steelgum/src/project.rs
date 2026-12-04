@@ -15,8 +15,9 @@ mod screen;
 
 use screen::validate_screen;
 pub use screen::{
-    HudAnchor, HudBinding, HudLabelDefinition, HudValue, InteractionPrompt, MAX_SCREEN_ELEMENTS,
-    ScreenButtonDefinition, ScreenDefinition, ScreenKind, prompt_text,
+    HudAnchor, HudBinding, HudLabelDefinition, HudValue, InteractionPrompt, MAX_PROMPT_OFFSET,
+    MAX_SCREEN_ELEMENTS, PromptAnchor, ScreenButtonDefinition, ScreenDefinition, ScreenKind,
+    prompt_text,
 };
 
 #[path = "project_controls.rs"]

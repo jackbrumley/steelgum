@@ -31,7 +31,32 @@ pub struct ScreenDefinition {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct InteractionPrompt {
-    pub anchor: HudAnchor,
+    pub anchor: PromptAnchor,
+    /// Logical pixels from the anchor point to the prompt, `[right, down]`,
+    /// such as `[0, 48]` to sit below a centred reticle. Each is at most
+    /// [`MAX_PROMPT_OFFSET`] either way.
+    #[serde(default, skip_serializing_if = "is_origin")]
+    pub offset: [i32; 2],
+}
+
+/// The furthest the interaction prompt may sit from its anchor along each
+/// axis, in logical pixels.
+pub const MAX_PROMPT_OFFSET: i32 = 4096;
+
+fn is_origin(offset: &[i32; 2]) -> bool {
+    *offset == [0, 0]
+}
+
+/// The point of the window the interaction prompt is placed from: a corner,
+/// inset from the window's edges, or the centre, where a reticle sits.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PromptAnchor {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    Center,
 }
 
 /// The prompt as players read it: the bound key, `Hold` for a held
@@ -240,8 +265,19 @@ pub(super) fn validate_screen(
             }
         }
     }
-    if screen.interaction_prompt.is_some() && screen.kind != ScreenKind::Hud {
-        return Err("only a HUD screen can show the interaction prompt");
+    if let Some(prompt) = &screen.interaction_prompt {
+        if screen.kind != ScreenKind::Hud {
+            return Err("only a HUD screen can show the interaction prompt");
+        }
+        if prompt
+            .offset
+            .iter()
+            .any(|pixels| pixels.abs() > MAX_PROMPT_OFFSET)
+        {
+            return Err(
+                "the interaction prompt's offset must be within 4096 logical pixels each way",
+            );
+        }
     }
     ids.clear();
     for label in &screen.hud_labels {
@@ -284,6 +320,35 @@ mod tests {
         assert_eq!(label.display_text(None), "Doors: 1");
         assert_eq!(label.display_text(Some(&HudValue::Integer(3))), "Doors: 3");
         assert_eq!(label.display_text(Some(&HudValue::Bool(true))), "Doors: 1");
+    }
+
+    #[test]
+    fn the_prompt_can_sit_below_the_centre_within_its_offset_limit() {
+        let mut screen: ScreenDefinition = serde_json::from_str(
+            r#"{"id":"play","title":"Play","kind":"hud",
+                "interaction_prompt":{"anchor":"center","offset":[0,48]}}"#,
+        )
+        .unwrap();
+        let empty = HashSet::new();
+        let prompt = screen.interaction_prompt.clone().unwrap();
+        assert_eq!(prompt.anchor, PromptAnchor::Center);
+        assert_eq!(prompt.offset, [0, 48]);
+        assert!(validate_screen(&screen, &empty, &empty).is_ok());
+        let corner: InteractionPrompt =
+            serde_json::from_str(r#"{"anchor":"bottom-left"}"#).unwrap();
+        assert_eq!(corner.offset, [0, 0]);
+        assert_eq!(
+            serde_json::to_string(&corner).unwrap(),
+            r#"{"anchor":"bottom-left"}"#
+        );
+        screen.interaction_prompt = Some(InteractionPrompt {
+            anchor: PromptAnchor::Center,
+            offset: [0, -5000],
+        });
+        assert!(validate_screen(&screen, &empty, &empty).is_err());
+        let fraction =
+            serde_json::from_str::<InteractionPrompt>(r#"{"anchor":"center","offset":[0,0.5]}"#);
+        assert!(fraction.is_err(), "offsets are whole pixels");
     }
 
     #[test]

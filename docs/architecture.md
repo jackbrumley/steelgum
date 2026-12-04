@@ -1132,10 +1132,18 @@ declares where it shows; only one screen may:
 
 ```json
 "screens": [{"id": "play-hud", "title": "Play HUD", "kind": "hud",
-             "interaction_prompt": {"anchor": "bottom-left"}}]
+             "interaction_prompt": {"anchor": "center", "offset": [0, 48]}}]
 ```
 
-The runner draws it at that corner on its own layer and 2D camera, as
+`anchor` is a window corner (`top-left`, `top-right`, `bottom-left`,
+`bottom-right`, inset 24 pixels from the edges) or `center`, where a
+reticle sits. `offset`, optional, moves the prompt from that point by whole
+logical pixels, `[right, down]`, each at most 4,096 either way; manifest
+validation refuses anything else. `[0, 48]` under `center` puts the prompt
+below the reticle. A corner prompt is aligned by that corner of its text,
+and a centred one by the middle of its text.
+
+The runner draws it there on its own layer and 2D camera, as
 `[E]  Open the door` or `Hold [F]  Board`, naming the first key bound to
 the action in the input map in effect, so a player's rebinding shows
 (`Binding::player_label`: `KeyE` reads `E`). It is hidden while nothing is

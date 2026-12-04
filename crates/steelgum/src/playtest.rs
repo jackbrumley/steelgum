@@ -76,22 +76,43 @@ fn ensure(condition: bool, message: impl FnOnce() -> String) -> Result<(), Playt
     }
 }
 
+/// The fields of a playtest route Steelgum reads. The game's runner owns the rest.
 #[derive(Deserialize)]
-struct RouteInfo {
-    scene: Option<PathBuf>,
+pub(crate) struct RouteInfo {
+    pub scene: Option<PathBuf>,
     #[serde(default)]
-    expected_trigger: String,
+    pub expected_trigger: String,
     #[serde(default)]
-    expected_door: String,
+    pub expected_door: String,
     #[serde(default)]
-    expected_transitions: Vec<RouteTransition>,
+    pub expected_transitions: Vec<RouteTransition>,
 }
 
-/// The scenes one declared transition joins. The runner owns its other fields.
+/// One declared transition: the exit crossed in `from` and the arrival
+/// marker it lands on in `to`. The runner owns its other fields.
 #[derive(Deserialize)]
-struct RouteTransition {
-    from: PathBuf,
-    to: PathBuf,
+pub(crate) struct RouteTransition {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    #[serde(default)]
+    pub exit: Option<String>,
+    #[serde(default)]
+    pub arrival: Option<String>,
+}
+
+impl RouteInfo {
+    /// The scenes a play of `route` starts from: its own scene and the
+    /// scenes its `expected_transitions` name. [`LinkedScenes::reachable`]
+    /// adds every scene their exits lead to.
+    ///
+    /// [`LinkedScenes::reachable`]: crate::scene_links::LinkedScenes::reachable
+    pub(crate) fn seeds(&self, route: &Path) -> Result<Vec<PathBuf>, PlaytestError> {
+        let mut seeds = vec![route_scene(route, self.scene.clone())?];
+        for transition in &self.expected_transitions {
+            seeds.extend([transition.from.clone(), transition.to.clone()]);
+        }
+        Ok(seeds)
+    }
 }
 
 /// A finished run and, when Git still holds the exact scene the runner
@@ -204,12 +225,7 @@ pub fn validate_route(root: &Path, route: &Path, text: &str) -> Result<(), Playt
         source,
     })?;
     check_door_pair(route, &info)?;
-    let scene = route_scene(route, info.scene.clone())?;
-    let mut seeds = vec![scene];
-    for transition in &info.expected_transitions {
-        seeds.extend([transition.from.clone(), transition.to.clone()]);
-    }
-    let reachable = crate::scene_links::LinkedScenes::reachable(root, &seeds)?;
+    let reachable = crate::scene_links::LinkedScenes::reachable(root, &info.seeds(route)?)?;
     for id in [&info.expected_trigger, &info.expected_door] {
         let found = reachable
             .iter()

@@ -72,7 +72,12 @@ const ROOM: &str = r#"{
 "#;
 
 const YARD: &str = r#"{"version": 1, "objects": [
-  {"id": "arrive", "center": [0, 0.5, 0], "size": [1, 1, 1], "color": [9, 9, 9], "solid": false},
+  {"id": "arrive", "center": [0, 0.5, 0], "size": [1, 1, 1], "color": [9, 9, 9], "solid": false}
+]}
+"#;
+
+/// A scene no route or exit reaches, with its own `door`.
+const SHED: &str = r#"{"version": 1, "objects": [
   {"id": "door", "center": [3, 1, 0], "size": [1, 2, 0.2], "color": [9, 9, 9], "solid": true}
 ]}
 "#;
@@ -97,6 +102,7 @@ fn fixture() -> tempfile::TempDir {
         ("steelgum.json", MANIFEST),
         ("scenes/room.json", ROOM),
         ("scenes/yard.json", YARD),
+        ("scenes/shed.json", SHED),
         ("materials.json", MATERIALS),
         ("playtests/door.json", ROUTE),
         ("data/loot.json", LOOT),
@@ -151,8 +157,8 @@ fn finds_scene_references_and_definitions_in_every_scene() {
                 RefKind::ObjectDefinition
             ),
             (
-                "scenes/yard.json",
-                "/objects/1/id",
+                "scenes/shed.json",
+                "/objects/0/id",
                 RefKind::ObjectDefinition
             ),
         ])
@@ -187,11 +193,18 @@ fn finds_scene_references_and_definitions_in_every_scene() {
             ),
         ])
     );
+    let room = Path::new("scenes/room.json").to_owned();
     assert!(
         report
             .references
             .iter()
-            .all(|reference| { reference.scene.as_deref() == Some(Path::new("scenes/room.json")) })
+            .all(|reference| reference.scenes.contains(&room))
+    );
+    let route = report.references.first().unwrap();
+    assert_eq!(
+        route.scenes,
+        [room, "scenes/yard.json".into()],
+        "a route's objects belong to every scene it reaches"
     );
     assert_eq!(
         places(&report.untyped),
@@ -217,12 +230,12 @@ fn finds_scene_references_and_definitions_in_every_scene() {
         "scene references name the object or group that holds them"
     );
 
-    let yard_only = Query {
+    let shed_only = Query {
         id: "door".into(),
         kind: Some(IdKind::Object),
-        scene: Some("scenes/yard.json".into()),
+        scene: Some("scenes/shed.json".into()),
     };
-    let report = find_references(folder.path(), &yard_only).unwrap();
+    let report = find_references(folder.path(), &shed_only).unwrap();
     assert_eq!(report.definitions.len(), 1);
     assert_eq!(report.references, []);
 }
@@ -279,7 +292,7 @@ fn finds_each_scene_reference_kind() {
     let arrival = find(root, "arrive");
     let exit = arrival.references.first().unwrap();
     assert_eq!(exit.file, Path::new("scenes/room.json"));
-    assert_eq!(exit.scene.as_deref(), Some(Path::new("scenes/yard.json")));
+    assert_eq!(exit.scenes, [Path::new("scenes/yard.json")]);
     let density = find(root, "beam");
     assert!(density.references.iter().any(|reference| reference.key));
 }
@@ -346,7 +359,8 @@ fn finds_each_manifest_and_library_reference_kind() {
         .find(|reference| reference.kind == EditorOnlyObject)
         .unwrap();
     assert_eq!(
-        editor_only.scene, None,
+        editor_only.scenes,
+        Vec::<std::path::PathBuf>::new(),
         "editor-only objects apply to every scene"
     );
     let fire = find(root, "fire");
@@ -382,6 +396,7 @@ fn reports_files_that_fail_to_load() {
         files,
         [
             "data/loot.json".into(),
+            "playtests/door.json".into(),
             "scenes/broken.json".into(),
             "scenes/yard.json".into()
         ]
@@ -393,7 +408,11 @@ fn reports_files_that_fail_to_load() {
             .iter()
             .any(|problem| problem.message.contains("version 99"))
     );
-    assert_eq!(report.definitions.len(), 1, "the room still loads");
+    assert_eq!(
+        report.definitions.len(),
+        2,
+        "the room and the shed still load"
+    );
     assert!(find_references(root, &Query::default()).is_err());
 }
 

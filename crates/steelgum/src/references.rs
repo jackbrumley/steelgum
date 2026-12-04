@@ -6,26 +6,29 @@
 //! its JSON Pointer and what kind of reference it is. Game data registered in
 //! `data_documents`, and the game-owned parts of playtest routes, have no
 //! Steelgum types, so exact string matches there are reported separately as
-//! untyped matches. A file that fails to load is reported as a problem rather
-//! than skipped. Game source code is not searched.
+//! untyped matches. Game code files are searched for string literals equal
+//! to the ID, reported as code warnings. A file that fails to load is
+//! reported as a problem rather than skipped.
 //!
-//! [`rename_id`] builds on the same traversal: it rewrites every typed
-//! reference to an object, group or material in one validated edit.
+//! [`rename_id`] uses the same search through [`Index::report`], so a rename
+//! rewrites exactly the typed references [`find_references`] lists.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod code;
 mod files;
 mod kinds;
 mod rename;
 mod scan;
 mod untyped;
 
+pub use code::CodeReference;
 pub use files::Searched;
 pub use kinds::{IdKind, RefKind};
-pub use rename::{FileChange, RenamePlan, RenameRequest, rename_id};
+pub use rename::{Change, FileChange, RenamePlan, RenameRequest, rename_id};
 
 use files::ProjectFiles;
 
@@ -43,11 +46,11 @@ pub struct Reference {
     pub label: &'static str,
     /// What the ID names. `None` for an untyped match in game data.
     pub target: Option<IdKind>,
-    /// The scene whose ID space holds a referenced object or group. `None`
-    /// for an object reference that applies to every scene, such as
-    /// `editor_only_objects`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scene: Option<PathBuf>,
+    /// The scenes whose ID space holds a referenced object or group: one
+    /// scene, or every scene a playtest route can reach. Empty for an object
+    /// reference that applies to every scene, such as `editor_only_objects`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<PathBuf>,
     /// The ID is an object key, such as a structure's per-piece density.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub key: bool,
@@ -68,7 +71,7 @@ pub struct Problem {
 #[serde(deny_unknown_fields)]
 pub struct Query {
     pub id: String,
-    /// Only references to this kind of ID. Untyped matches are always kept.
+    /// Only references to this kind of ID. Untyped and code matches are always kept.
     #[serde(default)]
     pub kind: Option<IdKind>,
     /// Only object and group references in this scene's ID space, plus
@@ -86,6 +89,9 @@ pub struct ReferenceReport {
     /// Exact string matches in data Steelgum has no types for. They may or
     /// may not mean this ID.
     pub untyped: Vec<Reference>,
+    /// Game code lines that spell the ID as a string literal. A rename
+    /// cannot change them, so they warn that the code must be ported.
+    pub code: Vec<CodeReference>,
     /// Files that could not be searched.
     pub problems: Vec<Problem>,
     pub searched: Searched,
@@ -117,33 +123,69 @@ pub fn find_references(root: &Path, query: &Query) -> Result<ReferenceReport, Re
     if query.id.is_empty() {
         return Err(ReferenceError::Invalid("the ID to find is empty".into()));
     }
-    let files = ProjectFiles::load(root)?;
-    let mut problems = files.problems.clone();
-    let (all, scan_problems) = scan::scan(&files);
-    problems.extend(scan_problems);
-    let (mut definitions, mut references): (Vec<_>, Vec<_>) = all
-        .into_iter()
-        .filter(|reference| reference.id == query.id && query.keeps(reference))
-        .partition(|reference| reference.kind.is_definition());
-    definitions.extend(
-        files
-            .file_definition(root, &query.id)
-            .filter(|reference| query.keeps(reference)),
-    );
-    definitions.sort_by(order);
-    references.sort_by(order);
-    let (mut untyped, data_problems) = untyped::matches(&files, &query.id);
-    untyped.sort_by(order);
-    problems.extend(data_problems);
-    problems.sort_by(|a, b| a.file.cmp(&b.file));
-    Ok(ReferenceReport {
-        id: query.id.clone(),
-        definitions,
-        references,
-        untyped,
-        problems,
-        searched: files.searched(),
-    })
+    Ok(Index::load(root)?.report(query))
+}
+
+/// A project's searched files and their typed references, read once so a
+/// rename can ask several questions of the same text.
+struct Index {
+    root: PathBuf,
+    files: ProjectFiles,
+    typed: Vec<Reference>,
+    problems: Vec<Problem>,
+}
+
+impl Index {
+    fn load(root: &Path) -> Result<Self, ReferenceError> {
+        let files = ProjectFiles::load(root)?;
+        let (typed, scan_problems) = scan::scan(&files);
+        let mut problems = files.problems.clone();
+        problems.extend(scan_problems);
+        Ok(Self {
+            root: root.to_owned(),
+            files,
+            typed,
+            problems,
+        })
+    }
+
+    /// The one search behind [`find_references`] and [`rename_id`].
+    fn report(&self, query: &Query) -> ReferenceReport {
+        let (mut definitions, mut references) = self.typed(query);
+        definitions.extend(
+            self.files
+                .file_definition(&self.root, &query.id)
+                .filter(|reference| query.keeps(reference)),
+        );
+        definitions.sort_by(order);
+        references.sort_by(order);
+        let (mut untyped, data_problems) = untyped::matches(&self.files, &self.typed, &query.id);
+        untyped.sort_by(order);
+        let code = (self.files.code.iter())
+            .flat_map(|(file, text)| code::matches(file, text, &query.id))
+            .collect();
+        let mut problems = self.problems.clone();
+        problems.extend(data_problems);
+        problems.sort_by(|a, b| a.file.cmp(&b.file));
+        ReferenceReport {
+            id: query.id.clone(),
+            definitions,
+            references,
+            untyped,
+            code,
+            problems,
+            searched: self.files.searched(),
+        }
+    }
+
+    /// The typed definitions and references `query` keeps, unsorted.
+    fn typed(&self, query: &Query) -> (Vec<Reference>, Vec<Reference>) {
+        self.typed
+            .iter()
+            .filter(|reference| reference.id == query.id && query.keeps(reference))
+            .cloned()
+            .partition(|reference| reference.kind.is_definition())
+    }
 }
 
 impl Query {
@@ -155,7 +197,9 @@ impl Query {
             return false;
         }
         match (&self.scene, target) {
-            (Some(scene), IdKind::Object) => reference.scene.as_ref().is_none_or(|of| of == scene),
+            (Some(scene), IdKind::Object) => {
+                reference.scenes.is_empty() || reference.scenes.contains(scene)
+            }
             _ => true,
         }
     }

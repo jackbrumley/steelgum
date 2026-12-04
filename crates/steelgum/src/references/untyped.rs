@@ -1,16 +1,21 @@
 //! Exact string matches in data Steelgum has no types for: registered game
 //! data documents and the game-owned fields of playtest routes.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::files::ProjectFiles;
-use super::scan::ROUTE_FIELDS;
 use super::{Problem, RefKind, Reference, token};
 use crate::json_text::Node;
 
 /// String values and object keys equal to `id`, and the data documents that
-/// are not valid JSON. Playtest parse errors are reported by the typed scan.
-pub(super) fn matches(files: &ProjectFiles, id: &str) -> (Vec<Reference>, Vec<Problem>) {
+/// are not valid JSON. In playtest routes, the values the typed scan read
+/// (`typed`) are skipped. Playtest parse errors are reported by the typed scan.
+pub(super) fn matches(
+    files: &ProjectFiles,
+    typed: &[Reference],
+    id: &str,
+) -> (Vec<Reference>, Vec<Problem>) {
     let mut found = Vec::new();
     let mut problems = Vec::new();
     for (path, text) in &files.data {
@@ -23,16 +28,21 @@ pub(super) fn matches(files: &ProjectFiles, id: &str) -> (Vec<Reference>, Vec<Pr
         }
     }
     for (path, text) in &files.playtests {
-        let Ok(Node::Object(entries)) = Node::parse(text) else {
+        let Ok(node) = Node::parse(text) else {
             continue;
         };
-        for (key, value) in &entries {
-            if !ROUTE_FIELDS.contains(&key.as_str()) {
-                let pointer = format!("/{}", token(key));
-                check_key(path, &pointer, key, id, &mut found);
-                walk(path, pointer, value, id, &mut found);
-            }
-        }
+        let skip: BTreeSet<&str> = typed
+            .iter()
+            .filter(|reference| reference.file == *path)
+            .map(|reference| reference.pointer.as_str())
+            .collect();
+        let mut route = Vec::new();
+        walk(path, String::new(), &node, id, &mut route);
+        found.extend(
+            route
+                .into_iter()
+                .filter(|found| !skip.contains(found.pointer.as_str())),
+        );
     }
     (found, problems)
 }
@@ -48,17 +58,13 @@ fn walk(file: &Path, pointer: String, node: &Node, id: &str, found: &mut Vec<Ref
         Node::Object(entries) => {
             for (key, value) in entries {
                 let child = format!("{pointer}/{}", token(key));
-                check_key(file, &child, key, id, found);
+                if key == id {
+                    found.push(untyped(file, child.clone(), id, true));
+                }
                 walk(file, child, value, id, found);
             }
         }
         _ => {}
-    }
-}
-
-fn check_key(file: &Path, pointer: &str, key: &str, id: &str, found: &mut Vec<Reference>) {
-    if key == id {
-        found.push(untyped(file, pointer.to_owned(), id, true));
     }
 }
 
@@ -75,7 +81,7 @@ fn untyped(file: &Path, pointer: String, id: &str, key: bool) -> Reference {
         kind,
         label: kind.label(),
         target: None,
-        scene: None,
+        scenes: Vec::new(),
         key,
         holder: None,
     }

@@ -93,6 +93,16 @@ impl ReviewWindow {
                 None => row.into_any_element(),
             });
         }
+        // Game code cannot be opened as a scene, and a rename cannot change it.
+        rows.extend(report.code.iter().map(|found| {
+            note(format!(
+                "Game code to port: {}:{}: {}",
+                found.file.display(),
+                found.line,
+                found.text
+            ))
+            .into_any_element()
+        }));
         rows.extend(report.problems.iter().map(|problem| {
             note(format!(
                 "Not searched: {}: {}",

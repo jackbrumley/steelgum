@@ -117,6 +117,7 @@ fn rename(arguments: &[OsString]) -> Result<Value> {
         to: to.clone(),
         expected: Default::default(),
         dry_run: options.dry_run,
+        allow_code_references: false,
     };
     reference_tools::rename(&options.root()?, &request)
 }

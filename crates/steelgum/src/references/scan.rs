@@ -3,12 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
-
-use super::files::{ProjectFiles, route_scene};
+use super::files::ProjectFiles;
 use super::{IdKind, Problem, RefKind, Reference, token};
 use crate::materials::{MATERIALS_FILE, MaterialLibrary};
+use crate::playtest::RouteInfo;
 use crate::project::{MANIFEST_FILE, ProjectManifest};
+use crate::scene_links::LinkedScenes;
 use crate::{Behavior, Scene};
 
 /// Every typed definition and reference in the loaded files, and the files
@@ -37,9 +37,18 @@ pub(super) fn scan(files: &ProjectFiles) -> (Vec<Reference>, Vec<Problem>) {
         }
     }
     for (path, text) in &files.playtests {
-        match serde_json::from_str::<Route>(text) {
-            Ok(route) => route_references(path, route, &mut Collector::new(path, &mut found)),
-            Err(error) => problems.push(problem(path, format!("invalid playtest route: {error}"))),
+        let route = match serde_json::from_str::<RouteInfo>(text) {
+            Ok(route) => route,
+            Err(error) => {
+                problems.push(problem(path, format!("invalid playtest route: {error}")));
+                continue;
+            }
+        };
+        match route_scenes(files, path, &route) {
+            Ok(reachable) => {
+                route_references(&route, &reachable, &mut Collector::new(path, &mut found))
+            }
+            Err(message) => problems.push(problem(path, message)),
         }
     }
     (found, problems)
@@ -77,7 +86,7 @@ impl<'a> Collector<'a> {
             kind,
             label: kind.label(),
             target: Some(target),
-            scene: None,
+            scenes: Vec::new(),
             key,
             holder: self.holder.clone(),
         });
@@ -93,18 +102,24 @@ impl<'a> Collector<'a> {
 
     /// An object or group in `scene`'s ID space, or every scene's when `None`.
     fn object(&mut self, id: &str, pointer: String, kind: RefKind, scene: Option<&Path>) {
+        let scenes: Vec<PathBuf> = scene.into_iter().map(Path::to_owned).collect();
+        self.object_in(id, pointer, kind, &scenes);
+    }
+
+    /// An object or group in the ID space of each of `scenes`.
+    fn object_in(&mut self, id: &str, pointer: String, kind: RefKind, scenes: &[PathBuf]) {
         self.push(id, pointer, kind, IdKind::Object, false);
-        self.scoped(scene);
+        self.scoped(scenes);
     }
 
     fn object_key(&mut self, id: &str, pointer: String, kind: RefKind, scene: &Path) {
         self.push(id, pointer, kind, IdKind::Object, true);
-        self.scoped(Some(scene));
+        self.scoped(&[scene.to_owned()]);
     }
 
-    fn scoped(&mut self, scene: Option<&Path>) {
+    fn scoped(&mut self, scenes: &[PathBuf]) {
         if let Some(last) = self.found.last_mut() {
-            last.scene = scene.map(Path::to_owned);
+            last.scenes = scenes.to_vec();
         }
     }
 }
@@ -406,20 +421,27 @@ fn material_references(library: &MaterialLibrary, out: &mut Collector) {
     }
 }
 
-/// The fields of a playtest route Steelgum owns. The game owns the rest.
-#[derive(Deserialize)]
-pub(super) struct Route {
-    scene: Option<PathBuf>,
-    #[serde(default)]
-    expected_trigger: Option<String>,
-    #[serde(default)]
-    expected_door: Option<String>,
+/// Every scene a play of `route` can reach, by the rule route validation
+/// uses: [`LinkedScenes::reachable`] from the route's seeds, over the scenes
+/// already loaded.
+fn route_scenes(
+    files: &ProjectFiles,
+    path: &Path,
+    route: &RouteInfo,
+) -> Result<Vec<PathBuf>, String> {
+    let seeds = route.seeds(path).map_err(|error| error.to_string())?;
+    let reachable = LinkedScenes::reachable_with(&seeds, |scene| files.linked_scene(scene))
+        .map_err(|error| format!("could not follow the scenes it reaches: {error}"))?;
+    Ok(reachable
+        .iter()
+        .map(|(scene, _)| scene.to_owned())
+        .collect())
 }
 
-/// Top-level route fields with Steelgum types, which untyped matching skips.
-pub(super) const ROUTE_FIELDS: [&str; 3] = ["scene", "expected_trigger", "expected_door"];
-
-fn route_references(path: &Path, route: Route, out: &mut Collector) {
+/// The route fields Steelgum reads. The expected trigger and door belong to
+/// every scene the route can reach, a transition's exit to its `from` scene
+/// and its arrival to its `to` scene.
+fn route_references(route: &RouteInfo, reachable: &[PathBuf], out: &mut Collector) {
     if let Some(scene) = &route.scene {
         out.path(
             scene,
@@ -428,19 +450,29 @@ fn route_references(path: &Path, route: Route, out: &mut Collector) {
             IdKind::Scene,
         );
     }
-    let scene = route_scene(path, route.scene);
     let expected = [
-        ("expected_trigger", route.expected_trigger),
-        ("expected_door", route.expected_door),
+        ("expected_trigger", &route.expected_trigger),
+        ("expected_door", &route.expected_door),
     ];
     for (field, id) in expected {
-        if let Some(id) = id.filter(|id| !id.is_empty()) {
-            out.object(
-                &id,
-                format!("/{field}"),
-                RefKind::PlaytestObject,
-                Some(&scene),
-            );
+        if !id.is_empty() {
+            out.object_in(id, format!("/{field}"), RefKind::PlaytestObject, reachable);
+        }
+    }
+    for (at, transition) in route.expected_transitions.iter().enumerate() {
+        let base = format!("/expected_transitions/{at}");
+        for (field, scene) in [("from", &transition.from), ("to", &transition.to)] {
+            let kind = RefKind::PlaytestTransitionScene;
+            out.path(scene, format!("{base}/{field}"), kind, IdKind::Scene);
+        }
+        if let Some(exit) = &transition.exit {
+            let scene = Some(transition.from.as_path());
+            out.object(exit, format!("{base}/exit"), RefKind::PlaytestExit, scene);
+        }
+        if let Some(arrival) = &transition.arrival {
+            let scene = Some(transition.to.as_path());
+            let kind = RefKind::PlaytestArrival;
+            out.object(arrival, format!("{base}/arrival"), kind, scene);
         }
     }
 }

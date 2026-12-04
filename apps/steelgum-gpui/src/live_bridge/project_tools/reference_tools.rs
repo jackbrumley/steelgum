@@ -11,7 +11,7 @@ pub(in crate::live_bridge) const FIND_REFERENCES_TOOL: &str = "steelgum_find_ref
 pub(in crate::live_bridge) const RENAME_ID_TOOL: &str = "steelgum_rename_id";
 
 /// What a search cannot see, so an agent does not take an empty result as proof.
-pub(crate) const SEARCH_NOTE: &str = "Game source code is not searched. Untyped matches are exact strings in game data that may or may not mean this ID.";
+pub(crate) const SEARCH_NOTE: &str = "Game code is searched only for string literals equal to the ID, listed under code: other uses in code are not found. Untyped matches are exact strings in game data that may or may not mean this ID.";
 
 /// Whether `name` is one of the reference tools.
 pub(super) fn handles(name: &str) -> bool {
@@ -51,9 +51,9 @@ pub(crate) fn rename(root: &Path, request: &RenameRequest) -> Result<Value> {
     let plan = rename_id(root, request)?;
     let mut value = serde_json::to_value(plan)?;
     value["note"] = json!(if request.dry_run {
-        "Nothing was written. Pass dry_run false with expected set to each file's sha256_before to apply exactly this plan."
+        "Nothing was written. Pass dry_run false with expected set to each file's sha256_before to apply exactly this plan. Code matches block the write unless allow_code_references is true."
     } else {
-        "The files were written directly and an open Steelgum window reloads them from disk. Use Git to revert. Game source code was not searched or changed."
+        "The files were written directly and an open Steelgum window reloads them from disk. Use Git to revert. Game code was not changed: fix any code matches by porting that code to Steelgum."
     });
     Ok(value)
 }
@@ -77,7 +77,7 @@ pub(super) fn definitions() -> Vec<Value> {
     vec![
         json!({
             "name": FIND_REFERENCES_TOOL,
-            "description": "Find every definition of and reference to a stable ID or project file path: objects and groups (door targets, group members, scene exits and arrivals, structure glue, gameplay bindings, editor-only objects, preview models, enclosure grids, camera anchors, playtest objects), materials, scenes, assets, input actions and contexts, screens, screen actions, HUD bindings, object properties, game settings and data documents. Each result has its file, JSON Pointer and kind. Exact matches in registered game data are listed apart as untyped, and files that fail to load are listed as problems. Game source code is not searched.",
+            "description": "Find every definition of and reference to a stable ID or project file path: objects and groups (door targets, group members, scene exits and arrivals, structure glue, gameplay bindings, editor-only objects, preview models, enclosure grids, camera anchors, playtest expected objects in every scene the route reaches, playtest transition exits and arrivals), materials, scenes, assets, input actions and contexts, screens, screen actions, HUD bindings, object properties, game settings and data documents. Each result has its file, JSON Pointer and kind. Exact matches in registered game data and game-owned route fields are listed apart as untyped. Game code lines that spell the ID as a string literal are listed under code with file and line, as warnings that the code must be ported. Files that fail to load are listed as problems.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["id"],
@@ -91,13 +91,13 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": RENAME_ID_TOOL,
-            "description": "Rename an object, group or material ID and every typed reference to it across scenes, steelgum.json, materials.json and playtest routes, in one validated edit. Call with dry_run true first: it returns each file to change with its references and sha256_before. Pass those as expected to apply exactly that plan; a changed file is rejected. Untyped matches in game data are reported and left unchanged. Refuses a rename that leaves any file invalid.",
+            "description": "Rename an object, group or material ID and every typed reference to it across scenes, steelgum.json, materials.json and playtest routes, in one validated edit. Call with dry_run true first: it returns each file to change with its references and sha256_before. Pass those as expected to apply exactly that plan; a changed file is rejected. It changes exactly the typed definitions and references steelgum_find_references lists for that ID and scene; each change gives its pointer, old and new value. Untyped matches in game data are reported and left unchanged. Game code that spells the old ID as a string literal is reported under code and blocks the write unless allow_code_references is true; code is never changed. Refuses a rename that leaves any file invalid, or one a route or editor-only entry shares with another scene's object.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["kind", "from", "to"],
                 "properties": {
                     "kind": {"type": "string", "enum": ["object", "material"], "description": "object covers groups, which share the ID space."},
-                    "scene": {"type": "string", "minLength": 1, "description": "The scene that defines the object or group. Required for objects."},
+                    "scene": {"type": "string", "minLength": 1, "description": "The scene that defines the object or group. Inferred when exactly one scene defines it; required when several do."},
                     "from": {"type": "string", "minLength": 1},
                     "to": {"type": "string", "pattern": "^[a-z0-9_-]+$"},
                     "expected": {
@@ -105,7 +105,8 @@ pub(super) fn definitions() -> Vec<Value> {
                         "description": "File path to the sha256_before a dry run reported, for every file it planned to change.",
                         "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
                     },
-                    "dry_run": {"type": "boolean", "description": "Plan and check without writing. Defaults to false."}
+                    "dry_run": {"type": "boolean", "description": "Plan and check without writing. Defaults to false."},
+                    "allow_code_references": {"type": "boolean", "description": "Write even though game code spells the old ID as a string literal. The code is left unchanged. Defaults to false."}
                 }
             },
             "annotations": {"readOnlyHint": false, "idempotentHint": false, "openWorldHint": false},
@@ -166,7 +167,8 @@ mod tests {
         );
         assert_eq!(found["references"][2]["file"], "steelgum.json");
         assert_eq!(found["problems"], json!([]));
-        assert!(found["note"].as_str().unwrap().contains("not searched"));
+        assert!(found["note"].as_str().unwrap().contains("string literals"));
+        assert_eq!(found["code"], json!([]));
 
         let wrong = run(
             &context,
@@ -185,6 +187,11 @@ mod tests {
         let plan = run(&context, RENAME_ID_TOOL, rename)?;
         assert_eq!(plan["written"], false);
         assert_eq!(plan["files"].as_array().unwrap().len(), 2);
+        let change = &plan["files"][0]["changes"][0];
+        assert_eq!(
+            (&change["pointer"], &change["old"], &change["new"]),
+            (&json!("/objects/0/id"), &json!("door"), &json!("gate"))
+        );
         let expected: serde_json::Map<String, Value> = plan["files"]
             .as_array()
             .unwrap()

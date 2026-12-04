@@ -112,7 +112,11 @@ def reclassify_engine_input(inventory, owners):
                 flag.reason = f"{flag.subject} implements engine-owned input: {owner}"
 
 def code_paths(game):
-    """Yield every code file in the game, relative to its root, in sorted order."""
+    """Yield every code file in the game, relative to its root, in sorted order.
+
+    The reference search in crates/steelgum/src/references/code.rs walks the
+    same files for ID string literals. Change both together.
+    """
     found = []
     for directory, subdirectories, files in os.walk(game):
         subdirectories[:] = [name for name in subdirectories if name not in SKIPPED_DIRECTORIES]

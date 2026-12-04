@@ -12,6 +12,7 @@ fn request(kind: IdKind, scene: Option<&str>, from: &str, to: &str) -> RenameReq
         to: to.into(),
         expected: BTreeMap::new(),
         dry_run: false,
+        allow_code_references: false,
     }
 }
 
@@ -74,9 +75,9 @@ fn a_dry_run_plans_the_rename_and_the_write_matches_it() {
     let manifest = read(root, "steelgum.json");
     assert_eq!(manifest.replace("\"front-door\"", "\"door\""), MANIFEST);
     assert_eq!(
-        read(root, "scenes/yard.json"),
-        YARD,
-        "the yard's door is another object"
+        read(root, "scenes/shed.json"),
+        SHED,
+        "the shed's door is another object"
     );
     assert_eq!(read(root, "data/loot.json"), LOOT);
     assert!(read(root, "playtests/door.json").contains(r#""target": "door""#));
@@ -133,7 +134,11 @@ fn refuses_unsafe_renames_without_writing() {
     assert!(error(request(IdKind::Object, room, "door", "plate")).contains("already"));
     assert!(error(request(IdKind::Object, room, "door", "Door")).contains("not a stable ID"));
     assert!(error(request(IdKind::Object, room, "nothing", "x")).contains("defines no"));
-    assert!(error(request(IdKind::Object, None, "door", "x")).contains("needs the scene"));
+    let ambiguous = error(request(IdKind::Object, None, "door", "x"));
+    assert!(
+        ambiguous.contains("several scenes") && ambiguous.contains("scenes/shed.json"),
+        "{ambiguous}"
+    );
     assert!(error(request(IdKind::InputAction, None, "fire", "shoot")).contains("not supported"));
 
     let mut stale = request(IdKind::Object, room, "door", "front-door");
@@ -141,8 +146,8 @@ fn refuses_unsafe_renames_without_writing() {
     assert!(error(stale).contains("changed since it was read"));
 
     // An editor-only entry covers every scene, so it cannot follow one scene's rename.
-    let yard = YARD.replace(r#""id": "door""#, r#""id": "spawn""#);
-    std::fs::write(root.join("scenes/yard.json"), yard).unwrap();
+    let shed = SHED.replace(r#""id": "door""#, r#""id": "spawn""#);
+    std::fs::write(root.join("scenes/shed.json"), shed).unwrap();
     assert!(error(request(IdKind::Object, room, "spawn", "start")).contains("every scene"));
 
     std::fs::write(root.join("data/loot.json"), "{").unwrap();
@@ -152,4 +157,148 @@ fn refuses_unsafe_renames_without_writing() {
 
     assert_eq!(read(root, "scenes/room.json"), ROOM);
     assert_eq!(read(root, "steelgum.json"), MANIFEST);
+}
+
+/// A route that starts in the room and crosses its exit into the yard, where
+/// its trigger and door are.
+const CONNECTED: &str = r#"{"scene": "scenes/room.json", "expected_trigger": "lever", "expected_door": "gate",
+  "expected_transitions": [{"from": "scenes/room.json", "exit": "exit", "to": "scenes/yard.json", "arrival": "arrive"}],
+  "steps": [{"forward": 1, "ticks": 10}]}
+"#;
+
+fn connected() -> tempfile::TempDir {
+    let folder = fixture();
+    let root = folder.path();
+    let yard = YARD.replace(
+        "\n]}",
+        r#",
+  {"id": "gate", "center": [3, 1, 0], "size": [1, 2, 0.2], "color": [9, 9, 9], "solid": true},
+  {"id": "lever", "center": [1, 0.05, 0], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false,
+   "behavior": {"kind": "open_door_on_enter", "target": "gate", "lift": 2}}
+]}"#,
+    );
+    std::fs::write(root.join("scenes/yard.json"), yard).unwrap();
+    std::fs::write(root.join("playtests/connected.json"), CONNECTED).unwrap();
+    folder
+}
+
+fn pointers<'a>(references: impl IntoIterator<Item = &'a Reference>) -> Vec<(PathBuf, String)> {
+    let mut found: Vec<_> = references
+        .into_iter()
+        .map(|reference| (reference.file.clone(), reference.pointer.clone()))
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn renames_an_object_a_route_reaches_through_a_transition() {
+    let folder = connected();
+    let root = folder.path();
+    let found = find(root, "gate");
+    let mut rename = request(IdKind::Object, None, "gate", "yard-gate");
+    rename.dry_run = true;
+    let plan = rename_id(root, &rename).unwrap();
+    assert_eq!(
+        plan.scene.as_deref(),
+        Some(Path::new("scenes/yard.json")),
+        "the only scene that defines it"
+    );
+    let planned = pointers(
+        plan.files
+            .iter()
+            .flat_map(|file| file.changes.iter().map(|change| &change.reference)),
+    );
+    assert_eq!(
+        planned,
+        pointers(found.definitions.iter().chain(&found.references)),
+        "a rename changes exactly what find_references lists"
+    );
+    assert!(planned.contains(&("playtests/connected.json".into(), "/expected_door".into())));
+    let change = &plan.files[0].changes[0];
+    assert_eq!(
+        (change.old.as_str(), change.new.as_str()),
+        ("gate", "yard-gate")
+    );
+
+    rename.dry_run = false;
+    rename_id(root, &rename).unwrap();
+    assert!(read(root, "playtests/connected.json").contains(r#""expected_door": "yard-gate""#));
+}
+
+#[test]
+fn types_transition_exits_and_arrivals_in_their_scenes() {
+    let folder = connected();
+    let root = folder.path();
+    let arrive = find(root, "arrive");
+    let arrival = arrive
+        .references
+        .iter()
+        .find(|reference| reference.kind == RefKind::PlaytestArrival)
+        .unwrap();
+    assert_eq!(arrival.pointer, "/expected_transitions/0/arrival");
+    assert_eq!(arrival.scenes, [Path::new("scenes/yard.json")]);
+    assert!(arrive.untyped.is_empty(), "{:?}", arrive.untyped);
+    let exit = find(root, "exit");
+    assert!(exit.references.iter().any(|reference| {
+        reference.kind == RefKind::PlaytestExit
+            && reference.scenes == [Path::new("scenes/room.json")]
+    }));
+
+    let plan = rename_id(root, &request(IdKind::Object, None, "arrive", "landing")).unwrap();
+    assert_eq!(
+        plan.files.len(),
+        3,
+        "the yard, the room's exit and the route"
+    );
+    let route = read(root, "playtests/connected.json");
+    assert!(route.contains(r#""arrival": "landing""#));
+}
+
+#[test]
+fn refuses_a_route_object_two_reachable_scenes_define() {
+    let folder = fixture();
+    let root = folder.path();
+    let yard = YARD.replace(r#""id": "arrive""#, r#""id": "door""#);
+    std::fs::write(root.join("scenes/yard.json"), yard).unwrap();
+    let room = ROOM.replace(r#""arrival": "arrive""#, r#""arrival": "door""#);
+    std::fs::write(root.join("scenes/room.json"), &room).unwrap();
+    let rename = request(IdKind::Object, Some("scenes/room.json"), "door", "x");
+    let error = rename_id(root, &rename).unwrap_err().to_string();
+    assert!(error.contains("every scene the route reaches"), "{error}");
+    assert_eq!(read(root, "scenes/room.json"), room);
+}
+
+#[test]
+fn game_code_literals_warn_and_block_a_write_unless_allowed() {
+    let folder = fixture();
+    let root = folder.path();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let code = "fn main() {\n    let door = \"door\";\n}\n";
+    std::fs::write(root.join("src/main.rs"), code).unwrap();
+    let found = find(root, "door");
+    assert_eq!(found.code.len(), 1);
+    assert_eq!(found.code[0].file, Path::new("src/main.rs"));
+    assert_eq!(found.code[0].line, 2);
+    assert_eq!(found.searched.code, [Path::new("src/main.rs")]);
+
+    let mut rename = request(
+        IdKind::Object,
+        Some("scenes/room.json"),
+        "door",
+        "front-door",
+    );
+    rename.dry_run = true;
+    let plan = rename_id(root, &rename).unwrap();
+    assert_eq!(plan.code, found.code, "a dry run reports the code");
+    rename.dry_run = false;
+    let error = rename_id(root, &rename).unwrap_err().to_string();
+    assert!(
+        error.contains("src/main.rs:2") && error.contains("port"),
+        "{error}"
+    );
+    assert_eq!(read(root, "scenes/room.json"), ROOM);
+    rename.allow_code_references = true;
+    assert!(rename_id(root, &rename).unwrap().written);
+    assert_eq!(read(root, "src/main.rs"), code, "code is never changed");
 }

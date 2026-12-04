@@ -65,14 +65,23 @@ impl LinkedScenes {
     /// Load `start` and every scene its exits lead to, and check that each
     /// exit names a valid arrival in its destination.
     pub fn load(root: &Path, start: &Path) -> Result<Self, LinkError> {
-        walk(root, &[start.to_owned()], true).map(|scenes| Self { scenes })
+        walk(&[start.to_owned()], true, |path| read_scene(root, path)).map(|scenes| Self { scenes })
     }
 
     /// Load `seeds` and every scene their exits lead to, as a play session
     /// can reach them. Arrivals are not checked, so a broken arrival does not
     /// hide which scenes exist.
     pub fn reachable(root: &Path, seeds: &[PathBuf]) -> Result<Self, LinkError> {
-        walk(root, seeds, false).map(|scenes| Self { scenes })
+        Self::reachable_with(seeds, |path| read_scene(root, path))
+    }
+
+    /// [`Self::reachable`] with scenes from `load`, such as files a caller
+    /// already holds in memory.
+    pub fn reachable_with(
+        seeds: &[PathBuf],
+        load: impl FnMut(&Path) -> Result<SceneFile, LinkError>,
+    ) -> Result<Self, LinkError> {
+        walk(seeds, false, load).map(|scenes| Self { scenes })
     }
 
     pub fn get(&self, path: &Path) -> Option<&SceneFile> {
@@ -87,14 +96,14 @@ impl LinkedScenes {
 }
 
 fn walk(
-    root: &Path,
     seeds: &[PathBuf],
     check_arrivals: bool,
+    mut load: impl FnMut(&Path) -> Result<SceneFile, LinkError>,
 ) -> Result<BTreeMap<PathBuf, SceneFile>, LinkError> {
     let mut scenes = BTreeMap::new();
     for seed in seeds {
         if !scenes.contains_key(seed) {
-            scenes.insert(seed.clone(), read_scene(root, seed)?);
+            scenes.insert(seed.clone(), load(seed)?);
         }
     }
     let mut pending: Vec<PathBuf> = scenes.keys().cloned().collect();
@@ -120,7 +129,7 @@ fn walk(
             let target = match scenes.entry(path.clone()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    let file = match read_scene(root, &path) {
+                    let file = match load(&path) {
                         Ok(file) => file,
                         Err(error) => return Err(invalid(error)),
                     };

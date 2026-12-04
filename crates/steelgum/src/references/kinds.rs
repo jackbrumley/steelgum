@@ -70,6 +70,9 @@ pub enum RefKind {
     MaterialTexture,
     PlaytestScene,
     PlaytestObject,
+    PlaytestTransitionScene,
+    PlaytestExit,
+    PlaytestArrival,
     DataValue,
     DataKey,
 }
@@ -137,6 +140,9 @@ impl RefKind {
             Self::MaterialTexture => "material texture",
             Self::PlaytestScene => "playtest scene",
             Self::PlaytestObject => "playtest expected object",
+            Self::PlaytestTransitionScene => "playtest transition scene",
+            Self::PlaytestExit => "playtest transition exit",
+            Self::PlaytestArrival => "playtest transition arrival",
             Self::DataValue => "untyped data value",
             Self::DataKey => "untyped data key",
         }

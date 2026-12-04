@@ -4,10 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use super::{IdKind, Problem, RefKind, Reference, ReferenceError};
+use super::{IdKind, Problem, RefKind, Reference, ReferenceError, code};
+use crate::playtest::RouteInfo;
 use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path, validate_relative};
+use crate::scene_links::{LinkError, SceneFile};
 use crate::{Behavior, Scene};
 
 /// The folder scenes live in by convention, besides the starting scene's own.
@@ -21,6 +23,8 @@ pub(super) struct ProjectFiles {
     pub materials: Option<String>,
     pub playtests: BTreeMap<PathBuf, String>,
     pub data: BTreeMap<PathBuf, String>,
+    /// The game's code files, searched for string literals only.
+    pub code: BTreeMap<PathBuf, String>,
     pub problems: Vec<Problem>,
 }
 
@@ -31,11 +35,8 @@ pub struct Searched {
     pub playtests: Vec<PathBuf>,
     pub data_documents: Vec<PathBuf>,
     pub materials: bool,
-}
-
-#[derive(Deserialize)]
-struct RouteScene {
-    scene: Option<PathBuf>,
+    /// Game code files searched for string literals.
+    pub code: Vec<PathBuf>,
 }
 
 impl ProjectFiles {
@@ -48,13 +49,31 @@ impl ProjectFiles {
             materials: None,
             playtests: BTreeMap::new(),
             data: BTreeMap::new(),
+            code: BTreeMap::new(),
             problems: Vec::new(),
         };
         files.load_materials(root);
         files.load_playtests(root);
         files.load_data(root, &manifest);
         files.load_scenes(root, &manifest);
+        files.load_code(root);
         Ok(files)
+    }
+
+    fn load_code(&mut self, root: &Path) {
+        let paths = match code::code_files(root) {
+            Ok(paths) => paths,
+            Err(message) => return self.problem(".", message),
+        };
+        for path in paths {
+            match std::fs::read(root.join(&path)) {
+                Ok(bytes) => {
+                    let text = String::from_utf8_lossy(&bytes).into_owned();
+                    self.code.insert(path, text);
+                }
+                Err(error) => self.problem(path, format!("could not read: {error}")),
+            }
+        }
     }
 
     fn problem(&mut self, file: impl Into<PathBuf>, message: impl Into<String>) {
@@ -127,9 +146,11 @@ impl ProjectFiles {
         if let Some(rendering) = &manifest.rendering {
             named.extend(rendering.scenes.iter().map(|scene| scene.scene.clone()));
         }
+        // A route that fails to parse is reported by the typed scan.
         for (route, text) in &self.playtests {
-            if let Ok(info) = serde_json::from_str::<RouteScene>(text) {
-                named.push(route_scene(route, info.scene));
+            let info = serde_json::from_str::<RouteInfo>(text).ok();
+            if let Some(seeds) = info.and_then(|info| info.seeds(route).ok()) {
+                named.extend(seeds);
             }
         }
         let mut folders = vec![PathBuf::from(SCENE_FOLDER)];
@@ -222,7 +243,7 @@ impl ProjectFiles {
             kind,
             label: kind.label(),
             target: Some(if scene { IdKind::Scene } else { IdKind::Asset }),
-            scene: None,
+            scenes: Vec::new(),
             key: false,
             holder: None,
         })
@@ -234,7 +255,24 @@ impl ProjectFiles {
             playtests: self.playtests.keys().cloned().collect(),
             data_documents: self.data.keys().cloned().collect(),
             materials: self.materials.is_some(),
+            code: self.code.keys().cloned().collect(),
         }
+    }
+
+    /// A loaded scene, for following scene links without reading the disk again.
+    pub fn linked_scene(&self, path: &Path) -> Result<SceneFile, LinkError> {
+        let text = self.scenes.get(path).ok_or_else(|| LinkError::Read {
+            path: path.to_owned(),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "not a loadable scene"),
+        })?;
+        let scene = Scene::from_json(text).map_err(|source| LinkError::Parse {
+            path: path.to_owned(),
+            source,
+        })?;
+        Ok(SceneFile {
+            scene,
+            text: text.clone(),
+        })
     }
 
     /// The text of a file this search loaded.
@@ -264,13 +302,6 @@ impl ProjectFiles {
             *slot = text;
         }
     }
-}
-
-/// The scene a playtest route plays: its `scene`, or `scenes/` and the route's file name.
-pub(super) fn route_scene(route: &Path, scene: Option<PathBuf>) -> PathBuf {
-    scene.unwrap_or_else(|| {
-        Path::new(SCENE_FOLDER).join(route.file_name().unwrap_or(route.as_os_str()))
-    })
 }
 
 fn read(root: &Path, path: &Path) -> Result<String, String> {

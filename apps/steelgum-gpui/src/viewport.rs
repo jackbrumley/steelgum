@@ -165,10 +165,11 @@ impl View {
     /// it opens, or every object in a selected group.
     pub fn focused_object_ids(&self) -> impl Iterator<Item = &str> {
         let selected = self.selection.as_deref();
+        // A selected object is no group, so it adds no members.
         let members = selected
             .filter(|id| self.scene().group(id).is_some())
-            .map(|id| self.scene().group_objects(id))
-            .unwrap_or_default();
+            .into_iter()
+            .flat_map(|id| self.scene().group_objects(id));
         let target = selected
             .and_then(|id| self.scene().object(id))
             .and_then(|object| object.behavior.as_ref())
@@ -179,7 +180,7 @@ impl View {
         selected
             .into_iter()
             .chain(target)
-            .chain(members.into_iter().map(|object| object.id.as_str()))
+            .chain(members.map(|object| object.id.as_str()))
     }
 
     pub fn scene(&self) -> &Scene {

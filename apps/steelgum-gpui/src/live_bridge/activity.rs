@@ -36,16 +36,32 @@ pub(super) fn server_session() -> Session {
 /// The folder the coding agent works in. On Linux it is read from the
 /// client process. Elsewhere the server's own starting folder stands in,
 /// since the client starts the server, and the supervisor its worker, in
-/// the client's folder unless the MCP configuration names another.
+/// the client's folder unless the MCP configuration names another. A folder
+/// that cannot be read leaves the session unnamed by folder, and the error
+/// goes to the server's log, which the client keeps.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        unused_variables,
+        reason = "only Linux reads the client process's folder"
+    )
+)]
 fn client_directory(client: Option<u32>) -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
-    if let Some(folder) = client.and_then(|pid| std::fs::read_link(format!("/proc/{pid}/cwd")).ok())
-    {
-        return Some(folder);
+    if let Some(pid) = client {
+        let link = format!("/proc/{pid}/cwd");
+        match std::fs::read_link(&link) {
+            Ok(folder) => return Some(folder),
+            Err(error) => eprintln!("Could not read the MCP client's folder from {link}: {error}"),
+        }
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = client;
-    std::env::current_dir().ok()
+    match std::env::current_dir() {
+        Ok(folder) => Some(folder),
+        Err(error) => {
+            eprintln!("Could not read the MCP server's starting folder: {error}");
+            None
+        }
+    }
 }
 
 /// The coding agent's process. The MCP supervisor passes it to its worker,

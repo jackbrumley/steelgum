@@ -49,7 +49,7 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
             "scene_sha256": reported, "ticks": 5, "goal_reached": false, "events": []
         });
         write("report.json", &serde_json::to_vec(&report).unwrap());
-        let outcome = run(root, &runner, route, false, &JobControl::default())?
+        let outcome = run(root, &runner, route, false, false, &JobControl::default())?
             .expect("the fixture reports before it exits");
         assert!(!outcome.result.passed);
         assert_eq!(outcome.result.inspect, "plate");
@@ -68,14 +68,14 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
         }]
     });
     write("report.json", &serde_json::to_vec(&report).unwrap());
-    let outcome = run(root, &runner, route, false, &JobControl::default())?
+    let outcome = run(root, &runner, route, false, false, &JobControl::default())?
         .expect("the assertion route reports before it exits");
     assert_eq!(outcome.result.inspect, "plate");
     assert!(outcome.reviewed.is_some());
     assert!(!outcome.result.passed);
 
     write("report.json", b"");
-    let error = run(root, &runner, route, false, &JobControl::default())
+    let error = run(root, &runner, route, false, false, &JobControl::default())
         .err()
         .expect("a runner without a report fails");
     assert!(error.to_string().contains("produced no report"));

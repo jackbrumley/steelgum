@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use super::scripted::PlaytestMode;
+use super::trace::TraceEntry;
 use crate::frame_times::FrameTimes;
 use crate::telemetry::{MAX_SCENE_EVENTS, SceneEvent};
 use serde::{Deserialize, Serialize};
@@ -35,6 +37,12 @@ pub struct Report {
     /// so this is the cost of the game's own systems.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_times: Option<FrameTimes>,
+    /// What a scripted route's run loaded; none in reports from older runners.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<PlaytestMode>,
+    /// The per-tick state timeline, when the route or the runner asked for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<Vec<TraceEntry>>,
 }
 
 fn read_scene_events<'de, D: serde::Deserializer<'de>>(

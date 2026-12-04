@@ -469,6 +469,8 @@ impl ReviewWindow {
                             &runner.program,
                             &route,
                             release,
+                            // The route's own trace_state still adds a timeline.
+                            false,
                             control.job(),
                         )
                         .map(|outcome| {

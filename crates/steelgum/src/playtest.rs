@@ -23,6 +23,7 @@ pub mod history;
 mod observed_route;
 pub mod report;
 pub mod scripted;
+pub mod trace;
 
 pub use observed_route::ObservedRoute;
 pub use report::Report;
@@ -30,6 +31,10 @@ pub use report::Report;
 /// The project folder that holds playtest routes.
 pub const ROUTE_DIRECTORY: &str = "playtests";
 const REPORT_LIMIT: u64 = 1024 * 1024;
+/// A state timeline can name every tick, so a traced report may be larger.
+const TRACED_REPORT_LIMIT: u64 = 16 * 1024 * 1024;
+/// The runner flag that adds a state timeline to the report.
+pub const TRACE_STATE_FLAG: &str = "--trace-state";
 
 #[derive(Debug, Error)]
 pub enum PlaytestError {
@@ -88,6 +93,9 @@ pub(crate) struct RouteInfo {
     pub expected_door: String,
     #[serde(default)]
     pub expected_transitions: Vec<RouteTransition>,
+    /// A scripted route that asks for a state timeline gets the larger report limit.
+    #[serde(default)]
+    pub trace_state: bool,
 }
 
 /// One declared transition: the exit crossed in `from` and the arrival
@@ -259,28 +267,30 @@ pub fn fingerprint(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn read_report(output: impl io::Read) -> Result<Vec<u8>, PlaytestError> {
+fn read_report(output: impl io::Read, limit: u64) -> Result<Vec<u8>, PlaytestError> {
     let mut buffer = Vec::new();
     output
-        .take(REPORT_LIMIT + 1)
+        .take(limit + 1)
         .read_to_end(&mut buffer)
         .map_err(PlaytestError::io("Could not read the playtest report"))?;
-    ensure(buffer.len() as u64 <= REPORT_LIMIT, || {
-        "The playtest report exceeds 1 MiB".to_owned()
+    ensure(buffer.len() as u64 <= limit, || {
+        format!("The playtest report exceeds {} MiB", limit / (1024 * 1024))
     })?;
     Ok(buffer)
 }
 
 /// Build the runner if needed, play one route and evaluate its report.
 ///
-/// `route` is relative to `worktree`. Returns `None` when `control` cancels
-/// the job. A failing route is a successful call whose result has `passed`
-/// set to false.
+/// `route` is relative to `worktree`. `trace_state` adds the per-tick state
+/// timeline even when the route does not ask for it (see [`trace`]).
+/// Returns `None` when `control` cancels the job. A failing route is a
+/// successful call whose result has `passed` set to false.
 pub fn run(
     worktree: &Path,
     runner: &Executable,
     route: &Path,
     release: bool,
+    trace_state: bool,
     control: &JobControl,
 ) -> Result<Option<Outcome>, PlaytestError> {
     let route_file = resolve_project_path(worktree, route)?;
@@ -297,6 +307,7 @@ pub fn run(
     let original_route_sha256 = fingerprint(&route_bytes);
     drop(route_bytes);
     let scene = route_scene(route, info.scene.clone())?;
+    let traced = trace_state || info.trace_state;
     let scene_file = resolve_project_path(worktree, &scene)?;
     let Some(executable) = runner.prepare(release, control)? else {
         return Ok(None);
@@ -322,6 +333,7 @@ pub fn run(
         .arg(scene_file)
         .arg("--playtest")
         .arg(&route_file)
+        .args(trace_state.then_some(TRACE_STATE_FLAG))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     control.record(format!("Running playtest · {}", route.display()));
@@ -330,7 +342,12 @@ pub fn run(
     let output = crate::job::take_pipe(child.stdout.take(), "Playtest output")?;
     let diagnostics = crate::job::take_pipe(child.stderr.take(), "Playtest log")?;
     let (status, output) = std::thread::scope(|scope| -> Result<_, PlaytestError> {
-        let report = scope.spawn(move || read_report(output));
+        let limit = if traced {
+            TRACED_REPORT_LIMIT
+        } else {
+            REPORT_LIMIT
+        };
+        let report = scope.spawn(move || read_report(output, limit));
         let diagnostics = scope.spawn(move || read_diagnostics(diagnostics, control));
         let status = wait(&mut child, control)
             .map_err(PlaytestError::io("Could not wait for the playtest runner"))?;
@@ -471,12 +488,14 @@ pub fn run_and_record(
     state: &Path,
     route: &Path,
     release: bool,
+    trace_state: bool,
     control: &JobControl,
 ) -> Result<RecordedRun, PlaytestError> {
     let runner = project_runner(worktree)?;
-    let outcome = run(worktree, &runner, route, release, control)?.ok_or_else(|| {
-        PlaytestError::Invalid(format!("Playtest {} was cancelled", route.display()))
-    })?;
+    let outcome =
+        run(worktree, &runner, route, release, trace_state, control)?.ok_or_else(|| {
+            PlaytestError::Invalid(format!("Playtest {} was cancelled", route.display()))
+        })?;
     let result = outcome.result;
     let saved = history::write_run(
         &history::directory(state, worktree, route),

@@ -123,6 +123,7 @@ pub(super) fn call(
                 context.state()?,
                 &args.route,
                 args.release,
+                args.trace_state,
                 &control,
             )
             .with_context(|| format!("Playtest {} could not run", args.route.display()))?;
@@ -164,6 +165,8 @@ struct PlaytestArgs {
     route: PathBuf,
     #[serde(default)]
     release: bool,
+    #[serde(default)]
+    trace_state: bool,
 }
 
 fn no_arguments(arguments: &Value) -> Result<()> {
@@ -421,13 +424,14 @@ fn base_definitions() -> Vec<Value> {
         }),
         json!({
             "name": RUN_PLAYTEST_TOOL,
-            "description": "Build the game with Cargo and run one playtest route from steelgum_project's playtests list. Returns pass or fail, the runner's report and the build and run log. Routes for games on Steelgum's runner hold input actions for fixed ticks and assert on the game's declared state (see steelgum_play describe); their reports include the final state and frame times. The result also appears in Steelgum under Build Game → Playtests → History. Builds can take minutes.",
+            "description": "Build the game with Cargo and run one playtest route from steelgum_project's playtests list. Returns pass or fail, the runner's report and the build and run log. Routes for games on Steelgum's runner hold input actions for fixed ticks and assert on the game's declared state (see steelgum_play describe); their reports include the final state and frame times. The result also appears in Steelgum under Build Game → Playtests → History. Routes run rules-only unless they set \"mode\": \"full\": no models, textures or audio load. Set trace_state for a per-tick timeline of the declared state values that changed, the input each step applied, and steps whose input changed nothing. Builds can take minutes.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["route"],
                 "properties": {
                     "route": {"type": "string", "minLength": 1, "description": "Project-relative route, for example playtests/training-lane.json."},
-                    "release": {"type": "boolean", "description": "Build with --release. Defaults to a debug build."}
+                    "release": {"type": "boolean", "description": "Build with --release. Defaults to a debug build."},
+                    "trace_state": {"type": "boolean", "description": "Add the report's state timeline even when the route does not set trace_state. Defaults to false."}
                 }
             },
             "annotations": {"readOnlyHint": false, "idempotentHint": true, "openWorldHint": false},

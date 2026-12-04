@@ -56,6 +56,36 @@ pub struct ScriptedRoute {
     /// When present, the scene transitions the route must make, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_transitions: Option<Vec<ExpectedTransition>>,
+    /// What the run loads besides the game's rules. `rules`, the default,
+    /// reads no asset files; `full` loads them as play does.
+    #[serde(default, skip_serializing_if = "PlaytestMode::is_rules")]
+    pub mode: PlaytestMode,
+    /// Add a per-tick state timeline to the report (see `playtest::trace`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trace_state: bool,
+}
+
+/// What a headless playtest loads.
+///
+/// Playtests draw nothing and assert only on declared state and scene
+/// events, so by default they skip everything a frame or a speaker needs:
+/// the game's asset files (models, textures, audio clips) are never read,
+/// surface material textures are not decoded and the runner's HUD widgets
+/// are not built. Rules, physics, input, scene logic, interactions, game
+/// commands, state and events all run. A route whose game rules read loaded
+/// asset data, such as a model's bounds or a clip's length, asks for `full`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaytestMode {
+    #[default]
+    Rules,
+    Full,
+}
+
+impl PlaytestMode {
+    fn is_rules(&self) -> bool {
+        *self == Self::Rules
+    }
 }
 
 /// One test of a declared state value, or of the scene events the game reported.

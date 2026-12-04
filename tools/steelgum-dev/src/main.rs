@@ -17,7 +17,7 @@ mod playtest;
 const APP_NAME: &str = "steelgum-gpui";
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const USAGE: &str = "Usage: cargo dev [--build-only | WORKTREE [SCENE_PATH_RELATIVE_TO_WORKTREE]]
-       cargo dev --playtest WORKTREE ROUTE_PATH_RELATIVE_TO_WORKTREE [--release]";
+       cargo dev --playtest WORKTREE ROUTE_PATH_RELATIVE_TO_WORKTREE [--release] [--trace-state]";
 
 type Snapshot = BTreeMap<PathBuf, (SystemTime, u64)>;
 

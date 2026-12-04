@@ -149,7 +149,7 @@ fn a_refused_delete_names_what_still_needs_the_object() {
     .to_string();
     assert_eq!(
         error,
-        "operation 0 (delete_object): deleting south-wall leaves switch-pad's trigger target missing. Change or delete switch-pad first, in the same batch"
+        "deleting south-wall leaves switch-pad's trigger target missing. Change or delete switch-pad in the same batch"
     );
     let group = apply(&folder, json!([{"op": "delete_group", "group": "walls"}]))
         .unwrap_err()
@@ -400,4 +400,130 @@ fn deletes_leave_no_blank_lines_and_offsets_are_exact() {
     assert!(text.contains(
         "{\"id\": \"ground\", \"name\": \"Ground\", \"center\": [0, -0.15, 0], \"size\": [12, 0.3, 12], \"color\": [82, 91, 88], \"solid\": false},\n    {\"id\": \"south-wall\""
     ), "{text}");
+}
+
+/// The test scene with a pad that lifts `south-wall` as a door, written to disk.
+fn door_scene(folder: &tempfile::TempDir) -> String {
+    let scene = SCENE.replace(
+        "\n  ]\n}",
+        r#",
+    {"id": "switch-pad", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false,
+     "behavior": {"kind": "open_door_on_enter", "target": "south-wall", "lift": 2}}
+  ]
+}"#,
+    );
+    assert_ne!(scene, SCENE);
+    std::fs::write(folder.path().join("room.json"), &scene).unwrap();
+    scene
+}
+
+fn give_the_door_a_mover() -> serde_json::Value {
+    json!({"op": "set_object", "id": "south-wall",
+           "mover": {"kind": "door", "axis": "y", "distance": 2, "speed": 4, "easing": "linear"}})
+}
+
+fn activate_the_door() -> serde_json::Value {
+    json!({"op": "set_object", "id": "switch-pad",
+           "behavior": {"kind": "activate", "target": "south-wall", "on": "enter"}})
+}
+
+fn assert_swapped(receipt: &SceneOpsReceipt) {
+    let scene = Scene::from_json(&receipt.after).unwrap();
+    assert!(scene.object("south-wall").unwrap().mover.is_some());
+    assert!(matches!(
+        scene.object("switch-pad").unwrap().behavior,
+        Some(Behavior::Activate { .. })
+    ));
+    assert_eq!(receipt.changed, ["south-wall", "switch-pad"]);
+}
+
+#[test]
+fn swaps_a_door_behavior_for_a_mover_and_trigger_in_one_batch() {
+    let folder = project();
+    door_scene(&folder);
+    let receipt = apply(
+        &folder,
+        json!([
+            {"op": "set_object", "id": "switch-pad", "behavior": null},
+            give_the_door_a_mover(),
+            activate_the_door()
+        ]),
+    )
+    .unwrap();
+    assert_swapped(&receipt);
+    assert_eq!(
+        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        receipt.after
+    );
+}
+
+#[test]
+fn a_batch_may_pass_through_an_invalid_scene_on_the_way() {
+    let folder = project();
+    let scene = door_scene(&folder);
+    // After the first operation the pad lifts a door that has a mover, which
+    // no scene allows. The second operation makes the result valid.
+    let batch = ops(json!([give_the_door_a_mover(), activate_the_door()]));
+    let planned = plan_scene_ops(folder.path(), Path::new("room.json"), &scene, &batch).unwrap();
+    assert_swapped(&planned);
+    let applied = apply_scene_ops(folder.path(), Path::new("room.json"), &scene, &batch).unwrap();
+    assert_eq!(
+        applied.after, planned.after,
+        "a dry run plans the same write"
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        applied.after
+    );
+
+    // A door's delete may come before the delete of the trigger that names it.
+    let deleted = apply(
+        &folder,
+        json!([
+            {"op": "delete_object", "id": "south-wall"},
+            {"op": "delete_object", "id": "switch-pad"}
+        ]),
+    )
+    .unwrap();
+    assert_eq!(deleted.deleted, ["south-wall", "switch-pad"]);
+}
+
+#[test]
+fn a_batch_with_an_invalid_final_scene_writes_nothing() {
+    let folder = project();
+    let scene = door_scene(&folder);
+    // The pad still lifts the door, which now also has a mover.
+    let batch = ops(json!([give_the_door_a_mover()]));
+    let error = plan_scene_ops(folder.path(), Path::new("room.json"), &scene, &batch)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        "the scene after the batch is invalid at /objects/3, so nothing was written: trigger \"switch-pad\" needs a different, solid target without a mover and a finite positive lift"
+    );
+    let refused = apply_scene_ops(folder.path(), Path::new("room.json"), &scene, &batch)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(refused, error);
+    assert_eq!(
+        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        scene
+    );
+
+    // Rule problems inside objects carry their own JSON Pointers.
+    let error = apply(
+        &folder,
+        json!([
+            {"op": "set_object", "id": "switch-pad", "behavior": null},
+            give_the_door_a_mover(),
+            {"op": "set_object", "id": "south-wall", "mover": {"kind": "door", "axis": "y", "distance": 2, "speed": -4, "easing": "linear"}}
+        ]),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("/objects/2/mover/speed"), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        scene
+    );
 }

@@ -5,6 +5,23 @@
 //! [`apply_scene_ops`] applies the whole list to the scene text the caller
 //! read, validates the result and writes it once, rejecting the write if the
 //! file changed. Unchanged objects keep their exact text.
+//!
+//! Operations apply in order to an in-memory copy, so a later operation sees
+//! earlier ones. The checks split in two:
+//!
+//! - Each operation checks what concerns the operation itself: the objects
+//!   and groups it names exist, a new ID is valid and free, a group would not
+//!   hold itself, its offsets and names are usable, and the scene keeps sound
+//!   IDs and group membership (`Scene::draft`). These errors name the
+//!   operation's index.
+//! - The scene rules, the project's rules (typed properties, materials,
+//!   interaction actions, scene exits) and the search for references to
+//!   deleted objects run once, on the result. A batch may pass through an
+//!   invalid scene, such as a door given a mover before its trigger changes.
+//!   Problems name a JSON Pointer into the result.
+//!
+//! The stale-revision check covers the whole batch: the file must still hold
+//! the text the caller read when the one write happens.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -14,7 +31,7 @@ use serde::{Deserialize, Deserializer};
 use crate::error_chain::ErrorChain;
 use crate::object_properties::PropertyValue;
 use crate::references::{Dangling, dangling_references};
-use crate::scene_edit::{SceneEditError, edit_scene};
+use crate::scene_edit::{SceneEditError, edit_scene, refuse_trigger_targets};
 use crate::{Behavior, Scene};
 
 /// The most operations one batch may hold.
@@ -240,8 +257,9 @@ pub fn plan_scene_ops(
     })
 }
 
-/// Apply a batch to scene text without touching the disk.
-pub fn apply_text(
+/// Apply a batch to scene text without touching the disk. The result may
+/// still break the scene rules, which [`plan_scene_ops`] checks.
+pub(crate) fn apply_text(
     source: &str,
     ops: &[SceneOp],
 ) -> Result<(String, Option<String>), SceneEditError> {
@@ -253,21 +271,19 @@ pub fn apply_text(
     let mut text = source.to_owned();
     let mut select = None;
     for (index, op) in ops.iter().enumerate() {
-        let (changed, id) = apply_op(&text, op.clone()).map_err(|error| {
+        let failed = |error: SceneEditError| {
             SceneEditError::Batch(format!(
                 "operation {index} ({}): {}",
                 op_name(op),
                 ErrorChain(&error)
             ))
-        })?;
-        // Check each step, so an error names the operation that caused it.
-        Scene::from_json(&changed).map_err(|error| {
-            SceneEditError::Batch(format!(
-                "operation {index} ({}): {}",
-                op_name(op),
-                ErrorChain(&error)
-            ))
-        })?;
+        };
+        let (changed, id) = apply_op(&text, op.clone()).map_err(failed)?;
+        // Check IDs and groups after each step, so a collision names the
+        // operation that caused it. The scene rules wait for the result.
+        Scene::draft(&changed)
+            .map_err(SceneEditError::from)
+            .map_err(failed)?;
         text = changed;
         select = Some(id);
     }
@@ -298,8 +314,8 @@ fn summarize(
     after: String,
     select: Option<String>,
 ) -> Result<SceneOpsReceipt, SceneEditError> {
-    let old = Scene::from_json(before)?;
-    let new = Scene::from_json(&after)?;
+    let old = Scene::draft(before)?;
+    let new = Scene::draft(&after)?;
     let ids = |scene: &Scene| -> BTreeSet<String> {
         scene
             .objects()
@@ -328,13 +344,18 @@ fn summarize(
     })
 }
 
-/// Check typed properties and scene exits on everything the batch touched.
+/// Check the batch's result: triggers left without their target, the scene
+/// rules, then typed properties, materials, actions and scene exits on
+/// everything the batch touched.
 fn validate(
     worktree: &Path,
     scene_path: &Path,
     receipt: &SceneOpsReceipt,
 ) -> Result<(), SceneEditError> {
-    let scene = Scene::from_json(&receipt.after)?;
+    let draft = Scene::draft(&receipt.after)?;
+    let deleted = receipt.deleted.iter().cloned().collect();
+    refuse_trigger_targets(&draft, &deleted)?;
+    let scene = final_scene(&receipt.after, &draft)?;
     let touched = || receipt.created.iter().chain(&receipt.changed);
     let has_properties = touched().any(|id| {
         scene
@@ -370,15 +391,40 @@ fn validate(
             arrival,
         }) = &object.behavior
         {
-            let target = if destination == scene_path {
-                Scene::from_json(&receipt.after)?
+            if destination == scene_path {
+                crate::scene_links::arrival(&scene, arrival)?;
             } else {
-                crate::scene_links::read_scene(worktree, destination)?.scene
-            };
-            crate::scene_links::arrival(&target, arrival)?;
+                let target = crate::scene_links::read_scene(worktree, destination)?.scene;
+                crate::scene_links::arrival(&target, arrival)?;
+            }
         }
     }
     Ok(())
+}
+
+/// Validate the scene a batch would write. An error about one object or
+/// group names its JSON Pointer in the result; rule problems inside objects
+/// carry their own.
+fn final_scene(after: &str, draft: &Scene) -> Result<Scene, SceneEditError> {
+    Scene::from_json(after).map_err(|error| {
+        let at = match error.subject().and_then(|id| pointer(draft, id)) {
+            Some(pointer) => format!(" at {pointer}"),
+            None => String::new(),
+        };
+        SceneEditError::Batch(format!(
+            "the scene after the batch is invalid{at}, so nothing was written: {}",
+            ErrorChain(&error)
+        ))
+    })
+}
+
+/// The JSON Pointer of an object or group in the scene file.
+fn pointer(scene: &Scene, id: &str) -> Option<String> {
+    if let Some(index) = scene.objects().iter().position(|object| object.id == id) {
+        return Some(format!("/objects/{index}"));
+    }
+    let index = scene.groups().iter().position(|group| group.id == id)?;
+    Some(format!("/groups/{index}"))
 }
 
 mod apply;

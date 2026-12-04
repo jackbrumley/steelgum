@@ -266,6 +266,36 @@ pub enum SceneError {
     Problems(Vec<json_schema::Problem>),
 }
 
+impl SceneError {
+    /// The object or group the error is about, when it names one.
+    pub fn subject(&self) -> Option<&str> {
+        match self {
+            Self::InvalidId(id)
+            | Self::DuplicateId(id)
+            | Self::InvalidName(id)
+            | Self::InvalidBounds(id)
+            | Self::InvalidRotation(id)
+            | Self::InvalidDoorTrigger(id)
+            | Self::InvalidSceneExit(id)
+            | Self::InvalidProperties(id)
+            | Self::InvalidMaterialId(id)
+            | Self::InvalidGroup(id)
+            | Self::InvalidStructure { group: id, .. }
+            | Self::InvalidLight { object: id, .. } => Some(id),
+            Self::Json(_)
+            | Self::UnsupportedVersion(_)
+            | Self::RotationNeedsVersion
+            | Self::GroupsNeedVersion
+            | Self::PropertiesNeedVersion
+            | Self::MaterialNeedsVersion
+            | Self::StructuresNeedVersion
+            | Self::LogicNeedsVersion
+            | Self::InvalidEnvironment(_)
+            | Self::Problems(_) => None,
+        }
+    }
+}
+
 fn describe_problems(problems: &[json_schema::Problem]) -> String {
     let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
     lines.join("; ")
@@ -289,10 +319,37 @@ impl Scene {
     }
 
     pub fn from_json(source: &str) -> Result<Self, SceneError> {
+        let scene = Self::draft(source)?;
+        scene.check_content()?;
+        Ok(scene)
+    }
+
+    /// Parse a scene whose shape, IDs and group membership are sound but
+    /// whose content may still break the scene rules, as between the
+    /// operations of an edit batch. Edits address objects and groups through
+    /// these checks. Anything loaded, played or written goes through
+    /// [`Scene::from_json`] instead.
+    pub(crate) fn draft(source: &str) -> Result<Self, SceneError> {
         let scene: SceneDocument = serde_json::from_str(source)?;
         if !(1..=SCENE_VERSION).contains(&scene.version) {
             return Err(SceneError::UnsupportedVersion(scene.version));
         }
+        let mut ids = HashSet::new();
+        for object in &scene.objects {
+            if !identity::valid_label(&object.id) {
+                return Err(SceneError::InvalidId(object.id.clone()));
+            }
+            if !ids.insert(&object.id) {
+                return Err(SceneError::DuplicateId(object.id.clone()));
+            }
+        }
+        scene_groups::validate(&scene.groups, &ids)?;
+        Ok(Self::new(scene))
+    }
+
+    /// Every scene rule beyond the ones [`Scene::draft`] checks.
+    fn check_content(&self) -> Result<(), SceneError> {
+        let scene = &self.document;
         if !scene.groups.is_empty() && scene.version < FIRST_GROUP_VERSION {
             return Err(SceneError::GroupsNeedVersion);
         }
@@ -309,15 +366,7 @@ impl Scene {
                 .validate()
                 .map_err(SceneError::InvalidEnvironment)?;
         }
-
-        let mut ids = HashSet::new();
         for object in &scene.objects {
-            if !identity::valid_label(&object.id) {
-                return Err(SceneError::InvalidId(object.id.clone()));
-            }
-            if !ids.insert(&object.id) {
-                return Err(SceneError::DuplicateId(object.id.clone()));
-            }
             if object.name.as_deref().is_some_and(|name| !valid_name(name)) {
                 return Err(SceneError::InvalidName(object.id.clone()));
             }
@@ -371,7 +420,6 @@ impl Scene {
                     })?;
             }
         }
-        scene_groups::validate(&scene.groups, &ids)?;
         for group in &scene.groups {
             if !group.properties.is_empty() {
                 if scene.version < FIRST_STRUCTURE_ROTATION_VERSION {
@@ -382,13 +430,12 @@ impl Scene {
                 }
             }
         }
-        let objects = Self::new(scene);
-        for object in objects.objects() {
+        for object in self.objects() {
             match &object.behavior {
                 Some(Behavior::OpenDoorOnEnter { target, lift })
                     if object.solid
                         || target == &object.id
-                        || objects
+                        || self
                             .object(target)
                             .is_none_or(|door| !door.solid || door.mover.is_some())
                         || !lift.is_finite()
@@ -406,13 +453,13 @@ impl Scene {
                 _ => {}
             }
         }
-        scene_structures::validate(&objects)?;
-        let mut problems = logic::problems(&objects);
-        problems.extend(interaction::problems(&objects));
+        scene_structures::validate(self)?;
+        let mut problems = logic::problems(self);
+        problems.extend(interaction::problems(self));
         if !problems.is_empty() {
             return Err(SceneError::Problems(problems));
         }
-        Ok(objects)
+        Ok(())
     }
 
     pub fn objects(&self) -> &[SceneObject] {

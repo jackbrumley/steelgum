@@ -48,7 +48,7 @@ pub enum SceneEditError {
     #[error(transparent)]
     Material(#[from] crate::materials::MaterialError),
     #[error(
-        "deleting {deleted} leaves {holder}'s trigger target missing. Change or delete {holder} first, in the same batch"
+        "deleting {deleted} leaves {holder}'s trigger target missing. Change or delete {holder} in the same batch"
     )]
     DeleteLeavesTriggerTarget { deleted: String, holder: String },
     /// Other documents still name what a delete removes.
@@ -158,8 +158,15 @@ pub fn apply_scene_edit(
         },
         _ => None,
     };
+    let deleted = match &command {
+        SceneEdit::Delete { id } => Some(BTreeSet::from([id.clone()])),
+        _ => None,
+    };
     let (after, object_id) = edit_scene(worktree, scene_path, expected, |source| {
         let (changed, id) = edit_text(source, command)?;
+        if let Some(deleted) = &deleted {
+            refuse_trigger_targets(&Scene::draft(&changed)?, deleted)?;
+        }
         if let Some(object_id) = &checked_properties {
             let definitions = property_definitions(worktree)?;
             let scene = Scene::from_json(&changed)?;
@@ -252,7 +259,9 @@ pub(crate) fn edit_text(
     source: &str,
     command: SceneEdit,
 ) -> Result<(String, String), SceneEditError> {
-    let scene = Scene::from_json(source)?;
+    // The caller validates the whole result, so the input only needs sound
+    // IDs and groups. A batch may pass through invalid content on the way.
+    let scene = Scene::draft(source)?;
     match command {
         SceneEdit::Rename { id, name } => {
             let name = name.trim();
@@ -284,7 +293,6 @@ pub(crate) fn edit_text(
         }
         SceneEdit::Delete { id } => {
             let (start, end) = object_range(source, &scene, &id)?;
-            refuse_trigger_targets(&scene, &BTreeSet::from([id.clone()]))?;
             let changed = crate::file_edit::remove_json(source, start, end);
             let mut groups = scene.groups().to_vec();
             crate::scene_groups::remove_member(&mut groups, &id);
@@ -372,17 +380,15 @@ pub(crate) fn edit_text(
     }
 }
 
-/// Refuse to delete an object a remaining trigger acts on, and say so from the
-/// deleter's side. Scene validation would otherwise only say the trigger's
-/// target is invalid.
+/// Refuse a result in which a remaining trigger acts on a deleted object, and
+/// say so from the deleter's side. Scene validation would otherwise only say
+/// the trigger's target is invalid. `scene` is the result, as a draft because
+/// the full validation would fail first, and `doomed` the IDs it no longer has.
 pub(crate) fn refuse_trigger_targets(
     scene: &Scene,
     doomed: &BTreeSet<String>,
 ) -> Result<(), SceneEditError> {
     for holder in scene.objects() {
-        if doomed.contains(&holder.id) {
-            continue;
-        }
         if let Some(target) = holder.behavior.as_ref().and_then(Behavior::target)
             && doomed.contains(target)
         {
@@ -593,7 +599,7 @@ where
 }
 
 fn rename_text(source: &str, id: &str, name: &str) -> Result<String, RenameError> {
-    let scene = Scene::from_json(source)?;
+    let scene = Scene::draft(source)?;
     let index = scene
         .objects()
         .iter()

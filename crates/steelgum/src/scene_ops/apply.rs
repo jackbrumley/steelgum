@@ -1,11 +1,16 @@
 //! How each scene operation changes the scene text.
+//!
+//! An operation checks what concerns itself: that the objects and groups it
+//! names exist, that a new ID is free and valid, that a group would not hold
+//! itself, and that its own numbers and names are usable. It reads the scene
+//! as a draft, so the scene rules are checked once, on the batch's result.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{DEFAULT_COLOR, PropertyChanges, SceneOp};
 use crate::json_text::{Node, Numbers, rewrite};
 use crate::object_properties::PropertyValue;
-use crate::scene_edit::{SceneEdit, SceneEditError, edit_text, refuse_trigger_targets, unique_id};
+use crate::scene_edit::{SceneEdit, SceneEditError, edit_text, unique_id};
 use crate::scene_groups::GroupEdit;
 use crate::scene_rotation::{wrap_degrees, yaw_about};
 use crate::{
@@ -60,7 +65,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             name,
             offset,
         } => {
-            let scene = Scene::from_json(source)?;
+            let scene = Scene::draft(source)?;
             let mut copy = scene
                 .object(&id)
                 .cloned()
@@ -184,7 +189,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             edit_text(source, SceneEdit::Group(GroupEdit::Ungroup { group }))
         }
         SceneOp::DeleteGroup { group } => {
-            let scene = Scene::from_json(source)?;
+            let scene = Scene::draft(source)?;
             if scene.group(&group).is_none() {
                 return Err(SceneEditError::MissingGroup(group));
             }
@@ -193,7 +198,6 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                 .into_iter()
                 .map(|object| object.id.clone())
                 .collect();
-            refuse_trigger_targets(&scene, &doomed)?;
             typed(source, |document| {
                 document
                     .objects
@@ -212,7 +216,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             offset,
             name,
         } => {
-            let scene = Scene::from_json(source)?;
+            let scene = Scene::draft(source)?;
             let (_, size) = scene
                 .group_bounds(&group)
                 .ok_or_else(|| SceneEditError::MissingGroup(group.clone()))?;
@@ -272,7 +276,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                 ));
             }
             let turned = objects_of(source, &ids)?;
-            let scene = Scene::from_json(source)?;
+            let scene = Scene::draft(source)?;
             let pivot = pivot.unwrap_or_else(|| {
                 let (low, high) = scene
                     .objects()
@@ -327,7 +331,7 @@ fn typed(
     source: &str,
     edit: impl FnOnce(&mut SceneDocument) -> Result<String, SceneEditError>,
 ) -> Result<(String, String), SceneEditError> {
-    let scene = Scene::from_json(source)?;
+    let scene = Scene::draft(source)?;
     let mut document = scene.document;
     let id = edit(&mut document)?;
     let needs = if document.environment.is_some()
@@ -466,7 +470,7 @@ fn objects_of(source: &str, ids: &[String]) -> Result<BTreeSet<String>, SceneEdi
     if ids.is_empty() {
         return Err(SceneEditError::NoObjects);
     }
-    let scene = Scene::from_json(source)?;
+    let scene = Scene::draft(source)?;
     let mut objects = BTreeSet::new();
     for id in ids {
         if scene.object(id).is_none() && scene.group(id).is_none() {

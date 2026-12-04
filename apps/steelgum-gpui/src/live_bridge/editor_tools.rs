@@ -7,13 +7,13 @@ use serde_json::{Map, Value, json};
 
 use super::{EditorPanel, Query};
 
-pub(super) const COMMANDS_TOOL: &str = "steelgum_editor_commands";
+pub(super) const LIST_COMMANDS_TOOL: &str = "steelgum_list_commands";
 pub(super) const RUN_COMMAND_TOOL: &str = "steelgum_run_command";
 
 pub(super) fn definitions() -> Vec<Value> {
     vec![
         json!({
-            "name": COMMANDS_TOOL,
+            "name": LIST_COMMANDS_TOOL,
             "description": "List the open Steelgum window's editor commands: stable IDs, titles, shortcuts, arguments, whether each is enabled now and its disabled_reason, plus the window state with recent_projects and last_project_error. Needs a running Steelgum window.",
             "inputSchema": {"type": "object", "additionalProperties": false},
             "annotations": {"readOnlyHint": true}
@@ -26,7 +26,7 @@ pub(super) fn definitions() -> Vec<Value> {
                 "additionalProperties": false,
                 "required": ["id"],
                 "properties": {
-                    "id": {"type": "string", "minLength": 1, "description": "A command ID from steelgum_editor_commands, such as panel.objects."},
+                    "id": {"type": "string", "minLength": 1, "description": "A command ID from steelgum_list_commands, such as panel.objects."},
                     "arguments": {"type": "object", "description": "The command's arguments, such as {\"object_id\": \"crate\"}."}
                 }
             }
@@ -45,10 +45,10 @@ struct RunArgs {
 /// The query for one of these tools, or `None` when `name` is another tool.
 pub(super) fn parse(name: &str, arguments: &Map<String, Value>) -> Option<Result<Query>> {
     Some(match name {
-        COMMANDS_TOOL if !arguments.is_empty() => {
+        LIST_COMMANDS_TOOL if !arguments.is_empty() => {
             Err(anyhow::anyhow!("This tool takes no arguments"))
         }
-        COMMANDS_TOOL => Ok(Query::EditorCommands),
+        LIST_COMMANDS_TOOL => Ok(Query::ListCommands),
         RUN_COMMAND_TOOL => serde_json::from_value::<RunArgs>(Value::Object(arguments.clone()))
             .map_err(anyhow::Error::from)
             .and_then(|RunArgs { id, arguments }| {

@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 use super::authoring_tools::{DOCUMENTS_TOOL, EDIT_SCENE_TOOL};
-use super::editor_tools::{COMMANDS_TOOL, RUN_COMMAND_TOOL};
+use super::editor_tools::{LIST_COMMANDS_TOOL, RUN_COMMAND_TOOL};
 use super::project_tools::{
     self, EDIT_TOOL, FLAGS_TOOL, PLAY_TOOL, PROJECT_TOOL, RENDER_TOOL, RESOLVE_FLAG_TOOL,
     RUN_PLAYTEST_TOOL, SCENE_TOOL, VALIDATE_TOOL,
@@ -326,7 +326,7 @@ fn summary(name: &str, arguments: &Value, value: &Value) -> String {
             ),
             _ => "Captured the viewport".to_owned(),
         },
-        COMMANDS_TOOL => format!("Listed {} editor command(s)", count(&value["commands"])),
+        LIST_COMMANDS_TOOL => format!("Listed {} editor command(s)", count(&value["commands"])),
         RUN_COMMAND_TOOL => format!("Ran editor command {}", text(&value["command"])),
         project_tools::FIND_REFERENCES_TOOL => format!(
             "Found {} reference(s) to {}",

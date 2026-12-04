@@ -210,7 +210,7 @@ pub(in crate::editor) fn all() -> impl Iterator<Item = &'static Command> {
 
 pub(in crate::editor) fn find(id: &str) -> Result<&'static Command> {
     all().find(|command| command.id == id).with_context(|| {
-        format!("Unknown editor command {id}. List them with steelgum_editor_commands.")
+        format!("Unknown editor command {id}. List them with steelgum_list_commands.")
     })
 }
 
@@ -238,7 +238,7 @@ impl ReviewWindow {
         command.check_arguments(arguments)?;
         if let Some(reason) = command.disabled_reason(self) {
             bail!(
-                "{} ({}) is unavailable: {reason}. steelgum_editor_commands lists what is enabled.",
+                "{} ({}) is unavailable: {reason}. steelgum_list_commands lists what is enabled.",
                 command.title,
                 command.id
             );

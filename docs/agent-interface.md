@@ -88,7 +88,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_status` | Yes | Open project, selection, build state |
 | `steelgum_list_objects` | Yes | Displayed objects and changes against Git |
 | `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn (Linux X11): `toolbar`, `navigation`, `workspace` (the centre with its toolbars and the Properties pane over it), `scene` (the viewport alone, left of Properties), `properties` or `asset_studio` (the Asset Studio's live view, inspector and transport). Viewport and window captures wait up to 3 s for the camera to settle |
-| `steelgum_editor_commands` | Yes | The editor's command IDs with titles, shortcuts, arguments, enabled state and `disabled_reason`, plus the window state with `recent_projects` and `last_project_error` |
+| `steelgum_list_commands` | Yes | The editor's command IDs with titles, shortcuts, arguments, enabled state and `disabled_reason`, plus the window state with `recent_projects` and `last_project_error` |
 | `steelgum_run_command` | Yes | Run one editor command by ID, as a button or shortcut would, and return the window state |
 
 Review flags replace copying requests through the clipboard. The person flags
@@ -170,7 +170,7 @@ line.
   the Asset Studio from the image's camera, so a person can look around
   what the agent saw. A strip's grid image has no camera, so it opens
   framed. Scene captures still open in the scene.
-- `steelgum_editor_commands` and `steelgum_run_command` are logged with the
+- `steelgum_list_commands` and `steelgum_run_command` are logged with the
   command they listed or ran. The `panel.agents` command opens the Agents
   panel, so an agent can capture it with `steelgum_capture` target
   `navigation`.
@@ -920,9 +920,8 @@ Nouns for things that are not an `IdKind` record.
 | Noun | Meaning | Approved |
 | --- | --- | --- |
 | `animation_strip` | Images of one clip on skinned assets at chosen times, with its measurements | 2026-12-04 |
-| `command` | A registered editor command, run by ID | 2026-12-04 |
+| `command` | A registered editor command, listed with its arguments and whether it can run, or run by ID | 2026-12-04 |
 | `document` | A project data file of a registered document kind | 2026-12-04 |
-| `editor_command` | A registered editor command, listed with its arguments and whether it can run | 2026-12-04 |
 | `flag` | A review flag a person left for an agent | 2026-12-04 |
 | `game` | The game the project builds | 2026-12-04 |
 | `id` | A record's readable ID, its label | 2026-12-04 |
@@ -1009,7 +1008,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Adding typed property fields to the Properties form | `steelgum_capture` grabs only the 3D viewport, so an agent cannot see the editor's panels to check a UI change | Done: `steelgum_capture` `target` of `window`, `toolbar`, `navigation`, `scene` or `properties` (Linux X11 for now) |
 | 2026-11-22 | Generating Groundsector's base bodies | No way to view a GLB or check its skeleton through Steelgum, so previews were rendered with a Blender script | Done: views and bounds in `steelgum_render`, and `steelgum_inspect_asset` with the joint list |
 | 2026-11-22 | Groundsector armory playtest feedback | Each interactable (armory, kit stations, benches, rover) draws its own prompt in game code | Authored interaction prompts: a HUD prompt bound to an object and an input action, previewed in the editor |
-| 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | Done: `steelgum_editor_commands` and `steelgum_run_command` over the editor command registry |
+| 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | Done: `steelgum_editor_commands` (renamed to `steelgum_list_commands` on 2026-12-04) and `steelgum_run_command` over the editor command registry |
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |
 | 2026-11-22 | Adding Groundsector CI against Steelgum `dev` | No single command checks a game project against the current engine, so the workflow repeats fmt, Clippy and test steps and their `--locked` handling | Done: `cargo dev verify-game <path>`, with `--json`, and `steelgum_verify_game` |
 | 2026-11-22 | Designing input actions for Groundsector | Finding every key the game reads meant grepping `KeyCode` and `MouseButton` across its source | A runner report, through MCP, of the inputs a running game reads that are not authored actions |
@@ -1066,7 +1065,7 @@ entry into **Planned tools** once it is scheduled.
   commands through it. A new editor action that a person can trigger gets a
   registry entry, so an agent reaches it the same way.
 - Each command's enabled check returns the reason it is disabled, such as
-  "No project is open". `steelgum_editor_commands` reports it as
+  "No project is open". `steelgum_list_commands` reports it as
   `disabled_reason`, and a refused `steelgum_run_command` names it.
 - `project.open {path}` opens an absolute project folder and
   `project.open_recent {index}` opens an entry of the window state's

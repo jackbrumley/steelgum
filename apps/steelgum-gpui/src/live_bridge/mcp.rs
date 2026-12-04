@@ -476,7 +476,7 @@ mod tests {
                 super::super::authoring_tools::EDIT_SCENE_TOOL,
                 super::super::authoring_tools::DOCUMENTS_TOOL,
                 super::super::authoring_tools::EDIT_DOCUMENT_TOOL,
-                editor_tools::COMMANDS_TOOL,
+                editor_tools::LIST_COMMANDS_TOOL,
                 editor_tools::RUN_COMMAND_TOOL,
             ]
         );
@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn routes_editor_commands_and_window_captures_to_the_window() {
+    fn routes_list_commands_and_window_captures_to_the_window() {
         let folder = tempfile::tempdir().unwrap();
         let mut session = session(folder.path(), true);
         session.protocol = Some(LATEST_PROTOCOL);
@@ -546,7 +546,7 @@ mod tests {
             ran["result"]["structuredContent"]["command"],
             "object.select"
         );
-        call(editor_tools::COMMANDS_TOOL, json!({}));
+        call(editor_tools::LIST_COMMANDS_TOOL, json!({}));
         call(CAPTURE_TOOL, json!({"target": "window"}));
         call(CAPTURE_TOOL, json!({"target": "properties"}));
         call(CAPTURE_TOOL, json!({"target": "viewport"}));
@@ -568,7 +568,7 @@ mod tests {
             &queries[..],
             [
                 Query::RunCommand { id, arguments },
-                Query::EditorCommands,
+                Query::ListCommands,
                 Query::CaptureWindow { panel: None },
                 Query::CaptureWindow { panel: Some(crate::live_bridge::EditorPanel::Properties) },
                 Query::Capture { object_id: None, revision: None },

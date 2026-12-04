@@ -246,7 +246,7 @@ steelgum --live list-objects
 steelgum --live capture
 steelgum --live capture divider after
 steelgum --live capture-window properties
-steelgum --live commands
+steelgum --live list-commands
 steelgum --live run object.select '{"object_id": "divider"}'
 ```
 
@@ -483,7 +483,7 @@ Live tools, which need an open Steelgum window:
   name (`toolbar`, `navigation`, `scene` or `properties`) for that part.
   Window capture reads the window from X11, so it needs Linux on X11 and a
   window that is not minimised.
-- `steelgum_editor_commands` for the editor command registry: each
+- `steelgum_list_commands` for the editor command registry: each
   command's stable `id`, title, shortcut, arguments and whether it is
   enabled now, plus the window state.
 - `steelgum_run_command` for running one command by `id`, with optional

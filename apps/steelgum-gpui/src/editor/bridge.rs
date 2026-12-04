@@ -141,7 +141,7 @@ impl ReviewWindow {
                 || matches!(
                     query,
                     Query::Status
-                        | Query::EditorCommands
+                        | Query::ListCommands
                         | Query::RunCommand { .. }
                         | Query::CaptureWindow { .. }
                 ),
@@ -149,7 +149,7 @@ impl ReviewWindow {
         );
         match query {
             Query::Status => Ok(Reply::Json(self.agent_status())),
-            Query::EditorCommands => Ok(Reply::Json(self.agent_commands())),
+            Query::ListCommands => Ok(Reply::Json(self.agent_commands())),
             Query::RunCommand { id, arguments } => self
                 .agent_run_command(id, arguments, window, cx)
                 .map(Reply::Json),
@@ -480,7 +480,7 @@ mod tests {
                 },
             )
         };
-        let listed = call_live(&mut app, directory.path(), Query::EditorCommands)?;
+        let listed = call_live(&mut app, directory.path(), Query::ListCommands)?;
         let enabled = |id: &str| {
             listed["commands"]
                 .as_array()

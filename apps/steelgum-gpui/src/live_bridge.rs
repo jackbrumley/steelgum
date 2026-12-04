@@ -66,7 +66,7 @@ pub(crate) enum Query {
         revision: Option<Revision>,
     },
     /// List the editor command registry with each command's enabled state.
-    EditorCommands,
+    ListCommands,
     /// Run one editor command by its stable ID and report the window state.
     RunCommand {
         id: String,
@@ -378,7 +378,7 @@ pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {
 /// The live query a `steelgum --live` command line names, or `None` after
 /// printing its help.
 pub(crate) fn parse_cli(arguments: &[OsString]) -> Result<Option<Query>> {
-    const USAGE: &str = "Usage: steelgum --live status | list-objects | capture [OBJECT_ID [before|after]] | capture-window [toolbar|navigation|scene|properties|animation] | commands | run COMMAND_ID [JSON_ARGUMENTS]";
+    const USAGE: &str = "Usage: steelgum --live status | list-objects | capture [OBJECT_ID [before|after]] | capture-window [toolbar|navigation|scene|properties|animation] | list-commands | run COMMAND_ID [JSON_ARGUMENTS]";
     let utf8 = |argument: &OsString| {
         argument
             .to_str()
@@ -416,7 +416,7 @@ pub(crate) fn parse_cli(arguments: &[OsString]) -> Result<Option<Query>> {
                 _ => bail!(USAGE),
             }),
         },
-        [argument] if argument == "commands" => Query::EditorCommands,
+        [argument] if argument == "list-commands" => Query::ListCommands,
         [argument, id, rest @ ..] if argument == "run" && rest.len() <= 1 => Query::RunCommand {
             id: utf8(id)?,
             arguments: match rest.first() {

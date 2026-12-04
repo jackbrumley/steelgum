@@ -242,9 +242,9 @@ pub(super) const OPERATIONS: &[Operation] = &[
     op(
         "editor.list_commands",
         "editor::workspace::commands::all",
-        &["steelgum_editor_commands"],
+        &["steelgum_list_commands"],
         &["workspace.command_palette"],
-        &["steelgum --live commands"],
+        &["steelgum --live list-commands"],
     ),
     op(
         "editor.run_command",

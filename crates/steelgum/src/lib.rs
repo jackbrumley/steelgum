@@ -7,6 +7,7 @@ pub mod compatibility;
 pub mod day_cycle;
 pub mod declaration;
 pub mod documents;
+pub mod error_chain;
 mod file_edit;
 pub mod frame_times;
 pub mod game_settings;

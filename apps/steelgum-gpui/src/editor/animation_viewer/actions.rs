@@ -269,8 +269,7 @@ impl ReviewWindow {
         let (root, state) = match self.project_root().and_then(|root| {
             Ok((
                 root,
-                crate::editor::state_directory()
-                    .context("No Steelgum state directory is available")?,
+                crate::user_dirs::state().context("No Steelgum state directory is available")?,
             ))
         }) {
             Ok(paths) => paths,

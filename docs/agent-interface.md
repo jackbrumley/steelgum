@@ -75,7 +75,9 @@ is the supervisor. See
 | `steelgum_server` | No | The worker's binary, build time, commit and protocol versions; `engine_worktree` switches to another Steelgum worktree's build |
 | `steelgum_status` | Yes | Open project, selection, build state |
 | `steelgum_list_objects` | Yes | Displayed objects and changes against Git |
-| `steelgum_capture` | Yes | PNG of the viewport or a framed object |
+| `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn (Linux X11) |
+| `steelgum_editor_commands` | Yes | The editor's command IDs with titles, shortcuts, arguments and enabled state, plus the window state |
+| `steelgum_run_command` | Yes | Run one editor command by ID, as a button or shortcut would, and return the window state |
 
 Review flags replace copying requests through the clipboard. The person flags
 an object with a note. The agent lists open flags, makes the change and
@@ -321,10 +323,10 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Reviewing Groundsector's engine gaps | No way to see the game's own view through MCP | Done: `steelgum_play` |
 | 2026-11-22 | Reviewing Groundsector's training lane | Gameplay meaning lives in object ID prefixes, which tools cannot validate | Typed object properties with `describe` and `apply_edits` |
 | 2026-11-22 | Building Groundsector's in-game controls screen | Capture shots cannot open a menu or screen, so the new screen could only be checked by a simulated-input test | Capture shots that name a menu screen or game overlay to show |
-| 2026-11-22 | Adding typed property fields to the Properties form | `steelgum_capture` grabs only the 3D viewport, so an agent cannot see the editor's panels to check a UI change | A live capture of the whole editor window, or of one named panel |
+| 2026-11-22 | Adding typed property fields to the Properties form | `steelgum_capture` grabs only the 3D viewport, so an agent cannot see the editor's panels to check a UI change | Done: `steelgum_capture` `target` of `window`, `toolbar`, `navigation`, `scene` or `properties` (Linux X11 for now) |
 | 2026-11-22 | Generating Groundsector's base bodies | No way to view a GLB or check its skeleton through Steelgum, so previews were rendered with a Blender script | Views and bounds done: `steelgum_render`. Still needed: `inspect_asset` with a bone list |
 | 2026-11-22 | Groundsector armory playtest feedback | Each interactable (armory, kit stations, benches, rover) draws its own prompt in game code | Authored interaction prompts: a HUD prompt bound to an object and an input action, previewed in the editor |
-| 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | A live tool that runs an editor command by ID and returns the window state |
+| 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | Done: `steelgum_editor_commands` and `steelgum_run_command` over the editor command registry |
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |
 | 2026-11-22 | Adding Groundsector CI against Steelgum `dev` | No single command checks a game project against the current engine, so the workflow repeats fmt, Clippy and test steps and their `--locked` handling | Done: `cargo dev verify-game <path>`, with `--json`, and `steelgum_verify_game` |
 | 2026-11-22 | Designing input actions for Groundsector | Finding every key the game reads meant grepping `KeyCode` and `MouseButton` across its source | A runner report, through MCP, of the inputs a running game reads that are not authored actions |
@@ -357,6 +359,12 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-04 | Running `cargo dev verify-game` on Groundsector from an agent worktree | Groundsector's `../steelgum` path dependencies always build the main checkout, so a worktree's engine change cannot be verified against the game without moving folders | A way to build a game against a chosen Steelgum checkout, such as a generated Cargo `[patch]` or path override that `verify-game --engine` applies |
 
 ## Editor work for agents
+
+- The editor command registry gives each editor action a stable ID, a title,
+  an enabled check and one run function. Toolbar buttons, keyboard shortcuts,
+  the command palette (**Ctrl+Shift+P**) and `steelgum_run_command` all run
+  commands through it. A new editor action that a person can trigger gets a
+  registry entry, so an agent reaches it the same way.
 
 - **Settings → Agent Access** turns the MCP tools on or off, copies the MCP
   configuration for the running executable, and lists the open project's open

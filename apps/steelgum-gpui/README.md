@@ -195,6 +195,9 @@ steelgum --live status
 steelgum --live list-objects
 steelgum --live capture
 steelgum --live capture divider after
+steelgum --live capture-window properties
+steelgum --live commands
+steelgum --live run object.select '{"object_id": "divider"}'
 ```
 
 Add a local stdio MCP server in your coding agent with command
@@ -362,7 +365,28 @@ Live tools, which need an open Steelgum window:
   current per-object changes, and the saved working scene's SHA-256.
 - `steelgum_capture` for the current viewport. Pass an optional
   `object_id` to frame that object, and `revision` to choose `before` or
-  `after` for the framed capture.
+  `after` for the framed capture. Pass `target: "window"` to capture the
+  whole editor window as drawn, panels and viewport together, or a panel
+  name (`toolbar`, `navigation`, `scene` or `properties`) for that part.
+  Window capture reads the window from X11, so it needs Linux on X11 and a
+  window that is not minimised.
+- `steelgum_editor_commands` for the editor command registry: each
+  command's stable `id`, title, shortcut, arguments and whether it is
+  enabled now, plus the window state.
+- `steelgum_run_command` for running one command by `id`, with optional
+  `arguments`, exactly as its button, shortcut or the command palette
+  would. It returns the window state afterwards: the tool menu section and
+  Properties pane that are open, the selection, the viewport revision and
+  projection, whether a draft is unsaved, the job phase and any notice or
+  error the window shows. A disabled command returns an error instead of
+  running.
+
+Command IDs are grouped by area: `panel.*` opens a tool menu section,
+`settings.*` opens a Settings page, `history.*` is Undo and Redo,
+`object.*` and `viewport.*` change the selection and view, `revision.*`
+shows the Git base or the working tree, `game.*` plays, stops and builds,
+`playtest.run` runs a route, and `review.save_flag` presses **Save Flag
+and Copy**. **Ctrl+Shift+P** opens the same list as a command palette.
 
 Captures return a local PNG path, the scene revision, and a hash of the
 captured scene model. MCP responses also include an inline preview when the

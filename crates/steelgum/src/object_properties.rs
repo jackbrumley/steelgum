@@ -7,7 +7,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::{Scene, SceneObject, valid_id};
@@ -31,7 +33,7 @@ pub enum PropertyValue {
 /// Unknown fields are rejected by `PropertyKind`, which receives every field
 /// this struct does not name; serde cannot combine that with
 /// `deny_unknown_fields` here.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 pub struct PropertyDefinition {
     pub id: String,
     pub label: String,
@@ -42,7 +44,7 @@ pub struct PropertyDefinition {
     pub kind: PropertyKind,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PropertyKind {
     Number {
@@ -55,6 +57,63 @@ pub enum PropertyKind {
         choices: Vec<String>,
     },
     Flag,
+}
+
+impl PropertyDefinition {
+    /// A number from `min` to `max`.
+    pub fn number(id: &str, label: &str, min: f64, max: f64) -> Self {
+        Self::new(
+            id,
+            label,
+            PropertyKind::Number {
+                min,
+                max,
+                unit: None,
+            },
+        )
+    }
+
+    /// One of `choices`, each a stable ID.
+    pub fn choice(id: &str, label: &str, choices: &[&str]) -> Self {
+        let choices = choices.iter().map(|choice| (*choice).to_owned()).collect();
+        Self::new(id, label, PropertyKind::Choice { choices })
+    }
+
+    /// True or false.
+    pub fn flag(id: &str, label: &str) -> Self {
+        Self::new(id, label, PropertyKind::Flag)
+    }
+
+    /// What the value means to the game, for the editor and agents.
+    pub fn described(mut self, description: &str) -> Self {
+        description.clone_into(&mut self.description);
+        self
+    }
+
+    fn new(id: &str, label: &str, kind: PropertyKind) -> Self {
+        Self {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            description: String::new(),
+            kind,
+        }
+    }
+
+    /// The JSON Schema of a value of this property, for forms and validation.
+    pub fn value_schema(&self) -> Value {
+        let mut schema = match &self.kind {
+            PropertyKind::Number { min, max, .. } => {
+                json!({"type": "number", "minimum": min, "maximum": max})
+            }
+            PropertyKind::Choice { choices } => json!({"type": "string", "enum": choices}),
+            PropertyKind::Flag => json!({"type": "boolean"}),
+        };
+        schema["title"] = json!(self.label);
+        if !self.description.is_empty() {
+            schema["description"] = json!(self.description);
+        }
+        schema
+    }
 }
 
 #[derive(Clone, Debug, Error, PartialEq)]

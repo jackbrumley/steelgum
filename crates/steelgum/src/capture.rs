@@ -50,6 +50,11 @@ const ORBIT_FIELDS: [&str; 4] = ["yaw_degrees", "pitch_degrees", "distance", "he
 const ORBIT_VERSION_2_FIELDS: [&str; 2] = ["focus", "target"];
 const POSE_FIELDS: [&str; 3] = ["motion", "phase", "strip"];
 
+/// Shot fields Steelgum defines, which a game cannot declare again.
+pub(crate) fn engine_shot_field(id: &str) -> bool {
+    VERSION_1_FIELDS.contains(&id) || id == "pose"
+}
+
 /// What a runner's capture mode accepts, as it reports with [`INTERFACE_FLAG`].
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -109,7 +114,7 @@ impl CaptureInterface {
         if let Some(field) = interface
             .shot_fields
             .iter()
-            .find(|field| VERSION_1_FIELDS.contains(&field.id.as_str()) || field.id == "pose")
+            .find(|field| engine_shot_field(&field.id))
         {
             return invalid(format!(
                 "declares shot field {:?}, which Steelgum already defines",
@@ -277,7 +282,7 @@ fn check_shot(interface: &CaptureInterface, shot: &Map<String, Value>) -> Result
         return Ok(());
     }
     for (field, value) in shot {
-        if VERSION_1_FIELDS.contains(&field.as_str()) || field == "pose" {
+        if engine_shot_field(field) {
             continue;
         }
         let Some(declared) = interface.shot_fields.iter().find(|item| &item.id == field) else {

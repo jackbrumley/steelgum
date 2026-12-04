@@ -138,14 +138,19 @@ fn scene_logic(session: &Session) -> Result<Option<SceneLogic>, String> {
     let loaded = match (&scene.project_path, session.project()) {
         (Some(path), Some(project)) => {
             steelgum::scene_links::read_scene(&project.root, path)
-                .map_err(|error| error.to_string())?
+                .map_err(|error| ErrorChain(&error).to_string())?
                 .scene
         }
         _ => {
-            let text = std::fs::read_to_string(&scene.file)
-                .map_err(|error| format!("Could not read {}: {error}", scene.file.display()))?;
+            let text = std::fs::read_to_string(&scene.file).map_err(|error| {
+                format!(
+                    "Could not read {}: {}",
+                    scene.file.display(),
+                    ErrorChain(&error)
+                )
+            })?;
             steelgum::Scene::from_json(&text)
-                .map_err(|error| format!("{}: {error}", scene.file.display()))?
+                .map_err(|error| format!("{}: {}", scene.file.display(), ErrorChain(&error)))?
         }
     };
     SceneLogic::new(Arc::new(loaded), scene.project_path.clone()).map(Some)

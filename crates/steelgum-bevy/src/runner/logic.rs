@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use steelgum::error_chain::ErrorChain;
 use steelgum::interaction::{
     AVAILABLE_STATE, Available, Interactions, PROGRESS_STATE, check_actions, check_requirements,
 };
@@ -66,7 +67,7 @@ impl SceneLogic {
     /// Logic for a scene. `path` is project-relative, or `None` for a scene
     /// outside the project, whose events have no file to name.
     pub fn new(scene: Arc<Scene>, path: Option<PathBuf>) -> Result<Self, String> {
-        let logic = Logic::new(&scene).map_err(|error| error.to_string())?;
+        let logic = Logic::new(&scene).map_err(|error| ErrorChain(&error).to_string())?;
         let interactions = Interactions::new(&scene);
         Ok(Self {
             scene,
@@ -166,8 +167,8 @@ fn body(subjects: &Query<(&Subject, &Transform)>, warned: &mut bool) -> Option<B
     let (subject, transform) = found.next()?;
     if found.next().is_some() {
         if !*warned {
-            error!(
-                "Steelgum runner: more than one entity is a Subject, so scene logic follows none"
+            steelgum::log::error(
+                "Steelgum runner: more than one entity is a Subject, so scene logic follows none",
             );
             *warned = true;
         }
@@ -270,7 +271,7 @@ fn report(logic: &SceneLogic, events: &mut GameEvents, kind: &str, label: &str, 
         .object(object)
         .map(|object| logic.position(object));
     if let Err(error) = events.scene_event(path, kind, label, Some(object), position) {
-        error!("Steelgum runner: {error}");
+        steelgum::log::error(format_args!("Steelgum runner: {error}"));
     }
 }
 
@@ -301,10 +302,10 @@ fn reload(mut reloaded: MessageReader<SceneReloaded>, mut logic: ResMut<SceneLog
         }
         match SceneLogic::new(Arc::clone(&message.scene), logic.path.clone()) {
             Ok(fresh) => *logic = fresh,
-            Err(error) => error!(
+            Err(error) => steelgum::log::error(format_args!(
                 "Steelgum runner: kept the scene logic of {}: {error}",
                 message.path.display()
-            ),
+            )),
         }
     }
 }

@@ -670,7 +670,14 @@ document; for a scene, the scene format, its materials and its typed
 property values. It reports `Reload::Document`, `Reload::Scene` or
 `Reload::Rejected` with the reason. Each rejection is reported once, and
 the game keeps the last valid data. The game's own `check` command runs on
-tool edits only, not on reload.
+tool edits only, not on reload. A missing or broken `steelgum.json` is one
+such rejection; the watcher keeps following and picks the documents up once
+the manifest reads.
+
+The editor's live refresh uses the same watcher. `ProjectWatcher::changes`
+lists the changed paths, `steelgum.json` included, without loading them; the
+editor reloads through its own project operations once a later poll finds
+nothing new, so a save still being written is not read half done.
 
 `steelgum_bevy::live_reload::LiveReloadPlugin` (feature `live-reload`)
 polls every 250 ms of real time when `STEELGUM_LIVE_RELOAD=1`, and writes

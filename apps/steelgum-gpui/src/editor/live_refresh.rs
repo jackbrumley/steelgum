@@ -1,11 +1,11 @@
-use std::io;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use gpui::Context;
-use steelgum::materials::{MATERIALS_FILE, MaterialLibrary};
-use steelgum::project::{MANIFEST_FILE, ProjectManifest};
+use steelgum::materials::MaterialLibrary;
+use steelgum::project::ProjectManifest;
+use steelgum::reload::ProjectWatcher;
 use steelgum::review::SceneReview;
 
 use super::{Project, ReviewDraft, ReviewWindow, Tool, read_manifest, read_materials};
@@ -13,42 +13,42 @@ use steelgum::error_chain::ErrorChain;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(750);
 
-type FileStamp = Result<(SystemTime, u64), io::ErrorKind>;
-
-#[derive(PartialEq, Eq)]
-pub(super) struct SourceStamp {
-    scene: FileStamp,
-    manifest: FileStamp,
-    materials: FileStamp,
+/// What the editor follows for a live refresh: the engine's project watcher
+/// and the Git base the review compares against.
+pub(super) struct SourceWatch {
+    files: ProjectWatcher,
     head: Result<String, String>,
 }
 
-impl SourceStamp {
-    fn read(repo: &Path, scene: &Path) -> Self {
-        Self::read_with_manifest(repo, scene, Self::read_manifest(repo))
-    }
-
-    pub(super) fn read_manifest(repo: &Path) -> FileStamp {
-        file_stamp(&repo.join(MANIFEST_FILE))
-    }
-
-    pub(super) fn read_with_manifest(repo: &Path, scene: &Path, manifest: FileStamp) -> Self {
-        let scene = file_stamp(&repo.join(scene));
-        let materials = file_stamp(&repo.join(MATERIALS_FILE));
-        let head = SceneReview::worktree_head(repo).map_err(|error| ErrorChain(&error).to_string());
+impl SourceWatch {
+    /// Follow the manifest, its registered documents and the Git base. Start
+    /// before reading the manifest, so an edit during the read still
+    /// triggers the next refresh.
+    pub(super) fn start(repo: &Path) -> Self {
         Self {
-            scene,
-            manifest,
-            materials,
-            head,
+            files: ProjectWatcher::new(repo),
+            head: worktree_head(repo),
         }
+    }
+
+    /// Follow the open scene as well. Call before reading the scene.
+    pub(super) fn follow_scene(mut self, scene: &Path) -> Self {
+        self.files.watch_scene(scene);
+        self
+    }
+
+    /// Whether a followed file or the Git base changed since the last check.
+    fn changed(&mut self) -> bool {
+        let files = !self.files.changes().is_empty();
+        let head = worktree_head(self.files.root());
+        let moved = head != self.head;
+        self.head = head;
+        files || moved
     }
 }
 
-fn file_stamp(path: &Path) -> FileStamp {
-    std::fs::metadata(path)
-        .and_then(|metadata| Ok((metadata.modified()?, metadata.len())))
-        .map_err(|error| error.kind())
+fn worktree_head(repo: &Path) -> Result<String, String> {
+    SceneReview::worktree_head(repo).map_err(|error| ErrorChain(&error).to_string())
 }
 
 pub(super) struct ProjectRefresh {
@@ -75,27 +75,27 @@ impl ProjectRefresh {
     }
 }
 
+/// Waits for edits to settle: a change is refreshed once a later check
+/// finds nothing new, so a save still being written is not read half done.
 struct RefreshDetector {
-    handled: SourceStamp,
-    pending: Option<SourceStamp>,
+    watch: SourceWatch,
+    /// A change was seen that no applied refresh has covered yet.
+    dirty: bool,
 }
 
 impl RefreshDetector {
-    fn new(handled: SourceStamp) -> Self {
+    fn new(watch: SourceWatch) -> Self {
         Self {
-            handled,
-            pending: None,
+            watch,
+            dirty: false,
         }
     }
 
-    fn ready(&mut self, stamp: SourceStamp, manual: bool) -> Option<SourceStamp> {
-        if manual || self.pending.as_ref() == Some(&stamp) {
-            self.pending = None;
-            Some(stamp)
-        } else {
-            self.pending = (self.handled != stamp).then_some(stamp);
-            None
-        }
+    /// Check the followed files and say whether to refresh now.
+    fn ready(&mut self, manual: bool) -> bool {
+        let settled = !self.watch.changed();
+        self.dirty |= !settled;
+        manual || (self.dirty && settled)
     }
 }
 
@@ -108,17 +108,17 @@ impl ReviewWindow {
         self.refresh_requested = false;
         self.watch_agent_activity(cx);
         self.forget_studio_project();
-        let Some(((repo, scene), stamp)) = self
+        let Some(((repo, scene), watch)) = self
             .project
             .source
             .clone()
-            .zip(self.project.initial_stamp.take())
+            .zip(self.project.initial_watch.take())
         else {
             return;
         };
         self.live_refresh = Some(cx.spawn(async move |this, cx| {
             let executor = cx.background_executor().clone();
-            let mut detector = RefreshDetector::new(stamp);
+            let mut detector = RefreshDetector::new(watch);
             loop {
                 executor.timer(POLL_INTERVAL).await;
                 let Ok((opening, manual)) = this.update(cx, |window, _| {
@@ -133,16 +133,17 @@ impl ReviewWindow {
                 if opening {
                     continue;
                 }
-                let stamp = {
-                    let repo = repo.clone();
-                    let scene = scene.clone();
-                    executor
-                        .spawn(async move { SourceStamp::read(&repo, &scene) })
-                        .await
-                };
-                let Some(stamp) = detector.ready(stamp, manual) else {
+                // The detector reads files, so it moves to the background and back.
+                let (checked, ready) = executor
+                    .spawn(async move {
+                        let ready = detector.ready(manual);
+                        (detector, ready)
+                    })
+                    .await;
+                detector = checked;
+                if !ready {
                     continue;
-                };
+                }
                 let Ok((revision, manifest_text)) = this.update(cx, |window, _| {
                     (
                         Arc::clone(&window.project.review),
@@ -164,7 +165,7 @@ impl ReviewWindow {
                         || !Arc::ptr_eq(&window.project.review, &revision)
                         || window.project.manifest_text != manifest_text
                     {
-                        // A write, newer review, or cancelled picker makes this stamp eligible for another check.
+                        // A write, newer review, or cancelled picker leaves the change for another check.
                         return false;
                     }
                     window.apply_refresh(loaded, cx);
@@ -176,7 +177,7 @@ impl ReviewWindow {
                 if applied {
                     // Retry a failed parse only when the project files or Git base
                     // changes again, or the user requests a manual refresh.
-                    detector.handled = stamp;
+                    detector.dirty = false;
                 }
             }
         }));
@@ -254,6 +255,7 @@ mod tests {
     use anyhow::{Result, ensure};
     use gpui::{AppContext, HeadlessAppContext};
     use gpui_wgpu::CosmicTextSystem;
+    use steelgum::project::MANIFEST_FILE;
 
     use super::*;
 

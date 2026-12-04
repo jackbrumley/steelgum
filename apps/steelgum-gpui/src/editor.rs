@@ -31,7 +31,7 @@ mod starter;
 mod workspace;
 
 pub(crate) use bridge::scene_sha256;
-use live_refresh::SourceStamp;
+use live_refresh::SourceWatch;
 use review_request::ReviewDraft;
 pub(crate) use runner::{capture_directory, tail};
 pub(crate) use scenes::discover as discover_scenes;
@@ -47,7 +47,7 @@ pub(crate) struct Project {
     /// The project's validated `materials.json`, if it has one.
     materials: Option<Arc<MaterialLibrary>>,
     pub(crate) source: Option<(PathBuf, PathBuf)>,
-    initial_stamp: Option<SourceStamp>,
+    initial_watch: Option<SourceWatch>,
     pub(crate) review: Arc<SceneReview>,
 }
 
@@ -59,7 +59,7 @@ impl Project {
             manifest_text: None,
             materials: None,
             source: None,
-            initial_stamp: None,
+            initial_watch: None,
             review: Arc::new(review),
         }
     }
@@ -91,14 +91,14 @@ struct LoadedProject {
     materials: Option<Arc<MaterialLibrary>>,
     repo: PathBuf,
     path: PathBuf,
-    stamp: SourceStamp,
+    watch: SourceWatch,
     review: SceneReview,
 }
 
 impl LoadedProject {
     fn read(repo: PathBuf, path: Option<PathBuf>) -> Result<Self> {
         let repo = repo.canonicalize()?;
-        let manifest_stamp = SourceStamp::read_manifest(&repo);
+        let watch = SourceWatch::start(&repo);
         let (manifest, manifest_text) = read_manifest(&repo)?;
         let materials = read_materials(&repo)?;
         let path = path
@@ -110,9 +110,9 @@ impl LoadedProject {
                     .find(|path| repo.join(path).is_file())
             })
             .ok_or_else(|| anyhow!("No steelgum.json or supported scene in {}", repo.display()))?;
-        // Observe before reading so an edit during the read is still eligible
+        // Follow before reading so an edit during the read is still eligible
         // for the next live refresh.
-        let stamp = SourceStamp::read_with_manifest(&repo, &path, manifest_stamp);
+        let watch = watch.follow_scene(&path);
         let review = SceneReview::from_git(&repo, &path)?;
         Ok(Self {
             manifest,
@@ -120,7 +120,7 @@ impl LoadedProject {
             materials,
             repo,
             path,
-            stamp,
+            watch,
             review,
         })
     }
@@ -133,7 +133,7 @@ impl LoadedProject {
             manifest_text: self.manifest_text,
             materials: self.materials,
             source: Some((self.repo, self.path)),
-            initial_stamp: Some(self.stamp),
+            initial_watch: Some(self.watch),
             review: Arc::new(self.review),
         }
     }

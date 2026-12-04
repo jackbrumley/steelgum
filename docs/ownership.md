@@ -64,7 +64,7 @@ checks. That page plans the rest.
 | glTF reading, inspection, CPU skinning, pose fitting and clearance | `crates/steelgum-model` | `Model::load`, `Model::skeleton`, `Model::clip`, `inspect`, `skinning`, `fit`, `clearance` | Parse a `.glb` or `.gltf` file elsewhere. |
 | Ground contacts, contact height and foot slide over a clip | `crates/steelgum-model/src/motion.rs` | `motion::ground_height`, `motion::lowest_on`, `motion::below`, `motion::contacts`, `motion::ground_joints`, `Track::sample` | Measure contacts from joint positions alone, or sum slide in a tool or game. |
 | Static scene rendering in Bevy | `crates/steelgum-bevy/src/scene.rs` | `scene_mesh`, `box_mesh`, `static_model_parts`, `SceneAssets`, `SurfaceMaterials` | Build scene meshes or materials in a runner or the editor. |
-| Live reload of project data in a game | `steelgum/reload.rs`, `crates/steelgum-bevy/src/live_reload.rs` | `ProjectWatcher`, `LiveReloadPlugin`, `DocumentReloaded`, `SceneReloaded` | Poll project files in a game. |
+| Noticing changed project files, and live reload of project data in a game | `steelgum/reload.rs`, `crates/steelgum-bevy/src/live_reload.rs` | `ProjectWatcher::poll` (games), `ProjectWatcher::changes` (the editor's live refresh), `LiveReloadPlugin`, `DocumentReloaded`, `SceneReloaded` | Poll project files, or keep modification-time or content stamps of them, in a game or the editor. |
 
 ## Games, playtests and capture
 
@@ -137,9 +137,6 @@ other copies.
   `gpui/review_flags.rs`, `gpui/agent_activity.rs`,
   `gpui/agent_activity/images.rs`, `gpui/live_bridge.rs` (`write_bytes`)
   and `steelgum/input/player.rs`.
-- **Watching project files for changes.** `steelgum/reload.rs`
-  (`ProjectWatcher`) serves games. `gpui/editor/live_refresh.rs`
-  (`SourceStamp`) keeps its own modification-time stamps for the editor.
 - **Lowercase file and view names.** `steelgum/capture.rs`
   (`valid_file_stem`) and `gpui/studio/request.rs` (view names) each check
   "lowercase letters, digits and hyphens".

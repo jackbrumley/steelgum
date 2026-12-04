@@ -72,26 +72,18 @@ impl Plugin for LiveReloadPlugin {
         if !enabled {
             return;
         }
-        match ProjectWatcher::new(&self.root) {
-            Ok(watcher) => {
-                steelgum::log::info(format_args!(
-                    "Steelgum live reload follows {}",
-                    self.root.display()
-                ));
-                app.insert_resource(LiveReload {
-                    watcher,
-                    interval: self.interval,
-                    last_poll: None,
-                })
-                .add_systems(PreUpdate, poll.in_set(LiveReloadSystems::Poll));
-            }
-            // The game still runs from the data it loaded; the log says why edits will not appear.
-            Err(error) => steelgum::log::error(format_args!(
-                "Steelgum live reload is off: could not read {}: {}",
-                self.root.display(),
-                ErrorChain(&error)
-            )),
-        }
+        // A missing or broken manifest is reported by the first poll, as a
+        // rejected change, and followed again once it reads.
+        steelgum::log::info(format_args!(
+            "Steelgum live reload follows {}",
+            self.root.display()
+        ));
+        app.insert_resource(LiveReload {
+            watcher: ProjectWatcher::new(&self.root),
+            interval: self.interval,
+            last_poll: None,
+        })
+        .add_systems(PreUpdate, poll.in_set(LiveReloadSystems::Poll));
     }
 }
 

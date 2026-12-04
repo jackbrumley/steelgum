@@ -13,7 +13,7 @@ use crate::ui::LineInput;
 
 use super::recent::{RecentProject, forget_active_project, recent_projects};
 use super::{
-    LoadedProject, Project, ReviewWindow, RunState, SourceStamp, Tool, first_selection, starter,
+    LoadedProject, Project, ReviewWindow, RunState, SourceWatch, Tool, first_selection, starter,
 };
 use steelgum::error_chain::ErrorChain;
 
@@ -233,12 +233,11 @@ impl ReviewWindow {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let manifest_stamp = SourceStamp::read_manifest(&root);
+                    let watch = SourceWatch::start(&root);
                     let (review, receipt) = save_project_settings(&root, &expected, &settings)?;
                     let switched = review.map(|review| {
-                        let stamp =
-                            SourceStamp::read_with_manifest(&root, &settings.scene, manifest_stamp);
-                        (settings.scene.clone(), review, stamp)
+                        let watch = watch.follow_scene(&settings.scene);
+                        (settings.scene.clone(), review, watch)
                     });
                     Ok::<_, steelgum::project::ProjectError>((settings, receipt, switched))
                 })
@@ -263,8 +262,8 @@ impl ReviewWindow {
                         if refresh_assets {
                             view.assets = Default::default();
                         }
-                        if let Some((scene, review, stamp)) = switched {
-                            view.switch_to_starting_scene(scene, review, stamp, cx);
+                        if let Some((scene, review, watch)) = switched {
+                            view.switch_to_starting_scene(scene, review, watch, cx);
                         }
                         view.projects.settings = None;
                         view.remember_project();
@@ -286,7 +285,7 @@ impl ReviewWindow {
         &mut self,
         scene: PathBuf,
         review: SceneReview,
-        stamp: SourceStamp,
+        watch: SourceWatch,
         cx: &mut Context<Self>,
     ) {
         let Some((_, current)) = &mut self.project.source else {
@@ -295,7 +294,7 @@ impl ReviewWindow {
         *current = scene;
         self.selected = first_selection(&review);
         self.project.review = Arc::new(review);
-        self.project.initial_stamp = Some(stamp);
+        self.project.initial_watch = Some(watch);
         self.before = false;
         self.rename = None;
         self.review_draft = Default::default();

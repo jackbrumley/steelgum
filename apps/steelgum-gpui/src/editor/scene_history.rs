@@ -7,7 +7,7 @@ use steelgum::project::{
 };
 use steelgum::scene_edit::{SceneEditReceipt, restore_scene};
 
-use crate::editor::live_refresh::{ProjectRefresh, SourceStamp};
+use crate::editor::live_refresh::{ProjectRefresh, SourceWatch};
 use crate::editor::{ReviewWindow, Tool};
 use crate::ui::{action, tokens::SPACE_1};
 use steelgum::error_chain::ErrorChain;
@@ -109,7 +109,7 @@ impl EditHistory {
 
 enum Restored {
     Scene(Box<Result<ProjectRefresh, String>>),
-    Manifest(Box<RestoredManifest>, Option<SourceStamp>, String),
+    Manifest(Box<RestoredManifest>, Option<SourceWatch>, String),
 }
 
 impl ReviewWindow {
@@ -252,8 +252,8 @@ impl ReviewWindow {
                         view.refresh(cx);
                         match restored {
                             Restored::Scene(refreshed) => view.apply_refresh(*refreshed, cx),
-                            Restored::Manifest(restored, stamp, text) => {
-                                view.apply_restored_manifest(*restored, stamp, text, cx)
+                            Restored::Manifest(restored, watch, text) => {
+                                view.apply_restored_manifest(*restored, watch, text, cx)
                             }
                         }
                     }
@@ -268,7 +268,7 @@ impl ReviewWindow {
     fn apply_restored_manifest(
         &mut self,
         restored: RestoredManifest,
-        stamp: Option<SourceStamp>,
+        watch: Option<SourceWatch>,
         text: String,
         cx: &mut Context<Self>,
     ) {
@@ -279,13 +279,13 @@ impl ReviewWindow {
             .is_none_or(|manifest| manifest.assets != restored.manifest.assets);
         let scene_change = restored
             .starting_scene
-            .zip(stamp)
-            .map(|(review, stamp)| (restored.manifest.scene.clone(), review, stamp));
+            .zip(watch)
+            .map(|(review, watch)| (restored.manifest.scene.clone(), review, watch));
         self.project.name = restored.manifest.name.clone();
         self.project.manifest = Some(restored.manifest);
         self.project.manifest_text = Some(text);
-        if let Some((scene, review, stamp)) = scene_change {
-            self.switch_to_starting_scene(scene, review, stamp, cx);
+        if let Some((scene, review, watch)) = scene_change {
+            self.switch_to_starting_scene(scene, review, watch, cx);
         }
         if assets_changed {
             self.assets = Default::default();
@@ -306,13 +306,12 @@ fn restore(
     followed_start: bool,
 ) -> Result<Restored, String> {
     if file == Path::new(MANIFEST_FILE) {
-        let manifest_stamp = SourceStamp::read_manifest(root);
+        let watch = SourceWatch::start(root);
         let restored = restore_project_manifest(root, &expected, &replacement)
             .map_err(|error| ErrorChain(&error).to_string())?;
-        let stamp = (followed_start && restored.starting_scene.is_some()).then(|| {
-            SourceStamp::read_with_manifest(root, &restored.manifest.scene, manifest_stamp)
-        });
-        Ok(Restored::Manifest(Box::new(restored), stamp, replacement))
+        let watch = (followed_start && restored.starting_scene.is_some())
+            .then(|| watch.follow_scene(&restored.manifest.scene));
+        Ok(Restored::Manifest(Box::new(restored), watch, replacement))
     } else {
         restore_scene(root, file, &expected, &replacement)
             .map_err(|error| ErrorChain(&error).to_string())?;

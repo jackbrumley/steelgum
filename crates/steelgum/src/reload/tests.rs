@@ -36,7 +36,7 @@ impl Project {
     }
 
     fn watcher(&self) -> ProjectWatcher {
-        let mut watcher = ProjectWatcher::new(self.root()).unwrap();
+        let mut watcher = ProjectWatcher::new(self.root());
         watcher.watch_scene(Path::new("scenes/room.json"));
         watcher
     }
@@ -148,4 +148,51 @@ fn reports_a_broken_manifest_once_and_keeps_following() {
         watcher.poll().as_slice(),
         [Reload::Document { .. }]
     ));
+}
+
+#[test]
+fn lists_changed_paths_including_the_manifest_without_loading_them() {
+    let project = Project::new();
+    let mut watcher = project.watcher();
+    assert!(watcher.changes().is_empty());
+
+    // A broken scene is still a change; the caller loads and reports it.
+    project.write("scenes/room.json", "{");
+    project.write(
+        "steelgum.json",
+        &MANIFEST.replace("\"Test\"", "\"Renamed\""),
+    );
+    assert_eq!(
+        watcher.changes(),
+        [
+            PathBuf::from("scenes/room.json"),
+            PathBuf::from("steelgum.json")
+        ]
+    );
+    assert!(watcher.changes().is_empty());
+}
+
+#[test]
+fn follows_a_project_whose_manifest_appears_later() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    std::fs::write(root.join("room.json"), ROOM).unwrap();
+    let mut watcher = ProjectWatcher::new(root);
+    watcher.watch_scene(Path::new("room.json"));
+    assert!(watcher.changes().is_empty());
+
+    std::fs::write(root.join("steelgum.json"), MANIFEST).unwrap();
+    assert_eq!(watcher.changes(), [PathBuf::from("steelgum.json")]);
+    std::fs::write(root.join("materials.json"), MATERIALS).unwrap();
+    assert_eq!(watcher.changes(), [PathBuf::from("materials.json")]);
+}
+
+#[test]
+fn reports_a_missing_manifest_on_the_first_poll() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut watcher = ProjectWatcher::new(folder.path());
+    let (path, reason) = rejection(watcher.poll());
+    assert_eq!(path, Path::new("steelgum.json"));
+    assert!(reason.contains("missing"), "{reason}");
+    assert!(watcher.poll().is_empty());
 }

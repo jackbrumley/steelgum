@@ -6,6 +6,11 @@
 //! validation tools use and reports the new data, or why it was rejected.
 //! A game keeps its last valid data when a change is rejected.
 //!
+//! The watcher is the one owner of noticing that project files changed. A
+//! game calls [`ProjectWatcher::poll`] for checked data. The editor, which
+//! reloads through its own project operations, calls
+//! [`ProjectWatcher::changes`] for the changed paths alone.
+//!
 //! The watcher reads files only when its owner polls, so the owner picks the
 //! rate and a test can drive it step by step. Content is compared by SHA-256,
 //! so saving identical bytes reports nothing.
@@ -56,11 +61,22 @@ impl Seen {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Source {
+    /// `steelgum.json` itself. [`ProjectWatcher::poll`] applies it through
+    /// the documents it lists; [`ProjectWatcher::changes`] reports its edits.
+    Manifest,
     Document(String),
     Scene,
 }
 
-/// Follows a project's registered documents and the scenes a game shows.
+/// A followed file whose content differs from the last poll.
+struct Change {
+    path: PathBuf,
+    source: Source,
+    read: Result<Option<Vec<u8>>, String>,
+    was_present: bool,
+}
+
+/// Follows a project's manifest, its registered documents and the scenes a game shows.
 pub struct ProjectWatcher {
     root: PathBuf,
     files: BTreeMap<PathBuf, (Source, Seen)>,
@@ -69,18 +85,27 @@ pub struct ProjectWatcher {
 }
 
 impl ProjectWatcher {
-    /// Start following the project's registered documents as they are now.
-    pub fn new(root: &Path) -> Result<Self, crate::documents::DocumentError> {
+    /// Start following the project's manifest and registered documents as
+    /// they are now. A missing or broken manifest does not stop the watcher:
+    /// [`Self::poll`] reports it once and follows the documents once it reads.
+    pub fn new(root: &Path) -> Self {
         let mut watcher = Self {
             root: root.to_owned(),
             files: BTreeMap::new(),
             manifest_error: None,
         };
-        for (path, kind) in crate::documents::registered(root)? {
-            let seen = Seen::of(&watcher.read(&path));
-            watcher.files.insert(path, (Source::Document(kind), seen));
+        let manifest = PathBuf::from(MANIFEST_FILE);
+        let seen = Seen::of(&watcher.read(&manifest));
+        watcher.files.insert(manifest, (Source::Manifest, seen));
+        // A manifest that does not read leaves `manifest_error` empty, so the
+        // first poll reports it.
+        if let Ok(listed) = crate::documents::registered(root) {
+            for (path, kind) in listed {
+                let seen = Seen::of(&watcher.read(&path));
+                watcher.files.insert(path, (Source::Document(kind), seen));
+            }
         }
-        Ok(watcher)
+        watcher
     }
 
     pub fn root(&self) -> &Path {
@@ -103,24 +128,22 @@ impl ProjectWatcher {
         }
     }
 
-    /// Read every followed file and report what changed since the last poll.
+    /// Read every followed file and report what changed since the last poll,
+    /// loaded and checked.
     pub fn poll(&mut self) -> Vec<Reload> {
-        let mut reloads = Vec::new();
-        self.refresh_documents(&mut reloads);
-        let paths: Vec<PathBuf> = self.files.keys().cloned().collect();
-        for path in paths {
-            // One read gives both the fingerprint and the text, so they always agree.
-            let read = self.read(&path);
-            let seen = Seen::of(&read);
-            let Some((source, previous)) = self.files.get_mut(&path) else {
-                continue;
-            };
-            if *previous == seen {
+        let (manifest_issue, changes) = self.detect();
+        let mut reloads: Vec<Reload> = manifest_issue.into_iter().collect();
+        for Change {
+            path,
+            source,
+            read,
+            was_present,
+        } in changes
+        {
+            // The documents the manifest lists carry its data to a game.
+            if source == Source::Manifest {
                 continue;
             }
-            let was_present = matches!(previous, Seen::Content(_));
-            *previous = seen;
-            let source = source.clone();
             let reload = match read {
                 Ok(Some(bytes)) => self.load(&path, &source, bytes),
                 Err(reason) => Reload::Rejected { path, reason },
@@ -135,25 +158,63 @@ impl ProjectWatcher {
         reloads
     }
 
+    /// Read every followed file and list the paths whose content changed
+    /// since the last poll, including `steelgum.json`, without loading them.
+    /// For a tool that reloads through its own project operations.
+    pub fn changes(&mut self) -> Vec<PathBuf> {
+        let (_, changes) = self.detect();
+        changes.into_iter().map(|change| change.path).collect()
+    }
+
+    /// Update the followed set, read every followed file and record its new
+    /// fingerprint. Returns a manifest problem not reported before, and the
+    /// files that changed.
+    fn detect(&mut self) -> (Option<Reload>, Vec<Change>) {
+        let manifest_issue = self.refresh_documents();
+        let mut changes = Vec::new();
+        let paths: Vec<PathBuf> = self.files.keys().cloned().collect();
+        for path in paths {
+            // One read gives both the fingerprint and the text, so they always agree.
+            let read = self.read(&path);
+            let seen = Seen::of(&read);
+            let Some((source, previous)) = self.files.get_mut(&path) else {
+                continue;
+            };
+            if *previous == seen {
+                continue;
+            }
+            let was_present = matches!(previous, Seen::Content(_));
+            *previous = seen;
+            changes.push(Change {
+                path,
+                source: source.clone(),
+                read,
+                was_present,
+            });
+        }
+        (manifest_issue, changes)
+    }
+
     /// Follow documents the manifest added and drop those it no longer lists.
-    fn refresh_documents(&mut self, reloads: &mut Vec<Reload>) {
+    /// Returns a manifest problem the first time it is seen.
+    fn refresh_documents(&mut self) -> Option<Reload> {
         let listed = match crate::documents::registered(&self.root) {
             Ok(listed) => listed,
             Err(error) => {
                 let reason = ErrorChain(&error).to_string();
-                if self.manifest_error.as_ref() != Some(&reason) {
-                    self.manifest_error = Some(reason.clone());
-                    reloads.push(Reload::Rejected {
-                        path: MANIFEST_FILE.into(),
-                        reason: format!("{reason}; keeping the documents it listed before"),
-                    });
+                if self.manifest_error.as_ref() == Some(&reason) {
+                    return None;
                 }
-                return;
+                self.manifest_error = Some(reason.clone());
+                return Some(Reload::Rejected {
+                    path: MANIFEST_FILE.into(),
+                    reason: format!("{reason}; keeping the documents it listed before"),
+                });
             }
         };
         self.manifest_error = None;
         self.files.retain(|path, (source, _)| match source {
-            Source::Scene => true,
+            Source::Manifest | Source::Scene => true,
             Source::Document(_) => listed.iter().any(|(listed, _)| listed == path),
         });
         for (path, kind) in listed {
@@ -162,6 +223,7 @@ impl ProjectWatcher {
                 .entry(path)
                 .or_insert((Source::Document(kind), Seen::Missing));
         }
+        None
     }
 
     /// The file's bytes, `None` when it does not exist, or why it could not be read.
@@ -173,6 +235,7 @@ impl ProjectWatcher {
         }
     }
 
+    /// Load a changed document or scene. The manifest never reaches here.
     fn load(&self, path: &Path, source: &Source, bytes: Vec<u8>) -> Reload {
         let rejected = |reason: String| Reload::Rejected {
             path: path.to_owned(),
@@ -203,6 +266,7 @@ impl ProjectWatcher {
                 },
                 Err(reason) => rejected(reason),
             },
+            Source::Manifest => rejected("the manifest reloads through its documents".into()),
         }
     }
 

@@ -320,12 +320,17 @@ impl ReviewWindow {
             })
             .when_some(image, |pane, image| {
                 pane.child(
-                    div().bg(SHELL).rounded(RADIUS_SMALL).child(
-                        img(log.image_path(image))
-                            .w_full()
-                            .h(px(300.))
-                            .object_fit(ObjectFit::Contain),
-                    ),
+                    div()
+                        .w_full()
+                        .h(px(300.))
+                        .overflow_hidden()
+                        .bg(SHELL)
+                        .rounded(RADIUS_SMALL)
+                        .child(
+                            img(log.image_path(image))
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                        ),
                 )
                 .child(note(match &image.camera {
                     Some(camera) => format!("{} · {}", image.name, describe_camera(camera)),

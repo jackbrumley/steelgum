@@ -16,6 +16,8 @@ use gpui::{Context, Task};
 use super::{ReviewWindow, state_directory};
 use crate::agent_activity::{self, Log};
 
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
 mod view;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(750);

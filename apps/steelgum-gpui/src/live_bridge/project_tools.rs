@@ -21,6 +21,7 @@ use crate::{agent_activity, review_flags};
 mod material_tools;
 mod play_schema;
 mod verify_tool;
+pub(crate) mod reference_tools;
 
 pub(super) const PROJECT_TOOL: &str = "steelgum_project";
 pub(super) const SCENE_TOOL: &str = "steelgum_scene";
@@ -118,6 +119,7 @@ pub(super) fn call(
             root().and_then(|root| crate::studio::render(root, context.state()?, arguments))
         }
         _ if material_tools::handles(name) => material_tools::call(name, arguments, root())?,
+        _ if reference_tools::handles(name) => reference_tools::call(name, arguments, root())?,
         _ => authoring_tools::call(
             name,
             arguments,
@@ -172,6 +174,7 @@ fn log_activity(context: &ProjectContext, name: &str, result: Result<Value>) -> 
         ),
         _ => match authoring_tools::summary(name, &value)
             .or_else(|| material_tools::summary(name, &value))
+            .or_else(|| reference_tools::summary(name, &value))
         {
             Some(summary) => summary,
             None => return Ok(value),
@@ -455,6 +458,7 @@ fn base_definitions() -> Vec<Value> {
     ];
     definitions.extend(material_tools::definitions());
     definitions.push(verify_tool::definition());
+    definitions.extend(reference_tools::definitions());
     definitions
 }
 

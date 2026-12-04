@@ -398,6 +398,8 @@ mod tests {
                 "steelgum_edit_material",
                 "steelgum_assign_material",
                 "steelgum_verify_game",
+                "steelgum_find_references",
+                "steelgum_rename_id",
                 super::super::authoring_tools::EDIT_SCENE_TOOL,
                 super::super::authoring_tools::DOCUMENTS_TOOL,
                 super::super::authoring_tools::EDIT_DOCUMENT_TOOL,

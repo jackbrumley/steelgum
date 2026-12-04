@@ -393,10 +393,35 @@ Project tools, which need no window:
   to another Steelgum worktree's build with `engine_worktree`. See
   [Fresh tools after a rebuild](#fresh-tools-after-a-rebuild).
 
-Flags and a log of agent edits, resolved flags and playtest runs are stored
-per worktree in the Steelgum state directory, outside the project, so they
-never enter Git. **Settings → Agent Access** shows the open project's open
-flags and its ten most recent agent changes.
+Every tool accepts an optional `agent` argument, a short name such as
+`groundsector-1a/roof-check`. Subagents share their parent's MCP server, so
+each should pass its own name to appear on its own row in the Agents panel.
+The argument does not change what a tool does. `steelgum_server` accepts
+it too, but the supervisor answers that call itself and does not log it.
+
+Flags and the agent activity log are stored per worktree in the Steelgum
+state directory, outside the project, so they never enter Git.
+**Settings → Agent Access** shows the open project's open flags.
+
+### Agents panel
+
+**Agents** in the workspace sidebar shows what agents are doing in the open
+project through the MCP tools. It watches the activity log and refreshes
+within a second of each call. Each row is one agent session, named by the
+client and the agent's process ID, with a colour that stays the same for
+that session, its latest tool call, a summary and the time. A session keeps
+its row when the MCP supervisor restarts its worker after a rebuild. Calls that pass an
+`agent` name group on their own rows under their session.
+
+Expand a row to see its recent calls. A call lists the objects it changed,
+framed or read by ID, and thumbnails of the images it rendered or
+captured. Click an object ID to select that object, when the open scene has
+it. Click a thumbnail or a call to open it in the **Agent Activity** pane,
+with the image shown large and its camera pose: eye, target, up and field
+of view. The log keeps the latest 500 calls and 64 MB of images per
+worktree; older images are removed first. The same panel shows calls a
+person makes through the MCP tools, such as with `steelgum --mcp` in a
+script.
 
 Live tools, which need an open Steelgum window:
 

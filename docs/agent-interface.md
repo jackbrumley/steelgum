@@ -87,6 +87,73 @@ an object with a note. The agent lists open flags, makes the change and
 resolves the flag with a short account. Flags live in the Steelgum state
 directory per worktree and never enter Git.
 
+### Agent activity
+
+Every tool accepts an optional `agent` string of up to 80 characters, such
+as `"groundsector-1a/roof-check"`. Each Claude session starts its own MCP
+server, but its subagents share that server, so a subagent should pass its
+own name on every call. The server removes the argument before the tool
+reads its arguments, so it never changes a result.
+
+The MCP worker appends one entry per tool call to its worktree's activity
+log, `agent-activity-v2/<sha256 of the worktree path>.jsonl` in the
+Steelgum state directory. Calls refused because agent access is off, and
+calls with an invalid `agent`, are not logged. Nor is `steelgum_server`,
+which the supervisor answers itself: it reports on the server rather than
+acting on the project, and the supervisor has no project context to log
+against. It still accepts and checks `agent`. The log keeps the latest 500
+entries. Images are copied to `<sha256>.images/` beside it, named
+`<seq>-<index>.png`, because capture folders are reused. When the copies
+pass 64 MB, the oldest entries lose their images first and count them in
+`pruned_images`. Writers hold `<sha256>.lock`, reread the log and replace
+it atomically. Readers reject a line that does not decode, sequence numbers
+that do not increase, image names outside the image folder and cameras that
+are not finite or do not have exactly one projection, naming the file and
+line.
+
+```json
+{"seq": 42, "at": "2026-12-04T10:15:02+10:00",
+ "session": {"server_pid": 4120, "server_started": "2026-12-04T09:58:11.204+10:00",
+             "parent_pid": 4100, "client": {"name": "claude-code", "version": "2.1.0"},
+             "agent": "groundsector-1a/roof-check"},
+ "tool": "steelgum_render", "summary": "Rendered 1 isolated view(s)",
+ "scene": "scenes/training-lane.json", "objects": ["shack-roof-a", "shack-roof-b"],
+ "images": [{"name": "front", "file": "42-0.png", "bytes": 183204,
+             "camera": {"eye": [0.0, 2.4, -6.1], "target": [0.0, 1.5, 0.0],
+                        "up": [0.0, 1.0, 0.0], "vertical_fov_degrees": 30.0}}]}
+```
+
+- `session` names the MCP worker process (its PID and start time), the
+  coding agent's PID as `parent_pid`, the `clientInfo` from `initialize`
+  and the call's `agent`. The worker reads the agent's PID from
+  `STEELGUM_MCP_CLIENT_PID`, which the supervisor sets, and falls back to
+  its own parent process when the variable is unset (a worker run without
+  the supervisor). The panel groups a session by `parent_pid`, so it stays
+  one row when the supervisor restarts its worker after a rebuild.
+- `error` holds the tool's error when the call failed, and `summary` then
+  starts with "Failed:".
+- `steelgum_validate` and `steelgum_verify_game` are logged like every
+  other tool, with a summary of errors, warnings or failed steps.
+- `objects` lists IDs the call changed, framed or read by ID: edited and
+  created objects, assigned materials, flags, rendered objects, a framed
+  capture, or a `steelgum_scene` read with `id_prefix`.
+- `images` come from `steelgum_render`, `steelgum_play` and
+  `steelgum_capture`. A camera has `vertical_fov_degrees` for a perspective
+  view or `orthographic_height` in metres for an orthographic one.
+  `steelgum_render` and `steelgum_capture` report a camera for every image
+  and include it in their results. `steelgum_play` images have none, because
+  the game places its own camera from the shot.
+- An entry that could not copy an image, or a log that could not be
+  written, adds `activity_log_error` to the tool's result.
+
+The editor's **Agents** panel watches the log. It shows one row per agent
+session in a colour derived from it, the latest call and its time, with
+`agent` names grouped under their session. A row expands to its recent
+calls, with object IDs that select the object in the open scene and image
+thumbnails that open in the **Agent Activity** pane with their camera pose.
+The panel makes the same sense for a person scripting `steelgum --mcp`
+without an AI agent.
+
 ## Planned tools
 
 These are plans, in rough order. Each one follows the principles above.
@@ -490,6 +557,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Assigning materials to the training lane | Choosing objects meant matching ID prefixes in a script; the editor has no material picker | A material field in **Objects → Edit Properties** and selection by query in `steelgum_assign_material` |
 | 2026-12-04 | Building `cargo dev verify-game` in an agent worktree | In a worktree under `.claude/worktrees`, Cargo joins the `dev` alias from the worktree's and the main checkout's `.cargo/config.toml`, so `cargo dev` passes its arguments twice and fails. Verification needed `cargo run --locked -p steelgum-dev --` instead | A `cargo dev` alias that works in nested worktrees, for example worktrees placed outside the main checkout |
 | 2026-12-04 | Running `cargo dev verify-game` on Groundsector from an agent worktree | Groundsector's `../steelgum` path dependencies always build the main checkout, so a worktree's engine change cannot be verified against the game without moving folders | A way to build a game against a chosen Steelgum checkout, such as a generated Cargo `[patch]` or path override that `verify-game --engine` applies |
+| 2026-12-04 | Building the Agents panel | The new panel could only be checked by launching the editor by hand, and no tool reports where `steelgum_play` placed the camera, so its images carry no camera pose | A live capture of a named editor panel, and a runner capture contract that reports each shot's camera eye, target and field of view |
 
 ## Editor work for agents
 
@@ -501,7 +569,10 @@ entry into **Planned tools** once it is scheduled.
 
 - **Settings → Agent Access** turns the MCP tools on or off, copies the MCP
   configuration for the running executable, and lists the open project's open
-  review flags and ten most recent agent changes.
+  review flags.
+- **Agents** in the sidebar shows each agent session's recent tool calls,
+  the objects they touched and the images they rendered. See
+  [Agent activity](#agent-activity).
 - Agent edits to a scene the window shows enter its Undo history as "agent
   edit". Edits to other scenes are written directly and recorded in the
   activity log.

@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
+use crate::frame_times::FrameTimes;
 use crate::telemetry::{MAX_SCENE_EVENTS, SceneEvent};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Report {
@@ -23,6 +25,16 @@ pub struct Report {
     pub transitions: Vec<SceneTransition>,
     #[serde(default)]
     pub assertions: Vec<Assertion>,
+    /// The game's declared state when the route ended.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub state: Map<String, Value>,
+    /// Published state that broke the game's declaration, as `pointer: message`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub state_problems: Vec<String>,
+    /// Wall time of each simulated tick. A headless route renders nothing,
+    /// so this is the cost of the game's own systems.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_times: Option<FrameTimes>,
 }
 
 fn read_scene_events<'de, D: serde::Deserializer<'de>>(
@@ -44,6 +56,15 @@ pub struct Assertion {
     pub detail: String,
     pub scene: Option<PathBuf>,
     pub object: Option<String>,
+    /// The state key a state assertion tested.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// The value or event count the assertion saw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed: Option<Value>,
+    /// The tick at which a step's assertion was tested; none for the route's end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

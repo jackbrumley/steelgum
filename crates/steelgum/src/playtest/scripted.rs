@@ -1,0 +1,504 @@
+//! Scripted routes: input actions held for fixed ticks, then expectations
+//! on the game's declared state and the scene events it reported.
+//!
+//! A runner built with `steelgum_bevy::runner` plays these routes in the
+//! real game, headless, one fixed simulation tick per frame:
+//!
+//! ```json
+//! {"scene": "scenes/room.json",
+//!  "steps": [{"ticks": 45, "actions": ["move-forward"],
+//!             "expect": [{"state": "door.open", "equals": true}]}],
+//!  "expect": [{"state": "player.position", "near": [0, 0.5, -4], "within": 0.5},
+//!             {"event": "goal-reached", "object": "goal"}]}
+//! ```
+//!
+//! A step's `expect` is tested once its last tick has run, the route's own
+//! `expect` once every step has. Game rules live in the game; these routes
+//! only press its input actions and read what it publishes.
+
+use std::path::{Path, PathBuf};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::report::{Assertion, SceneTransition};
+use crate::declaration::GameDeclaration;
+use crate::json_schema::validate;
+use crate::telemetry::SceneEvent;
+
+/// The longest route, in fixed ticks: ten minutes at 60 ticks a second.
+pub const MAX_ROUTE_TICKS: u32 = 36_000;
+/// Relative tolerance of `equals` on numbers, so an `f32` the game
+/// publishes equals the decimal the route wrote.
+const NUMBER_TOLERANCE: f64 = 1e-6;
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScriptedRoute {
+    /// The project-relative scene the route starts in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<PathBuf>,
+    pub steps: Vec<RouteStep>,
+    /// Tested after the last step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expect: Vec<Expectation>,
+    /// When present, the scene transitions the route must make, in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_transitions: Option<Vec<ExpectedTransition>>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteStep {
+    /// Fixed simulation ticks to hold the actions for.
+    pub ticks: u32,
+    /// Input action IDs from the project's `input` section. Empty waits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<String>,
+    /// Tested once the step's last tick has run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expect: Vec<Expectation>,
+}
+
+/// One test of a declared state value, or of the scene events the game reported.
+///
+/// Name a `state` key or an `event` kind. A state test uses one of
+/// `equals`, `at_least` and `at_most` (together they make a range), or
+/// `near` with `within`. An event test counts events of that kind,
+/// filtered by `object` and `scene`; it passes on at least one unless a
+/// count test says otherwise.
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Expectation {
+    /// A stable ID for comparing runs. Defaults to the key or event kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    /// The scene object to inspect, or the event's object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<String>,
+    /// The scene to inspect, or the event's scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equals: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_least: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_most: Option<f64>,
+    /// A number, or an array of numbers compared by Euclidean distance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within: Option<f64>,
+}
+
+/// One scene transition a route expects.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExpectedTransition {
+    pub from: PathBuf,
+    pub exit: String,
+    pub to: PathBuf,
+    pub arrival: String,
+}
+
+impl ScriptedRoute {
+    /// Read a route and check its shape. [`Self::check`] then checks it
+    /// against the game.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let route: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        if route.steps.is_empty() {
+            return Err("the route has no steps".into());
+        }
+        let mut total = 0_u32;
+        for (index, step) in route.steps.iter().enumerate() {
+            total = total.saturating_add(step.ticks);
+            if step.ticks == 0 {
+                return Err(format!("step {} needs at least one tick", index + 1));
+            }
+        }
+        if total > MAX_ROUTE_TICKS {
+            return Err(format!(
+                "the route runs {total} ticks; the limit is {MAX_ROUTE_TICKS}"
+            ));
+        }
+        if route.expectations().next().is_none() && route.expected_transitions.is_none() {
+            return Err("the route expects nothing; add expect entries".into());
+        }
+        for (at, expectation) in route.located_expectations() {
+            expectation
+                .check_shape()
+                .map_err(|error| format!("{at}: {error}"))?;
+        }
+        Ok(route)
+    }
+
+    /// Every rule the route breaks for this game: undeclared state keys,
+    /// tests that do not fit a key's schema, and unknown input actions.
+    pub fn check(
+        &self,
+        declaration: &GameDeclaration,
+        known_action: impl Fn(&str) -> bool,
+    ) -> Vec<String> {
+        let mut problems = Vec::new();
+        for (index, step) in self.steps.iter().enumerate() {
+            for action in step.actions.iter().filter(|action| !known_action(action)) {
+                problems.push(format!(
+                    "step {}: {action:?} is not an input action in the project's input section",
+                    index + 1
+                ));
+            }
+        }
+        for (at, expectation) in self.located_expectations() {
+            if let Err(error) = expectation.check_against(declaration) {
+                problems.push(format!("{at}: {error}"));
+            }
+        }
+        problems
+    }
+
+    /// The total ticks the route plays.
+    pub fn ticks(&self) -> u32 {
+        self.steps.iter().map(|step| step.ticks).sum()
+    }
+
+    fn expectations(&self) -> impl Iterator<Item = &Expectation> {
+        self.located_expectations()
+            .map(|(_, expectation)| expectation)
+    }
+
+    fn located_expectations(&self) -> impl Iterator<Item = (String, &Expectation)> {
+        let steps = self.steps.iter().enumerate().flat_map(|(index, step)| {
+            step.expect
+                .iter()
+                .map(move |expectation| (format!("step {} expect", index + 1), expectation))
+        });
+        steps.chain(
+            self.expect
+                .iter()
+                .map(|expectation| ("expect".to_owned(), expectation)),
+        )
+    }
+}
+
+impl Expectation {
+    fn check_shape(&self) -> Result<(), String> {
+        let near = self.near.is_some() || self.within.is_some();
+        let range = self.at_least.is_some() || self.at_most.is_some();
+        let tests = usize::from(self.equals.is_some()) + usize::from(range) + usize::from(near);
+        match (&self.state, &self.event) {
+            (Some(_), None) => {
+                if tests != 1 {
+                    return Err(
+                        "a state test takes one of equals, at_least and at_most, or near with within"
+                            .into(),
+                    );
+                }
+                if near && !(self.near.is_some() && self.within.is_some_and(|w| w >= 0.)) {
+                    return Err("near needs a non-negative within".into());
+                }
+            }
+            (None, Some(_)) => {
+                let count = self.equals.as_ref().is_none_or(|count| count.is_u64());
+                if near || tests > 1 || !count {
+                    return Err(
+                        "an event test counts events: equals a whole number, or at_least and at_most"
+                            .into(),
+                    );
+                }
+            }
+            _ => return Err("name one state key or one event kind".into()),
+        }
+        for bound in [self.at_least, self.at_most, self.within]
+            .into_iter()
+            .flatten()
+        {
+            if !bound.is_finite() {
+                return Err("bounds must be finite numbers".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn check_against(&self, declaration: &GameDeclaration) -> Result<(), String> {
+        let Some(key) = &self.state else {
+            return Ok(());
+        };
+        let declared = declaration.state.get(key).ok_or_else(|| {
+            let keys: Vec<_> = declaration.state.keys().map(String::as_str).collect();
+            format!(
+                "{key:?} is not a state key this game declares; it declares {}",
+                if keys.is_empty() {
+                    "none".to_owned()
+                } else {
+                    keys.join(", ")
+                }
+            )
+        })?;
+        let schema = &declared.schema;
+        if let Some(expected) = &self.equals {
+            validate(schema, expected).map_err(|problems| {
+                format!(
+                    "equals {expected} does not fit {key}: {}",
+                    problems[0].message
+                )
+            })?;
+        }
+        if (self.at_least.is_some() || self.at_most.is_some()) && !is_number(schema) {
+            return Err(format!(
+                "at_least and at_most need a number, but {key} is not one"
+            ));
+        }
+        if let Some(near) = &self.near {
+            let fits = match near {
+                Value::Number(_) => is_number(schema),
+                Value::Array(items) => {
+                    is_number_array(schema) && validate(schema, near).is_ok() && !items.is_empty()
+                }
+                _ => false,
+            };
+            if !fits {
+                return Err(format!(
+                    "near {near} must be a number or numbers in the shape of {key}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Test a state value the game published. `observed` is `None` when it
+    /// published nothing for the key.
+    pub fn evaluate_state(&self, observed: Option<&Value>, tick: Option<u32>) -> Assertion {
+        let key = self.state.clone().unwrap_or_default();
+        let (passed, expected) = match observed {
+            None => (false, self.describe_test()),
+            Some(observed) => (self.passes(observed), self.describe_test()),
+        };
+        let seen = observed.map_or_else(|| "nothing published".to_owned(), Value::to_string);
+        self.assertion(
+            &key,
+            passed,
+            format!("Expected {key} {expected}. Observed {seen}."),
+            observed.cloned(),
+            tick,
+        )
+    }
+
+    /// Test the scene events reported so far.
+    pub fn evaluate_events(&self, events: &[SceneEvent], tick: Option<u32>) -> Assertion {
+        let kind = self.event.clone().unwrap_or_default();
+        let count = events
+            .iter()
+            .filter(|event| event.kind == kind)
+            .filter(|event| {
+                self.object
+                    .as_ref()
+                    .is_none_or(|o| event.object.as_ref() == Some(o))
+            })
+            .filter(|event| self.scene.as_ref().is_none_or(|s| &event.scene == s))
+            .count() as u64;
+        let tested = self.equals.is_some() || self.at_least.is_some() || self.at_most.is_some();
+        let passed = if tested {
+            self.passes(&json!(count))
+        } else {
+            count > 0
+        };
+        let what = match &self.object {
+            Some(object) => format!("{kind} events on {object}"),
+            None => format!("{kind} events"),
+        };
+        let expected = if tested {
+            self.describe_test()
+        } else {
+            "at least 1".to_owned()
+        };
+        self.assertion(
+            &format!("event-{kind}"),
+            passed,
+            format!("Expected {what} {expected}. Observed {count}."),
+            Some(json!(count)),
+            tick,
+        )
+    }
+
+    fn passes(&self, observed: &Value) -> bool {
+        if let Some(expected) = &self.equals {
+            return json_equal(expected, observed);
+        }
+        if let (Some(near), Some(within)) = (&self.near, self.within) {
+            return distance(near, observed).is_some_and(|distance| distance <= within);
+        }
+        let Some(number) = observed.as_f64() else {
+            return false;
+        };
+        self.at_least.is_none_or(|minimum| number >= minimum)
+            && self.at_most.is_none_or(|maximum| number <= maximum)
+    }
+
+    fn describe_test(&self) -> String {
+        if let Some(expected) = &self.equals {
+            return format!("to equal {expected}");
+        }
+        if let (Some(near), Some(within)) = (&self.near, self.within) {
+            return format!("within {within} of {near}");
+        }
+        match (self.at_least, self.at_most) {
+            (Some(minimum), Some(maximum)) => format!("from {minimum} to {maximum}"),
+            (Some(minimum), None) => format!("at least {minimum}"),
+            (None, Some(maximum)) => format!("at most {maximum}"),
+            (None, None) => "to be published".to_owned(),
+        }
+    }
+
+    fn assertion(
+        &self,
+        default_id: &str,
+        passed: bool,
+        detail: String,
+        observed: Option<Value>,
+        tick: Option<u32>,
+    ) -> Assertion {
+        let id = self.id.clone().unwrap_or_else(|| match tick {
+            Some(tick) => format!("{default_id}@{tick}"),
+            None => default_id.to_owned(),
+        });
+        let label = self.label.clone().unwrap_or_else(|| match &self.state {
+            Some(key) => format!("{key} {}", self.describe_test()),
+            None => format!("{} events", self.event.as_deref().unwrap_or_default()),
+        });
+        Assertion {
+            id,
+            label,
+            passed,
+            detail,
+            scene: self.scene.clone(),
+            object: self.object.clone(),
+            state: self.state.clone(),
+            observed,
+            tick,
+        }
+    }
+}
+
+fn schema_types(schema: &Value) -> Vec<&str> {
+    match schema.get("type") {
+        Some(Value::String(kind)) => vec![kind.as_str()],
+        Some(Value::Array(kinds)) => kinds.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn is_number(schema: &Value) -> bool {
+    schema_types(schema)
+        .iter()
+        .any(|kind| matches!(*kind, "number" | "integer"))
+}
+
+fn is_number_array(schema: &Value) -> bool {
+    schema_types(schema).contains(&"array") && schema.get("items").is_some_and(is_number)
+}
+
+/// JSON equality with numbers compared to a relative tolerance.
+fn json_equal(expected: &Value, observed: &Value) -> bool {
+    match (expected, observed) {
+        (Value::Number(a), Value::Number(b)) => {
+            let (a, b) = (
+                a.as_f64().unwrap_or(f64::NAN),
+                b.as_f64().unwrap_or(f64::NAN),
+            );
+            (a - b).abs() <= NUMBER_TOLERANCE * a.abs().max(b.abs()).max(1.)
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| json_equal(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(key, a)| b.get(key).is_some_and(|b| json_equal(a, b)))
+        }
+        _ => expected == observed,
+    }
+}
+
+/// The distance between a number or vector and an observed value of the same shape.
+fn distance(target: &Value, observed: &Value) -> Option<f64> {
+    match (target, observed) {
+        (Value::Number(a), Value::Number(b)) => Some((a.as_f64()? - b.as_f64()?).abs()),
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+            let mut sum = 0.;
+            for (a, b) in a.iter().zip(b) {
+                sum += (a.as_f64()? - b.as_f64()?).powi(2);
+            }
+            Some(sum.sqrt())
+        }
+        _ => None,
+    }
+}
+
+/// Compare the transitions a route expects with those the game reported,
+/// naming the first that differs.
+pub fn transition_assertion(
+    expected: &[ExpectedTransition],
+    observed: &[SceneTransition],
+) -> Assertion {
+    let same = |expected: &ExpectedTransition, observed: &SceneTransition| {
+        expected.from == observed.from
+            && expected.exit == observed.exit
+            && expected.to == observed.to
+            && expected.arrival == observed.arrival
+    };
+    let describe = |from: &Path, exit: &str, to: &Path, arrival: &str| {
+        format!("{} / {exit} → {} / {arrival}", from.display(), to.display())
+    };
+    let first_change = (0..expected.len().max(observed.len())).find(|&index| {
+        match (expected.get(index), observed.get(index)) {
+            (Some(expected), Some(observed)) => !same(expected, observed),
+            _ => true,
+        }
+    });
+    let mut assertion = Assertion {
+        id: "transitions".into(),
+        label: "Scene transitions".into(),
+        passed: first_change.is_none(),
+        detail: format!("{} expected transitions matched", expected.len()),
+        scene: None,
+        object: None,
+        state: None,
+        observed: None,
+        tick: None,
+    };
+    if let Some(index) = first_change {
+        let wanted = expected.get(index);
+        let actual = observed.get(index);
+        assertion.detail = format!(
+            "Step {}. Expected {}. Observed {}.",
+            index + 1,
+            wanted.map_or_else(
+                || "no transition".to_owned(),
+                |t| describe(&t.from, &t.exit, &t.to, &t.arrival)
+            ),
+            actual.map_or_else(
+                || "no transition".to_owned(),
+                |t| describe(&t.from, &t.exit, &t.to, &t.arrival)
+            ),
+        );
+        assertion.scene = wanted
+            .map(|t| t.from.clone())
+            .or_else(|| actual.map(|t| t.from.clone()));
+        assertion.object = wanted
+            .map(|t| t.exit.clone())
+            .or_else(|| actual.map(|t| t.exit.clone()));
+    }
+    assertion
+}
+
+#[cfg(test)]
+#[path = "scripted_tests.rs"]
+mod tests;

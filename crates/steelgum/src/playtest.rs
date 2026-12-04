@@ -21,6 +21,7 @@ use crate::review::SceneReview;
 pub mod history;
 mod observed_route;
 pub mod report;
+pub mod scripted;
 
 pub use observed_route::ObservedRoute;
 pub use report::Report;

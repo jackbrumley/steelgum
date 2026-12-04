@@ -18,7 +18,10 @@
 //!
 //! [`Logic`] runs the movers without Bevy, one fixed step at a time, so a
 //! game's collision, the renderer and headless tests all read the same
-//! positions. Scene version 6 added movers, interactables and `activate`.
+//! positions. It also owns where every object is in play: a game that moves
+//! an object itself, such as a driven vehicle, tells it with
+//! [`Logic::place`], so the object's triggers, interactable and colliders
+//! go with it. Scene version 6 added movers, interactables and `activate`.
 
 use std::collections::BTreeMap;
 
@@ -29,8 +32,10 @@ use crate::declaration::StateKey;
 use crate::json_schema::Problem;
 use crate::{Behavior, Scene, SceneObject};
 
+mod placement;
 mod runtime;
 
+pub use placement::{PlaceError, Pose};
 pub use runtime::{Logic, LogicError, LogicEvent, MoverPhase};
 
 /// Every mover's phase by object ID, as runners publish it.

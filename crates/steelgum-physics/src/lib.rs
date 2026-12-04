@@ -150,30 +150,42 @@ impl SceneColliders {
         moves: impl IntoIterator<Item = (&'a str, [f32; 3])>,
     ) -> Result<(), MoveError> {
         for (id, center) in moves {
-            let handle = *self
-                .handles
-                .get(id)
-                .ok_or_else(|| MoveError::UnknownObject(id.to_owned()))?;
-            let collider = &mut self.world.colliders[handle];
-            if collider.parent().is_some() {
-                return Err(MoveError::Simulated(id.to_owned()));
-            }
-            collider.set_translation(Vector::from_array(center));
+            let handle = self.static_handle(id)?;
+            self.world.colliders[handle].set_translation(Vector::from_array(center));
             self.refresh(handle);
         }
         Ok(())
     }
 
-    /// Move the colliders of the scene's movers to where `logic` has them
-    /// now, so queries see open doors and raised lifts. Movers outside this
-    /// set, such as pass-through platforms in a set of solids, have no
-    /// collider here to move.
+    /// The handle of a collider that only its owner moves, not the simulation.
+    fn static_handle(&self, id: &str) -> Result<ColliderHandle, MoveError> {
+        let handle = *self
+            .handles
+            .get(id)
+            .ok_or_else(|| MoveError::UnknownObject(id.to_owned()))?;
+        if self.world.colliders[handle].parent().is_some() {
+            return Err(MoveError::Simulated(id.to_owned()));
+        }
+        Ok(handle)
+    }
+
+    /// Put the colliders of every object `logic` has moved where it has them
+    /// now: movers, so queries see open doors and raised lifts, and objects
+    /// the game placed, such as a driven vehicle, with their rotation.
+    /// Objects outside this set, such as pass-through platforms in a set of
+    /// solids, have no collider here to move.
     pub fn follow(&mut self, logic: &Logic) -> Result<(), MoveError> {
-        let moves: Vec<(&str, [f32; 3])> = logic
-            .centers()
-            .filter(|(id, _)| self.handles.contains_key(*id))
-            .collect();
-        self.move_objects(moves)
+        for (id, pose) in logic.poses() {
+            if !self.handles.contains_key(id) {
+                continue;
+            }
+            let handle = self.static_handle(id)?;
+            let collider = &mut self.world.colliders[handle];
+            collider.set_translation(Vector::from_array(pose.center));
+            collider.set_rotation(Rotation::from_scaled_axis(scaled_axis(pose.rotation)));
+            self.refresh(handle);
+        }
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -268,6 +280,7 @@ fn ray(origin: [f32; 3], direction: [f32; 3]) -> Option<Ray> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use steelgum::logic::Pose;
 
     const SCENE: &str = r#"{"version":1,"objects":[
       {"id":"floor","center":[0,-0.5,0],"size":[40,1,40],"color":[1,1,1],"solid":true},
@@ -418,6 +431,37 @@ mod tests {
         logic.step(0.1, None, &[]);
         colliders.follow(&logic).unwrap();
         assert_eq!(first(&colliders).as_deref(), Some("far-wall"));
+    }
+
+    #[test]
+    fn colliders_follow_an_object_the_game_places() {
+        let scene = Scene::from_json(
+            r#"{"version":6,"objects":[
+              {"id":"rover","center":[0,1,-5],"size":[4,2,1],"color":[1,1,1],"solid":true},
+              {"id":"far-wall","center":[0,1,-10],"size":[4,2,1],"color":[1,1,1],"solid":true}
+            ]}"#,
+        )
+        .unwrap();
+        let mut colliders = SceneColliders::solids(&scene);
+        let mut logic = Logic::new(&scene).unwrap();
+        let first = |colliders: &SceneColliders, x: f32| {
+            colliders
+                .cast_ray([x, 1., 0.], [0., 0., -1.], 100., |_| false)
+                .map(|hit| (hit.object_id, hit.distance))
+        };
+        // Driven aside and turned a quarter: 4 m long now runs along Z.
+        let pose = Pose {
+            center: [10., 1., -5.],
+            rotation: Some([0., 90., 0.]),
+        };
+        logic.place("rover", pose).unwrap();
+        colliders.follow(&logic).unwrap();
+        assert_eq!(first(&colliders, 0.).unwrap().0, "far-wall");
+        let (id, distance) = first(&colliders, 10.).unwrap();
+        assert_eq!(id, "rover");
+        assert!((distance - 3.).abs() < 1e-4, "{distance}");
+        // Its old width no longer stands at the side of the turned box.
+        assert_eq!(first(&colliders, 11.).map(|hit| hit.0).as_deref(), None);
     }
 
     #[test]

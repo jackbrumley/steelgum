@@ -208,3 +208,95 @@ fn invalid_movers_and_triggers_are_reported_at_their_pointers() {
         ["/objects/1/behavior/target: \"nothing\" is not an object in this scene"]
     );
 }
+
+#[test]
+fn a_placed_trigger_fires_where_the_game_put_it() {
+    let scene = door_scene("");
+    let mut logic = Logic::new(&scene).unwrap();
+    // The game carries the plate 4 m east, as on the back of a vehicle.
+    let carried = Pose {
+        center: [4., 0.05, 3.],
+        rotation: None,
+    };
+    logic.place("plate", carried).unwrap();
+    assert_eq!(
+        logic.position(scene.object("plate").unwrap()),
+        carried.center
+    );
+    assert!(logic.step(STEP, Some(&at([0., 0.5, 3.])), &[]).is_empty());
+    let events = logic.step(STEP, Some(&at([4., 0.5, 3.])), &[]);
+    assert_eq!(
+        events,
+        [LogicEvent::TriggerActivated {
+            trigger: "plate".into(),
+            target: "door".into()
+        }]
+    );
+    let moved: Vec<_> = logic.poses().map(|(id, _)| id).collect();
+    assert_eq!(moved, ["door", "plate"]);
+}
+
+#[test]
+fn a_placed_trigger_turns_with_its_rotation() {
+    let scene = Scene::from_json(
+        r#"{"version": 6, "objects": [
+          {"id": "door", "center": [0, 1, 0], "size": [2, 2, 0.2], "color": [1, 1, 1], "solid": true,
+           "mover": {"kind": "door", "axis": "y", "distance": 2, "speed": 4, "easing": "linear"}},
+          {"id": "strip", "center": [0, 0.05, 3], "size": [3, 0.1, 0.4], "color": [1, 1, 1], "solid": false,
+           "behavior": {"kind": "activate", "target": "door", "on": "enter"}}
+        ]}"#,
+    )
+    .unwrap();
+    let mut logic = Logic::new(&scene).unwrap();
+    let turned = Pose {
+        center: [0., 0.05, 3.],
+        rotation: Some([0., 90., 0.]),
+    };
+    logic.place("strip", turned).unwrap();
+    // Turned a quarter, the 3 m strip runs north to south, so 1.2 m east
+    // misses it and 1.2 m north stands on it.
+    assert!(logic.step(STEP, Some(&at([1.2, 0.5, 3.])), &[]).is_empty());
+    assert_eq!(logic.step(STEP, Some(&at([0., 0.5, 1.8])), &[]).len(), 1);
+}
+
+#[test]
+fn movers_structure_pieces_and_unknown_objects_cannot_be_placed() {
+    let scene = door_scene("");
+    let mut logic = Logic::new(&scene).unwrap();
+    let pose = Pose {
+        center: [1., 1., 1.],
+        rotation: None,
+    };
+    assert_eq!(
+        logic.place("door", pose),
+        Err(PlaceError::MoverDriven("door".into()))
+    );
+    assert_eq!(
+        logic.place("ghost", pose),
+        Err(PlaceError::UnknownObject("ghost".into()))
+    );
+    let broken = Pose {
+        center: [f32::NAN, 0., 0.],
+        rotation: None,
+    };
+    assert_eq!(
+        logic.place("plate", broken),
+        Err(PlaceError::NotFinite("plate".into()))
+    );
+    assert_eq!(logic.center("door"), Some([0., 1., 0.]));
+
+    let shack = Scene::from_json(
+        r#"{"version": 6,
+          "groups": [{"id": "shack", "name": "Shack", "members": ["post", "beam"],
+                      "structure": {"density": 1, "glue": 1}}],
+          "objects": [
+            {"id": "post", "center": [0, 1, 0], "size": [0.2, 2, 0.2], "color": [1, 1, 1], "solid": true},
+            {"id": "beam", "center": [0.5, 2.1, 0], "size": [1.2, 0.2, 0.2], "color": [1, 1, 1], "solid": true}
+          ]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        Logic::new(&shack).unwrap().place("post", pose),
+        Err(PlaceError::StructurePiece("post".into()))
+    );
+}

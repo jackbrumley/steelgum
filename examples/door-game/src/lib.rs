@@ -198,7 +198,7 @@ impl DoorGame {
 }
 
 fn blocks(object: &SceneObject, body: &Subject, logic: &Logic) -> bool {
-    object.id != PLAYER_ID && object.solid && body.overlaps(object, logic.position(object))
+    object.id != PLAYER_ID && object.solid && body.overlaps(object, logic.pose(object))
 }
 
 #[cfg(test)]

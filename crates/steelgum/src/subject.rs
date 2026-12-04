@@ -8,6 +8,7 @@
 use glam::Vec3;
 
 use crate::SceneObject;
+use crate::logic::Pose;
 
 /// A box-shaped body at a position, facing a direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,21 +24,21 @@ pub struct Subject {
 }
 
 impl Subject {
-    /// Whether the body overlaps an object's box placed at `center`. A
-    /// rotated object is tested by its world-aligned bounds, as footprints are.
-    pub fn overlaps(&self, object: &SceneObject, center: [f32; 3]) -> bool {
-        let extent = object.world_extent();
+    /// Whether the body overlaps an object's box in `pose`. A rotated
+    /// object is tested by its world-aligned bounds, as footprints are.
+    pub fn overlaps(&self, object: &SceneObject, pose: Pose) -> bool {
+        let extent = pose.world_extent(object.size);
         (0..3).all(|axis| {
-            (self.center[axis] - center[axis]).abs() < extent[axis] / 2. + self.half_extents[axis]
+            (self.center[axis] - pose.center[axis]).abs()
+                < extent[axis] / 2. + self.half_extents[axis]
         })
     }
 
     /// The distance from the body's centre to the nearest point of an
-    /// object's box placed at `center`, along its own rotated axes. Zero
-    /// inside the box.
-    pub fn distance_to(&self, object: &SceneObject, center: [f32; 3]) -> f32 {
-        let offset = Vec3::from_array(self.center) - Vec3::from_array(center);
-        let matrix = object.rotation_matrix();
+    /// object's box in `pose`, along its own rotated axes. Zero inside the box.
+    pub fn distance_to(&self, object: &SceneObject, pose: Pose) -> f32 {
+        let offset = Vec3::from_array(self.center) - Vec3::from_array(pose.center);
+        let matrix = pose.rotation_matrix();
         let outside = (0..3).map(|local| {
             // The rotation matrix's columns are the object's axes in world space.
             let axis = Vec3::new(matrix[0][local], matrix[1][local], matrix[2][local]);

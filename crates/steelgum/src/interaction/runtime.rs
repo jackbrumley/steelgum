@@ -85,7 +85,8 @@ impl Interactions {
 
     /// Advance `seconds`. `pressed` tells whether an input action is held
     /// now; `state` reads a published state value for `requires`. Objects
-    /// moved by `logic` are measured where they are now.
+    /// are measured where `logic` has them now: moved by a mover or placed
+    /// by the game.
     pub fn step(
         &mut self,
         seconds: f32,
@@ -152,10 +153,10 @@ impl Interactions {
             .iter()
             .filter_map(|object| {
                 let interactable = object.interactable.as_ref()?;
-                let center = logic.position(object);
-                let distance = subject.distance_to(object, center);
+                let pose = logic.pose(object);
+                let distance = subject.distance_to(object, pose);
                 let usable = distance <= interactable.radius
-                    && faces(subject, interactable, center, distance)
+                    && faces(subject, interactable, pose.center, distance)
                     && requirement_holds(interactable, state);
                 usable.then_some((distance, object, interactable))
             })

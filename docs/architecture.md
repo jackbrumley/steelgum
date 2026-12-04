@@ -1039,13 +1039,29 @@ enters and stays open, and its target must not carry a mover.
 `Logic::new(&scene)` builds the runtime; `Logic::step(seconds, subject,
 interacted)` advances one fixed step with the subject's body and the
 interactables used this step, and returns `LogicEvent`s:
-`TriggerActivated`, `MoverOpened` and `MoverClosed`. `Logic::position`
-gives any object's current centre, `centers` every mover's, `phases` and
-`occupied_triggers` the published state. `steelgum_physics::SceneColliders::follow`
-moves the colliders of the movers it holds to where the logic has them, so
-rays and character moves see open doors. The **subject**
+`TriggerActivated`, `MoverOpened` and `MoverClosed`. `Logic::pose` gives
+any object's current centre and rotation (`Logic::position` its centre),
+`centers` every mover's centre, `poses` every object that is not where the
+scene places it, and `phases` and `occupied_triggers` the published state.
+`steelgum_physics::SceneColliders::follow` moves the colliders it holds of
+those objects to where the logic has them, so rays and character moves see
+open doors and driven vehicles. The **subject**
 (`steelgum::subject::Subject`) is the box-shaped body that triggers test
 and interactions measure from: its centre, half extents and facing.
+
+**Game-moved objects.** `Logic` is the one owner of where objects are in
+play. A game that moves an object itself, such as a vehicle the player
+drives or later a physics prop, tells it where with
+`Logic::place(id, Pose { center, rotation })`; from the next step the
+object's `activate` triggers, its interactable and, through `follow`, its
+colliders use that place. Movers move only by scene logic and destructible
+structure pieces only by physics, so placing either is a `PlaceError`, as
+is an unknown ID or a non-finite pose. A placed object stays where it was
+last placed until the logic restarts.
+
+```rust
+scene_logic.place("rover", Pose { center: [4.0, 0.9, -12.0], rotation: Some([0.0, yaw, 0.0]) })?;
+```
 
 Validation reports each problem at a JSON Pointer into the scene file
 (`SceneError::Problems`), such as `/objects/7/mover/speed` or
@@ -1059,10 +1075,16 @@ player, or its camera when it has none; the logic reads its `Transform`
 and looks along its forward axis. Each fixed tick, after the game's
 `FixedUpdate`, the runner steps the interactions and the logic, reports
 `trigger-activated`, `mover-opened`, `mover-closed` and `interacted` scene
-events at the objects, and moves each mover's `SceneMesh` in `PostUpdate`.
-A game that collides with the scene reads `SceneLogic::position`; one on
+events at the objects, and moves the `SceneMesh` of each mover and placed
+object in `PostUpdate`. A game marks the top-level entity that carries an
+object it moves itself with `GamePlaced { object }`: each fixed tick, after
+the game's `FixedUpdate` and before the logic steps, the runner places the
+object where that entity's `Transform` is, and logs a refused placement
+once. A game without such an entity calls `SceneLogic::place`. A game that
+collides with the scene reads `SceneLogic::position`; one on
 `steelgum-physics` calls `SceneColliders::follow(scene_logic.logic())`.
-`SceneLogic::restart` puts the movers back at rest. A game playing a scene
+`SceneLogic::restart` puts the movers back at rest and placed objects back
+where the scene places them. A game playing a scene
 the runner did not load, such as a bundled demo outside a project, inserts
 its own `SceneLogic::new(scene, None)`. A live scene reload starts the
 logic again from rest.

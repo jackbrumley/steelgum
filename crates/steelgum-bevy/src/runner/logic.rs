@@ -7,11 +7,14 @@
 //! `FixedPostUpdate` after the game's own `FixedUpdate` rules, the runner
 //! finds the available interaction, uses it when its input action is
 //! pressed, sends [`Interacted`], steps [`steelgum::logic::Logic`] and
-//! reports what happened as scene events. Mover meshes follow in
-//! `PostUpdate`. Games that collide with the scene read
-//! [`SceneLogic::position`]; games on `steelgum-physics` call
-//! `SceneColliders::follow` with [`SceneLogic::logic`].
+//! reports what happened as scene events. Before that it places the
+//! objects the game moves itself, marked with [`GamePlaced`]. The meshes of
+//! movers and placed objects follow in `PostUpdate`. Games that collide
+//! with the scene read [`SceneLogic::position`]; games on
+//! `steelgum-physics` call `SceneColliders::follow` with
+//! [`SceneLogic::logic`].
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -21,15 +24,16 @@ use steelgum::error_chain::ErrorChain;
 use steelgum::interaction::{
     AVAILABLE_STATE, Available, Interactions, PROGRESS_STATE, check_actions, check_requirements,
 };
-use steelgum::logic::{Logic, LogicEvent, MOVERS_STATE, TRIGGERS_STATE};
+use steelgum::logic::{Logic, LogicEvent, MOVERS_STATE, PlaceError, Pose, TRIGGERS_STATE};
 use steelgum::subject::Subject as Body;
 use steelgum::{Scene, SceneError, SceneObject};
 
 use super::events::GameEvents;
+use super::placement::{GamePlaced, place_game_objects};
 use super::state::{GameState, RunnerApp};
 use crate::input::InputActions;
 use crate::live_reload::{LiveReloadApp, SceneReloaded};
-use crate::scene::SceneMesh;
+use crate::scene::{SceneMesh, authored_rotation};
 
 /// Marks the entity scene logic follows: the game's player, or its camera.
 /// Its `Transform` gives the position and, looking along its forward axis,
@@ -78,8 +82,9 @@ impl SceneLogic {
         })
     }
 
-    /// Put every mover back at rest and clear the triggers, as when the
-    /// game restarts its level.
+    /// Put every mover back at rest, every placed object back where the
+    /// scene places it and clear the triggers, as when the game restarts
+    /// its level.
     pub fn restart(&mut self) {
         let (logic, interactions) = &self.start;
         self.logic.clone_from(logic);
@@ -97,6 +102,18 @@ impl SceneLogic {
     /// Where an object is now, with its mover's travel.
     pub fn position(&self, object: &SceneObject) -> [f32; 3] {
         self.logic.position(object)
+    }
+
+    /// Where an object is now and how it is turned. See [`Logic::pose`].
+    pub fn pose(&self, object: &SceneObject) -> Pose {
+        self.logic.pose(object)
+    }
+
+    /// Put an object the game moves itself where the game has it. A game
+    /// with an entity for the object marks it with [`GamePlaced`] instead,
+    /// and the runner calls this each fixed tick. See [`Logic::place`].
+    pub fn place(&mut self, id: &str, pose: Pose) -> Result<(), PlaceError> {
+        self.logic.place(id, pose)
     }
 
     /// The interaction the subject can use now.
@@ -150,10 +167,15 @@ pub(crate) fn plugin(app: &mut App, logic: Option<SceneLogic>) {
         app.insert_resource(logic);
     }
     app.add_message::<Interacted>()
-        .add_systems(FixedPostUpdate, step.run_if(resource_exists::<SceneLogic>))
+        .add_systems(
+            FixedPostUpdate,
+            (place_game_objects, step)
+                .chain()
+                .run_if(resource_exists::<SceneLogic>),
+        )
         .add_systems(
             PostUpdate,
-            place_movers
+            place_meshes
                 .run_if(resource_exists::<SceneLogic>)
                 .before(bevy::transform::TransformSystems::Propagate),
         )
@@ -275,14 +297,24 @@ fn report(logic: &SceneLogic, events: &mut GameEvents, kind: &str, label: &str, 
     }
 }
 
-/// Draw each mover's mesh where the logic has it.
-fn place_movers(logic: Res<SceneLogic>, mut meshes: Query<(&SceneMesh, &mut Transform)>) {
+/// Draw the mesh of each mover and placed object where the logic has it.
+/// A mesh the game marked as placed is already where the game put it.
+fn place_meshes(
+    logic: Res<SceneLogic>,
+    mut meshes: Query<(&SceneMesh, &mut Transform), Without<GamePlaced>>,
+) {
+    let poses: BTreeMap<&str, Pose> = logic.logic.poses().collect();
     for (mesh, mut transform) in &mut meshes {
-        if let Some(center) = logic.logic.center(&mesh.id) {
-            let center = Vec3::from_array(center);
-            if transform.translation != center {
-                transform.translation = center;
-            }
+        let Some(pose) = poses.get(mesh.id.as_str()) else {
+            continue;
+        };
+        let center = Vec3::from_array(pose.center);
+        if transform.translation != center {
+            transform.translation = center;
+        }
+        let rotation = authored_rotation(pose.rotation);
+        if transform.rotation != rotation {
+            transform.rotation = rotation;
         }
     }
 }

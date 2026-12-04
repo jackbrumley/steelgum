@@ -6,7 +6,8 @@ use glam::Vec3;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{Activation, Easing, MoverKind};
+use super::placement::{self, PlaceError, Placeable, Pose};
+use super::{Activation, Easing, MoverKind, in_structure};
 use crate::subject::Subject;
 use crate::{Behavior, Scene, SceneObject};
 
@@ -33,11 +34,16 @@ pub enum LogicEvent {
     MoverClosed { mover: String },
 }
 
-/// A scene's movers and triggers in play. See the module documentation.
+/// A scene's movers and triggers in play, and the one owner of where
+/// objects are in play. See the module documentation.
 #[derive(Clone, Debug)]
 pub struct Logic {
     movers: Vec<MoverState>,
     triggers: Vec<TriggerState>,
+    /// Every object without a mover, by ID, and whether the game may place it.
+    placeable: BTreeMap<String, Placeable>,
+    /// Where the game put the objects it moves itself.
+    placed: BTreeMap<String, Pose>,
 }
 
 #[derive(Clone, Debug)]
@@ -139,7 +145,36 @@ impl Logic {
                 fired: false,
             });
         }
-        Ok(Self { movers, triggers })
+        let placeable = scene
+            .objects()
+            .iter()
+            .filter(|object| !movers.iter().any(|mover| mover.object.id == object.id))
+            .map(|object| {
+                let placeable = if in_structure(scene, &object.id) {
+                    Placeable::StructurePiece
+                } else {
+                    Placeable::Yes
+                };
+                (object.id.clone(), placeable)
+            })
+            .collect();
+        Ok(Self {
+            movers,
+            triggers,
+            placeable,
+            placed: BTreeMap::new(),
+        })
+    }
+
+    /// Put an object the game moves itself, such as a driven vehicle, at
+    /// `pose`. Its triggers, interactable and colliders follow it from the
+    /// next step. Movers move only by scene logic and destructible
+    /// structure pieces only by physics, so neither can be placed.
+    pub fn place(&mut self, id: &str, pose: Pose) -> Result<(), PlaceError> {
+        let has_mover = self.movers.iter().any(|mover| mover.object.id == id);
+        placement::check(id, &pose, self.placeable.get(id).copied(), has_mover)?;
+        self.placed.insert(id.to_owned(), pose);
+        Ok(())
     }
 
     /// Advance `seconds`. `subject` is the body triggers test, if the game
@@ -153,12 +188,12 @@ impl Logic {
         let mut events = Vec::new();
         let mut activity = vec![Activity::default(); self.movers.len()];
         for index in 0..self.triggers.len() {
-            let center = self.position(&self.triggers[index].object);
+            let pose = self.pose(&self.triggers[index].object);
             let trigger = &mut self.triggers[index];
             let started = match trigger.on {
                 Activation::Enter => {
                     let inside =
-                        subject.is_some_and(|subject| subject.overlaps(&trigger.object, center));
+                        subject.is_some_and(|subject| subject.overlaps(&trigger.object, pose));
                     let entered = inside && !trigger.occupied && !(trigger.once && trigger.fired);
                     trigger.occupied = inside;
                     activity[trigger.mover].held |= inside && !trigger.once;
@@ -187,9 +222,21 @@ impl Logic {
         events
     }
 
-    /// Where an object is now: its authored centre moved by its mover.
+    /// Where an object is now: where the game placed it, where its mover
+    /// has taken it, or where the scene places it.
+    pub fn pose(&self, object: &SceneObject) -> Pose {
+        if let Some(pose) = self.placed.get(&object.id) {
+            return *pose;
+        }
+        Pose {
+            center: self.center(&object.id).unwrap_or(object.center),
+            rotation: object.rotation,
+        }
+    }
+
+    /// An object's centre now. See [`Self::pose`].
     pub fn position(&self, object: &SceneObject) -> [f32; 3] {
-        self.center(&object.id).unwrap_or(object.center)
+        self.pose(object).center
     }
 
     /// A mover's current centre, or `None` for an object without one.
@@ -205,6 +252,19 @@ impl Logic {
         self.movers
             .iter()
             .map(|mover| (mover.object.id.as_str(), mover.center()))
+    }
+
+    /// Every object that is not where the scene places it: each mover, in
+    /// scene order, then each object the game placed, by ID.
+    pub fn poses(&self) -> impl Iterator<Item = (&str, Pose)> {
+        let movers = self.movers.iter().map(|mover| {
+            let pose = Pose {
+                center: mover.center(),
+                rotation: mover.object.rotation,
+            };
+            (mover.object.id.as_str(), pose)
+        });
+        movers.chain(self.placed.iter().map(|(id, pose)| (id.as_str(), *pose)))
     }
 
     /// Every mover's phase, by object ID.
@@ -287,7 +347,7 @@ impl MoverState {
 
     /// The subject stands where the mover would come to rest.
     fn in_the_way(&self, subject: &Subject) -> bool {
-        subject.overlaps(&self.object, self.object.center)
+        subject.overlaps(&self.object, Pose::authored(&self.object))
     }
 
     fn waited(&self) -> bool {

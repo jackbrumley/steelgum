@@ -93,3 +93,10 @@ pub fn authored_rotation(rotation: Option<[f32; 3]>) -> Quat {
     let [pitch, yaw, roll] = rotation.map(f32::to_radians);
     Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll)
 }
+
+/// A quaternion as a scene-format rotation `[x, y, z]` in degrees, the
+/// inverse of [`authored_rotation`].
+pub fn rotation_degrees(rotation: Quat) -> [f32; 3] {
+    let (yaw, pitch, roll) = rotation.to_euler(EulerRot::YXZ);
+    [pitch, yaw, roll].map(f32::to_degrees)
+}

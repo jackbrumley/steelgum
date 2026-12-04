@@ -25,6 +25,20 @@ pub fn matrix(rotation: [f32; 3]) -> Matrix {
     multiply(multiply(ry, rx), rz)
 }
 
+/// The size of the world-axis box that encloses a box of `size` turned by
+/// `rotation` in degrees.
+pub fn extent(size: [f32; 3], rotation: Option<[f32; 3]>) -> [f32; 3] {
+    let Some(rotation) = rotation else {
+        return size;
+    };
+    let rotation = matrix(rotation);
+    std::array::from_fn(|axis| {
+        (0..3)
+            .map(|local| rotation[axis][local].abs() * size[local])
+            .sum()
+    })
+}
+
 fn multiply(a: Matrix, b: Matrix) -> Matrix {
     std::array::from_fn(|row| {
         std::array::from_fn(|column| (0..3).map(|k| a[row][k] * b[k][column]).sum())
@@ -56,15 +70,7 @@ impl SceneObject {
 
     /// The size of the world-axis box that encloses the rotated box.
     pub fn world_extent(&self) -> [f32; 3] {
-        let Some(rotation) = self.rotation else {
-            return self.size;
-        };
-        let rotation = matrix(rotation);
-        std::array::from_fn(|axis| {
-            (0..3)
-                .map(|local| rotation[axis][local].abs() * self.size[local])
-                .sum()
-        })
+        extent(self.size, self.rotation)
     }
 
     /// True when the box is turned away from the world axes.

@@ -107,7 +107,7 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     commands::plugin(&mut app);
     lockstep::clock_plugin(&mut app);
     let camera = CameraPlugin::new(
-        camera_profile(project)?,
+        super::camera::chosen_profile(setup, project)?,
         display != Display::Headless && session.loads_assets(),
     );
     // The sun also lights the parts a rig hides, so they keep their shadows.
@@ -178,17 +178,6 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         logic.check(world.get_resource(), world.resource())?;
     }
     Ok(app)
-}
-
-/// The project's camera profile, when it lists one.
-fn camera_profile(
-    project: Option<&Project>,
-) -> Result<Option<(std::path::PathBuf, steelgum::camera::CameraProfile)>, String> {
-    let Some(project) = project else {
-        return Ok(None);
-    };
-    steelgum::camera::load_profile(&project.root)
-        .map_err(|message| format!("The camera profile: {message}"))
 }
 
 /// The session's scene, loaded for its movers, triggers and interactables.

@@ -18,9 +18,11 @@
 //! A shoulder rig casts against the game's [`CameraCollision`], or else the
 //! scene's solid objects where its logic has them.
 //!
-//! Without a profile the runner adds no camera, and the game keeps its own.
+//! The project's profile wins; a bundled game played in a project without
+//! one ships its own through `GameSetup::default_camera`. Without either
+//! the runner adds no camera, and the game keeps its own.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
@@ -33,6 +35,8 @@ use steelgum::error_chain::ErrorChain;
 
 use super::capture::ShotStage;
 use super::logic::SceneLogic;
+use super::session::Project;
+use super::setup::GameSetup;
 use super::state::{GameState, RunnerApp, RunnerSystems};
 use crate::live_reload::{LiveReloadApp, ReloadRejected, Reloaded};
 
@@ -86,8 +90,9 @@ pub struct CameraCollision(pub Box<dyn CollisionProbe + Send + Sync>);
 #[derive(Resource)]
 pub struct ActiveCamera {
     runtime: CameraRuntime,
-    /// The project-relative profile file, for live reload.
-    path: PathBuf,
+    /// The project-relative profile file, for live reload, or `None` for
+    /// the game's default profile.
+    path: Option<PathBuf>,
     pose: Option<CameraPose>,
 }
 
@@ -119,15 +124,15 @@ pub struct CameraSystems;
 /// Drives the game's camera from the project's camera profile. The runner
 /// adds it to every game; see the module documentation.
 pub struct CameraPlugin {
-    profile: Option<(PathBuf, CameraProfile)>,
+    profile: Option<(Option<PathBuf>, CameraProfile)>,
     /// Whether frames are drawn, so lenses need cameras and images.
     renders: bool,
 }
 
 impl CameraPlugin {
-    /// `profile` is the project's camera profile and its path, as
-    /// [`steelgum::camera::load_profile`] returns it.
-    pub fn new(profile: Option<(PathBuf, CameraProfile)>, renders: bool) -> Self {
+    /// `profile` is the camera profile with its project-relative path, or
+    /// no path for a game's default profile.
+    pub fn new(profile: Option<(Option<PathBuf>, CameraProfile)>, renders: bool) -> Self {
         Self { profile, renders }
     }
 
@@ -154,8 +159,7 @@ impl Plugin for CameraPlugin {
             Err(error) => {
                 // Profile validation already checked the default rig.
                 steelgum::log::error(format_args!(
-                    "Steelgum runner: {}: {}",
-                    path.display(),
+                    "Steelgum runner: the camera profile: {}",
                     ErrorChain(&error)
                 ));
                 return;
@@ -187,6 +191,26 @@ impl Plugin for CameraPlugin {
             lens::plugin(app, profile);
         }
     }
+}
+
+/// The camera profile a run uses: the project's, with its path, or else
+/// the game's default profile, or none.
+pub(crate) fn chosen_profile(
+    setup: &GameSetup,
+    project: Option<&Project>,
+) -> Result<Option<(Option<PathBuf>, CameraProfile)>, String> {
+    if let Some(project) = project
+        && let Some((path, profile)) = steelgum::camera::load_profile(&project.root)
+            .map_err(|message| format!("The camera profile: {message}"))?
+    {
+        return Ok(Some((Some(path), profile)));
+    }
+    let Some(text) = setup.default_camera else {
+        return Ok(None);
+    };
+    steelgum::camera::parse_profile(text, Path::new("."), Path::new("default camera profile"))
+        .map(|profile| Some((None, profile)))
+        .map_err(|message| format!("The game's default camera profile: {message}"))
 }
 
 fn spawn_camera(mut commands: Commands, active: Res<ActiveCamera>, plan: Res<LayerPlan>) {
@@ -376,7 +400,7 @@ fn reload(
     mut rejected: MessageWriter<ReloadRejected>,
 ) {
     for reload in reloads.read() {
-        if reload.path != active.path {
+        if active.path.as_deref() != Some(reload.path.as_path()) {
             continue;
         }
         match active

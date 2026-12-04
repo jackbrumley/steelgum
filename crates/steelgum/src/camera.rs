@@ -340,7 +340,16 @@ pub fn load_profile_file(root: &Path, path: &Path) -> Result<CameraProfile, Stri
     };
     let file = crate::project::resolve_project_path(root, path).map_err(|error| shown(&error))?;
     let text = std::fs::read_to_string(&file).map_err(|error| shown(&error))?;
-    let value = serde_json::from_str(&text).map_err(|error| shown(&error))?;
+    parse_profile(&text, root, path)
+}
+
+/// A camera profile's text, checked as the document `path` of the project
+/// at `root`, such as the profile a bundled game ships in its binary.
+pub fn parse_profile(text: &str, root: &Path, path: &Path) -> Result<CameraProfile, String> {
+    let shown = |error: &(dyn std::error::Error + 'static)| {
+        format!("{}: {}", path.display(), ErrorChain(error))
+    };
+    let value = serde_json::from_str(text).map_err(|error| shown(&error))?;
     crate::kinds::load::<CameraProfile>(
         value,
         &KindContext {

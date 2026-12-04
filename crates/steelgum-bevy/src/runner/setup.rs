@@ -28,6 +28,8 @@ pub struct GameSetup {
     pub(crate) window: (u32, u32),
     pub(crate) capture_window: (u32, u32),
     pub(crate) default_input: Option<InputConfig>,
+    /// The camera profile a bundled game ships, as JSON text.
+    pub(crate) default_camera: Option<&'static str>,
     pub(crate) input_context: Option<String>,
     pub(crate) player_bindings: Option<String>,
     pub(crate) commands: Vec<(FlagSpec, CommandHandler)>,
@@ -57,6 +59,7 @@ impl Default for GameSetup {
             window: DEFAULT_WINDOW,
             capture_window: CAPTURE_WINDOW,
             default_input: None,
+            default_camera: None,
             input_context: None,
             player_bindings: None,
             commands: Vec::new(),
@@ -102,6 +105,15 @@ impl GameSetup {
     /// game. A project's own `input` section replaces them.
     pub fn default_input(&mut self, input: InputConfig) -> &mut Self {
         self.default_input = Some(input);
+        self
+    }
+
+    /// The camera profile a bundled game ships, as the text of a
+    /// `steelgum.camera-profile` document, for projects that list none, such
+    /// as starter projects that play the game. A project's own profile
+    /// replaces it. The runner checks it when the game starts.
+    pub fn default_camera(&mut self, profile: &'static str) -> &mut Self {
+        self.default_camera = Some(profile);
         self
     }
 

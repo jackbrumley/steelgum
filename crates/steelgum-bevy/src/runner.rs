@@ -190,7 +190,11 @@ impl Runner {
             Command::Describe => print(json!(&*declaration))?,
             Command::CaptureInterface => {
                 let project = Project::find(&self.manifest_dir)?;
-                print(json!(capture_interface(&declaration, project.as_ref())?))?;
+                print(json!(capture_interface(
+                    &declaration,
+                    &setup,
+                    project.as_ref()
+                )?))?;
             }
             Command::Game { flag, value } => {
                 let project = Project::find(&self.manifest_dir)?;
@@ -223,7 +227,7 @@ impl Runner {
         let scene = scene(run.scene.as_deref(), route.as_ref(), project.as_ref())?;
         let shots = match &run.mode {
             ModeArgs::Capture { shots, .. } => {
-                let interface = capture_interface(&declaration, project.as_ref())?;
+                let interface = capture_interface(&declaration, setup, project.as_ref())?;
                 Some(read_shots(shots, &interface, game)?)
             }
             _ => None,
@@ -353,16 +357,16 @@ fn read_route(
     Ok(route)
 }
 
-/// The capture interface the declaration implies, with the camera rigs of
-/// the project's camera profile, which a shot's `rig` names.
+/// The capture interface the declaration implies, with the rigs of the
+/// camera profile the game runs with, which a shot's `rig` names.
 fn capture_interface(
     declaration: &GameDeclaration,
+    setup: &GameSetup,
     project: Option<&Project>,
 ) -> Result<CaptureInterface, String> {
     let mut interface = declaration.capture_interface();
-    if let Some(project) = project {
-        interface.rigs = steelgum::camera::rig_names(&project.root)
-            .map_err(|message| format!("The camera profile: {message}"))?;
+    if let Some((_, profile)) = camera::chosen_profile(setup, project)? {
+        interface.rigs = profile.rig_names();
     }
     Ok(interface)
 }

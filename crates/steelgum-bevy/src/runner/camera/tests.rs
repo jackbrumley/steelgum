@@ -76,7 +76,7 @@ fn app(renders: bool) -> App {
     app.insert_resource(GameState::new(Arc::new(declaration)));
     state::configure(&mut app);
     app.add_plugins(CameraPlugin::new(
-        Some((PathBuf::from("camera.json"), profile())),
+        Some((Some(PathBuf::from("camera.json")), profile())),
         renders,
     ));
     app.world_mut().spawn((
@@ -221,4 +221,21 @@ fn a_capture_shot_shows_its_named_rig_headless() {
     app.insert_resource(stage(&list.shots[1]));
     app.update();
     assert_eq!(published(&app, "camera.rig"), Some(json!("overview")));
+}
+
+#[test]
+fn a_game_without_a_project_profile_runs_with_its_default_one() {
+    let mut setup = crate::runner::GameSetup::default();
+    assert_eq!(chosen_profile(&setup, None), Ok(None));
+    setup.default_camera(include_str!(
+        "../../../../../schemas/steelgum.camera-profile/example.json"
+    ));
+    let (path, profile) = chosen_profile(&setup, None)
+        .expect("a valid default profile")
+        .expect("the default profile");
+    assert_eq!(path, None);
+    assert_eq!(profile.default_rig, "first_person");
+    setup.default_camera(r#"{"kind": "steelgum.camera-profile", "version": 1}"#);
+    let problem = chosen_profile(&setup, None).expect_err("an invalid default profile");
+    assert!(problem.contains("default camera profile"), "{problem}");
 }

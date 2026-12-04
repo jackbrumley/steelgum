@@ -1,21 +1,24 @@
 //! `steelgum --find-references` and `steelgum --rename-id`: the reference
-//! search and safe rename from a shell, printing the same JSON as the MCP
-//! tools `steelgum_find_references` and `steelgum_rename_id`.
+//! search and safe rename from a shell. They print readable text, or with
+//! `--json` the same JSON as the MCP tools `steelgum_find_references` and
+//! `steelgum_rename_id`.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
-use serde_json::{Value, json};
-use steelgum::references::{IdKind, Query, RenameRequest};
+use serde_json::json;
+use steelgum::references::{IdKind, Query, RenameRequest, find_references, rename_id};
 
 use crate::live_bridge::reference_tools;
+
+mod text;
 
 pub(crate) const FIND_FLAG: &str = "--find-references";
 pub(crate) const RENAME_FLAG: &str = "--rename-id";
 const FIND_USAGE: &str =
-    "Usage: steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] ID";
-const RENAME_USAGE: &str = "Usage: steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] object|material FROM TO";
+    "Usage: steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] [--json] ID";
+const RENAME_USAGE: &str = "Usage: steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] [--allow-code-references] [--json] object|material FROM TO";
 
 /// Run a reference command, or return `None` when the arguments name another command.
 pub(crate) fn run(arguments: &[OsString]) -> Option<Result<()>> {
@@ -27,10 +30,7 @@ pub(crate) fn run(arguments: &[OsString]) -> Option<Result<()>> {
     } else {
         return None;
     };
-    Some(result.and_then(|value| {
-        println!("{}", serde_json::to_string_pretty(&value)?);
-        Ok(())
-    }))
+    Some(result.map(|output| println!("{output}")))
 }
 
 /// Options shared by both commands, and the positional arguments left over.
@@ -40,6 +40,8 @@ struct Options {
     scene: Option<PathBuf>,
     kind: Option<String>,
     dry_run: bool,
+    allow_code_references: bool,
+    json: bool,
     positional: Vec<String>,
 }
 
@@ -66,6 +68,8 @@ fn options(arguments: &[OsString], usage: &str, allowed: &[&str]) -> Result<Opti
             "--scene" => parsed.scene = Some(value()?.into()),
             "--kind" => parsed.kind = Some(value()?),
             "--dry-run" => parsed.dry_run = true,
+            "--allow-code-references" => parsed.allow_code_references = true,
+            "--json" => parsed.json = true,
             _ => parsed.positional.push(text.to_owned()),
         }
     }
@@ -88,8 +92,12 @@ fn kind(text: &str) -> Result<IdKind> {
     serde_json::from_value(json!(text)).with_context(|| format!("Unknown ID kind {text:?}"))
 }
 
-fn find(arguments: &[OsString]) -> Result<Value> {
-    let options = options(arguments, FIND_USAGE, &["--project", "--kind", "--scene"])?;
+fn find(arguments: &[OsString]) -> Result<String> {
+    let options = options(
+        arguments,
+        FIND_USAGE,
+        &["--project", "--kind", "--scene", "--json"],
+    )?;
     let [id] = options.positional.as_slice() else {
         bail!("{FIND_USAGE}");
     };
@@ -98,14 +106,26 @@ fn find(arguments: &[OsString]) -> Result<Value> {
         kind: options.kind.as_deref().map(kind).transpose()?,
         scene: options.scene.clone(),
     };
-    reference_tools::find(&options.root()?, &query)
+    let root = options.root()?;
+    if options.json {
+        return Ok(serde_json::to_string_pretty(&reference_tools::find(
+            &root, &query,
+        )?)?);
+    }
+    Ok(text::report(&find_references(&root, &query)?))
 }
 
-fn rename(arguments: &[OsString]) -> Result<Value> {
+fn rename(arguments: &[OsString]) -> Result<String> {
     let options = options(
         arguments,
         RENAME_USAGE,
-        &["--project", "--scene", "--dry-run"],
+        &[
+            "--project",
+            "--scene",
+            "--dry-run",
+            "--allow-code-references",
+            "--json",
+        ],
     )?;
     let [id_kind, from, to] = options.positional.as_slice() else {
         bail!("{RENAME_USAGE}");
@@ -117,9 +137,15 @@ fn rename(arguments: &[OsString]) -> Result<Value> {
         to: to.clone(),
         expected: Default::default(),
         dry_run: options.dry_run,
-        allow_code_references: false,
+        allow_code_references: options.allow_code_references,
     };
-    reference_tools::rename(&options.root()?, &request)
+    let root = options.root()?;
+    if options.json {
+        return Ok(serde_json::to_string_pretty(&reference_tools::rename(
+            &root, &request,
+        )?)?);
+    }
+    Ok(text::plan(&rename_id(&root, &request)?))
 }
 
 #[cfg(test)]
@@ -147,6 +173,13 @@ mod tests {
 
         let unknown = options(&arguments(&["--dry-run", "door"]), FIND_USAGE, &["--kind"]);
         assert!(unknown.unwrap_err().to_string().contains("Unknown option"));
+        let allowed = options(
+            &arguments(&["--allow-code-references", "--json"]),
+            RENAME_USAGE,
+            &["--allow-code-references", "--json"],
+        )
+        .unwrap();
+        assert!(allowed.allow_code_references && allowed.json);
         assert!(kind("doors").is_err());
         assert!(run(&arguments(&["--other"])).is_none());
         assert!(run(&arguments(&[FIND_FLAG])).unwrap().is_err());

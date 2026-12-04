@@ -72,8 +72,8 @@ is the supervisor. See
 | `steelgum_materials` | No | The surface material library, its fingerprint and which objects use each material |
 | `steelgum_edit_material` | No | Add or replace a surface material in `materials.json`, validating every texture |
 | `steelgum_assign_material` | No | Set or clear the material of objects and groups in a saved scene, in one edit |
-| `steelgum_find_references` | No | Every definition of and reference to an ID or project file path, each with its file, JSON Pointer and kind. `steelgum --find-references` runs the same search from a shell |
-| `steelgum_rename_id` | No | Rename an object, group or material and every typed reference to it in one validated edit, with a `dry_run` plan. `steelgum --rename-id` runs it from a shell |
+| `steelgum_find_references` | No | Every definition of and reference to an ID or project file path, each with its file, JSON Pointer and kind, and game code lines that spell it out. `steelgum --find-references` runs the same search from a shell |
+| `steelgum_rename_id` | No | Rename an object, group or material and every typed reference to it in one validated edit, with a `dry_run` plan. Game code string literals block the write unless allowed. `steelgum --rename-id` runs it from a shell |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
 | `steelgum_server` | No | The worker's binary, build time, commit and protocol versions; `engine_worktree` switches to another Steelgum worktree's build |
@@ -246,20 +246,28 @@ cd steelgum && cargo dev verify-game ../game --json
 ### References and safe renames
 
 `steelgum_find_references` takes an `id` and returns its `definitions`,
-`references`, `untyped` matches and `problems`. It walks the typed model, not
-the text, so a match is a real use of the ID. Each entry gives the `file`,
-a JSON `pointer`, a `kind` such as `group_member`, `door_target`,
-`exit_arrival`, `structure_bond`, `material_assignment`,
+`references`, `untyped` matches, `code` warnings and `problems`. It walks the
+typed model, not the text, so a match is a real use of the ID. Each entry
+gives the `file`, a JSON `pointer`, a `kind` such as `group_member`,
+`door_target`, `exit_arrival`, `structure_bond`, `material_assignment`,
 `gameplay_binding_object`, `editor_only_object`, `preview_model_object`,
-`hud_binding` or `playtest_object`, and a readable `label`. Object and group
-references also give the `scene` whose ID space they belong to, and those
-inside a scene give the `holder`, the object or group whose entry holds them.
-`kind` narrows the search to one kind of ID, and `scene` to one scene's
-objects and groups.
+`hud_binding`, `playtest_object`, `playtest_exit` or `playtest_arrival`, and
+a readable `label`. Object and group references also give the `scenes` whose
+ID space they belong to, and those inside a scene give the `holder`, the
+object or group whose entry holds them. `kind` narrows the search to one kind
+of ID, and `scene` to one scene's objects and groups.
 
 ```json
 {"id": "door", "kind": "object", "scene": "scenes/ground.json"}
 ```
+
+A playtest route's `expected_trigger` and `expected_door` belong to every
+scene the route can reach: its starting scene, the `from` and `to` scenes of
+its `expected_transitions`, and every scene their `enter_scene` exits lead
+to. This is `LinkedScenes::reachable`, the same rule route validation uses.
+Each transition's `exit` belongs to its `from` scene and its `arrival` to its
+`to` scene, and its `from` and `to` are typed scene references. An
+`editor_only_objects` entry belongs to every scene and lists no `scenes`.
 
 The search covers every scene in the scene folders and every scene the
 manifest, a playtest route or a scene exit names, `steelgum.json`,
@@ -267,25 +275,54 @@ manifest, a playtest route or a scene exit names, `steelgum.json`,
 Steelgum has no types for game data or for the fields of a route the game
 owns, so exact string values and keys equal to the ID there are listed under
 `untyped`. A file that fails to load is listed under `problems` rather than
-skipped. Game source code is not searched.
+skipped.
 
-`steelgum_rename_id` renames an object or group (`kind: "object"` with its
-`scene`) or a surface material (`kind: "material"`), and rewrites every
-typed reference in the same call. With `dry_run: true` it returns each file
-it would change, the references in it and the file's `sha256_before`, and
-writes nothing. Passing those fingerprints back as `expected` applies exactly
-that plan, and a file that changed since is rejected. Every changed file is
-checked by the engine's own rules before anything is written, only the
-renamed values change in the text, and a failure part way puts the files
-already written back. The rename refuses while any searched file fails to
-load, when the new ID is taken, and when an `editor_only_objects` entry would
-also rename another scene's object of the same ID. Untyped matches are
-reported and left unchanged. Input actions, screens and other IDs game code
-reads are not renamed, because Steelgum cannot change the code.
+Game code is a Steelgum gap (see "Games drive the engine" in `AGENTS.md`),
+and until it is ported a rename cannot change it. The search lists each line
+of game code that spells the ID as a whole string literal under `code`, with
+its `file`, `line` and `text`: `"id"` in Rust, and `"id"`, `'id'` or
+`` `id` `` in scripts. Comments that quote the ID match too, and code that
+builds the ID from parts is not found. The code files are the ones the game
+audit counts (`code_paths` in `scripts/game_audit_scan.py`): `.rs` files under
+the top-level `src`, `tests`, `benches` and `examples` folders and a root
+`build.rs`, and `.py`, `.sh`, `.ps1`, `.js`, `.mjs`, `.cjs` and `.ts` scripts
+anywhere, skipping `target`, `.git`, `node_modules`, `__pycache__`, `.venv`,
+`venv` and `.claude`. The two rules are kept the same.
+
+`steelgum_rename_id` renames an object or group (`kind: "object"`) or a
+surface material (`kind: "material"`), and rewrites every typed reference in
+the same call. It runs the same search as `steelgum_find_references` and
+changes exactly the definitions and references that search lists for the ID
+and scene. An object rename takes the `scene` that defines it; when exactly
+one scene defines the ID, the scene is inferred, and when several do the
+rename lists them and asks for one. With `dry_run: true` it returns each file
+it would change, its `sha256_before` and its `changes`, each with the
+reference's `pointer`, `old` and `new` value, and writes nothing. Passing
+those fingerprints back as `expected` applies exactly that plan, and a file
+that changed since is rejected. Every changed file is checked by the engine's
+own rules before anything is written, only the renamed values change in the
+text, and a failure part way puts the files already written back.
+
+The rename refuses while any searched file fails to load, when the new ID is
+taken, and when a reference shared between scenes would also rename another
+scene's object of the same ID: an `editor_only_objects` entry, or a route's
+expected object when another scene the route reaches defines the same ID.
+It also refuses to write while game code spells the old ID as a string
+literal, and says the code must be ported first; `allow_code_references:
+true` writes anyway and leaves the code unchanged. A dry run always succeeds
+past this check and lists the `code` matches. Untyped matches are reported
+and left unchanged. Input actions, screens and other IDs game code reads are
+not renamed, because Steelgum cannot change the code.
+
+From a shell, `steelgum --find-references [--kind KIND] [--scene PATH] ID`
+and `steelgum --rename-id [--scene PATH] [--dry-run]
+[--allow-code-references] object|material FROM TO` print readable text, with
+each planned change as `pointer: "old" → "new"`. `--json` prints the same
+JSON as the MCP tools, and `--project PATH` picks the project folder.
 
 In the editor, **Find References** in the properties of a selected object
-or group lists the same results; clicking one inside a scene opens that scene
-on the object or group that holds it.
+or group lists the same results and the game code to port; clicking one
+inside a scene opens that scene on the object or group that holds it.
 
 ### Document kinds and dry runs
 

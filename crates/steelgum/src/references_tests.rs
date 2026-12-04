@@ -417,5 +417,54 @@ fn reports_files_that_fail_to_load() {
     assert!(find_references(root, &Query::default()).is_err());
 }
 
+#[test]
+fn scripted_route_expectations_name_typed_objects_and_scenes() {
+    let folder = fixture();
+    let root = folder.path();
+    let route = r#"{"scene": "scenes/room.json",
+      "steps": [{"ticks": 1, "expect": [
+        {"event": "interacted", "object": "door", "scene": "scenes/shed.json"}]}],
+      "expect": [{"state": "logic.movers", "equals": {"door": "open"}, "object": "door"}]}"#;
+    std::fs::write(root.join("playtests/scripted.json"), route).unwrap();
+    let scripted = Path::new("playtests/scripted.json");
+    let report = find(root, "door");
+    let mut found: Vec<_> = (report.references.iter())
+        .filter(|reference| reference.file == scripted)
+        .map(|reference| {
+            let mut scenes = reference.scenes.clone();
+            scenes.sort();
+            (reference.pointer.as_str(), reference.kind, scenes)
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            (
+                "/expect/0/object",
+                RefKind::PlaytestExpectObject,
+                vec!["scenes/room.json".into(), "scenes/yard.json".into()]
+            ),
+            (
+                "/steps/0/expect/0/object",
+                RefKind::PlaytestExpectObject,
+                vec!["scenes/shed.json".into()]
+            ),
+        ]
+    );
+    assert!(
+        // Only the game's own values, such as a state's expected keys, stay untyped.
+        (report.untyped.iter())
+            .filter(|found| found.file == scripted)
+            .all(|found| found.pointer == "/expect/0/equals/door"),
+        "{:?}",
+        report.untyped
+    );
+    let shed = find(root, "scenes/shed.json");
+    assert!(shed.references.iter().any(|reference| {
+        reference.file == scripted && reference.kind == RefKind::PlaytestExpectScene
+    }));
+}
+
 #[path = "references/rename_tests.rs"]
 mod rename_tests;

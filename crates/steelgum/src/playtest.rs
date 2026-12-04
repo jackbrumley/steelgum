@@ -96,6 +96,29 @@ pub(crate) struct RouteInfo {
     /// A scripted route that asks for a state timeline gets the larger report limit.
     #[serde(default)]
     pub trace_state: bool,
+    /// A scripted route's steps, for the expectations they hold.
+    #[serde(default)]
+    pub steps: Vec<RouteStepInfo>,
+    /// A scripted route's own expectations.
+    #[serde(default)]
+    pub expect: Vec<RouteExpectation>,
+}
+
+/// A scripted route step. The runner owns its other fields.
+#[derive(Deserialize)]
+pub(crate) struct RouteStepInfo {
+    #[serde(default)]
+    pub expect: Vec<RouteExpectation>,
+}
+
+/// The object and scene a scripted route's expectation names. The runner
+/// owns its other fields.
+#[derive(Deserialize)]
+pub(crate) struct RouteExpectation {
+    #[serde(default)]
+    pub object: Option<String>,
+    #[serde(default)]
+    pub scene: Option<PathBuf>,
 }
 
 /// One declared transition: the exit crossed in `from` and the arrival
@@ -122,6 +145,19 @@ impl RouteInfo {
             seeds.extend([transition.from.clone(), transition.to.clone()]);
         }
         Ok(seeds)
+    }
+
+    /// Every expectation of a scripted route with its JSON Pointer: each
+    /// step's, then the route's own.
+    pub(crate) fn expectations(&self) -> impl Iterator<Item = (String, &RouteExpectation)> {
+        let steps = self.steps.iter().enumerate().flat_map(|(step, entry)| {
+            (entry.expect.iter().enumerate())
+                .map(move |(at, expectation)| (format!("/steps/{step}/expect/{at}"), expectation))
+        });
+        steps.chain(
+            (self.expect.iter().enumerate())
+                .map(|(at, expectation)| (format!("/expect/{at}"), expectation)),
+        )
     }
 }
 

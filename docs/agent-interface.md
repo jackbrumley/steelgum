@@ -289,7 +289,11 @@ scene the route can reach: its starting scene, the `from` and `to` scenes of
 its `expected_transitions`, and every scene their `enter_scene` exits lead
 to. This is `LinkedScenes::reachable`, the same rule route validation uses.
 Each transition's `exit` belongs to its `from` scene and its `arrival` to its
-`to` scene, and its `from` and `to` are typed scene references. An
+`to` scene, and its `from` and `to` are typed scene references. A scripted
+route's `expect` entries, in its steps and its own, name an `object` (kind
+`playtest_expect_object`) that belongs to the entry's `scene` when it names
+one, a typed scene reference (`playtest_expect_scene`), and otherwise to
+every scene the route can reach. An
 `editor_only_objects` entry belongs to every scene and lists no `scenes`.
 
 The search covers every scene in the scene folders and every scene the

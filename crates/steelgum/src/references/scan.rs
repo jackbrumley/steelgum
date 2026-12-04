@@ -467,7 +467,8 @@ fn route_scenes(
 
 /// The route fields Steelgum reads. The expected trigger and door belong to
 /// every scene the route can reach, a transition's exit to its `from` scene
-/// and its arrival to its `to` scene.
+/// and its arrival to its `to` scene. An expectation's object belongs to
+/// its `scene` when it names one, and otherwise to every reachable scene.
 fn route_references(route: &RouteInfo, reachable: &[PathBuf], out: &mut Collector) {
     if let Some(scene) = &route.scene {
         out.path(
@@ -484,6 +485,21 @@ fn route_references(route: &RouteInfo, reachable: &[PathBuf], out: &mut Collecto
     for (field, id) in expected {
         if !id.is_empty() {
             out.object_in(id, format!("/{field}"), RefKind::PlaytestObject, reachable);
+        }
+    }
+    for (base, expectation) in route.expectations() {
+        let scene = expectation.scene.as_deref();
+        if let Some(scene) = scene {
+            let kind = RefKind::PlaytestExpectScene;
+            out.path(scene, format!("{base}/scene"), kind, IdKind::Scene);
+        }
+        if let Some(object) = &expectation.object {
+            let pointer = format!("{base}/object");
+            let kind = RefKind::PlaytestExpectObject;
+            match scene {
+                Some(scene) => out.object(object, pointer, kind, Some(scene)),
+                None => out.object_in(object, pointer, kind, reachable),
+            }
         }
     }
     for (at, transition) in route.expected_transitions.iter().enumerate() {

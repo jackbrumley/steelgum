@@ -34,6 +34,8 @@ use steelgum::playtest::scripted::ScriptedRoute;
 
 mod app;
 mod capture;
+#[cfg(feature = "character")]
+mod character;
 mod cli;
 mod commands;
 mod cursor;
@@ -54,6 +56,10 @@ mod state;
 mod surfaces;
 
 pub use capture::ShotStage;
+#[cfg(feature = "character")]
+pub use character::{
+    Character, CharacterEvent, CharacterMotion, CharacterProfiles, CharacterSystems, SceneCollision,
+};
 pub use commands::GameCommand;
 pub use cursor::{CursorCapture, CursorPlugin, CursorState, PointerClick};
 pub use environment::{ClockState, EnvironmentClock, EnvironmentSun};

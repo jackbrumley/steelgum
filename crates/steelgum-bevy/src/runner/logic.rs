@@ -99,6 +99,12 @@ impl SceneLogic {
         &self.scene
     }
 
+    /// The scene, shared, so a reload shows as a different one.
+    #[cfg(feature = "character")]
+    pub(crate) fn shared_scene(&self) -> &Arc<Scene> {
+        &self.scene
+    }
+
     /// Where an object is now, with its mover's travel.
     pub fn position(&self, object: &SceneObject) -> [f32; 3] {
         self.logic.position(object)

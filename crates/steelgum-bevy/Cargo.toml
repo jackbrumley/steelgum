@@ -15,6 +15,7 @@ bevy = { version = "=0.20.1", default-features = false, features = ["std", "defa
 steelgum = { path = "../steelgum", optional = true }
 serde_json = { version = "1", optional = true }
 serde = { version = "1", optional = true }
+steelgum-physics = { path = "../steelgum-physics", optional = true }
 
 [features]
 default = ["fps-overlay"]
@@ -42,6 +43,9 @@ runner = [
     "bevy/wayland",
     "bevy/multi_threaded",
 ]
+# Move the game's player with the character controller: profiles, the
+# motor and scene collision through steelgum-physics. See `runner::Character`.
+character = ["runner", "dep:steelgum-physics"]
 
 [dev-dependencies]
 serde_json = "1"

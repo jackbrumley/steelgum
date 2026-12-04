@@ -43,29 +43,40 @@ pub(crate) fn settings_panel<T: 'static>(cx: &mut Context<T>) -> Div {
         })
 }
 
-pub(crate) fn handle_cli(args: &[OsString]) -> Result<bool> {
-    let [flag] = args else {
-        return Ok(false);
-    };
-    match flag.to_str() {
-        Some("--version" | "-V") => println!("steelgum {VERSION}"),
-        Some("--check-updates") => {
-            let check = steelgum_update::check_for_updates(VERSION)?;
-            println!("{}", serde_json::to_string_pretty(&check)?);
-        }
-        Some("--update") => {
-            let installation = steelgum_update::installed_app()?
-                .context("Use the installed Steelgum to update")?;
-            let check = steelgum_update::check_for_updates(VERSION)?;
-            if !check.update_available {
-                bail!("No newer stable Steelgum version is available");
-            }
-            let latest = check.latest_version.context("The update has no version")?;
-            steelgum_update::begin_install(&installation, &latest)?;
-        }
-        _ => return Ok(false),
+/// `steelgum --version`.
+pub(crate) fn print_version(arguments: &[OsString]) -> Result<()> {
+    no_arguments(arguments)?;
+    println!("steelgum {VERSION}");
+    Ok(())
+}
+
+/// `steelgum --check-updates`: print the update check as JSON.
+pub(crate) fn check_cli(arguments: &[OsString]) -> Result<()> {
+    no_arguments(arguments)?;
+    let check = steelgum_update::check_for_updates(VERSION)?;
+    println!("{}", serde_json::to_string_pretty(&check)?);
+    Ok(())
+}
+
+/// `steelgum --update`: install the newest stable version.
+pub(crate) fn update_cli(arguments: &[OsString]) -> Result<()> {
+    no_arguments(arguments)?;
+    let installation =
+        steelgum_update::installed_app()?.context("Use the installed Steelgum to update")?;
+    let check = steelgum_update::check_for_updates(VERSION)?;
+    if !check.update_available {
+        bail!("No newer stable Steelgum version is available");
     }
-    Ok(true)
+    let latest = check.latest_version.context("The update has no version")?;
+    steelgum_update::begin_install(&installation, &latest)?;
+    Ok(())
+}
+
+fn no_arguments(arguments: &[OsString]) -> Result<()> {
+    if let Some(extra) = arguments.first() {
+        bail!("This command takes no arguments, not {}", extra.display());
+    }
+    Ok(())
 }
 
 pub(crate) fn startup(window: &mut Window, cx: &mut App, update_failed: bool) {

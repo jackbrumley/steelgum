@@ -20,17 +20,16 @@ const FIND_USAGE: &str =
     "Usage: steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] [--json] ID";
 const RENAME_USAGE: &str = "Usage: steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] [--allow-code-references] [--json] object|material FROM TO";
 
-/// Run a reference command, or return `None` when the arguments name another command.
-pub(crate) fn run(arguments: &[OsString]) -> Option<Result<()>> {
-    let (command, rest) = arguments.split_first()?;
-    let result = if command == FIND_FLAG {
-        find(rest)
-    } else if command == RENAME_FLAG {
-        rename(rest)
-    } else {
-        return None;
-    };
-    Some(result.map(|output| println!("{output}")))
+/// `steelgum --find-references`, given the arguments after the flag.
+pub(crate) fn run_find(arguments: &[OsString]) -> Result<()> {
+    println!("{}", find(arguments)?);
+    Ok(())
+}
+
+/// `steelgum --rename-id`, given the arguments after the flag.
+pub(crate) fn run_rename(arguments: &[OsString]) -> Result<()> {
+    println!("{}", rename(arguments)?);
+    Ok(())
 }
 
 /// Options shared by both commands, and the positional arguments left over.
@@ -181,7 +180,6 @@ mod tests {
         .unwrap();
         assert!(allowed.allow_code_references && allowed.json);
         assert!(kind("doors").is_err());
-        assert!(run(&arguments(&["--other"])).is_none());
-        assert!(run(&arguments(&[FIND_FLAG])).unwrap().is_err());
+        assert!(run_find(&arguments(&[])).is_err());
     }
 }

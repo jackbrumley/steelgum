@@ -358,7 +358,17 @@ pub(crate) fn run_mcp(project: Option<PathBuf>) -> Result<()> {
     mcp::run(project)
 }
 
+/// `steelgum --live`: run one live query against the open window and print it.
 pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {
+    if let Some(query) = parse_cli(arguments)? {
+        println!("{}", serde_json::to_string_pretty(&query_live(query)?)?);
+    }
+    Ok(())
+}
+
+/// The live query a `steelgum --live` command line names, or `None` after
+/// printing its help.
+pub(crate) fn parse_cli(arguments: &[OsString]) -> Result<Option<Query>> {
     const USAGE: &str = "Usage: steelgum --live status | list-objects | capture [OBJECT_ID [before|after]] | capture-window [toolbar|navigation|scene|properties|animation] | commands | run COMMAND_ID [JSON_ARGUMENTS]";
     let utf8 = |argument: &OsString| {
         argument
@@ -369,7 +379,7 @@ pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {
     let query = match arguments {
         [argument] if argument == "--help" || argument == "-h" => {
             println!("{USAGE}");
-            return Ok(());
+            return Ok(None);
         }
         [argument] if argument == "status" => Query::Status,
         [argument] if argument == "list-objects" => Query::ListObjects,
@@ -416,8 +426,7 @@ pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {
         }
         _ => bail!(USAGE),
     };
-    println!("{}", serde_json::to_string_pretty(&query_live(query)?)?);
-    Ok(())
+    Ok(Some(query))
 }
 
 #[cfg(test)]

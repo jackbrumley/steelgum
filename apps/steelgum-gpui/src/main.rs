@@ -1,4 +1,5 @@
 mod agent_activity;
+mod cli;
 mod editor;
 mod game_capture;
 mod live_bridge;
@@ -30,91 +31,8 @@ const DEMO: &str = include_str!("../../../examples/door-game/scenes/room.json");
 
 fn main() -> Result<()> {
     let mut arguments = env::args_os().skip(1).collect::<Vec<_>>();
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == "--agent")
-    {
-        return editor::agent::run(&arguments[1..]);
-    }
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == studio::JOB_FLAG)
-    {
-        return studio::run_job(&arguments[1..]);
-    }
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == studio::inspect::CLI_FLAG)
-    {
-        return studio::inspect::run_cli(&arguments[1..]);
-    }
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == studio::rerig::CLI_FLAG)
-    {
-        return studio::rerig::run_cli(&arguments[1..]);
-    }
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == studio::animation::JOB_FLAG)
-    {
-        return studio::animation::run_job(&arguments[1..]);
-    }
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == studio::animation::CLI_FLAG)
-    {
-        return studio::animation::run_cli(&arguments[1..]);
-    }
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == "--mcp")
-    {
-        return mcp_supervisor::run(&arguments[1..]);
-    }
-    if let Some(result) = references_cli::run(&arguments) {
+    if let Some(result) = cli::dispatch(&arguments) {
         return result;
-    }
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == "--live")
-    {
-        return live_bridge::run_cli(&arguments[1..]);
-    }
-    if updates::handle_cli(&arguments)? {
-        return Ok(());
-    }
-    match arguments.first().and_then(|argument| argument.to_str()) {
-        Some("--help" | "-h") => {
-            println!("Usage: steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]");
-            println!("       steelgum --agent --help | --live --help");
-            println!("       steelgum --mcp [--project PATH] [--engine-worktree PATH]");
-            println!(
-                "       steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] ID"
-            );
-            println!(
-                "       steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] object|material FROM TO"
-            );
-            println!("       steelgum --version | --check-updates | --update");
-            println!("       steelgum --inspect-asset MODEL.glb [--joints-only] [--joint NAME]");
-            println!(
-                "       steelgum --rerig-asset ASSET.glb --skeleton REFERENCE.glb (--output OUT.glb [--overwrite] | --dry-run)"
-            );
-            println!("       steelgum --animation-strip [--project PATH] REQUEST.json OUT_DIR");
-            println!("       steelgum [--scene PATH] [--capture PATH]");
-            return Ok(());
-        }
-        Some("--scene" | "--capture") => {
-            let player = packaged_player().context("Run the packaged workspace or use the Door Game Bevy runner for --scene and --capture")?;
-            let status = std::process::Command::new(player)
-                .args(&arguments)
-                .status()?;
-            if !status.success() {
-                bail!("The bundled player exited with {status}");
-            }
-            return Ok(());
-        }
-        _ => {}
     }
     let update_failed = arguments.len() == 1 && arguments[0] == "--update-failed";
     if update_failed {
@@ -197,7 +115,7 @@ fn project(arguments: &[OsString]) -> Result<Startup> {
         }
         [root] => editor::Project::discover(PathBuf::from(root))?,
         [root, path] => editor::Project::open(PathBuf::from(root), PathBuf::from(path))?,
-        _ => bail!("Usage: steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]"),
+        _ => bail!("Usage: {}", cli::OPEN_USAGE),
     };
     let notice = explicit
         .remember()

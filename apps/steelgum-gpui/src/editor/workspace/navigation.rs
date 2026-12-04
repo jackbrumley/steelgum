@@ -146,6 +146,9 @@ impl ReviewWindow {
                                     Tool::Objects => self.scene_objects(section_height, cx),
                                     Tool::Warnings => self.warnings_navigation(section_height, cx),
                                     Tool::Assets => self.assets_navigation(section_height, cx),
+                                    Tool::Animation => {
+                                        self.animation_navigation(section_height, cx)
+                                    }
                                     Tool::Settings => self.settings_navigation(section_height, cx),
                                     Tool::Project
                                     | Tool::Starter
@@ -374,6 +377,7 @@ impl ReviewWindow {
             Tool::Build
             | Tool::Agents
             | Tool::AgentEntry
+            | Tool::Animation
             | Tool::Project
             | Tool::Starter
             | Tool::SceneDraft

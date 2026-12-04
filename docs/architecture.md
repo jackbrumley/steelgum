@@ -888,7 +888,7 @@ any skeleton. It has no renderer dependency.
 - `Skeleton::world` turns a pose into joint world matrices.
   `skinning_matrices` multiplies them by a mesh's inverse bind matrices,
   matched by joint name, so every skinned asset made on the same skeleton
-  shares one pose. Renders, tools and a future animation viewer all use this
+  shares one pose. Renders, tools and the animation viewer all use this
   path.
 
 Decisions:
@@ -917,6 +917,18 @@ Decisions:
    format's version field leaves room for.
 6. **Ground and contact checks use skinned geometry**, not joint positions:
    foot joints commonly sit several centimetres above or below the sole.
+
+**Animation strips and the viewer.** `steelgum_animation_strip`, its CLI
+and the editor's Animation panel share one operation in the desktop app's
+`studio::animation`. The MCP server checks the request and measures the
+motion, and one render process draws every frame, as `steelgum_render`
+does. Both build the same plan from the request and skin each frame when
+it is needed. Contact and slide measurement is a Bevy-free part of
+`steelgum-model` (`motion`): a joint's height comes from the lowest vertex
+it and the joints below it move (decision 6), and slide is the joint's
+horizontal travel while in contact, at 60 samples per second with root
+motion. The panel plays the rendered frames as an image sequence; live GPU
+playback in the panel is a possible follow-up, not a second animation path.
 
 Clip timing (seconds, frame rate) and travel (root motion or on the spot)
 belong to the engine. Parameters a game declares for its own clips are

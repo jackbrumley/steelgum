@@ -80,7 +80,7 @@ is the supervisor. See
 | `steelgum_server` | No | The worker's binary, build time, commit and protocol versions; `engine_worktree` switches to another Steelgum worktree's build |
 | `steelgum_status` | Yes | Open project, selection, build state |
 | `steelgum_list_objects` | Yes | Displayed objects and changes against Git |
-| `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn (Linux X11) |
+| `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn, including the `animation` player (Linux X11) |
 | `steelgum_editor_commands` | Yes | The editor's command IDs with titles, shortcuts, arguments and enabled state, plus the window state |
 | `steelgum_run_command` | Yes | Run one editor command by ID, as a button or shortcut would, and return the window state |
 
@@ -537,8 +537,8 @@ that name them. `ClipFile::new(skeleton, clip).to_json()` gives the file.
 
 `steelgum_animation_strip` draws one clip on skinned assets at several times
 and from several views in one offscreen render, and measures the motion.
-`steelgum --animation-strip [--project PATH] REQUEST.json OUT_DIR` runs the
-same operation: it reads the tool's arguments from `REQUEST.json`, with
+The editor's **Animation** panel and `steelgum --animation-strip
+[--project PATH] REQUEST.json OUT_DIR` run the same operation. The CLI it reads the tool's arguments from `REQUEST.json`, with
 paths relative to the project (the current folder by default), writes the
 images to `OUT_DIR` and prints the result.
 

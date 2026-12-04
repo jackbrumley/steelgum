@@ -11,6 +11,7 @@ use crate::viewport::{View, Viewport};
 pub(crate) mod agent;
 mod agent_panel;
 mod agent_window;
+mod animation_viewer;
 mod assets;
 mod bridge;
 mod definitions;
@@ -161,6 +162,7 @@ pub(crate) struct ReviewWindow {
     extra_selection: Vec<String>,
     review_draft: ReviewDraft,
     assets: assets::AssetBrowser,
+    animation: animation_viewer::AnimationViewer,
     rename: Option<object_rename::RenameDraft>,
     references: Option<object_references::ObjectReferences>,
     groups: object_groups::GroupState,
@@ -233,6 +235,7 @@ impl ReviewWindow {
             extra_selection: Vec::new(),
             review_draft: ReviewDraft::default(),
             assets: assets::AssetBrowser::default(),
+            animation: Default::default(),
             rename: None,
             references: None,
             groups: Default::default(),

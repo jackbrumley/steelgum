@@ -91,14 +91,17 @@ pub(crate) enum EditorPanel {
     Scene,
     /// The Properties pane on the right.
     Properties,
+    /// The Animation panel's player, in the centre while the Animation tool is open.
+    Animation,
 }
 
 impl EditorPanel {
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Toolbar,
         Self::Navigation,
         Self::Scene,
         Self::Properties,
+        Self::Animation,
     ];
 
     pub(crate) fn name(self) -> &'static str {
@@ -107,6 +110,7 @@ impl EditorPanel {
             Self::Navigation => "navigation",
             Self::Scene => "scene",
             Self::Properties => "properties",
+            Self::Animation => "animation",
         }
     }
 
@@ -349,7 +353,7 @@ pub(crate) fn run_mcp(project: Option<PathBuf>) -> Result<()> {
 }
 
 pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {
-    const USAGE: &str = "Usage: steelgum --live status | list-objects | capture [OBJECT_ID [before|after]] | capture-window [toolbar|navigation|scene|properties] | commands | run COMMAND_ID [JSON_ARGUMENTS]";
+    const USAGE: &str = "Usage: steelgum --live status | list-objects | capture [OBJECT_ID [before|after]] | capture-window [toolbar|navigation|scene|properties|animation] | commands | run COMMAND_ID [JSON_ARGUMENTS]";
     let utf8 = |argument: &OsString| {
         argument
             .to_str()

@@ -106,6 +106,7 @@ impl ReviewWindow {
             "job": {"phase": self.job_phase(), "message": self.run_state.message()},
             "notice": self.status,
             "scene_error": self.live_issue,
+            "animation": self.animation_visible().then(|| self.animation.agent_state()),
         })
     }
 

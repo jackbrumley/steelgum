@@ -36,7 +36,12 @@ impl ReviewWindow {
         self.expand_tool(Some(tool.section()));
         if !matches!(
             tool,
-            Tool::Build | Tool::Scenes | Tool::Settings | Tool::Warnings | Tool::Agents
+            Tool::Build
+                | Tool::Scenes
+                | Tool::Settings
+                | Tool::Warnings
+                | Tool::Agents
+                | Tool::Animation
         ) {
             self.tool = Some(tool);
             self.closing_pane = None;
@@ -102,6 +107,7 @@ impl ReviewWindow {
             Tool::Scenes => self.refresh_scenes(cx),
             Tool::Changes => self.watch_project_changes(cx),
             Tool::Build => self.refresh_playtests(cx),
+            Tool::Animation => self.open_animation(cx),
             _ => {}
         }
         cx.notify();
@@ -163,6 +169,7 @@ impl ReviewWindow {
             Tool::Objects,
             Tool::Warnings,
             Tool::Assets,
+            Tool::Animation,
             Tool::Changes,
             Tool::Ui,
             Tool::Build,
@@ -422,7 +429,12 @@ impl ReviewWindow {
                     Tool::SceneDraft => scroll(self.scene_file_panel(window, cx)),
                     Tool::SettingsPage(page) => scroll(self.app_settings(page, window, cx)),
                     Tool::AgentEntry => scroll(self.agent_entry_properties(cx)),
-                    Tool::Build | Tool::Scenes | Tool::Settings | Tool::Warnings | Tool::Agents => {
+                    Tool::Build
+                    | Tool::Scenes
+                    | Tool::Settings
+                    | Tool::Warnings
+                    | Tool::Agents
+                    | Tool::Animation => {
                         unreachable!("tool lists are only in navigation")
                     }
                 })
@@ -438,6 +450,7 @@ impl ReviewWindow {
 impl Render for ReviewWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let play_panel_visible = self.play_panel_visible();
+        let animation_visible = !play_panel_visible && self.animation_visible();
         self.panel_bounds.clear();
         div()
             // The toolbar is always the first child.
@@ -484,7 +497,14 @@ impl Render for ReviewWindow {
                     .on_children_prepainted({
                         let navigation =
                             self.panel_bounds.child_recorder(EditorPanel::Navigation, 0);
-                        let scene = self.panel_bounds.child_recorder(EditorPanel::Scene, 1);
+                        let scene = self.panel_bounds.child_recorder(
+                            if animation_visible {
+                                EditorPanel::Animation
+                            } else {
+                                EditorPanel::Scene
+                            },
+                            1,
+                        );
                         move |children, window, cx| {
                             navigation(children.clone(), window, cx);
                             scene(children, window, cx);
@@ -495,14 +515,17 @@ impl Render for ReviewWindow {
                     .when(!self.projects.closed, |body| {
                         body.child(if play_panel_visible {
                             self.play_session_panel(cx)
+                        } else if animation_visible {
+                            self.animation_panel(cx)
                         } else {
                             self.scene(window, cx)
                         })
                     })
                     // The scene places Properties under its own toolbar.
-                    .when(self.projects.closed || play_panel_visible, |body| {
-                        body.child(self.properties_overlay(window, cx))
-                    }),
+                    .when(
+                        self.projects.closed || play_panel_visible || animation_visible,
+                        |body| body.child(self.properties_overlay(window, cx)),
+                    ),
             )
             .child(self.sidebar_drag_events(cx))
             .children(self.command_palette(window, cx))

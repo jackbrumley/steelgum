@@ -9,9 +9,10 @@ use serde_json::{Map, Value, json};
 use super::Tool;
 use crate::editor::ReviewWindow;
 
+mod animation;
 mod table;
 
-use table::COMMANDS;
+use std::sync::LazyLock;
 #[cfg(test)]
 use table::text;
 
@@ -23,6 +24,15 @@ type Run = fn(
     Option<&mut Window>,
     &mut Context<ReviewWindow>,
 ) -> Result<()>;
+
+/// Every registered command: the general table, then each panel's.
+static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
+    table::COMMANDS
+        .iter()
+        .chain(animation::COMMANDS)
+        .copied()
+        .collect()
+});
 
 /// A key chord. `command` means Ctrl, or Cmd on macOS.
 #[derive(Clone, Copy)]
@@ -52,12 +62,14 @@ impl Shortcut {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(in crate::editor) struct Argument {
     name: &'static str,
     required: bool,
     description: &'static str,
 }
 
+#[derive(Clone, Copy)]
 pub(in crate::editor) struct Command {
     pub(in crate::editor) id: &'static str,
     pub(in crate::editor) title: &'static str,
@@ -146,7 +158,7 @@ impl Command {
 }
 
 pub(in crate::editor) fn all() -> &'static [Command] {
-    COMMANDS
+    &COMMANDS
 }
 
 pub(in crate::editor) fn find(id: &str) -> Result<&'static Command> {

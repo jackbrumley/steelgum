@@ -15,9 +15,10 @@ else uses, and what must never happen anywhere else.
 - Paths are relative to the repository root. `steelgum/` means
   `crates/steelgum/src/` and `gpui/` means `apps/steelgum-gpui/src/`.
 
-Steps G1 to G4 of [Record identity](identity.md) are built: the
-`identity` module and project index, `file_edit::replace_many`, and the
-record and reference schema keywords. That page plans the rest.
+Steps G1 to G4 and V1 of [Data formats](data-formats.md) are built: the
+`identity` module and project index, `file_edit::replace_many`, the record
+and reference schema keywords, and the file header with the kind history
+checks. That page plans the rest.
 
 ## Authored project data
 
@@ -37,7 +38,9 @@ record and reference schema keywords. That page plans the rest.
 | Writing authored files: stale-checked atomic replacement, all-or-nothing replacement of several files, and creating a file without overwriting | `steelgum/file_edit.rs` | `file_edit::replace_unchanged`, `file_edit::replace_many`, `file_edit::create_new` | Replace or create an authored file with `fs::write` or a private temporary file, or roll back a multi-file write by hand. |
 | Layout-preserving JSON edits | `steelgum/json_text.rs`, `steelgum/json_patch.rs` | `json_text::rewrite`, `json_patch::apply` | Reserialise a whole authored file for a small change. |
 | Data documents and patch edits | `steelgum/documents.rs` | `documents::list`, `documents::read`, `documents::edit`, `documents::plan` | Patch a project JSON document outside this module. |
-| Registered document kinds, versions and migrations | `steelgum/kinds.rs` | `KindRegistry::register`, `kinds::engine`, `kinds::engine_kind`, `kinds::load`, `Kind::upgrade`, `Kind::identity_sites`, `MigrationContext` | Upgrade or validate a kind's data by hand. |
+| Registered document kinds, versions and migrations | `steelgum/kinds.rs` | `KindRegistry::register`, `KindRegistry::identify`, `kinds::engine`, `kinds::engine_kind`, `kinds::load`, `Kind::load`, `Kind::require_current`, `Kind::upgrade_per_user`, `Kind::identity_sites`, `MigrationContext` | Upgrade or validate a kind's data by hand, or upgrade authored data anywhere but the project upgrade. |
+| File headers: the `kind` and `version` every Steelgum file carries, and which shipped versions lacked them | `steelgum/kinds/header.rs` | `FileHeader::read`, `HeaderError`, `Scope`, `Unheaded`, `UPGRADE_COMMAND`, `Kind::stored_version` | Read a file's `version` or `kind` field by hand, assume a version, or word the upgrade error again. |
+| Kind history: schema snapshots, migration fixtures and examples in `schemas/` | `steelgum/kinds/history.rs` (tests in `kinds/history_tests.rs`), layout by `scripts/hygiene_schemas.py` | `history::check`, `history::write_missing_snapshot`, `Kind::step`, `Kind::upgrade` | Edit a committed snapshot, or test a migration step without its fixtures. |
 | Game JSON Schema validation, and the record and reference keywords | `steelgum/json_schema.rs`, `steelgum/json_schema/identity.rs` | `json_schema::check_schema`, `json_schema::validate`, `json_schema::identity::sites` | Add another schema validator, or read the `x-steelgum-record` and `x-steelgum-ref` keywords outside `json_schema::identity`. |
 | Engine compatibility of a game project | `steelgum/compatibility.rs` | `compatibility::check_project` | Load a project's files one by one to decide compatibility. |
 | Semantic scene comparison | `steelgum/review.rs` | `SceneReview` | Diff scene objects in the editor. |

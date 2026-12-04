@@ -3,7 +3,7 @@
 //! Every persisted record that other data can refer to gets an immutable
 //! UUID. Its readable `id` stays as a label a person or agent can rename.
 //! This module is the only place that parses, mints or derives a UUID and
-//! the only owner of the label character rule. See `docs/identity.md`.
+//! the only owner of the label character rule. See `docs/data-formats.md`.
 
 use std::borrow::Cow;
 use std::fmt;

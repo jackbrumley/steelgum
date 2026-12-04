@@ -55,7 +55,7 @@ pub struct Reference {
     pub target: Option<IdKind>,
     /// The UUID of the record this place names or defines, once its format
     /// stores one. No project format stores record UUIDs yet, so this is
-    /// `None` until those formats change (see `docs/identity.md`).
+    /// `None` until those formats change (see `docs/data-formats.md`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uuid: Option<Uuid>,
     /// The scenes whose ID space holds a referenced object or group: one

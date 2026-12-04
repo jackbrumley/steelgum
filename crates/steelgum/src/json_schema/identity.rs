@@ -5,7 +5,7 @@
 //! string that names a record with `"x-steelgum-ref": "KIND"`. A `propertyNames`
 //! schema with `x-steelgum-ref` makes the map's keys references. KIND is a
 //! record kind such as `"material"` or `"object"`: an [`IdKind`] name.
-//! `docs/identity.md` describes the plan these keywords serve.
+//! `docs/data-formats.md` describes the plan these keywords serve.
 //!
 //! The keyword checks run inside [`super::check_schema`], so a kind or game
 //! schema with an unknown KIND, or a record without a required `id` and
@@ -87,7 +87,7 @@ fn parse_kind(value: &Value, at: &str) -> Result<IdKind, String> {
 /// The kind a record mark names. Only kinds whose records keep their UUID
 /// in an entry beside their `id` can be marked: a scene keeps its UUID at
 /// the top of its own file with its path as its label, a project file keeps
-/// it in a `.uid` sidecar, and a key has no UUID (`docs/identity.md`).
+/// it in a `.uid` sidecar, and a key has no UUID (`docs/data-formats.md`).
 fn record_kind(value: &Value, at: &str) -> Result<IdKind, String> {
     let kind = parse_kind(value, at)?;
     let identity = kind_identity(kind);

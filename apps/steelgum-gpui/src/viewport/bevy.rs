@@ -174,7 +174,12 @@ impl Renderer {
             .displayed
             .as_ref()
             .is_some_and(|old| old.quality.render_scale != view.quality.render_scale);
-        let camera_changed = size != self.host.size || self.orbit != orbit;
+        let camera_changed = size != self.host.size
+            || self.orbit != orbit
+            || self
+                .displayed
+                .as_ref()
+                .is_some_and(|old| old.covered_right != view.covered_right);
         let event_changed = self
             .displayed
             .as_ref()

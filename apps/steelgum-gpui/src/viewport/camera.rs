@@ -38,9 +38,11 @@ impl Inspection {
         }
     }
 
-    fn aim(self, orientation: Quat, size: [u32; 2]) -> Quat {
+    /// Turn toward the cursor, given the image's `shift` (see [`CameraFrame::shift`]).
+    fn aim(self, orientation: Quat, size: [u32; 2], shift: f32) -> Quat {
         let aspect = size[0] as f32 / size[1] as f32;
-        let offset = self.viewport_point * Vec2::new(aspect, 1.) * perspective_tangent(DEFAULT_FOV);
+        let point = self.viewport_point - Vec2::new(shift, 0.);
+        let offset = point * Vec2::new(aspect, 1.) * perspective_tangent(DEFAULT_FOV);
         let direction = offset.extend(-1.).normalize();
         orientation * Quat::from_rotation_arc(Vec3::NEG_Z, direction)
     }
@@ -73,11 +75,21 @@ impl Default for Orbit {
     }
 }
 
+/// Width over height of the part of the viewport the Properties pane leaves visible.
+fn visible_aspect(view: &View, size: [u32; 2]) -> f32 {
+    size[0] as f32 / size[1] as f32 * (1. - covered_right(view))
+}
+
+fn covered_right(view: &View) -> f32 {
+    view.covered_right
+        .clamp(0., crate::viewport::MAX_COVERED_RIGHT)
+}
+
 fn camera_distance(view: &View, orbit: Orbit, size: [u32; 2]) -> f32 {
     if orbit.start_pivot.is_some() && !view.top_down {
         return DEFAULT_DISTANCE;
     }
-    let aspect = size[0] as f32 / size[1] as f32;
+    let aspect = visible_aspect(view, size);
     if let Some((_, radius)) = orbit.scene_frame {
         if view.top_down {
             return 2.4 * radius / aspect.min(1.);
@@ -284,6 +296,10 @@ pub(super) struct CameraFrame {
     pub lens: Lens,
     pub near: f32,
     pub far: f32,
+    /// Where the camera's aim lands across the image, in normalised device
+    /// x: 0 is the centre, and a negative shift moves the aim left so it
+    /// sits in the middle of the part the Properties pane leaves visible.
+    pub shift: f32,
 }
 
 impl CameraFrame {
@@ -320,13 +336,14 @@ impl CameraFrame {
                     ),
             )
         };
+        let shift = -covered_right(view);
         // Both adapters use a right-handed world and a camera pointing along local -Z.
         let view = look_at_mat4(position, target, up);
         let mut orientation = Quat::from_mat4(&view).conjugate().normalize();
         if !matches!(lens, Lens::Orthographic { .. })
             && let Some(inspection) = orbit.inspection_zoom
         {
-            orientation = inspection.aim(orientation, size);
+            orientation = inspection.aim(orientation, size, shift);
         }
         Self {
             position,
@@ -334,6 +351,7 @@ impl CameraFrame {
             lens,
             near,
             far,
+            shift,
         }
     }
 
@@ -361,7 +379,7 @@ impl CameraFrame {
                 )
             }
         };
-        projection * self.view_from_world()
+        Mat4::from_translation(Vec3::new(self.shift, 0., 0.)) * projection * self.view_from_world()
     }
 
     pub fn ray(self, size: [u32; 2], pixel: Vec2) -> Option<(Vec3, Vec3)> {

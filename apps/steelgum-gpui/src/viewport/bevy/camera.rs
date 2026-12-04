@@ -1,4 +1,5 @@
-use bevy::camera::ScalingMode;
+use bevy::camera::{CameraProjection, ScalingMode, SubCameraView};
+use bevy::math::Vec3A;
 use bevy::prelude::*;
 use bevy::shape::RayCast3d;
 use gpui_interop::SurfacePoint;
@@ -27,12 +28,63 @@ pub(super) fn update_camera(world: &mut World, frame: CameraFrame, size: [u32; 2
             ..OrthographicProjection::default_3d()
         }),
     };
+    let camera_projection = Projection::custom(ShiftedProjection {
+        inner: camera_projection,
+        shift: frame.shift,
+    });
     let mut cameras =
         world.query_filtered::<(&mut Transform, &mut Projection), With<ReviewCamera>>();
     for (mut camera, mut projection) in cameras.iter_mut(world) {
         *camera = transform;
         *projection = camera_projection.clone();
         projection.update(width as f32, height as f32);
+    }
+}
+
+/// A projection whose image slides sideways by [`CameraFrame::shift`], so
+/// Bevy draws and culls with the same matrix as
+/// [`CameraFrame::clip_from_world`], which picking and overlays use.
+#[derive(Clone, Debug)]
+struct ShiftedProjection {
+    inner: Projection,
+    shift: f32,
+}
+
+impl ShiftedProjection {
+    fn slide(&self) -> Mat4 {
+        Mat4::from_translation(Vec3::new(self.shift, 0., 0.))
+    }
+}
+
+impl CameraProjection for ShiftedProjection {
+    fn get_clip_from_view(&self) -> Mat4 {
+        self.slide() * self.inner.get_clip_from_view()
+    }
+
+    fn get_clip_from_view_for_sub(&self, sub_view: &SubCameraView) -> Mat4 {
+        self.slide() * self.inner.get_clip_from_view_for_sub(sub_view)
+    }
+
+    fn update(&mut self, width: f32, height: f32) {
+        self.inner.update(width, height);
+    }
+
+    fn far(&self) -> f32 {
+        self.inner.far()
+    }
+
+    /// The inner frustum's corners moved across by the slide: the image
+    /// shows what lay `-shift` of the way further right in device space.
+    fn get_frustum_corners(&self, z_near: f32, z_far: f32) -> [Vec3A; 8] {
+        let mut corners = self.inner.get_frustum_corners(z_near, z_far);
+        // Each plane lists bottom right, top right, top left, bottom left.
+        for plane in corners.chunks_mut(4) {
+            let half_width = (plane[0].x - plane[3].x) * 0.5;
+            for corner in plane {
+                corner.x -= self.shift * half_width;
+            }
+        }
+        corners
     }
 }
 

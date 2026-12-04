@@ -482,6 +482,7 @@ mod tests {
             preview: None,
             active_handle: None,
             event_position: None,
+            covered_right: 0.,
         }
     }
 

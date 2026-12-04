@@ -1101,7 +1101,9 @@ entry into **Planned tools** once it is scheduled.
 - `object.select` and `viewport.focus_object` take an object or a group ID.
   Focus on a group shows every object in it and frames the group's bounds.
   Focus fits the bounds to the view with a small margin, so a small object
-  fills most of the frame. The window state reports `selected_kind`.
+  fills most of the frame. It frames and centres within the part of the
+  viewport the floating Properties pane leaves visible. The window state
+  reports `selected_kind`.
 - Opening another panel keeps the selection, focus and camera.
 - The drawn viewport lags a command by a frame or more. The window state
   reports `viewport.camera_moving` until the drawn frame shows the current

@@ -1,7 +1,7 @@
 //! Live replies that let an agent drive and see the whole editor window: the
 //! command registry, the window state after a command, and window captures.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use anyhow::{Context as _, Result};
@@ -16,16 +16,44 @@ use crate::window_capture::{NativeWindow, PixelRect};
 
 /// Where each panel was laid out in the last frame, in window pixels.
 #[derive(Clone, Default)]
-pub(super) struct PanelBounds(Rc<RefCell<[Option<Bounds<Pixels>>; EditorPanel::ALL.len()]>>);
+pub(super) struct PanelBounds {
+    panels: Rc<RefCell<[Option<Bounds<Pixels>>; EditorPanel::ALL.len()]>>,
+    /// The share of the scene viewport the Properties pane covered in the
+    /// last complete frame, kept while the next frame records its panels.
+    covered_right: Rc<Cell<f32>>,
+}
 
 impl PanelBounds {
     /// Forget the last frame's panels; the next prepaint records the visible ones.
     pub(super) fn clear(&self) {
-        *self.0.borrow_mut() = Default::default();
+        self.covered_right.set(self.scene_covered_right());
+        *self.panels.borrow_mut() = Default::default();
     }
 
     pub(super) fn record(&self, panel: EditorPanel, bounds: Option<Bounds<Pixels>>) {
-        self.0.borrow_mut()[index(panel)] = bounds;
+        self.panels.borrow_mut()[index(panel)] = bounds;
+    }
+
+    /// The share of the scene viewport's width the Properties pane covered
+    /// in the last frame, which the viewport frames around.
+    pub(super) fn covered_right(&self) -> f32 {
+        self.covered_right.get()
+    }
+
+    /// The share of the recorded scene's width that Properties covers, or 0
+    /// when no scene was drawn.
+    fn scene_covered_right(&self) -> f32 {
+        let (Some(scene), Some(visible)) = (
+            self.get(EditorPanel::Scene),
+            self.visible(EditorPanel::Scene),
+        ) else {
+            return 0.;
+        };
+        let width = scene.size.width.0;
+        if width <= 0. {
+            return 0.;
+        }
+        (1. - visible.size.width.0 / width).clamp(0., 1.)
     }
 
     /// A listener for `on_children_prepainted` that records one child's bounds.
@@ -39,7 +67,7 @@ impl PanelBounds {
     }
 
     fn get(&self, panel: EditorPanel) -> Option<Bounds<Pixels>> {
-        self.0.borrow()[index(panel)]
+        self.panels.borrow()[index(panel)]
     }
 
     /// The part of a panel a person sees. The Properties pane floats over
@@ -216,5 +244,11 @@ mod tests {
         assert_eq!(visible.origin, scene.origin);
         assert_eq!(visible.size, size(px(510.), px(580.)));
         assert_eq!(store.visible(EditorPanel::Properties), Some(properties));
+        // The viewport frames around the covered strip from the next frame.
+        assert_eq!(store.covered_right(), 0.);
+        store.clear();
+        assert!((store.covered_right() - 258. / 768.).abs() < 1e-6);
+        store.clear();
+        assert_eq!(store.covered_right(), 0.);
     }
 }

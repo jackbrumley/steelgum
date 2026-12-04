@@ -155,7 +155,7 @@ impl Surface {
             .request
             .viewport_size;
         worker.capture_framed(FrameRequest {
-            view: view.clone(),
+            view: view.framed_capture(),
             viewport_size,
             orbit: Orbit::default(),
         })
@@ -171,7 +171,11 @@ impl Surface {
         let presented = self.presented.borrow();
         let request = &presented.as_ref()?.request;
         Some(if framed {
-            world_pose(view, Orbit::default(), request.viewport_size)
+            world_pose(
+                &view.framed_capture(),
+                Orbit::default(),
+                request.viewport_size,
+            )
         } else {
             world_pose(&request.view, request.orbit, request.viewport_size)
         })
@@ -590,5 +594,6 @@ fn shows(displayed: &View, expected: &View) -> bool {
         && displayed.environment == expected.environment
         && displayed.quality == expected.quality
         && displayed.event_position == expected.event_position
+        && displayed.covered_right == expected.covered_right
         && displayed.preview.is_none()
 }

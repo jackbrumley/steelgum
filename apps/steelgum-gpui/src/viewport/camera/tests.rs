@@ -22,6 +22,7 @@ pub(super) fn demo_view(top_down: bool) -> View {
         preview: None,
         active_handle: None,
         event_position: None,
+        covered_right: 0.,
     }
 }
 
@@ -388,4 +389,73 @@ fn focus_frames_a_small_object_or_a_group_by_its_bounds() {
         (target - Vec3::new(-3., 1.5, 0.)).length() < 1e-4,
         "{target}"
     );
+}
+
+#[test]
+fn focus_frames_within_the_part_the_properties_pane_leaves_visible() {
+    let scene = || {
+        steelgum::Scene::from_json(
+            r#"{"version":2,
+            "groups":[{"id":"yard","name":"Yard","members":["fence-a","fence-b"]}],
+            "objects":[
+              {"id":"fence-a","center":[-12,1,0],"size":[0.2,2,6],"color":[90,90,90],"solid":true},
+              {"id":"fence-b","center":[12,1,0],"size":[0.2,2,6],"color":[90,90,90],"solid":true}]}"#,
+        )
+        .unwrap()
+    };
+    let mut view = demo_view(false);
+    view.review = Arc::new(steelgum::review::SceneReview::new(scene(), scene()));
+    view.focus = true;
+    view.selection = Some("yard".into());
+    view.covered_right = 0.35;
+    let size = [1200, 700];
+    let orbit = Orbit::default();
+    let visible_width = 1200. * (1. - 0.35);
+
+    // The group's centre sits in the middle of the visible part.
+    let center = project(&view, orbit, size, Vec3::new(0., 1., 0.)).unwrap();
+    assert!(
+        center.abs_diff_eq(Vec2::new(visible_width / 2., 350.), 0.5),
+        "centre drawn at {center}"
+    );
+    // Every corner of the wide group stays left of the pane.
+    for x in [-12.1, 12.1] {
+        for y in [0., 2.] {
+            for z in [-3., 3.] {
+                let corner = project(&view, orbit, size, Vec3::new(x, y, z)).unwrap();
+                assert!(
+                    (0. ..visible_width).contains(&corner.x),
+                    "corner ({x}, {y}, {z}) drawn at {corner}"
+                );
+            }
+        }
+    }
+    // Picking agrees with the drawn image.
+    let frame = CameraFrame::from_view(&view, orbit, size);
+    let (origin, direction) = frame.ray(size, center).unwrap();
+    let toward = (Vec3::new(0., 1., 0.) - origin).normalize();
+    assert!(
+        direction.abs_diff_eq(toward, 1e-3),
+        "{direction} vs {toward}"
+    );
+
+    // A right-click zoom centres the clicked point in the visible part too.
+    let point = Vec3::new(8., 0., 2.);
+    let cursor = project(&view, orbit, size, point).unwrap();
+    let mut zoomed = orbit;
+    zoomed.set_inspection_zoom(Some(Inspection::at_cursor(
+        InspectionZoom::Four,
+        cursor,
+        size,
+    )));
+    let projected = project(&view, zoomed, size, point).unwrap();
+    assert!(
+        projected.abs_diff_eq(Vec2::new(visible_width / 2., 350.), 0.5),
+        "zoomed point drawn at {projected}"
+    );
+
+    // Without the pane the same group centres in the whole view.
+    view.covered_right = 0.;
+    let center = project(&view, orbit, size, Vec3::new(0., 1., 0.)).unwrap();
+    assert!(center.abs_diff_eq(Vec2::new(600., 350.), 0.5), "{center}");
 }

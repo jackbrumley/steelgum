@@ -335,6 +335,7 @@ impl ReviewWindow {
                             .is_some_and(|(_, scene)| *scene == event.scene)
                 })
                 .and_then(|event| event.position),
+            covered_right: self.panel_bounds.covered_right(),
         }
     }
 

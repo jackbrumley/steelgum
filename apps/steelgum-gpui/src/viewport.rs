@@ -111,7 +111,15 @@ pub(crate) struct View {
     pub preview: Option<TransformPreview>,
     pub active_handle: Option<TransformHandle>,
     pub event_position: Option<[f32; 3]>,
+    /// The share of the viewport's width, from its right edge, that the
+    /// floating Properties pane covers, from 0 to [`MAX_COVERED_RIGHT`].
+    /// The camera frames and centres on the part left visible.
+    pub covered_right: f32,
 }
+
+/// The most of the viewport the Properties pane may hide from framing, so
+/// a very narrow window still frames on a usable strip.
+pub(crate) const MAX_COVERED_RIGHT: f32 = 0.6;
 
 impl View {
     #[cfg(any(target_os = "linux", windows))]
@@ -128,6 +136,15 @@ impl View {
                 (None, None) => true,
                 _ => false,
             }
+    }
+
+    /// The view for a capture framed on the selection: a picture of its
+    /// own, with no pane over it, so the framing uses the whole image.
+    pub fn framed_capture(&self) -> Self {
+        Self {
+            covered_right: 0.,
+            ..self.clone()
+        }
     }
 
     pub fn scene_rendering(&self) -> Option<&steelgum::rendering::SceneRendering> {
@@ -518,6 +535,7 @@ mod tests {
             preview: None,
             active_handle: None,
             event_position: None,
+            covered_right: 0.,
         };
         let mut transform = view.selected_transform().unwrap();
         transform.center[0] += 1.;

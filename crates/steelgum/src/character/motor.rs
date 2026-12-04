@@ -503,8 +503,9 @@ impl CharacterMotor {
         }
         let vertical_speed = match self.motion {
             Motion::Airborne { vertical_speed } => vertical_speed - profile.gravity * seconds,
-            // A nudge down keeps the body pressed to the ground it stands on.
-            _ => -profile.gravity * seconds,
+            // On the ground the world's snap keeps the body on it, down
+            // slopes and small ledges alike.
+            _ => 0.,
         };
         let [carry_x, carry_y, carry_z] = intent.carry;
         let desired = [

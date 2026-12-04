@@ -460,6 +460,22 @@ impl SceneColliders {
         }
     }
 
+    /// Whether a collider is a structure piece that has broken loose.
+    pub(crate) fn is_loose_piece(&self, handle: ColliderHandle) -> bool {
+        self.structures
+            .by_collider
+            .get(&handle)
+            .is_some_and(|&index| self.structures.pieces[index].loose)
+    }
+
+    /// Whether an object is a structure piece that has broken loose.
+    pub(crate) fn is_loose_id(&self, id: &str) -> bool {
+        self.structures
+            .by_id
+            .get(id)
+            .is_some_and(|&index| self.structures.pieces[index].loose)
+    }
+
     /// The mass of a piece in kilograms, from its size and density.
     pub fn piece_mass(&self, id: &str) -> Option<f32> {
         let &index = self.structures.by_id.get(id)?;

@@ -69,10 +69,10 @@ impl ReviewWindow {
         let Ok(root) = self.studio_project_root() else {
             return;
         };
-        if matches!(self.studio.listing, Listing::Scanning) {
+        if matches!(self.studio.listing, Listing::Scanning { .. }) {
             return;
         }
-        self.studio.listing = Listing::Scanning;
+        self.studio.listing = Listing::Scanning { then_show: None };
         cx.spawn(async move |this, cx| {
             let scanned = root.clone();
             let result = cx
@@ -84,10 +84,19 @@ impl ReviewWindow {
                     .studio_project_root()
                     .is_ok_and(|current| current == root)
                 {
-                    view.studio.listing = Listing::Listed(
+                    let listed = Listing::Listed(
                         result.map_err(|error| ErrorChain(error.as_ref()).to_string()),
                     );
+                    let then_show = match std::mem::replace(&mut view.studio.listing, listed) {
+                        Listing::Scanning { then_show } => then_show,
+                        Listing::NotListed | Listing::Listed(_) => None,
+                    };
                     view.render_studio_thumbnails(cx);
+                    if let Some(asset) = then_show
+                        && let Err(error) = view.studio_select_asset(&asset, cx)
+                    {
+                        view.status = Some(ErrorChain(error.as_ref()).to_string());
+                    }
                 } else {
                     view.studio.listing = Listing::NotListed;
                 }
@@ -105,9 +114,27 @@ impl ReviewWindow {
             Listing::Listed(Err(message)) => {
                 bail!("The project's models could not be listed: {message}")
             }
-            Listing::Scanning | Listing::NotListed => {
+            Listing::Scanning { .. } | Listing::NotListed => {
                 bail!("The project's models are still being listed. Try again shortly.")
             }
+        }
+    }
+
+    /// Open the studio on `asset`, now if the project's models are listed
+    /// or as soon as they are. A person or agent choosing a model from the
+    /// Assets panel before the studio was ever opened gets it shown.
+    pub(in crate::editor) fn studio_show_asset(
+        &mut self,
+        asset: &Path,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        self.open_asset_studio(cx);
+        match &mut self.studio.listing {
+            Listing::Scanning { then_show } => {
+                *then_show = Some(asset.to_owned());
+                Ok(())
+            }
+            Listing::NotListed | Listing::Listed(_) => self.studio_select_asset(asset, cx),
         }
     }
 

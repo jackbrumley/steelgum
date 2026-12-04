@@ -1117,7 +1117,9 @@ entry into **Planned tools** once it is scheduled.
   lists the project's models; `studio.filter {kind}` (`all`, `skinned`,
   `rigid`) and `studio.search {text}` narrow the list;
   `studio.select_asset {asset}` shows a model, playing the first clip on
-  its skeleton or else standing in its rest pose. Dressing:
+  its skeleton or else standing in its rest pose. Chosen while the
+  studio is still listing the models, it is shown once the list is
+  ready, and the state reports it as `show_when_listed`. Dressing:
   `studio.toggle_layer {asset}`, `studio.hide_joints {asset, joints}`,
   `studio.attach {id, asset, joint, translation?, rotation_degrees?,
   scale?}` and `studio.detach {id}`. Clips: `studio.select_clip {clip}`

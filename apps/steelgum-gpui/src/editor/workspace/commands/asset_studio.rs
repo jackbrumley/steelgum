@@ -122,8 +122,7 @@ pub(super) static COMMANDS: &[Command] = &[
         "Asset Studio: Show Model",
         project_open,
         |view, arguments, _, cx| {
-            listed(view, cx)?;
-            view.studio_select_asset(Path::new(required(arguments, "asset")?), cx)
+            view.studio_show_asset(Path::new(required(arguments, "asset")?), cx)
         },
     )
     .arguments(&[ASSET]),

@@ -118,7 +118,10 @@ impl Overlay {
 /// Listing the project's models.
 pub(in crate::editor) enum Listing {
     NotListed,
-    Scanning,
+    Scanning {
+        /// A model chosen before the list was ready, shown once it is.
+        then_show: Option<PathBuf>,
+    },
     Listed(Result<Catalog, String>),
 }
 
@@ -334,7 +337,11 @@ impl AssetStudio {
         let choices = self.choices();
         json!({
             "models": self.catalog().map(|catalog| catalog.models.len()),
-            "listing": matches!(self.listing, Listing::Scanning),
+            "listing": matches!(self.listing, Listing::Scanning { .. }),
+            "show_when_listed": match &self.listing {
+                Listing::Scanning { then_show } => then_show.as_deref(),
+                Listing::NotListed | Listing::Listed(_) => None,
+            },
             "filter": self.filter.name(),
             "look": self.look,
             "look_file": self.look_file,

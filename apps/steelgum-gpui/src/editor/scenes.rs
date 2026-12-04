@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail, ensure};
 use gpui::{AnyElement, Context, Pixels, SharedString, div, prelude::*};
 use steelgum::{Scene, project::resolve_project_path};
 
@@ -238,17 +238,44 @@ impl ReviewWindow {
         }
     }
 
+    /// Open a scene by its project-relative path, as `scene.open` does,
+    /// reporting why it cannot instead of only showing a notice.
+    pub(super) fn open_scene_by_path(&mut self, path: &str, cx: &mut Context<Self>) -> Result<()> {
+        let path = PathBuf::from(path);
+        if let Some(refusal) = self.scene_switch_refusal(false) {
+            bail!("{refusal}");
+        }
+        ensure!(
+            self.is_scene_file(&path),
+            "{} is not a scene of this project. Scenes: {}",
+            path.display(),
+            self.scenes
+                .entries
+                .iter()
+                .map(|scene| scene.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        self.open_scene_from_browser(path, cx);
+        Ok(())
+    }
+
+    /// Why the window cannot switch scenes now. Inspecting a playtest's
+    /// scene event may switch while the playtest runs.
+    fn scene_switch_refusal(&self, inspecting: bool) -> Option<&'static str> {
+        (self.project_edit_busy()
+            || (!inspecting && self.run_state.busy())
+            || self.has_project_draft())
+        .then_some("Finish the current operation or draft before switching scenes.")
+    }
+
     fn open_scene(&mut self, path: PathBuf, destination: Destination, cx: &mut Context<Self>) {
         let Some((root, current)) = self.project.source.clone() else {
             return;
         };
         let inspecting = matches!(destination, Destination::Event(_));
-        if self.project_edit_busy()
-            || (!inspecting && self.run_state.busy())
-            || self.has_project_draft()
-        {
-            self.status =
-                Some("Finish the current operation or draft before switching scenes.".into());
+        if let Some(refusal) = self.scene_switch_refusal(inspecting) {
+            self.status = Some(refusal.into());
             cx.notify();
             return;
         }

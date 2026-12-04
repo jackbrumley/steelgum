@@ -84,3 +84,20 @@ fn switching_panels_keeps_the_selection_and_the_focus() {
         assert_eq!(state["viewport"]["focused"], true, "{panel}");
     }
 }
+
+#[test]
+fn opening_a_scene_names_a_path_that_is_not_one() {
+    let (mut app, view) = window();
+    let arguments = serde_json::from_value(json!({"path": "notes/plan.md"})).unwrap();
+    let refused = app
+        .update(|cx| {
+            view.update(cx, |view, cx| {
+                view.agent_run_command("scene.open", &arguments, None, cx)
+            })
+        })
+        .expect_err("a file outside the scenes is refused");
+    assert!(
+        format!("{refused:#}").contains("notes/plan.md is not a scene of this project"),
+        "{refused:#}"
+    );
+}

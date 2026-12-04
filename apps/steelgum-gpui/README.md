@@ -497,8 +497,8 @@ Live tools, which need an open Steelgum window:
 
 Command IDs are grouped by area: `panel.*` opens a tool menu section,
 `settings.*` opens a Settings page, `history.*` is Undo and Redo,
-`object.*` and `viewport.*` change the selection and view, `revision.*`
-shows the Git base or the working tree, `game.*` plays, stops and builds,
+`object.*` and `viewport.*` change the selection and view, `scene.open`
+shows another scene, `revision.*` shows the Git base or the working tree, `game.*` plays, stops and builds,
 `playtest.run` runs a route, and `review.save_flag` presses **Save Flag
 and Copy**. **Ctrl+Shift+P** opens the same list as a command palette.
 

@@ -467,6 +467,20 @@ pub(super) static COMMANDS: &[Command] = &[
         },
     ),
     Command::new(
+        "scene.open",
+        "Open Scene",
+        project_open,
+        |view, arguments, _, cx| {
+            let path = text(arguments, "path")?.context("path is required")?;
+            view.open_scene_by_path(path, cx)
+        },
+    )
+    .arguments(&[Argument {
+        name: "path",
+        required: true,
+        description: "A project-relative scene file, as the Scenes panel lists it, such as scenes/ground.json.",
+    }]),
+    Command::new(
         "playtest.run",
         "Run Playtest",
         |view| {

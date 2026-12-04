@@ -340,6 +340,7 @@ const UNDO: &str =
 pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
     exempt("workspace.find_tool", NAVIGATION),
     exempt("workspace.toggle_menu", NAVIGATION),
+    exempt("scene.open", VIEW),
     exempt("panel.warnings", NAVIGATION),
     exempt("panel.ui", NAVIGATION),
     exempt("panel.build", NAVIGATION),

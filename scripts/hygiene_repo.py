@@ -17,6 +17,14 @@ EDITOR_COLOUR = "editor-colour-token"
 EDITOR_ICON = "editor-icon-component"
 SOFT_LIMIT = 600
 HARD_LIMIT = 1_000
+# Crates with a Bevy name that hold no engine or graphics code, by the reason
+# the headless workspace may use them.
+HEADLESS_BEVY_EXCEPTIONS = {
+    # A dependency-free, safe port of the MikkTSpace algorithm. glTF asks for
+    # MikkTSpace tangents, and steelgum-model generates them when it loads a
+    # normal-mapped model, so CPU-skinned previews match the baked map.
+    "bevy_mikktspace": "MikkTSpace tangents for glTF normal maps",
+}
 
 
 def file_size(path, text):
@@ -52,7 +60,8 @@ def headless_boundary(metadata):
     for package in packages.values():
         names = {package["name"], *(dep["name"] for dep in package["dependencies"])}
         for name in sorted(names):
-            if name == "bevy" or name.startswith("bevy_"):
+            if (name == "bevy" or name.startswith("bevy_")) \
+                    and name not in HEADLESS_BEVY_EXCEPTIONS:
                 yield Finding(HEADLESS_BOUNDARY, "Cargo.toml", 0,
                               f"{package['name']} brings {name} into the headless workspace.")
 

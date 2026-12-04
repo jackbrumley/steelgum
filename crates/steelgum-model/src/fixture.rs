@@ -54,14 +54,14 @@ struct Spec<'a> {
 }
 
 #[derive(Default)]
-struct Buffer {
-    bytes: Vec<u8>,
-    views: Vec<Value>,
-    accessors: Vec<Value>,
+pub struct Buffer {
+    pub bytes: Vec<u8>,
+    pub views: Vec<Value>,
+    pub accessors: Vec<Value>,
 }
 
 impl Buffer {
-    fn floats(&mut self, values: &[f32], kind: &str, count: usize, bounds: bool) -> usize {
+    pub fn floats(&mut self, values: &[f32], kind: &str, count: usize, bounds: bool) -> usize {
         let offset = self.bytes.len();
         for value in values {
             self.bytes.extend_from_slice(&value.to_le_bytes());
@@ -85,7 +85,7 @@ impl Buffer {
         self.accessors.len() - 1
     }
 
-    fn integers(&mut self, values: &[u16], kind: &str, count: usize) -> usize {
+    pub fn integers(&mut self, values: &[u16], kind: &str, count: usize) -> usize {
         let offset = self.bytes.len();
         for value in values {
             self.bytes.extend_from_slice(&value.to_le_bytes());
@@ -98,6 +98,17 @@ impl Buffer {
             "bufferView": view, "componentType": 5123, "count": count, "type": kind,
         }));
         self.accessors.len() - 1
+    }
+
+    /// Raw bytes, such as an encoded image, in a view of their own.
+    pub fn blob(&mut self, bytes: &[u8]) -> usize {
+        let offset = self.bytes.len();
+        self.bytes.extend_from_slice(bytes);
+        let view = self.view(offset);
+        while !self.bytes.len().is_multiple_of(4) {
+            self.bytes.push(0);
+        }
+        view
     }
 
     fn view(&mut self, offset: usize) -> usize {
@@ -206,12 +217,16 @@ fn glb(spec: &Spec) -> Vec<u8> {
     document["accessors"] = Value::Array(buffer.accessors);
     document["bufferViews"] = Value::Array(buffer.views);
     document["buffers"] = json!([{"byteLength": buffer.bytes.len()}]);
+    container(&document, buffer.bytes)
+}
 
-    let mut text = serde_json::to_vec(&document).expect("fixture JSON");
+/// A GLB file of a document and its binary chunk.
+pub fn container(document: &Value, binary: Vec<u8>) -> Vec<u8> {
+    let mut text = serde_json::to_vec(document).expect("fixture JSON");
     while !text.len().is_multiple_of(4) {
         text.push(b' ');
     }
-    let mut binary = buffer.bytes;
+    let mut binary = binary;
     while !binary.len().is_multiple_of(4) {
         binary.push(0);
     }

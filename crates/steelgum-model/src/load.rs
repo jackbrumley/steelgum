@@ -1,24 +1,30 @@
 //! Read a glTF file into plain arrays that the rest of the crate poses and reports on.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use glam::{Mat4, Quat, Vec3};
 
+use crate::images::{Image, read_images};
+use crate::material::{Material, read_material};
+use crate::mesh::read_mesh;
 use crate::{ModelError, Result};
 use steelgum::error_chain::ErrorChain;
 
 /// Larger files are almost certainly not a game model, and reading them would stall a tool call.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
-/// A glTF file's nodes, meshes, materials, skins and animation clips.
+/// A glTF file's nodes, meshes, materials, images, skins and animation clips.
 #[derive(Clone, Debug)]
 pub struct Model {
+    /// The file it was read from; `None` for bytes parsed with [`Model::from_slice`].
+    pub path: Option<PathBuf>,
     pub nodes: Vec<Node>,
     /// The default scene's root nodes, or every parentless node when the file names no scene.
     pub roots: Vec<usize>,
     pub meshes: Vec<Mesh>,
     pub materials: Vec<Material>,
+    pub images: Vec<Image>,
     pub skins: Vec<Skin>,
     pub animations: Vec<Animation>,
 }
@@ -61,6 +67,11 @@ pub struct Primitive {
     /// Read from the file, or computed from the triangles when the file has none.
     pub normals: Vec<Vec3>,
     pub colors: Option<Vec<[f32; 4]>>,
+    /// Every `TEXCOORD_n` set, in order.
+    pub uvs: Vec<Vec<[f32; 2]>>,
+    /// Read from the file, or generated with MikkTSpace when the material
+    /// has a normal map and the file has none.
+    pub tangents: Option<Vec<[f32; 4]>>,
     pub joints: Option<Vec<[u16; 4]>>,
     pub weights: Option<Vec<[f32; 4]>>,
     pub indices: Vec<u32>,
@@ -72,34 +83,6 @@ pub struct Primitive {
 pub struct MorphTarget {
     pub positions: Option<Vec<Vec3>>,
     pub normals: Option<Vec<Vec3>>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Material {
-    pub name: String,
-    /// Linear RGBA.
-    pub base_color: [f32; 4],
-    pub metallic: f32,
-    pub roughness: f32,
-    /// Which texture slots are filled, such as `base_color` or `normal`.
-    pub textures: Vec<&'static str>,
-    pub alpha_mode: &'static str,
-    pub double_sided: bool,
-}
-
-impl Material {
-    /// glTF's default material for primitives that name none.
-    pub fn fallback() -> Self {
-        Self {
-            name: "default".to_owned(),
-            base_color: [1.; 4],
-            metallic: 1.,
-            roughness: 1.,
-            textures: Vec::new(),
-            alpha_mode: "opaque",
-            double_sided: false,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -167,37 +150,25 @@ pub struct Channel {
 impl Model {
     /// Read a `.glb` or `.gltf` file, with `.gltf` buffers beside it or embedded as data URIs.
     pub fn load(path: &Path) -> Result<Self> {
-        let shown = path.display().to_string();
-        let io = |source| ModelError::Io {
-            path: shown.clone(),
-            source,
-        };
-        let size = std::fs::metadata(path).map_err(io)?.len();
-        if size > MAX_FILE_BYTES {
-            return Err(ModelError::invalid(format!(
-                "{shown} is {size} bytes; models over {MAX_FILE_BYTES} bytes are not read"
-            )));
-        }
-        let bytes = std::fs::read(path).map_err(io)?;
-        Self::from_slice(&bytes, path.parent().unwrap_or(Path::new("."))).map_err(|error| {
-            match error {
-                ModelError::Gltf { source, .. } => ModelError::Gltf {
-                    path: shown.clone(),
-                    source,
-                },
-                ModelError::Invalid(message) => ModelError::invalid(format!("{shown}: {message}")),
-                other => other,
-            }
-        })
+        let bytes = read_file(path)?;
+        let mut model =
+            Self::from_slice(&bytes, folder(path)).map_err(|error| in_file(path, error))?;
+        model.path = Some(path.to_owned());
+        Ok(model)
     }
 
-    /// Parse glTF or GLB bytes. `folder` resolves external buffer files.
+    /// Read only a file's images, for a renderer that needs their pixels.
+    pub fn read_images(path: &Path) -> Result<Vec<Image>> {
+        let bytes = read_file(path)?;
+        let folder = folder(path);
+        parse(&bytes, folder)
+            .and_then(|(gltf, buffers)| read_images(&gltf.document, &buffers, folder))
+            .map_err(|error| in_file(path, error))
+    }
+
+    /// Parse glTF or GLB bytes. `folder` resolves external buffer and image files.
     pub fn from_slice(bytes: &[u8], folder: &Path) -> Result<Self> {
-        let gltf = gltf::Gltf::from_slice(bytes).map_err(|source| ModelError::Gltf {
-            path: String::new(),
-            source,
-        })?;
-        let buffers = buffers(&gltf, folder)?;
+        let (gltf, buffers) = parse(bytes, folder)?;
         let data = |buffer: gltf::Buffer| buffers.get(buffer.index()).map(Vec::as_slice);
         let document = &gltf.document;
 
@@ -240,11 +211,16 @@ impl Model {
                 .collect(),
         };
 
+        let materials: Vec<Material> = document
+            .materials()
+            .map(|material| read_material(&material))
+            .collect::<Result<_>>()?;
+        // The glTF crate has checked every texture names an image of the file.
+        let images = read_images(document, &buffers, folder)?;
         let meshes = document
             .meshes()
-            .map(|mesh| read_mesh(&mesh, &data))
+            .map(|mesh| read_mesh(&mesh, &data, &materials))
             .collect::<Result<_>>()?;
-        let materials = document.materials().map(read_material).collect();
         let skins = document
             .skins()
             .map(|skin| {
@@ -276,10 +252,12 @@ impl Model {
             .map(|animation| read_animation(&animation, &data))
             .collect::<Result<_>>()?;
         Ok(Self {
+            path: None,
             nodes,
             roots,
             meshes,
             materials,
+            images,
             skins,
             animations,
         })
@@ -296,6 +274,49 @@ impl Model {
         joints.dedup();
         joints
     }
+}
+
+fn read_file(path: &Path) -> Result<Vec<u8>> {
+    let io = |source| ModelError::Io {
+        path: path.display().to_string(),
+        source,
+    };
+    let size = std::fs::metadata(path).map_err(io)?.len();
+    if size > MAX_FILE_BYTES {
+        return Err(ModelError::invalid(format!(
+            "{} is {size} bytes; models over {MAX_FILE_BYTES} bytes are not read",
+            path.display()
+        )));
+    }
+    std::fs::read(path).map_err(io)
+}
+
+/// The folder a model's external files are resolved against.
+fn folder(path: &Path) -> &Path {
+    path.parent().unwrap_or(Path::new("."))
+}
+
+/// Name the file in an error from parsing its bytes.
+fn in_file(path: &Path, error: ModelError) -> ModelError {
+    let shown = path.display().to_string();
+    match error {
+        ModelError::Gltf { source, .. } => ModelError::Gltf {
+            path: shown,
+            source,
+        },
+        ModelError::Invalid(message) => ModelError::invalid(format!("{shown}: {message}")),
+        other => other,
+    }
+}
+
+/// The parsed document and its loaded buffers.
+fn parse(bytes: &[u8], folder: &Path) -> Result<(gltf::Gltf, Vec<Vec<u8>>)> {
+    let gltf = gltf::Gltf::from_slice(bytes).map_err(|source| ModelError::Gltf {
+        path: String::new(),
+        source,
+    })?;
+    let buffers = buffers(&gltf, folder)?;
+    Ok((gltf, buffers))
 }
 
 fn buffers(gltf: &gltf::Gltf, folder: &Path) -> Result<Vec<Vec<u8>>> {
@@ -341,182 +362,6 @@ fn buffers(gltf: &gltf::Gltf, folder: &Path) -> Result<Vec<Vec<u8>>> {
             Ok(bytes)
         })
         .collect()
-}
-
-fn read_mesh<'s, F>(mesh: &gltf::Mesh, data: &F) -> Result<Mesh>
-where
-    F: Clone + Fn(gltf::Buffer<'_>) -> Option<&'s [u8]>,
-{
-    let name = mesh
-        .name()
-        .map_or_else(|| format!("mesh{}", mesh.index()), str::to_owned);
-    let primitives = mesh
-        .primitives()
-        .map(|primitive| {
-            read_primitive(&primitive, data.clone()).map_err(|error| {
-                ModelError::invalid(format!("mesh {name}: {}", ErrorChain(&error)))
-            })
-        })
-        .collect::<Result<_>>()?;
-    let target_names = match mesh.extras() {
-        Some(extras) => morph_target_names(extras.get())
-            .map_err(|reason| ModelError::invalid(format!("mesh {name}: {reason}")))?,
-        // Exporters name morph targets in the mesh extras; a mesh without
-        // extras has unnamed targets.
-        None => Vec::new(),
-    };
-    // glTF leaves a mesh's default morph weights out when it has no targets.
-    let weights = mesh.weights().map_or_else(Vec::new, <[f32]>::to_vec);
-    Ok(Mesh {
-        name,
-        primitives,
-        weights,
-        target_names,
-    })
-}
-
-/// The morph target names an exporter stores as `targetNames` in a mesh's
-/// extras. Extras without that field name no targets.
-fn morph_target_names(extras: &str) -> std::result::Result<Vec<String>, String> {
-    let extras: serde_json::Value = serde_json::from_str(extras)
-        .map_err(|error| format!("extras are not valid JSON: {}", ErrorChain(&error)))?;
-    let Some(names) = extras.get("targetNames") else {
-        return Ok(Vec::new());
-    };
-    let names = names
-        .as_array()
-        .ok_or("extras.targetNames must be a list of names")?;
-    names
-        .iter()
-        .map(|name| {
-            name.as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| "extras.targetNames must hold only strings".to_owned())
-        })
-        .collect()
-}
-
-fn read_primitive<'s, F>(primitive: &gltf::Primitive, data: F) -> Result<Primitive>
-where
-    F: Clone + Fn(gltf::Buffer<'_>) -> Option<&'s [u8]>,
-{
-    use gltf::mesh::Mode;
-    let reader = primitive.reader(data);
-    let positions: Vec<Vec3> = reader
-        .read_positions()
-        .ok_or_else(|| ModelError::invalid("a primitive has no POSITION attribute"))?
-        .map(Vec3::from_array)
-        .collect();
-    let count = positions.len();
-    let indices: Vec<u32> = match reader.read_indices() {
-        Some(indices) => indices.into_u32().collect(),
-        None => (0..count as u32).collect(),
-    };
-    if let Some(bad) = indices.iter().find(|&&index| index as usize >= count) {
-        return Err(ModelError::invalid(format!(
-            "index {bad} is past the primitive's {count} vertices"
-        )));
-    }
-    let mode = match primitive.mode() {
-        Mode::Points => "points",
-        Mode::Lines => "lines",
-        Mode::LineLoop => "line_loop",
-        Mode::LineStrip => "line_strip",
-        Mode::Triangles => "triangles",
-        Mode::TriangleStrip => "triangle_strip",
-        Mode::TriangleFan => "triangle_fan",
-    };
-    let normals = match reader.read_normals() {
-        Some(normals) => normals.map(Vec3::from_array).collect(),
-        None => crate::math::vertex_normals(&positions, &indices),
-    };
-    let same_count = |name: &str, len: usize| {
-        if len == count {
-            Ok(())
-        } else {
-            Err(ModelError::invalid(format!(
-                "{name} has {len} entries for {count} vertices"
-            )))
-        }
-    };
-    same_count("NORMAL", normals.len())?;
-    let colors: Option<Vec<[f32; 4]>> = reader
-        .read_colors(0)
-        .map(|colors| colors.into_rgba_f32().collect());
-    let joints: Option<Vec<[u16; 4]>> = reader
-        .read_joints(0)
-        .map(|joints| joints.into_u16().collect());
-    let weights: Option<Vec<[f32; 4]>> = reader
-        .read_weights(0)
-        .map(|weights| weights.into_f32().collect());
-    for (name, len) in [
-        ("COLOR_0", colors.as_ref().map(Vec::len)),
-        ("JOINTS_0", joints.as_ref().map(Vec::len)),
-        ("WEIGHTS_0", weights.as_ref().map(Vec::len)),
-    ] {
-        if let Some(len) = len {
-            same_count(name, len)?;
-        }
-    }
-    let targets = reader
-        .read_morph_targets()
-        .map(|(positions, normals, _)| MorphTarget {
-            positions: positions.map(|values| values.map(Vec3::from_array).collect()),
-            normals: normals.map(|values| values.map(Vec3::from_array).collect()),
-        })
-        .collect();
-    Ok(Primitive {
-        mode,
-        attributes: primitive
-            .attributes()
-            .map(|(semantic, _)| semantic.to_string())
-            .collect(),
-        positions,
-        normals,
-        colors,
-        joints,
-        weights,
-        indices,
-        material: primitive.material().index(),
-        targets,
-    })
-}
-
-fn read_material(material: gltf::Material) -> Material {
-    let pbr = material.pbr_metallic_roughness();
-    let mut textures = Vec::new();
-    for (filled, slot) in [
-        (pbr.base_color_texture().is_some(), "base_color"),
-        (
-            pbr.metallic_roughness_texture().is_some(),
-            "metallic_roughness",
-        ),
-        (material.normal_texture().is_some(), "normal"),
-        (material.occlusion_texture().is_some(), "occlusion"),
-        (material.emissive_texture().is_some(), "emissive"),
-    ] {
-        if filled {
-            textures.push(slot);
-        }
-    }
-    Material {
-        name: match (material.name(), material.index()) {
-            (Some(name), _) => name.to_owned(),
-            (None, Some(index)) => format!("material{index}"),
-            // glTF's default material, used by primitives that name none.
-            (None, None) => "default".to_owned(),
-        },
-        base_color: pbr.base_color_factor(),
-        metallic: pbr.metallic_factor(),
-        roughness: pbr.roughness_factor(),
-        textures,
-        alpha_mode: match material.alpha_mode() {
-            gltf::material::AlphaMode::Opaque => "opaque",
-            gltf::material::AlphaMode::Mask => "mask",
-            gltf::material::AlphaMode::Blend => "blend",
-        },
-        double_sided: material.double_sided(),
-    }
 }
 
 fn read_animation<'s, F>(animation: &gltf::Animation, data: &F) -> Result<Animation>

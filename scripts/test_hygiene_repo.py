@@ -40,6 +40,12 @@ class HeadlessBoundaryTest(unittest.TestCase):
         metadata = {"packages": [self.engine, package("door-game", [self.link, bevy])]}
         self.assertIn("bevy_ecs", next(repo.headless_boundary(metadata)).message)
 
+    def test_listed_algorithm_crates_pass(self):
+        tangents = {"name": "bevy_mikktspace", "kind": None}
+        metadata = {"packages": [self.engine, package("door-game", [self.link]),
+                                 package("steelgum-model", [tangents])]}
+        self.assertEqual(list(repo.headless_boundary(metadata)), [])
+
 
 class EditorUiTest(unittest.TestCase):
     def test_selects_editor_sources(self):

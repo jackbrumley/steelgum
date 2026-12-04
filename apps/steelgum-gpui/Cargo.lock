@@ -7404,8 +7404,10 @@ name = "steelgum-model"
 version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
+ "bevy_mikktspace",
  "glam",
  "gltf",
+ "image",
  "serde",
  "serde_json",
  "steelgum",

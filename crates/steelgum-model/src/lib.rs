@@ -5,6 +5,7 @@
 //!
 //! - [`Model::skeleton`] and [`Model::clip`] turn its skins and animations
 //!   into `steelgum::animation` skeletons and clips, which do the posing.
+//! - [`images`] decodes the PNG and JPEG textures its materials name.
 //! - [`inspect`] reports what an asset contains, for `steelgum_inspect_asset`.
 //! - [`pose`] lays explicit joint overrides over a sampled pose, and [`fit`]
 //!   recovers a pose from a mesh posed elsewhere.
@@ -22,14 +23,18 @@
 pub mod clearance;
 pub mod fit;
 mod glb;
+pub mod images;
 pub mod inspect;
 mod load;
+mod material;
 mod math;
+mod mesh;
 pub mod motion;
 pub mod pose;
 pub mod rebuild_skeleton;
 mod skeleton;
 pub mod skinning;
+mod tangents;
 
 #[cfg(test)]
 mod clearance_tests;
@@ -38,13 +43,16 @@ mod clip_tests;
 #[cfg(test)]
 mod fixture;
 #[cfg(test)]
+mod material_tests;
+#[cfg(test)]
 mod rebuild_skeleton_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod textured_fixture;
 
-pub use load::{
-    Animation, Channel, Interpolation, Material, Mesh, Model, Node, Primitive, Property, Skin,
-};
+pub use load::{Animation, Channel, Interpolation, Mesh, Model, Node, Primitive, Property, Skin};
+pub use material::{Material, Texture};
 pub use math::Aabb;
 
 /// A model that could not be read, or a request it cannot satisfy.

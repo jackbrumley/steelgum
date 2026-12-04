@@ -140,8 +140,8 @@ pub fn inspect(model: &Model, options: &InspectOptions) -> Result<Inspection> {
                     base_color: material.base_color.map(round),
                     metallic: round(material.metallic),
                     roughness: round(material.roughness),
-                    textures: material.textures.clone(),
-                    alpha_mode: material.alpha_mode,
+                    textures: material.textures().map(|(role, _)| role).collect(),
+                    alpha_mode: material.alpha.name(),
                     double_sided: material.double_sided,
                 })
                 .collect(),

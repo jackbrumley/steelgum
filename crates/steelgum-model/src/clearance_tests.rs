@@ -39,9 +39,10 @@ fn cuboid(label: &str, center: Vec3, half: f32, open: &[&str]) -> PosedPart {
         normals: vec![Vec3::Y; count],
         colors: vec![[1.; 4]; count],
         positions,
+        uvs: Vec::new(),
+        tangents: None,
         indices,
-        roughness: 1.,
-        metallic: 0.,
+        surface: steelgum::rendering::material::PbrMaterial::plain(1., 0.),
         joint_names: vec!["spine".to_owned()],
         dominant: vec![Some(0); count],
     }

@@ -9,9 +9,11 @@ use std::collections::BTreeSet;
 
 use glam::{Mat4, Vec3};
 use steelgum::animation::{Skeleton, skinning_matrices};
+use steelgum::rendering::material::PbrMaterial;
 use steelgum::rendering::model::MeshPart;
 
-use crate::load::{Material, Model};
+use crate::Material;
+use crate::load::Model;
 use crate::{ModelError, Result};
 use steelgum::error_chain::ErrorChain;
 
@@ -25,9 +27,14 @@ pub struct PosedPart {
     pub normals: Vec<Vec3>,
     /// Linear RGBA: material colour times vertex colour.
     pub colors: Vec<[f32; 4]>,
+    /// Every UV set of the primitive, unchanged by posing.
+    pub uvs: Vec<Vec<[f32; 2]>>,
+    /// Posed tangents with the bitangent sign in `w`, when the primitive has them.
+    pub tangents: Option<Vec<[f32; 4]>>,
     pub indices: Vec<u32>,
-    pub roughness: f32,
-    pub metallic: f32,
+    /// The material with its textures. Its base colour is white because
+    /// `colors` already carries the material colour.
+    pub surface: PbrMaterial,
     /// Joint names a vertex can be dominated by.
     pub joint_names: Vec<String>,
     /// Each vertex's heaviest joint, as an index into `joint_names`.
@@ -49,11 +56,11 @@ impl PosedPart {
                 .collect(),
             colors: self.colors.clone(),
             indices: self.indices.clone(),
-            roughness: self.roughness.clamp(0., 1.),
-            metallic: self.metallic.clamp(0., 1.),
-            uvs: Vec::new(),
-            tangents: None,
-            material: None,
+            roughness: self.surface.roughness,
+            metallic: self.surface.metallic,
+            uvs: self.uvs.clone(),
+            tangents: self.tangents.clone(),
+            material: Some(self.surface.clone()),
         }
     }
 
@@ -129,74 +136,145 @@ fn pose_parts(model: &Model, posed: Option<(&Skeleton, &[Mat4])>) -> Result<Vec<
             }
             None => rigid(model, &rest, &file_joints, index, posed),
         };
+        let binding = Binding {
+            skinned: skin.is_some(),
+            matrices: &matrices,
+            joint_names: &joint_names,
+        };
         for (number, primitive) in mesh.primitives.iter().enumerate() {
             let label = format!("{}/{number}", mesh.name);
-            if primitive.mode != "triangles" {
-                return Err(ModelError::invalid(format!(
-                    "{label} draws {}; only triangle meshes can be posed",
-                    primitive.mode
-                )));
-            }
-            let material = primitive
-                .material
-                .map_or_else(Material::fallback, |material| {
-                    model.materials[material].clone()
-                });
-            let (positions, normals) = morphed(primitive, &mesh.weights);
-            let count = positions.len();
-            let mut posed_positions = Vec::with_capacity(count);
-            let mut posed_normals = Vec::with_capacity(count);
-            let mut dominant = Vec::with_capacity(count);
-            for vertex in 0..count {
-                let (blend, heaviest) = match (skin, &primitive.joints, &primitive.weights) {
-                    (Some(_), Some(joint_sets), Some(weight_sets)) => {
-                        blend(&matrices, joint_sets[vertex], weight_sets[vertex], &label)?
-                    }
-                    (Some(_), _, _) => {
-                        return Err(ModelError::invalid(format!(
-                            "{label} is on a skinned node but has no JOINTS_0 and WEIGHTS_0"
-                        )));
-                    }
-                    (None, _, _) => (matrices[0], (!joint_names.is_empty()).then_some(0)),
-                };
-                posed_positions.push(blend.transform_point3(positions[vertex]));
-                posed_normals.push(
-                    blend
-                        .transform_vector3(normals[vertex])
-                        .try_normalize()
-                        .unwrap_or(Vec3::Y),
-                );
-                dominant.push(heaviest);
-            }
-            let colors = (0..count)
-                .map(|vertex| {
-                    let tint = primitive
-                        .colors
-                        .as_ref()
-                        .map_or([1.; 4], |colors| colors[vertex]);
-                    std::array::from_fn(|channel| {
-                        (material.base_color[channel] * tint[channel]).clamp(0., 1.)
-                    })
-                })
-                .collect();
-            parts.push(PosedPart {
+            parts.push(pose_primitive(
+                model,
+                &mesh.weights,
+                primitive,
                 label,
-                material: material.name.clone(),
-                positions: posed_positions,
-                normals: posed_normals,
-                colors,
-                indices: primitive.indices.clone(),
-                roughness: material.roughness,
-                metallic: material.metallic,
-                joint_names: joint_names.clone(),
-                dominant,
-            });
+                &binding,
+            )?);
         }
     }
     if parts.is_empty() {
         return Err(ModelError::invalid("The model has no meshes to pose"));
     }
     Ok(parts)
+}
+
+/// How a mesh's vertices follow the skeleton.
+struct Binding<'a> {
+    skinned: bool,
+    /// One per skin joint, or the single matrix of a rigid mesh.
+    matrices: &'a [Mat4],
+    joint_names: &'a [String],
+}
+
+fn pose_primitive(
+    model: &Model,
+    weights: &[f32],
+    primitive: &crate::Primitive,
+    label: String,
+    binding: &Binding,
+) -> Result<PosedPart> {
+    if primitive.mode != "triangles" {
+        return Err(ModelError::invalid(format!(
+            "{label} draws {}; only triangle meshes can be posed",
+            primitive.mode
+        )));
+    }
+    let material = primitive
+        .material
+        .map_or_else(Material::fallback, |material| {
+            model.materials[material].clone()
+        });
+    let (positions, normals) = morphed(primitive, weights);
+    let count = positions.len();
+    let mut posed_positions = Vec::with_capacity(count);
+    let mut posed_normals = Vec::with_capacity(count);
+    let mut posed_tangents = primitive
+        .tangents
+        .as_ref()
+        .map(|_| Vec::with_capacity(count));
+    let mut dominant = Vec::with_capacity(count);
+    for vertex in 0..count {
+        let (blend, heaviest) = match (binding.skinned, &primitive.joints, &primitive.weights) {
+            (true, Some(joint_sets), Some(weight_sets)) => blend(
+                binding.matrices,
+                joint_sets[vertex],
+                weight_sets[vertex],
+                &label,
+            )?,
+            (true, _, _) => {
+                return Err(ModelError::invalid(format!(
+                    "{label} is on a skinned node but has no JOINTS_0 and WEIGHTS_0"
+                )));
+            }
+            (false, _, _) => (
+                binding.matrices[0],
+                (!binding.joint_names.is_empty()).then_some(0),
+            ),
+        };
+        posed_positions.push(blend.transform_point3(positions[vertex]));
+        posed_normals.push(turn(blend, normals[vertex]));
+        if let (Some(posed), Some(tangents)) = (&mut posed_tangents, &primitive.tangents) {
+            let [x, y, z, sign] = tangents[vertex];
+            let [x, y, z] = turn(blend, Vec3::new(x, y, z)).to_array();
+            posed.push([x, y, z, sign]);
+        }
+        dominant.push(heaviest);
+    }
+    let colors = (0..count)
+        .map(|vertex| {
+            let tint = primitive
+                .colors
+                .as_ref()
+                .map_or([1.; 4], |colors| colors[vertex]);
+            std::array::from_fn(|channel| {
+                (material.base_color[channel] * tint[channel]).clamp(0., 1.)
+            })
+        })
+        .collect();
+    Ok(PosedPart {
+        material: material.name.clone(),
+        surface: surface(model, &material)
+            .map_err(|reason| ModelError::invalid(format!("{label}: {reason}")))?,
+        label,
+        positions: posed_positions,
+        normals: posed_normals,
+        colors,
+        uvs: primitive.uvs.clone(),
+        tangents: posed_tangents,
+        indices: primitive.indices.clone(),
+        joint_names: binding.joint_names.to_vec(),
+        dominant,
+    })
+}
+
+/// A direction turned by a posing matrix, kept unit length.
+fn turn(matrix: Mat4, direction: Vec3) -> Vec3 {
+    matrix
+        .transform_vector3(direction)
+        .try_normalize()
+        .unwrap_or(Vec3::Y)
+}
+
+/// The material to draw a posed part with. Its base colour is white
+/// because the part's vertex colours carry it, so overlays that recolour
+/// vertices replace it.
+fn surface(model: &Model, material: &Material) -> std::result::Result<PbrMaterial, String> {
+    let path = match (&model.path, material.textures().next()) {
+        (Some(path), _) => path.as_path(),
+        // Untextured, so no image is ever read from the file.
+        (None, None) => std::path::Path::new(""),
+        (None, Some(_)) => {
+            return Err(format!(
+                "material {} is textured, so the model must be read from a file",
+                material.name
+            ));
+        }
+    };
+    let mut surface = material.pbr(path);
+    surface.base_color = [1.; 4];
+    surface.metallic = surface.metallic.clamp(0., 1.);
+    surface.roughness = surface.roughness.clamp(0., 1.);
+    Ok(surface)
 }
 
 /// The matrix for a mesh without a skin: it follows the nearest joint above

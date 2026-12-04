@@ -2,7 +2,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use super::{ReplaceError, Replacement, replace_each, replace_many, replace_unchanged};
+use super::{ReplaceError, Replacement, create_new, replace_each, replace_many, replace_unchanged};
 
 const FIRST: &str = "first.json";
 const SECOND: &str = "second.json";
@@ -116,4 +116,14 @@ fn replace_unchanged_refuses_a_changed_file() {
     let replaced = replace_unchanged(&target, &target, b"{\"a\": 0}\n", b"{}\n").unwrap();
     assert!(!replaced);
     assert_eq!(read(folder.path(), FIRST), "{\"a\": 1}\n");
+}
+
+#[test]
+fn create_new_refuses_to_overwrite() {
+    let folder = project();
+    let root = folder.path().canonicalize().unwrap();
+    assert!(!create_new(&root.join(FIRST), b"{}\n").unwrap());
+    assert_eq!(read(&root, FIRST), "{\"a\": 1}\n");
+    assert!(create_new(&root.join("third.json"), b"{}\n").unwrap());
+    assert_eq!(read(&root, "third.json"), "{}\n");
 }

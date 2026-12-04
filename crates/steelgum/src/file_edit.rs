@@ -1,6 +1,6 @@
 //! The single owner of writes to authored project files: JSON text edits,
-//! stale-checked atomic replacement, and all-or-nothing replacement of
-//! several files.
+//! stale-checked atomic replacement, all-or-nothing replacement of several
+//! files, and creating a file without overwriting one.
 
 use std::fs;
 use std::io::{self, Write};
@@ -71,6 +71,29 @@ pub(crate) fn replace_unchanged(
     }
     temporary.persist(target).map_err(|error| error.error)?;
     Ok(true)
+}
+
+/// Create `target` with `contents`, never replacing an existing file.
+///
+/// The folder must exist and be canonical, so a folder swapped for a link
+/// while the file was staged cannot redirect the write. Returns `Ok(false)`,
+/// writing nothing, when a file already exists at `target`.
+pub(crate) fn create_new(target: &Path, contents: &[u8]) -> io::Result<bool> {
+    let folder = target.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut staged = NamedTempFile::new_in(folder)?;
+    staged.write_all(contents)?;
+    staged.as_file().sync_all()?;
+    if folder.canonicalize()? != folder {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a plain folder", folder.display()),
+        ));
+    }
+    match staged.persist_noclobber(target) {
+        Ok(_) => Ok(true),
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error.error),
+    }
 }
 
 /// One project file in an all-or-nothing replacement.

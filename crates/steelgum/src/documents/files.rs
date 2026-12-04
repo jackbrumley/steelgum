@@ -90,30 +90,25 @@ pub(super) fn write(
         }
         None => {
             let full = root.join(path);
-            let folder = full
-                .parent()
-                .ok_or_else(|| DocumentError::Invalid("a document needs a folder".into()))?;
+            let (Some(folder), Some(name)) = (full.parent(), full.file_name()) else {
+                return Err(DocumentError::Invalid("a document needs a folder".into()));
+            };
             std::fs::create_dir_all(folder).map_err(io)?;
             let resolved_root = root.canonicalize().map_err(io)?;
-            if !folder
-                .canonicalize()
-                .map_err(io)?
-                .starts_with(&resolved_root)
-            {
+            let resolved_folder = folder.canonicalize().map_err(io)?;
+            if !resolved_folder.starts_with(&resolved_root) {
                 return Err(DocumentError::Invalid(format!(
                     "{} resolves outside the project",
                     path.display()
                 )));
             }
-            let mut file = tempfile::NamedTempFile::new_in(folder).map_err(io)?;
-            std::io::Write::write_all(&mut file, text.as_bytes()).map_err(io)?;
-            file.persist_noclobber(&full)
-                .map_err(|error| match error.error.kind() {
-                    std::io::ErrorKind::AlreadyExists => DocumentError::Exists {
-                        path: path.to_owned(),
-                    },
-                    _ => io(error.error),
-                })?;
+            if !crate::file_edit::create_new(&resolved_folder.join(name), text.as_bytes())
+                .map_err(io)?
+            {
+                return Err(DocumentError::Exists {
+                    path: path.to_owned(),
+                });
+            }
             Ok(())
         }
     }

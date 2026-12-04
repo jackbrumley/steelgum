@@ -1,10 +1,9 @@
 //! Create a scene file without replacing a working tree's existing files.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
-use tempfile::NamedTempFile;
 use thiserror::Error;
 
 use crate::{Behavior, Scene, SceneError, SceneObject, scene_links};
@@ -119,20 +118,9 @@ pub fn create_scene(
     {
         return Err(CreateSceneError::InvalidDirectory);
     }
-    let destination = root.join(&relative);
-    let mut staged = NamedTempFile::new_in(&folder).map_err(access)?;
-    staged.write_all(text.as_bytes()).map_err(access)?;
-    staged.as_file().sync_all().map_err(access)?;
-    if folder.canonicalize().map_err(access)? != folder {
-        return Err(CreateSceneError::InvalidDirectory);
+    if !crate::file_edit::create_new(&root.join(&relative), text.as_bytes()).map_err(access)? {
+        return Err(CreateSceneError::Exists(relative));
     }
-    staged.persist_noclobber(destination).map_err(|error| {
-        if error.error.kind() == io::ErrorKind::AlreadyExists {
-            CreateSceneError::Exists(relative.clone())
-        } else {
-            access(error.error)
-        }
-    })?;
     Ok(relative)
 }
 

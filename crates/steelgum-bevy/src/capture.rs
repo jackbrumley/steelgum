@@ -36,11 +36,22 @@ pub struct OffscreenTarget(pub Handle<Image>);
 
 impl Plugin for OffscreenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(
-            1. / FRAME_RATE,
-        )))
-        .add_systems(PreStartup, create_target)
-        .add_systems(PostUpdate, retarget.before(CameraUpdateSystems));
+        app.add_plugins((
+            ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1. / FRAME_RATE)),
+            OffscreenTargetPlugin,
+        ));
+    }
+}
+
+/// Only the offscreen image and the camera retargeting, for an app that
+/// drives its own loop. The game runner uses it with an unthrottled loop,
+/// so measured frame times are the frames' own cost.
+pub struct OffscreenTargetPlugin;
+
+impl Plugin for OffscreenTargetPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PreStartup, create_target)
+            .add_systems(PostUpdate, retarget.before(CameraUpdateSystems));
     }
 }
 

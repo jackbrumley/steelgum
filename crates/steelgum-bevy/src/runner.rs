@@ -1,0 +1,353 @@
+//! The runner kit: the standard game binary, with the game plugged in.
+//!
+//! A game's whole `main` is:
+//!
+//! ```ignore
+//! fn main() -> bevy::app::AppExit {
+//!     steelgum_bevy::runner::Runner::new(env!("CARGO_MANIFEST_DIR"))
+//!         .plugin(GamePlugin)
+//!         .run()
+//! }
+//! ```
+//!
+//! The runner owns the command line (see `cli`), finding the project and
+//! scene, the window or offscreen or headless app, capture of shot lists
+//! through the runner capture interface, scripted playtests with state
+//! assertions in fixed ticks, telemetry to the editor and live reload. The
+//! game supplies a [`GamePlugin`]: its declaration and settings in
+//! [`GamePlugin::setup`], and its systems, state publisher, shot staging and
+//! scene draw rule (a `DisplayedScene`) in [`GamePlugin::build`]. See
+//! "Moving a game onto the Runner" in docs/engine-porting.md.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use serde_json::json;
+use steelgum::capture::{Shot, ShotList};
+use steelgum::declaration::GameDeclaration;
+use steelgum::playtest::Report;
+use steelgum::playtest::scripted::ScriptedRoute;
+
+mod app;
+mod capture;
+mod cli;
+mod events;
+mod lockstep;
+mod playtest;
+mod session;
+mod setup;
+mod state;
+mod surfaces;
+
+pub use capture::ShotStage;
+pub use events::{FixedTick, GameEvents, TELEMETRY_VARIABLE};
+pub use session::{Project, RunMode, RunOptions, ScenePath, Session};
+pub use setup::{CommandHandler, GameSetup};
+pub use state::{GameState, RunnerApp, RunnerSystems};
+
+use app::{Display, Parts};
+use cli::{Command, ModeArgs, RunArgs};
+
+/// What a game plugs into the runner.
+pub trait GamePlugin: Send + Sync + 'static {
+    /// Declare the game and choose its settings. Runs before anything
+    /// loads, so `--describe` and `--help` work without a project.
+    fn setup(&self, game: &mut GameSetup) -> Result<(), String>;
+
+    /// Load the session's scene and add the game's systems: its rules, a
+    /// state publisher ([`RunnerApp::publish_state`]), shot staging
+    /// ([`RunnerApp::stage_shots`]) and, for live reload, the
+    /// `DisplayedScene` it draws with its draw rule.
+    fn build(&self, app: &mut App, session: &Session) -> Result<(), String>;
+
+    /// Rules for the game's own shot fields that the declaration cannot
+    /// state, such as an attachment that must fit the chosen item.
+    fn check_shot(&self, _shot: &Shot) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// The standard game binary. See the module documentation.
+pub struct Runner {
+    manifest_dir: PathBuf,
+    game: Option<Box<dyn GamePlugin>>,
+}
+
+impl Runner {
+    /// `manifest_dir` is the game's `CARGO_MANIFEST_DIR`, where the runner
+    /// looks for the project when the working folder is not one.
+    pub fn new(manifest_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            manifest_dir: manifest_dir.into(),
+            game: None,
+        }
+    }
+
+    pub fn plugin(mut self, game: impl GamePlugin) -> Self {
+        self.game = Some(Box::new(game));
+        self
+    }
+
+    /// Run with the process's command line.
+    pub fn run(self) -> AppExit {
+        self.run_with(std::env::args_os())
+    }
+
+    /// Run with a command line whose first item is the program.
+    pub fn run_with(self, arguments: impl IntoIterator<Item = OsString>) -> AppExit {
+        let mut arguments = arguments.into_iter();
+        let program = arguments
+            .next()
+            .as_deref()
+            .map(Path::new)
+            .and_then(Path::file_stem)
+            .and_then(|stem| stem.to_str())
+            .map_or_else(|| "game".to_owned(), str::to_owned);
+        match self.dispatch(&program, arguments.collect()) {
+            Ok(exit) => exit,
+            Err(error) => {
+                eprintln!("{program}: {error}");
+                AppExit::error()
+            }
+        }
+    }
+
+    fn prepare(&self) -> Result<(&dyn GamePlugin, GameSetup, Arc<GameDeclaration>), String> {
+        let game = self
+            .game
+            .as_deref()
+            .ok_or("Runner::plugin was not called, so there is no game to run")?;
+        let mut setup = GameSetup::default();
+        game.setup(&mut setup)?;
+        let problems = setup.flag_problems();
+        if !problems.is_empty() {
+            return Err(problems.join("; "));
+        }
+        let declaration = setup.declaration().map_err(|error| error.to_string())?;
+        Ok((game, setup, Arc::new(declaration)))
+    }
+
+    fn dispatch(&self, program: &str, arguments: Vec<OsString>) -> Result<AppExit, String> {
+        let (game, setup, declaration) = self.prepare()?;
+        let command = cli::parse(arguments, &setup.command_specs(), &setup.options)?;
+        let print = |value: serde_json::Value| {
+            serde_json::to_string_pretty(&value)
+                .map(|json| println!("{json}"))
+                .map_err(|error| error.to_string())
+        };
+        match command {
+            Command::Help => {
+                print!(
+                    "{}",
+                    cli::usage(program, &setup.command_specs(), &setup.options)
+                );
+            }
+            Command::Version => {
+                let (name, version) = setup
+                    .version
+                    .as_ref()
+                    .ok_or("This game declares no version in its setup")?;
+                println!("{name} {version}");
+            }
+            Command::Describe => print(json!(&*declaration))?,
+            Command::CaptureInterface => print(json!(declaration.capture_interface()))?,
+            Command::Game { flag, value } => {
+                let project = Project::find(&self.manifest_dir)?;
+                let (_, handler) = setup
+                    .commands
+                    .iter()
+                    .find(|(spec, _)| spec.flag == flag)
+                    .ok_or_else(|| format!("{flag} is not a command of this game"))?;
+                handler(value.as_deref(), project.as_ref())?;
+            }
+            Command::Run(run) => return self.run_game(game, &setup, declaration, run),
+        }
+        Ok(AppExit::Success)
+    }
+
+    fn run_game(
+        &self,
+        game: &dyn GamePlugin,
+        setup: &GameSetup,
+        declaration: Arc<GameDeclaration>,
+        run: RunArgs,
+    ) -> Result<AppExit, String> {
+        let project = Project::find(&self.manifest_dir)?;
+        let route = match &run.mode {
+            ModeArgs::Playtest(path) => Some(read_route(path, &declaration, setup, project.as_ref())?),
+            _ => None,
+        };
+        let scene = scene(run.scene.as_deref(), route.as_ref(), project.as_ref())?;
+        let shots = match &run.mode {
+            ModeArgs::Capture { shots, .. } => Some(read_shots(shots, &declaration, game)?),
+            _ => None,
+        };
+        let (mode, display) = match (&run.mode, &shots) {
+            (ModeArgs::Headless, _) => (RunMode::Headless, Display::Headless),
+            (ModeArgs::Playtest(_), _) => (RunMode::Playtest, Display::Headless),
+            (ModeArgs::Capture { .. }, Some(list)) if list.offscreen => {
+                (RunMode::Capture, Display::Offscreen)
+            }
+            (ModeArgs::Capture { .. }, _) => (RunMode::Capture, Display::Window),
+            (ModeArgs::Play, _) => (RunMode::Play, Display::Window),
+        };
+        let session = Session {
+            project,
+            scene,
+            mode,
+        };
+        let mut app = app::build(Parts {
+            setup,
+            declaration: Arc::clone(&declaration),
+            session: session.clone(),
+            options: RunOptions(run.options),
+            display,
+            game,
+        })?;
+        match run.mode {
+            ModeArgs::Play => Ok(app.run()),
+            ModeArgs::Capture { directory, .. } => {
+                let list = shots.ok_or("The shot list was not read")?;
+                std::fs::create_dir_all(&directory)
+                    .map_err(|error| format!("Could not create {}: {error}", directory.display()))?;
+                let directory = directory
+                    .canonicalize()
+                    .map_err(|error| format!("Could not open {}: {error}", directory.display()))?;
+                capture::plugin(&mut app, capture::CaptureRun::new(list, directory));
+                Ok(app.run())
+            }
+            ModeArgs::Headless => headless(&mut app, &session),
+            ModeArgs::Playtest(_) => {
+                let route = route.ok_or("The playtest route was not read")?;
+                let report = play_route(&mut app, &session, &route)?;
+                let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+                println!("{json}");
+                eprintln!("{}", playtest::describe(&report));
+                Ok(if report.goal_reached {
+                    AppExit::Success
+                } else {
+                    AppExit::error()
+                })
+            }
+        }
+    }
+}
+
+fn read_text(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|error| format!("Could not read {}: {error}", path.display()))
+}
+
+fn read_route(
+    path: &Path,
+    declaration: &GameDeclaration,
+    setup: &GameSetup,
+    project: Option<&Project>,
+) -> Result<ScriptedRoute, String> {
+    let route = ScriptedRoute::parse(&read_text(path)?)
+        .map_err(|error| format!("Invalid route {}: {error}", path.display()))?;
+    let map = app::input_map(setup, project)?;
+    let problems = route.check(declaration, |action| {
+        map.as_ref().is_some_and(|(map, _)| map.action(action).is_ok())
+    });
+    if !problems.is_empty() {
+        return Err(format!(
+            "Route {} does not fit this game:\n{}",
+            path.display(),
+            problems.join("\n")
+        ));
+    }
+    Ok(route)
+}
+
+fn read_shots(path: &Path, declaration: &GameDeclaration, game: &dyn GamePlugin) -> Result<ShotList, String> {
+    let list = ShotList::parse(&read_text(path)?, &declaration.capture_interface())
+        .map_err(|error| format!("Invalid shot list {}: {error}", path.display()))?;
+    for shot in &list.shots {
+        game.check_shot(shot)
+            .map_err(|error| format!("Shot {:?}: {error}", shot.name))?;
+    }
+    Ok(list)
+}
+
+/// `--scene`, then the route's scene, then the project's starting scene.
+fn scene(
+    given: Option<&Path>,
+    route: Option<&ScriptedRoute>,
+    project: Option<&Project>,
+) -> Result<Option<ScenePath>, String> {
+    if let Some(given) = given {
+        return ScenePath::given(given, project).map(Some);
+    }
+    let named = route.and_then(|route| route.scene.as_deref());
+    match (named, project) {
+        (Some(scene), Some(project)) => ScenePath::in_project(scene, project).map(Some),
+        (Some(scene), None) => Err(format!(
+            "The route names {}, but no steelgum.json project was found",
+            scene.display()
+        )),
+        (None, Some(project)) => ScenePath::in_project(&project.manifest.scene, project).map(Some),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Start the game without a window or renderer, run one tick and print its
+/// state, so a check needs no GPU.
+fn headless(app: &mut App, session: &Session) -> Result<AppExit, String> {
+    playtest::start(app)?;
+    app.update();
+    let (state, problems) = app.world().resource::<GameState>().checked();
+    let report = json!({
+        "scene": session.scene().map(|scene| &scene.file),
+        "state": state,
+        "state_problems": problems,
+    });
+    let json = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
+    println!("{json}");
+    Ok(if problems.is_empty() {
+        AppExit::Success
+    } else {
+        AppExit::error()
+    })
+}
+
+fn play_route(app: &mut App, session: &Session, route: &ScriptedRoute) -> Result<Report, String> {
+    let scene = session
+        .scene()
+        .ok_or("A playtest needs a scene: pass --scene or name one in the route")?;
+    let project_path = scene
+        .project_path
+        .as_deref()
+        .ok_or("A playtest's scene must be inside the project, so its report can name it")?;
+    let bytes = std::fs::read(&scene.file)
+        .map_err(|error| format!("Could not read {}: {error}", scene.file.display()))?;
+    let sha256 = steelgum::playtest::fingerprint(&bytes);
+    playtest::start(app)?;
+    playtest::play(app, route, project_path, &sha256)
+}
+
+impl Runner {
+    /// Play a route headless and return its report, as `--playtest` does.
+    /// For tests of a game's plugin.
+    pub fn playtest(self, route: &Path, scene: Option<&Path>) -> Result<Report, String> {
+        let (game, setup, declaration) = self.prepare()?;
+        let project = Project::find(&self.manifest_dir)?;
+        let route = read_route(route, &declaration, &setup, project.as_ref())?;
+        let scene = self::scene(scene, Some(&route), project.as_ref())?;
+        let session = Session {
+            project,
+            scene,
+            mode: RunMode::Playtest,
+        };
+        let mut app = app::build(Parts {
+            setup: &setup,
+            declaration,
+            session: session.clone(),
+            options: RunOptions::default(),
+            display: Display::Headless,
+            game,
+        })?;
+        play_route(&mut app, &session, &route)
+    }
+}

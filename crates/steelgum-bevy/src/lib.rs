@@ -11,5 +11,7 @@ pub use fps::FpsOverlayPlugin;
 pub mod input;
 #[cfg(feature = "live-reload")]
 pub mod live_reload;
+#[cfg(feature = "runner")]
+pub mod runner;
 #[cfg(feature = "scene-rendering")]
 pub mod scene;

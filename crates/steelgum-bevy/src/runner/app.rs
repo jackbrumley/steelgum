@@ -1,0 +1,172 @@
+//! Builds the Bevy app for a run: plugins for the display, the runner's own
+//! systems and resources, then the game's plugin.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy::app::ScheduleRunnerPlugin;
+use bevy::prelude::*;
+use bevy::render::RenderPlugin;
+use bevy::render::settings::WgpuSettings;
+use bevy::window::ExitCondition;
+use bevy::winit::WinitPlugin;
+use steelgum::declaration::GameDeclaration;
+use steelgum::input::{ContextId, InputMap};
+
+use super::session::{Project, RunMode, RunOptions, Session};
+use super::setup::GameSetup;
+use super::state::GameState;
+use super::{GamePlugin, events, lockstep, state, surfaces};
+use crate::capture::OffscreenTargetPlugin;
+use crate::input::InputActionsPlugin;
+use crate::live_reload::LiveReloadPlugin;
+use crate::scene::SceneReloadPlugin;
+
+/// Where frames go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Display {
+    /// A window on the person's desktop.
+    Window,
+    /// An image, with no window or display connection. Needs a GPU.
+    Offscreen,
+    /// Nowhere: no window and no renderer, so it runs without a GPU.
+    Headless,
+}
+
+/// The input map in effect and the context live at the start: the
+/// project's `input` section, or the game's default input.
+pub(crate) fn input_map(
+    setup: &GameSetup,
+    project: Option<&Project>,
+) -> Result<Option<(InputMap, ContextId)>, String> {
+    let config = project
+        .and_then(|project| project.manifest.input.clone())
+        .or_else(|| setup.default_input.clone());
+    let Some(config) = config else {
+        return Ok(None);
+    };
+    let first = config.contexts.first().map(|context| context.id.clone());
+    let map = InputMap::new(config).map_err(|error| format!("Input actions: {error}"))?;
+    let Some(context) = setup.input_context.clone().or(first) else {
+        return Err("Input actions: the input section declares no contexts".into());
+    };
+    let context = map
+        .context(&context)
+        .map_err(|error| format!("Input context {context:?}: {error}"))?;
+    Ok(Some((map, context)))
+}
+
+pub(crate) struct Parts<'a> {
+    pub setup: &'a GameSetup,
+    pub declaration: Arc<GameDeclaration>,
+    pub session: Session,
+    pub options: RunOptions,
+    pub display: Display,
+    pub game: &'a dyn GamePlugin,
+}
+
+pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
+    let Parts {
+        setup,
+        declaration,
+        session,
+        options,
+        display,
+        game,
+    } = parts;
+    let project = session.project();
+    let mut app = App::new();
+    add_bevy_plugins(&mut app, setup, &session, display)?;
+    app.insert_resource(Time::<Fixed>::from_duration(setup.step))
+        .insert_resource(session.clone())
+        .insert_resource(options)
+        .insert_resource(GameState::new(declaration));
+    state::configure(&mut app);
+    events::plugin(&mut app, project.map(|project| project.root.clone()));
+    lockstep::clock_plugin(&mut app);
+    if session.scripted() {
+        lockstep::plugin(&mut app, setup.step);
+    }
+    if let Some((map, context)) = input_map(setup, project)? {
+        app.add_plugins(InputActionsPlugin::new(map, context));
+    }
+    let start = session.scene().and_then(|scene| scene.project_path.as_deref());
+    surfaces::plugin(
+        &mut app,
+        project.map(|project| project.root.as_path()),
+        start,
+    )?;
+    // Playtests stay deterministic: no file edit lands halfway through a route.
+    if let Some(project) = project
+        && matches!(session.mode(), RunMode::Play | RunMode::Capture)
+    {
+        app.add_plugins((LiveReloadPlugin::new(project.root.clone()), SceneReloadPlugin));
+    }
+    game.build(&mut app, &session)?;
+    Ok(app)
+}
+
+fn add_bevy_plugins(
+    app: &mut App,
+    setup: &GameSetup,
+    session: &Session,
+    display: Display,
+) -> Result<(), String> {
+    let project = session.project();
+    let title = match (&setup.title, project) {
+        (Some(title), _) => title.clone(),
+        (None, Some(project)) => project.manifest.name.clone(),
+        (None, None) => "Steelgum".to_owned(),
+    };
+    let (width, height) = if session.mode() == RunMode::Capture {
+        setup.capture_window
+    } else {
+        setup.window
+    };
+    let mut plugins = DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title,
+            resolution: (width, height).into(),
+            ..default()
+        }),
+        exit_condition: match display {
+            Display::Window => ExitCondition::OnPrimaryClosed,
+            Display::Offscreen | Display::Headless => ExitCondition::DontExit,
+        },
+        ..default()
+    });
+    if let Some(project) = project {
+        let assets = project.assets();
+        let file_path = assets
+            .to_str()
+            .ok_or_else(|| format!("The assets path {} must be UTF-8", assets.display()))?;
+        plugins = plugins.set(AssetPlugin {
+            file_path: file_path.to_owned(),
+            ..default()
+        });
+    }
+    match display {
+        Display::Window => {
+            app.add_plugins(plugins);
+        }
+        Display::Offscreen => {
+            // An unthrottled loop, so a frame's measured time is its own cost.
+            app.add_plugins((
+                plugins.disable::<WinitPlugin>(),
+                OffscreenTargetPlugin,
+                ScheduleRunnerPlugin::run_loop(Duration::ZERO),
+            ));
+        }
+        Display::Headless => {
+            app.add_plugins(plugins.disable::<WinitPlugin>().set(RenderPlugin {
+                render_creation: WgpuSettings {
+                    backends: None,
+                    ..default()
+                }
+                .into(),
+                ..default()
+            }));
+        }
+    }
+    Ok(())
+}

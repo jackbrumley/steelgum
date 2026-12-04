@@ -1,0 +1,169 @@
+//! What a game tells the runner before anything loads: its declaration,
+//! its simulation step, its window and its own command-line flags.
+
+use std::ffi::OsStr;
+use std::time::Duration;
+
+use steelgum::declaration::{DeclarationBuilder, DeclarationError, GameDeclaration};
+use steelgum::input::InputConfig;
+
+use super::cli::FlagSpec;
+use super::session::Project;
+
+/// A game command: runs instead of the game, then the process exits.
+pub type CommandHandler = Box<dyn Fn(Option<&OsStr>, Option<&Project>) -> Result<(), String>>;
+
+/// The default simulation step: 60 ticks a second.
+const DEFAULT_STEP: Duration = Duration::from_nanos(16_666_667);
+const DEFAULT_WINDOW: (u32, u32) = (1280, 720);
+/// Capture keeps screenshots small enough to return inline.
+const CAPTURE_WINDOW: (u32, u32) = (960, 540);
+
+/// Filled in by [`super::GamePlugin::setup`].
+pub struct GameSetup {
+    declaration: DeclarationBuilder,
+    pub(crate) version: Option<(String, String)>,
+    pub(crate) step: Duration,
+    pub(crate) title: Option<String>,
+    pub(crate) window: (u32, u32),
+    pub(crate) capture_window: (u32, u32),
+    pub(crate) default_input: Option<InputConfig>,
+    pub(crate) input_context: Option<String>,
+    pub(crate) commands: Vec<(FlagSpec, CommandHandler)>,
+    pub(crate) options: Vec<FlagSpec>,
+}
+
+impl Default for GameSetup {
+    fn default() -> Self {
+        let mut declaration = DeclarationBuilder::default();
+        // Every runner renders captures offscreen.
+        declaration.offscreen(true);
+        Self {
+            declaration,
+            version: None,
+            step: DEFAULT_STEP,
+            title: None,
+            window: DEFAULT_WINDOW,
+            capture_window: CAPTURE_WINDOW,
+            default_input: None,
+            input_context: None,
+            commands: Vec::new(),
+            options: Vec::new(),
+        }
+    }
+}
+
+impl GameSetup {
+    /// The game declaration: shot fields, published state and the reserved sections.
+    pub fn declare(&mut self) -> &mut DeclarationBuilder {
+        &mut self.declaration
+    }
+
+    /// What `--version` prints: `NAME VERSION`.
+    pub fn version(&mut self, name: &str, version: &str) -> &mut Self {
+        self.version = Some((name.to_owned(), version.to_owned()));
+        self
+    }
+
+    /// The fixed simulation step. Playtests and captures advance exactly
+    /// one step per frame.
+    pub fn fixed_step(&mut self, step: Duration) -> &mut Self {
+        self.step = step;
+        self
+    }
+
+    /// The window title. The default is the project name.
+    pub fn title(&mut self, title: &str) -> &mut Self {
+        self.title = Some(title.to_owned());
+        self
+    }
+
+    /// The window size in play.
+    pub fn window_size(&mut self, width: u32, height: u32) -> &mut Self {
+        self.window = (width, height);
+        self
+    }
+
+    /// Input actions the game ships for projects whose `steelgum.json`
+    /// has no `input` section, such as starter projects that play a bundled
+    /// game. A project's own `input` section replaces them.
+    pub fn default_input(&mut self, input: InputConfig) -> &mut Self {
+        self.default_input = Some(input);
+        self
+    }
+
+    /// The input context live at the start. The default is the first declared one.
+    pub fn input_context(&mut self, context: &str) -> &mut Self {
+        self.input_context = Some(context.to_owned());
+        self
+    }
+
+    /// A command that runs instead of the game, such as an export. It is
+    /// work no engine tool covers yet; port it into Steelgum when one does.
+    pub fn command(
+        &mut self,
+        flag: &str,
+        value: Option<&str>,
+        help: &str,
+        handler: impl Fn(Option<&OsStr>, Option<&Project>) -> Result<(), String> + 'static,
+    ) -> &mut Self {
+        self.commands
+            .push((spec(flag, value, help), Box::new(handler)));
+        self
+    }
+
+    /// An option the game reads from [`super::RunOptions`] while it runs.
+    pub fn option(&mut self, flag: &str, value: Option<&str>, help: &str) -> &mut Self {
+        self.options.push(spec(flag, value, help));
+        self
+    }
+
+    pub(crate) fn declaration(&self) -> Result<GameDeclaration, DeclarationError> {
+        self.declaration.build()
+    }
+
+    pub(crate) fn command_specs(&self) -> Vec<FlagSpec> {
+        self.commands.iter().map(|(spec, _)| spec.clone()).collect()
+    }
+
+    /// Flags the runner owns or the game declared twice.
+    pub(crate) fn flag_problems(&self) -> Vec<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        let reserved = [
+            "--scene",
+            "--headless",
+            "--playtest",
+            "--capture",
+            "--capture-dir",
+            "--help",
+            "--version",
+            steelgum::declaration::DESCRIBE_FLAG,
+            steelgum::capture::INTERFACE_FLAG,
+        ];
+        self.commands
+            .iter()
+            .map(|(spec, _)| spec)
+            .chain(&self.options)
+            .filter_map(|spec| {
+                let flag = spec.flag.as_str();
+                if !flag.starts_with("--") || flag.len() < 3 {
+                    Some(format!("game flag {flag:?} must start with --"))
+                } else if reserved.contains(&flag) {
+                    Some(format!("game flag {flag} is one the runner owns"))
+                } else if !seen.insert(flag) {
+                    Some(format!("game flag {flag} is declared twice"))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+}
+
+fn spec(flag: &str, value: Option<&str>, help: &str) -> FlagSpec {
+    FlagSpec {
+        flag: flag.to_owned(),
+        value: value.map(str::to_owned),
+        help: help.to_owned(),
+    }
+}

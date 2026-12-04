@@ -142,8 +142,8 @@ A readable label beside each reference, as in
 - Readability belongs in the tools. Every tool output, the **Changes**
   view and the semantic scene review show the label beside each UUID.
 
-The price is a less readable raw Git diff for references. The open
-questions ask Jack to confirm this.
+The price is a less readable raw Git diff for references. Jack confirmed
+this choice (see [Decisions](#decisions)).
 
 Where a record names both a scene and an object in it, such as a gameplay
 binding or a scene exit, both fields stay. Both hold UUIDs, and validation
@@ -506,21 +506,16 @@ Documentation lands with each step: `architecture.md` for the formats,
   uses still breaks the game. The label edit warns, and porting game code
   into data removes the cause over time.
 
-## Open questions for Jack
+## Decisions
 
-1. **Labels beside references in files?** Storing only the UUID keeps one
-   source of truth but makes raw diffs harder to read.
-   → I recommend **UUID only**, with labels shown by tools and the Changes
-   view.
-2. **Buttons and HUD labels get UUIDs?** Nothing refers to them yet. Giving
-   them UUIDs now avoids a second migration of `screens` later.
-   → I recommend **yes**.
-3. **Should every file in `assets/` get a sidecar, or only referenced
-   ones?** Every file means 157 sidecars in Groundsector now, mostly
-   unused. Only referenced files means 57.
-   → I recommend **only referenced files**, with `--adopt-files` for anyone
-   who wants the rest.
-4. **One breaking merge for formats?** The alternative is a version bump
-   per record type, each with its own Groundsector migration: more
-   versions, more migrations, and the same total work.
-   → I recommend **one integration branch and one migration**.
+Jack answered the open questions:
+
+1. **References store the UUID only.** Files hold no label beside a
+   reference. Tools and the **Changes** view show the label.
+2. **Screen buttons and HUD labels get UUIDs now**, in the same migration
+   as screens, so `screens` needs no second migration.
+3. **Only referenced asset files get `.uid` sidecars.**
+   `steelgum --adopt-files PATH` mints sidecars for the rest when a person
+   wants them.
+4. **One integration branch and one migration** carry every format change
+   (steps F1 to F6), followed at once by the Groundsector migration.

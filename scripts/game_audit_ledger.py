@@ -251,13 +251,16 @@ def map_port_item(path, items):
 
     A plain file name beats a wildcard, and a longer pattern beats a shorter
     one. Patterns without an extension, such as `ordnance*`, also cover the
-    module directory beneath them.
+    module directory beneath them. Files under `src/` match by any trailing
+    part of their path; other files, such as `tools/*.py` or
+    `tests/scene_authoring.rs`, match by their whole path.
     """
     best = None
     for candidate in (path, subject(path)):
-        if not candidate.startswith("src/"):
-            continue
-        names = _suffixes(candidate[len("src/"):])
+        if candidate.startswith("src/"):
+            names = _suffixes(candidate[len("src/"):])
+        else:
+            names = [candidate]
         for item in items.values():
             for pattern in item.sources:
                 globs = [pattern] if "." in pattern else [pattern, pattern + ".rs",

@@ -34,9 +34,14 @@ first. Line counts include tests.
 | 12 | Items, inventory and equipment (~3,000) | `ordnance*`, `training/loadout.rs`, `arsenal*.rs`, `weapon_models.rs` | `steelgum::items`, plus an optional `steelgum-kit-firearms` | The catalogue as a registered document with an engine schema |
 | 13 | Vehicles (~530) | `field.rs`, `field_view.rs` | `steelgum::vehicle` | A vehicle profile |
 | 14 | Actors, targets and spawners (~400) | `training/pressure.rs`, hit zones in `training.rs` | `steelgum::actors`, growing into NPC behaviour | Spawner and hit-region assets |
+| 15 | Asset pipeline and import (~1,500) | `tools/*.py`: Blender and DCC generation, retargeting, model conversion, icon renders, sound synthesis | `steelgum::assets` import pipeline and a DCC runner that MCP drives | Import settings, generation recipes, render presets and synthesis patches as registered documents |
+| 16 | Foundations (~100) | `properties.rs`, `tests/scene_authoring.rs` | Registered schemas and typed properties in the `steelgum` scene API; engine tests in Steelgum | Document schemas and typed object properties from the game declaration |
+| 17 | Procedural primitives (~60) | `art_mesh.rs` | `steelgum::scene` primitive objects with generated meshes | Primitive properties: shape, size, bevel radius, segments |
 
 Items 1 to 6 need no new engine research. Items 11 and 12 are the largest
-and depend on `steelgum::animation`.
+and depend on `steelgum::animation`. Items 15 to 17 came out of the first
+code audit: they cover the content scripts, the scene API foundations and
+generated meshes that no earlier item owned.
 
 The game-only rules (about 1,500 lines: training drills, cue sequences,
 scoring, spawner profiles) become scenario and mission data once Steelgum
@@ -152,8 +157,9 @@ destruction 8; audio 3.
 5. A character controller profile that reloads live into a running game.
 6. Actors and AI: spawners, behaviours as data, navmesh and perception, shown
    in the editor.
-7. Asset import (GLB, audio, CC0 materials), model placement as scene
-   objects, and prefabs or instancing.
+7. Asset import and a DCC runner (porting item 15): GLB, audio and CC0
+   materials, Blender generation and retargeting driven through MCP, model
+   placement as scene objects, and prefabs or instancing.
 8. Projectile profiles, material resistance and effect presets.
 9. Destruction in engine physics, with data profiles.
 10. Playtest assertions on declared state, and comparison with an earlier

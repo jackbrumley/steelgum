@@ -398,8 +398,12 @@ class PortingPlanTest(unittest.TestCase):
     def test_engine_porting_plan_numbers_its_items_in_order(self):
         items = ledgers.porting_items()
         self.assertEqual(sorted(items), list(range(1, len(items) + 1)))
-        self.assertGreaterEqual(len(items), 14)
+        self.assertGreaterEqual(len(items), 17)
         self.assertIn("main.rs", items[1].sources)
+        self.assertEqual(items[15].system, "Asset pipeline and import (~1,500)")
+        self.assertIn("tools/*.py", items[15].sources)
+        self.assertEqual(items[16].sources, ["properties.rs", "tests/scene_authoring.rs"])
+        self.assertEqual(items[17].sources, ["art_mesh.rs"])
 
     def test_mapping_prefers_exact_names_and_covers_test_files(self):
         items = ledgers.porting_items()
@@ -407,7 +411,12 @@ class PortingPlanTest(unittest.TestCase):
         self.assertEqual(ledgers.map_port_item("src/capture/shots.rs", items)[0], 1)
         self.assertEqual(ledgers.map_port_item("src/menu/layout.rs", items)[0], 6)
         self.assertEqual(ledgers.map_port_item("src/ordnance/tests.rs", items)[0], 12)
-        self.assertEqual(ledgers.map_port_item("tools/x.py", items)[0], None)
+        self.assertEqual(ledgers.map_port_item("tools/x.py", items)[0], 15)
+        self.assertEqual(ledgers.map_port_item("tools/x.sh", items)[0], None)
+        self.assertEqual(ledgers.map_port_item("tests/scene_authoring.rs", items)[0], 16)
+        self.assertEqual(ledgers.map_port_item("src/training_view/art_mesh.rs", items)[0], 17)
+        # Files outside src/ match by their whole path.
+        self.assertEqual(ledgers.map_port_item("other/tools/x.py", items)[0], None)
 
     def test_rust_comment_and_string_handling(self):
         from game_audit_scan import rust_code_lines

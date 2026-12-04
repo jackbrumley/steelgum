@@ -7,6 +7,7 @@ use std::path::Path;
 use gpui::{AnyElement, Context, ObjectFit, Pixels, SharedString, div, img, prelude::*, px};
 use serde_json::{Value, json};
 
+use super::model_names::distinguishing_names;
 use super::thumbnails::Thumbnail;
 use super::view::run;
 use super::{Listing, ModelFilter};
@@ -64,6 +65,8 @@ impl ReviewWindow {
             Listing::Listed(Ok(catalog)) => {
                 let query = self.child_query(Tool::AssetStudio);
                 let mut list = list.child(sidebar_heading("Models"));
+                let names =
+                    distinguishing_names(catalog.models.iter().map(|model| model.path.as_path()));
                 let mut shown = 0;
                 for model in catalog.browse(studio.filter, &query) {
                     shown += 1;
@@ -76,7 +79,9 @@ impl ReviewWindow {
                         (None, true) => "skinned",
                         (None, false) => "rigid",
                     };
-                    list = list.child(self.studio_model_row(&model.path, detail, selected, cx));
+                    // The names cover every catalogue model, so each listed one has one.
+                    let caption = format!("{} · {detail}", names[&model.path]);
+                    list = list.child(self.studio_model_row(&model.path, caption, selected, cx));
                 }
                 if shown == 0 {
                     list = list.child(sidebar_note(
@@ -92,7 +97,7 @@ impl ReviewWindow {
     fn studio_model_row(
         &self,
         path: &Path,
-        detail: &'static str,
+        caption: String,
         selected: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -136,17 +141,17 @@ impl ReviewWindow {
                         .flex()
                         .flex_col()
                         .min_w_0()
+                        .child(div().truncate().child(label))
                         // Many models share a prefix such as base-male, so
-                        // keep both ends of the name.
-                        .child(div().truncate().text_ellipsis_middle().child(label))
-                        // A plain caption: a sidebar note's inset would wrap
-                        // the word in this narrow column.
+                        // the caption leads with the part that differs. A
+                        // plain caption: a sidebar note's inset would wrap
+                        // it in this narrow column.
                         .child(
                             div()
                                 .truncate()
                                 .text_size(TYPE_CAPTION)
                                 .text_color(MUTED)
-                                .child(detail),
+                                .child(caption),
                         ),
                 ),
             selected,

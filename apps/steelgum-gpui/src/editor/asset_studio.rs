@@ -28,6 +28,7 @@ mod actions;
 pub(in crate::editor) mod agent_link;
 mod catalog;
 pub(in crate::editor) mod dress;
+mod model_names;
 mod playback;
 mod sidebar;
 mod thumbnails;

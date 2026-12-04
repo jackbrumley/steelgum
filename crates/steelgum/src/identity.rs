@@ -3,7 +3,8 @@
 //! Every persisted record that other data can refer to gets an immutable
 //! UUID. Its readable `id` stays as a label a person or agent can rename.
 //! This module is the only place that parses, mints or derives a UUID and
-//! the only owner of the label character rule. See `docs/data-formats.md`.
+//! the only owner of the character rules for labels and generated file
+//! stems. See `docs/data-formats.md`.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -151,10 +152,23 @@ impl schemars::JsonSchema for Uuid {
 /// looked up.
 pub fn valid_label(label: &str) -> bool {
     !label.is_empty()
-        && label.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
-        })
+        && label.bytes().all(|byte| name_byte(byte) || byte == b'_')
         && !is_uuid_shaped(label)
+}
+
+/// Whether `stem` is a valid name for a file a tool writes, such as a
+/// screenshot or a saved view: lowercase ASCII letters, digits and `-`.
+///
+/// A stem is not a record key, so it is never read as a UUID. It is
+/// stricter than a label (no `_`) so every generated file name has one
+/// spelling style.
+pub fn valid_file_stem(stem: &str) -> bool {
+    !stem.is_empty() && stem.bytes().all(name_byte)
+}
+
+/// The characters labels and file stems share.
+fn name_byte(byte: u8) -> bool {
+    byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
 }
 
 /// How a tool argument names a record: by its UUID or by its label.

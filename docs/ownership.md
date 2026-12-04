@@ -26,7 +26,7 @@ checks. That page plans the rest.
 | --- | --- | --- | --- |
 | Scene model, scene version and scene validation | `steelgum/lib.rs` | `Scene::from_json`, `Scene::to_json`, `Scene::objects`, `Scene::object`, `Scene::groups` | Parse scene JSON with serde directly, or check scene rules outside the model. |
 | Reading a scene file from a project | `steelgum/scene_links.rs` | `scene_links::read_scene` | Read and parse a scene path by hand. |
-| Record UUIDs and labels: canonical form, minting, migration UUIDs, the label rule, the record table and lookup by label or UUID | `steelgum/identity.rs` (with `identity/index.rs`) | `identity::Uuid`, `Uuid::mint`, `Uuid::derive`, `Uuid::parse`, `identity::valid_label`, `Lookup::parse`, `index::kind_identity`, `ProjectIndex::load`, `ProjectIndex::resolve` | Call the `uuid` crate, parse or mint a UUID, write another character rule for an authored ID or key, decide elsewhere which kinds have UUIDs, or resolve a record by label or UUID outside the index. |
+| Record UUIDs and labels: canonical form, minting, migration UUIDs, the label rule, the file stem rule, the record table and lookup by label or UUID | `steelgum/identity.rs` (with `identity/index.rs`) | `identity::Uuid`, `Uuid::mint`, `Uuid::derive`, `Uuid::parse`, `identity::valid_label`, `identity::valid_file_stem`, `Lookup::parse`, `index::kind_identity`, `ProjectIndex::load`, `ProjectIndex::resolve` | Call the `uuid` crate, parse or mint a UUID, write another character rule for an authored ID, key, screenshot or view name, decide elsewhere which kinds have UUIDs, or resolve a record by label or UUID outside the index. |
 | Finding and renaming stable IDs | `steelgum/references.rs` (`Index::report`, the one search), `steelgum/references/rename.rs`, `steelgum/references/deleted.rs` | `references::find_references`, `references::rename_id`, `references::dangling_references` (scene deletes) | Search or replace IDs as text, or filter references for a rename by a rule of its own. |
 | Scenes a playtest route can reach | `steelgum/scene_links.rs`, `steelgum/playtest.rs` (`RouteInfo::seeds`) | `LinkedScenes::reachable`, `LinkedScenes::reachable_with` | Follow scene exits or a route's transitions by hand. |
 | Project manifest (`steelgum.json`) model and parsing | `steelgum/project.rs` | `ProjectManifest::discover`, `ProjectManifest::parse` | Read `steelgum.json` fields from raw JSON. |
@@ -137,9 +137,6 @@ other copies.
   `gpui/review_flags.rs`, `gpui/agent_activity.rs`,
   `gpui/agent_activity/images.rs`, `gpui/live_bridge.rs` (`write_bytes`)
   and `steelgum/input/player.rs`.
-- **Lowercase file and view names.** `steelgum/capture.rs`
-  (`valid_file_stem`) and `gpui/studio/request.rs` (view names) each check
-  "lowercase letters, digits and hyphens".
 - **Which files are game code.** `scripts/game_audit_scan.py`
   (`code_paths`) counts them for the game audit, and
   `steelgum/references/code.rs` (`code_files`) walks the same set for ID

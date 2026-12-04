@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+use steelgum::identity;
 
 pub(crate) use super::posed_request::{ClearanceArgs, PoseArgs, SkinnedAsset};
 
@@ -197,11 +198,7 @@ pub(crate) fn validate(args: &RenderArgs) -> Result<()> {
 pub(crate) fn validate_view(view: &View) -> Result<()> {
     let name = &view.name;
     ensure!(
-        !name.is_empty()
-            && name.len() <= 64
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'),
+        name.len() <= 64 && identity::valid_file_stem(name),
         "View name {name:?} must be 1–64 lowercase letters, digits or hyphens"
     );
     match (&view.orbit, &view.ortho) {

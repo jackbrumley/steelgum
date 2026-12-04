@@ -12,8 +12,9 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::{CaptureError, CaptureInterface, SHOT_LIST_VERSION, check_shot, valid_file_stem};
+use super::{CaptureError, CaptureInterface, SHOT_LIST_VERSION, check_shot};
 use crate::error_chain::ErrorChain;
+use crate::identity;
 
 /// Frames before the first shot, while models, textures and shaders load.
 pub const WARM_UP_FRAMES: u32 = 240;
@@ -151,7 +152,7 @@ impl ShotList {
     fn check_names(&self) -> Result<(), CaptureError> {
         let mut names = BTreeSet::new();
         for name in self.screenshots() {
-            if !valid_file_stem(name) {
+            if !identity::valid_file_stem(name) {
                 return Err(CaptureError::Request(format!(
                     "Shot name {name:?} must use lowercase letters, digits and hyphens"
                 )));

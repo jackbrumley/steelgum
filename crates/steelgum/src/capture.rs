@@ -238,7 +238,7 @@ pub fn plan(interface: &CaptureInterface, shots: Vec<Value>) -> Result<ShotPlan,
             PlannedImage::Strip { name, frames } => (name, frames.as_slice()),
         };
         for name in std::iter::once(name).chain(frames) {
-            if !valid_file_stem(name) {
+            if !identity::valid_file_stem(name) {
                 return Err(CaptureError::Request(format!(
                     "Screenshot name {name:?} must use lowercase letters, digits and hyphens"
                 )));
@@ -255,13 +255,6 @@ pub fn plan(interface: &CaptureInterface, shots: Vec<Value>) -> Result<ShotPlan,
         list["offscreen"] = json!(interface.offscreen);
     }
     Ok(ShotPlan { list, images })
-}
-
-fn valid_file_stem(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 /// Check the fields Steelgum owns and the values of the game's declared fields.

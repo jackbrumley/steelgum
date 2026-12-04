@@ -126,6 +126,20 @@ fn labels_use_lowercase_letters_digits_hyphens_and_underscores() {
 }
 
 #[test]
+fn file_stems_take_lowercase_letters_digits_and_hyphens() {
+    for stem in [
+        "front",
+        "door-open-2",
+        "00000000-0000-0000-0000-000000000000",
+    ] {
+        assert!(valid_file_stem(stem), "{stem:?}");
+    }
+    for stem in ["", "west_wall", "West", "door.png", "a/b", "é"] {
+        assert!(!valid_file_stem(stem), "{stem:?}");
+    }
+}
+
+#[test]
 fn labels_must_not_look_like_uuids() {
     assert!(!valid_label(PROJECT));
     assert!(!valid_label("00000000-0000-0000-0000-000000000000"));

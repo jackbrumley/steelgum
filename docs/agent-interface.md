@@ -1094,7 +1094,8 @@ entry into **Planned tools** once it is scheduled.
 - The Asset Studio is command first. `panel.asset_studio` opens it and
   lists the project's models; `studio.filter {kind}` (`all`, `skinned`,
   `rigid`) and `studio.search {text}` narrow the list;
-  `studio.select_asset {asset}` shows a model. Dressing:
+  `studio.select_asset {asset}` shows a model, playing the first clip on
+  its skeleton or else standing in its rest pose. Dressing:
   `studio.toggle_layer {asset}`, `studio.hide_joints {asset, joints}`,
   `studio.attach {id, asset, joint, translation?, rotation_degrees?,
   scale?}` and `studio.detach {id}`. Clips: `studio.select_clip {clip}`
@@ -1102,7 +1103,10 @@ entry into **Planned tools** once it is scheduled.
   `studio.toggle_play`, `studio.play`, `studio.pause`,
   `studio.seek {time}`, `studio.step_forward`, `studio.step_back`,
   `studio.set_speed {speed}`, `studio.toggle_loop` and
-  `studio.display {mode}` (`turntable`, `treadmill`, `free`). View:
+  `studio.display {mode}` (`turntable`, `treadmill`, `free`). A model's
+  clips are its own GLB animations, then those of other models with the
+  same joint names, then clip files whose skeleton has them. Play stays
+  disabled, with a reason, until a clip is chosen. View:
   `studio.toggle_overlay {overlay}` (`ground`, `skeleton`, `trails`,
   `contacts`), `studio.set_joints {contacts?, trails?}`,
   `studio.orbit {yaw_degrees, pitch_degrees?, distance?}`, `studio.frame`
@@ -1111,8 +1115,9 @@ entry into **Planned tools** once it is scheduled.
   `studio.open_look {path}`. `studio.refresh` lists the models again and
   `studio.open_agent_entry {seq, image?}` opens an agent's render. The
   window state's `asset_studio` reports the look, clip, playhead, overlays,
-  marked joint, clearance gap, the live camera as a world-space pose and
-  the thumbnail counts, and `steelgum_capture` target `asset_studio`
+  marked joint, clearance gap, the live camera as a world-space pose,
+  `camera_moving` until the drawn frame shows it, and the thumbnail
+  counts. Captures wait for the studio view to settle, and `steelgum_capture` target `asset_studio`
   shows it. The old Animation panel and its `animation.*` commands are
   gone.
 

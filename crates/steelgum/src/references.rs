@@ -13,10 +13,13 @@
 //! [`rename_id`] uses the same search through [`Index::report`], so a rename
 //! rewrites exactly the typed references [`find_references`] lists.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use crate::identity::Uuid;
 
 mod code;
 mod files;
@@ -46,6 +49,11 @@ pub struct Reference {
     pub label: &'static str,
     /// What the ID names. `None` for an untyped match in game data.
     pub target: Option<IdKind>,
+    /// The UUID of the record this place names or defines, once its format
+    /// stores one. No project format stores record UUIDs yet, so this is
+    /// `None` until those formats change (see `docs/identity.md`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<Uuid>,
     /// The scenes whose ID space holds a referenced object or group: one
     /// scene, or every scene a playtest route can reach. Empty for an object
     /// reference that applies to every scene, such as `editor_only_objects`.
@@ -186,6 +194,58 @@ impl Index {
             .cloned()
             .partition(|reference| reference.kind.is_definition())
     }
+}
+
+/// Every typed definition and reference in the project at `root`, and the
+/// files that could not be read, for the identity index.
+///
+/// Besides the definitions the typed scan finds, every loaded scene file and
+/// every existing project file that a reference names is a definition. Paths
+/// that tell Steelgum where to look, such as `data_documents[].path`, are
+/// locations rather than references, so they make no file a record.
+pub(crate) fn scan_project(root: &Path) -> Result<ProjectScan, ReferenceError> {
+    let Index {
+        root,
+        files,
+        typed: mut found,
+        problems,
+    } = Index::load(root)?;
+    let mut named: BTreeSet<String> = files.scenes.keys().map(|path| slash_path(path)).collect();
+    named.extend(
+        found
+            .iter()
+            .filter(|reference| {
+                reference.target == Some(IdKind::Asset)
+                    && reference.kind != RefKind::DataDocumentFile
+            })
+            .map(|reference| reference.id.clone()),
+    );
+    let file_definitions: Vec<Reference> = named
+        .iter()
+        .filter_map(|path| files.file_definition(&root, path))
+        .collect();
+    found.extend(file_definitions);
+    Ok(ProjectScan {
+        references: found,
+        problems,
+    })
+}
+
+/// A project-relative path with `/` separators, as authored data writes it.
+/// Scenes found by listing a folder carry the platform separator.
+fn slash_path(path: &Path) -> String {
+    let parts: Vec<_> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect();
+    parts.join("/")
+}
+
+/// The result of [`scan_project`].
+pub(crate) struct ProjectScan {
+    /// Definitions and references, in no particular order.
+    pub references: Vec<Reference>,
+    pub problems: Vec<Problem>,
 }
 
 impl Query {

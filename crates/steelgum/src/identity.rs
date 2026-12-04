@@ -5,10 +5,13 @@
 //! This module is the only place that parses, mints or derives a UUID and
 //! the only owner of the label character rule. See `docs/identity.md`.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
+
+pub mod index;
 
 /// The length of the canonical text form, `8-4-4-4-12` hexadecimal digits.
 const CANONICAL_LENGTH: usize = 36;
@@ -113,6 +116,32 @@ impl<'de> Deserialize<'de> for Uuid {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
         Self::parse(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+impl schemars::JsonSchema for Uuid {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Uuid".into()
+    }
+
+    /// A 36-character string with `format: "uuid"`. Steelgum's schema
+    /// validator has no `pattern`, so [`Uuid::parse`] checks the rest when
+    /// the value is loaded.
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let mut schema = serde_json::Map::new();
+        schema.insert("type".into(), "string".into());
+        schema.insert("format".into(), "uuid".into());
+        schema.insert("minLength".into(), CANONICAL_LENGTH.into());
+        schema.insert("maxLength".into(), CANONICAL_LENGTH.into());
+        schema.insert(
+            "description".into(),
+            "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.".into(),
+        );
+        schemars::Schema::from(schema)
     }
 }
 

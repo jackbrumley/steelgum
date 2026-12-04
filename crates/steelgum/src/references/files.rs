@@ -246,6 +246,7 @@ impl ProjectFiles {
             kind,
             label: kind.label(),
             target: Some(if scene { IdKind::Scene } else { IdKind::Asset }),
+            uuid: None,
             scenes: Vec::new(),
             key: false,
             holder: None,

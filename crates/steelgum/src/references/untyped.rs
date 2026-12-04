@@ -81,6 +81,7 @@ fn untyped(file: &Path, pointer: String, id: &str, key: bool) -> Reference {
         kind,
         label: kind.label(),
         target: None,
+        uuid: None,
         scenes: Vec::new(),
         key,
         holder: None,

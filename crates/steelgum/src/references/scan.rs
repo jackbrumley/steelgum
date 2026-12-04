@@ -86,6 +86,7 @@ impl<'a> Collector<'a> {
             kind,
             label: kind.label(),
             target: Some(target),
+            uuid: None,
             scenes: Vec::new(),
             key,
             holder: self.holder.clone(),
@@ -240,6 +241,8 @@ fn manifest_references(manifest: &ProjectManifest, out: &mut Collector) {
             RefKind::GameplayRoleDefinition,
             IdKind::GameplayRole,
         );
+        // A role is unique per scene, so its definition carries the scene.
+        out.scoped(std::slice::from_ref(&binding.scene));
         out.object(
             &binding.object,
             format!("{base}/object"),

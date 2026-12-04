@@ -1,6 +1,7 @@
 # Record identity
 
-This page is a plan. None of it is built yet.
+This page is a plan. Steps G1 and G2 (the `identity` module and the
+project index) are built. No project format stores a UUID yet.
 
 Every persisted record that other data can refer to gets a required,
 immutable UUID as its identity. The readable `id` it has today, such as

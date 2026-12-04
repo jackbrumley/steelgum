@@ -160,3 +160,14 @@ fn lookup_rejects_uuid_shaped_text_that_is_not_a_record_uuid() {
         Err(IdentityError::UnsupportedVersion { version: 4, .. })
     ));
 }
+
+#[test]
+fn json_schema_types_a_uuid_string_the_validator_accepts() {
+    let schema = schemars::schema_for!(Uuid);
+    let value = schema.as_value();
+    assert_eq!(value["type"], "string");
+    assert_eq!(value["format"], "uuid");
+    assert_eq!(value["minLength"], 36);
+    assert_eq!(value["maxLength"], 36);
+    crate::json_schema::check_schema(value).unwrap();
+}

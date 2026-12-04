@@ -15,7 +15,7 @@ else uses, and what must never happen anywhere else.
 - Paths are relative to the repository root. `steelgum/` means
   `crates/steelgum/src/` and `gpui/` means `apps/steelgum-gpui/src/`.
 
-[Record identity](identity.md) plans the owner of record UUIDs and labels.
+[Record identity](identity.md) plans the rest of record identity.
 
 ## Authored project data
 
@@ -23,7 +23,7 @@ else uses, and what must never happen anywhere else.
 | --- | --- | --- | --- |
 | Scene model, scene version and scene validation | `steelgum/lib.rs` | `Scene::from_json`, `Scene::to_json`, `Scene::objects`, `Scene::object`, `Scene::groups` | Parse scene JSON with serde directly, or check scene rules outside the model. |
 | Reading a scene file from a project | `steelgum/scene_links.rs` | `scene_links::read_scene` | Read and parse a scene path by hand. |
-| Record UUIDs and labels: canonical form, minting, migration UUIDs and the label rule | `steelgum/identity.rs` | `identity::Uuid`, `Uuid::mint`, `Uuid::derive`, `Uuid::parse`, `identity::valid_label`, `Lookup::parse` | Call the `uuid` crate, parse or mint a UUID, or write another character rule for an authored ID or key. |
+| Record UUIDs and labels: canonical form, minting, migration UUIDs, the label rule, the record table and lookup by label or UUID | `steelgum/identity.rs` (with `identity/index.rs`) | `identity::Uuid`, `Uuid::mint`, `Uuid::derive`, `Uuid::parse`, `identity::valid_label`, `Lookup::parse`, `index::kind_identity`, `ProjectIndex::load`, `ProjectIndex::resolve` | Call the `uuid` crate, parse or mint a UUID, write another character rule for an authored ID or key, decide elsewhere which kinds have UUIDs, or resolve a record by label or UUID outside the index. |
 | Finding and renaming stable IDs | `steelgum/references.rs` (`Index::report`, the one search), `steelgum/references/rename.rs` | `references::find_references`, `references::rename_id` | Search or replace IDs as text, or filter references for a rename by a rule of its own. |
 | Scenes a playtest route can reach | `steelgum/scene_links.rs`, `steelgum/playtest.rs` (`RouteInfo::seeds`) | `LinkedScenes::reachable`, `LinkedScenes::reachable_with` | Follow scene exits or a route's transitions by hand. |
 | Project manifest (`steelgum.json`) model and parsing | `steelgum/project.rs` | `ProjectManifest::discover`, `ProjectManifest::parse` | Read `steelgum.json` fields from raw JSON. |

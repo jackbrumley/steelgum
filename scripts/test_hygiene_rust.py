@@ -225,9 +225,10 @@ class UserFolderOwnerTest(unittest.TestCase):
             mod tests { fn t() { env::var_os("USERPROFILE"); } }
             let f = env::var_os("STEELGUM_STATE_DIR");
             let g = env!("APPDATA");
+            let h = env::var_os("XDG_RUNTIME_DIR");
             """
         self.assertEqual(found(rules.user_folder_owner, text),
-                         [(self.rule, n) for n in (1, 2, 3, 7, 8, 9, 4, 5)])
+                         [(self.rule, n) for n in (1, 2, 3, 7, 8, 9, 10, 4, 5)])
 
     def test_comments_longer_strings_and_other_names_pass(self):
         text = """\
@@ -236,6 +237,8 @@ class UserFolderOwnerTest(unittest.TestCase):
             let b = env::var_os("PATH");
             let c = "say \\"HOME\\"";
             let d = my_dirs::folder();
+            let e = env::var_os("XDG_SESSION_TYPE");
+            let f = env::var_os("XDG_CURRENT_DESKTOP");
             """
         self.assertEqual(found(rules.user_folder_owner, text), [])
 

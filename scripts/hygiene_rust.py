@@ -280,9 +280,10 @@ def unwraps(source: RustSource):
 
 USER_FOLDER_OWNER = "user-folder-owner"
 USER_FOLDER_CRATE = "crates/steelgum-user-folders/src/lib.rs"
-# The variables that name per-user folders, as whole string literals.
+# The variables that name per-user folders, as whole string literals. Other
+# XDG variables, such as XDG_SESSION_TYPE, name no folder.
 USER_FOLDER_VARIABLE = re.compile(
-    r'"(XDG_[A-Z_]+|APPDATA|LOCALAPPDATA|HOME|USERPROFILE|STEELGUM_STATE_DIR)"')
+    r'"(XDG_[A-Z_]*(?:HOME|DIRS?)|APPDATA|LOCALAPPDATA|HOME|USERPROFILE|STEELGUM_STATE_DIR)"')
 USER_FOLDER_CALL = re.compile(r"\b(?:dirs(?:_next|_sys)?\s*::|home_dir\s*\()")
 
 

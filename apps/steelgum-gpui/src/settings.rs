@@ -170,7 +170,7 @@ pub(crate) struct Settings {
 
 impl Settings {
     pub(crate) fn path() -> Result<PathBuf> {
-        Ok(steelgum_update::app_config_directory()?.join("settings.json"))
+        Ok(crate::user_dirs::config()?.join("settings.json"))
     }
 
     pub(crate) fn load(path: &Path) -> Result<(Self, Option<String>)> {

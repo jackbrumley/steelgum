@@ -9,6 +9,7 @@ mod settings;
 mod studio;
 mod ui;
 mod updates;
+mod user_dirs;
 mod viewport;
 mod window_capture;
 #[cfg(windows)]

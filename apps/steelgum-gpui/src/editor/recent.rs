@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use super::Project;
-pub(crate) use steelgum::state::directory as state_directory;
+pub(crate) use crate::user_dirs::state as state_directory;
 
 const RECENT_LIMIT: usize = 8;
 pub(super) const DEFAULT_SIDEBAR_WIDTH: f32 = 182.;

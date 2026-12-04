@@ -103,6 +103,7 @@ impl ReviewWindow {
         self.live_issue = None;
         self.refresh_requested = false;
         self.watch_agent_activity(cx);
+        self.forget_studio_project();
         let Some(((repo, scene), stamp)) = self
             .project
             .source

@@ -1,4 +1,4 @@
-//! The project's models and animation clips, for the Animation panel's pickers.
+//! The project's models and animation clips, for the Asset Studio's browser and pickers.
 
 use std::path::{Path, PathBuf};
 
@@ -7,6 +7,8 @@ use steelgum::animation::{CLIP_EXTENSION, ClipFile};
 use steelgum_model::Model;
 use steelgum_model::motion::{ground_height, ground_joints};
 use steelgum_model::skinning::skin;
+
+use crate::studio::live::ClipChoice;
 
 /// Folders that never hold game assets.
 const SKIPPED: [&str; 3] = ["target", "node_modules", "dist"];
@@ -34,6 +36,43 @@ pub(in crate::editor) struct ClipEntry {
     /// The model the clip names as its skeleton.
     pub(in crate::editor) skeleton: PathBuf,
     pub(in crate::editor) duration: f32,
+}
+
+/// Which models the browser lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::editor) enum ModelFilter {
+    All,
+    /// Models with a skin, which clips and layers bind to.
+    Skinned,
+    /// Models without a skin, such as props and items to attach.
+    Rigid,
+}
+
+impl ModelFilter {
+    pub(in crate::editor) const ALL: [Self; 3] = [Self::All, Self::Skinned, Self::Rigid];
+
+    pub(in crate::editor) fn name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Skinned => "skinned",
+            Self::Rigid => "rigid",
+        }
+    }
+
+    pub(in crate::editor) fn parse(name: &str) -> Result<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|filter| filter.name() == name)
+            .with_context(|| format!("Unknown filter {name}. Use all, skinned or rigid."))
+    }
+
+    fn admits(self, model: &ModelEntry) -> bool {
+        match self {
+            Self::All => true,
+            Self::Skinned => model.skinned,
+            Self::Rigid => !model.skinned && model.error.is_none(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -78,15 +117,50 @@ impl Catalog {
         self.models.iter().filter(|model| model.skinned)
     }
 
+    /// The models a browser shows: those `filter` admits whose path
+    /// contains `query`, ignoring case.
+    pub(in crate::editor) fn browse<'a>(
+        &'a self,
+        filter: ModelFilter,
+        query: &str,
+    ) -> impl Iterator<Item = &'a ModelEntry> + 'a {
+        let query = query.trim().to_lowercase();
+        self.models.iter().filter(move |model| {
+            filter.admits(model)
+                && model
+                    .path
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .contains(&query)
+        })
+    }
+
+    /// Every clip that can play on `asset`: its own animations, then the
+    /// project's clip files, which any skeleton with their joints plays.
+    pub(in crate::editor) fn clips_for(&self, asset: &Path) -> Vec<ClipChoice> {
+        let own = self.model(asset).into_iter().flat_map(|entry| {
+            entry.animations.iter().map(|(name, _)| ClipChoice::Animation {
+                asset: asset.to_owned(),
+                name: name.clone(),
+            })
+        });
+        own.chain(
+            self.clips
+                .iter()
+                .map(|clip| ClipChoice::File(clip.path.clone())),
+        )
+        .collect()
+    }
+
     /// The duration of a clip, from its file or its GLB animation.
-    pub(in crate::editor) fn duration(&self, clip: &super::ClipChoice) -> Option<f32> {
+    pub(in crate::editor) fn duration(&self, clip: &ClipChoice) -> Option<f32> {
         match clip {
-            super::ClipChoice::File(path) => self
+            ClipChoice::File(path) => self
                 .clips
                 .iter()
                 .find(|entry| entry.path == *path)
                 .map(|entry| entry.duration),
-            super::ClipChoice::Animation { asset, name } => self
+            ClipChoice::Animation { asset, name } => self
                 .model(asset)?
                 .animations
                 .iter()
@@ -188,8 +262,41 @@ mod tests {
         assert!(paths.contains(&Path::new("plant.clip.json")));
         assert!(paths.contains(&Path::new("column.clip.json")));
         assert!(catalog.skinned().count() >= 2);
-        let plant = super::super::ClipChoice::File("plant.clip.json".into());
+        let plant = ClipChoice::File("plant.clip.json".into());
         assert_eq!(catalog.duration(&plant), Some(1.));
+        Ok(())
+    }
+
+    #[test]
+    fn filters_and_searches_models_and_lists_clips_for_one() -> Result<()> {
+        let catalog = Catalog::scan(Path::new(FIXTURES))?;
+        let skinned: Vec<&Path> = catalog
+            .browse(ModelFilter::Skinned, "")
+            .map(|model| model.path.as_path())
+            .collect();
+        assert!(skinned.contains(&Path::new("column.glb")));
+        assert!(
+            catalog
+                .browse(ModelFilter::Rigid, "")
+                .all(|model| !model.skinned)
+        );
+        let found: Vec<&Path> = catalog
+            .browse(ModelFilter::All, " SLEEVE ")
+            .map(|model| model.path.as_path())
+            .collect();
+        assert_eq!(found, [Path::new("sleeve.glb")]);
+        assert_eq!(catalog.browse(ModelFilter::All, "nothing-here").count(), 0);
+        let clips = catalog.clips_for(Path::new("column.glb"));
+        assert_eq!(
+            clips[0],
+            ClipChoice::Animation {
+                asset: "column.glb".into(),
+                name: "Bend".into()
+            }
+        );
+        assert!(clips.contains(&ClipChoice::File("plant.clip.json".into())));
+        assert_eq!(ModelFilter::parse("rigid")?, ModelFilter::Rigid);
+        assert!(ModelFilter::parse("props").is_err());
         Ok(())
     }
 }

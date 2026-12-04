@@ -187,6 +187,7 @@ mod tests {
             scene: None,
             objects: Vec::new(),
             images: Vec::new(),
+            studio: None,
             pruned_images: 0,
         }
     }

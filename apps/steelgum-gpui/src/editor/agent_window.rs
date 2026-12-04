@@ -133,7 +133,7 @@ impl ReviewWindow {
             "job": {"phase": self.job_phase(), "message": self.run_state.message()},
             "notice": self.status,
             "scene_error": self.live_issue,
-            "animation": self.animation_visible().then(|| self.animation.agent_state()),
+            "asset_studio": self.asset_studio_visible().then(|| self.studio.agent_state()),
             "last_project_error": self.last_project_error,
             "recent_projects": self.projects.recent.iter().enumerate().map(|(index, entry)| json!({
                 "index": index,

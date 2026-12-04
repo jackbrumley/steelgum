@@ -23,7 +23,8 @@ pub(crate) mod sessions;
 #[cfg(test)]
 mod tests;
 
-const DIRECTORY: &str = "agent-activity-v2";
+/// Version 3 added `studio`; older logs are left behind, as local tool state.
+const DIRECTORY: &str = "agent-activity-v3";
 /// Entries kept per worktree. Older entries and their images are removed.
 const KEEP: usize = 500;
 /// Image bytes kept per worktree. The oldest images go first.
@@ -56,6 +57,10 @@ pub(crate) struct Entry {
     pub(crate) objects: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) images: Vec<Image>,
+    /// The models and pose a render or strip showed, so the Asset Studio
+    /// can show them again from the image's camera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) studio: Option<StudioSubject>,
     /// Images removed later to keep the log under its size limit.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) pruned_images: usize,
@@ -116,6 +121,47 @@ pub(crate) struct Image {
     pub(crate) camera: Option<Camera>,
 }
 
+/// Skinned or rigid models on one skeleton and the clip pose they showed,
+/// as `steelgum_render` and `steelgum_animation_strip` name them.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StudioSubject {
+    /// The first asset's skin is the skeleton the others bind to.
+    pub(crate) assets: Vec<StudioAsset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) clip: Option<StudioClip>,
+    /// Seconds into the clip.
+    #[serde(default, skip_serializing_if = "is_zero_time")]
+    pub(crate) time: f32,
+    /// The clip played on the spot, without root motion.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) in_place: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StudioAsset {
+    pub(crate) path: PathBuf,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) hide_joints: Vec<String>,
+}
+
+/// A `.clip.json` file, or an animation in a GLB (the first asset's when no asset is named).
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StudioClip {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) file: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) animation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) asset: Option<PathBuf>,
+}
+
+fn is_zero_time(time: &f32) -> bool {
+    *time == 0.
+}
+
 /// A world-space camera pose. Exactly one of the two projections is set.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -158,6 +204,7 @@ pub(crate) struct NewEntry {
     pub(crate) scene: Option<PathBuf>,
     pub(crate) objects: Vec<String>,
     pub(crate) images: Vec<NewImage>,
+    pub(crate) studio: Option<StudioSubject>,
 }
 
 /// An image a tool saved, to copy into the log.
@@ -244,6 +291,7 @@ fn record_with(
         scene: new.scene,
         objects,
         images,
+        studio: new.studio,
         pruned_images: 0,
     };
     entries.push(entry);

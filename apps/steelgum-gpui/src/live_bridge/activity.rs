@@ -13,7 +13,9 @@ use super::project_tools::{
     self, EDIT_TOOL, FLAGS_TOOL, PLAY_TOOL, PROJECT_TOOL, RENDER_TOOL, RESOLVE_FLAG_TOOL,
     RUN_PLAYTEST_TOOL, SCENE_TOOL, VALIDATE_TOOL,
 };
-use crate::agent_activity::{Camera, Client, NewEntry, NewImage, Session};
+use crate::agent_activity::{
+    Camera, Client, NewEntry, NewImage, Session, StudioAsset, StudioClip, StudioSubject,
+};
 
 pub(super) const STATUS_TOOL: &str = "steelgum_status";
 pub(super) const OBJECTS_TOOL: &str = "steelgum_list_objects";
@@ -169,6 +171,9 @@ pub(super) fn describe(name: &str, arguments: &Value, result: &Result<Value>) ->
             entry.objects = text(&value["flag"]["object_id"]).into_iter().collect();
         }
         RENDER_TOOL | PLAY_TOOL => {
+            if name == RENDER_TOOL {
+                entry.studio = rendered_subject(arguments);
+            }
             entry.scene = path(&arguments["scene"]);
             entry.objects = strings(&arguments["objects"]);
             entry.images = value["captures"]
@@ -181,6 +186,7 @@ pub(super) fn describe(name: &str, arguments: &Value, result: &Result<Value>) ->
         }
         // A strip's grid image mixes several cameras, so it records none.
         project_tools::ANIMATION_STRIP_TOOL => {
+            entry.studio = strip_subject(arguments);
             entry.images = image(value, &json!("strip")).into_iter().collect();
         }
         // A window or panel capture names its target and has no camera.
@@ -333,6 +339,53 @@ fn summary(name: &str, arguments: &Value, value: &Value) -> String {
     }
 }
 
+/// The glTF models a `steelgum_render` call showed and their pose, so the
+/// Asset Studio can open them. Scene objects, swatches and preview models
+/// are not Asset Studio subjects.
+fn rendered_subject(arguments: &Value) -> Option<StudioSubject> {
+    let assets = match (&arguments["assets"], arguments["asset"].as_str()) {
+        (Value::Array(_), _) => assets(&arguments["assets"])?,
+        (_, Some(asset)) if asset.ends_with(".glb") || asset.ends_with(".gltf") => {
+            vec![StudioAsset {
+                path: asset.into(),
+                hide_joints: Vec::new(),
+            }]
+        }
+        _ => return None,
+    };
+    let pose = &arguments["pose"];
+    Some(StudioSubject {
+        assets,
+        clip: clip(&pose["clip"]),
+        time: pose["time"].as_f64().map_or(0., |time| time as f32),
+        in_place: pose["in_place"] == true,
+    })
+}
+
+/// The models and clip an animation strip played, at its first time.
+fn strip_subject(arguments: &Value) -> Option<StudioSubject> {
+    Some(StudioSubject {
+        assets: assets(&arguments["assets"])?,
+        clip: clip(&arguments["clip"]),
+        time: arguments["times"]
+            .as_array()
+            .and_then(|times| times.first())
+            .and_then(Value::as_f64)
+            .map_or(0., |time| time as f32),
+        in_place: matches!(arguments["travel"].as_str(), Some("in_place" | "treadmill")),
+    })
+}
+
+/// A tool's validated `assets` list; `None` when the call named none.
+fn assets(value: &Value) -> Option<Vec<StudioAsset>> {
+    let assets: Vec<StudioAsset> = serde_json::from_value(value.clone()).ok()?;
+    (!assets.is_empty()).then_some(assets)
+}
+
+fn clip(value: &Value) -> Option<StudioClip> {
+    serde_json::from_value(value.clone()).ok()
+}
+
 /// Object IDs from a list of scene objects.
 fn ids(objects: &Value) -> Vec<String> {
     objects
@@ -394,6 +447,43 @@ mod tests {
         );
         assert_eq!(client_info(&json!({"clientInfo": {"version": "1"}})), None);
         assert_eq!(client_info(&json!({})), None);
+    }
+
+    #[test]
+    fn records_the_models_and_pose_of_renders_and_strips() {
+        let posed = json!({
+            "assets": [{"path": "a/body.glb"}, {"path": "a/coat.glb", "hide_joints": ["spine"]}],
+            "pose": {"clip": {"animation": "Walk"}, "time": 0.5, "in_place": true},
+            "views": [],
+        });
+        let entry = describe(RENDER_TOOL, &posed, &Ok(json!({"captures": []})));
+        let subject = entry.studio.expect("a posed render records its subject");
+        assert_eq!(subject.assets[1].hide_joints, ["spine"]);
+        assert_eq!(subject.clip.unwrap().animation.as_deref(), Some("Walk"));
+        assert_eq!((subject.time, subject.in_place), (0.5, true));
+
+        let single = json!({"asset": "a/rifle.glb", "views": []});
+        let subject = describe(RENDER_TOOL, &single, &Ok(json!({}))).studio.unwrap();
+        assert_eq!(subject.assets[0].path, PathBuf::from("a/rifle.glb"));
+        assert!(subject.clip.is_none());
+        for other in [
+            json!({"asset": "a/crate.json", "views": []}),
+            json!({"scene": "s.json", "objects": ["crate"], "views": []}),
+        ] {
+            assert!(describe(RENDER_TOOL, &other, &Ok(json!({}))).studio.is_none());
+        }
+
+        let strip = json!({"assets": [{"path": "a/body.glb"}], "clip": {"file": "c/walk.clip.json"},
+            "times": [0.25, 0.5], "travel": "treadmill", "views": []});
+        let subject = describe(project_tools::ANIMATION_STRIP_TOOL, &strip, &Ok(json!({})))
+            .studio
+            .unwrap();
+        assert_eq!(subject.time, 0.25);
+        assert!(subject.in_place);
+        assert_eq!(
+            subject.clip.unwrap().file,
+            Some(PathBuf::from("c/walk.clip.json"))
+        );
     }
 
     #[test]

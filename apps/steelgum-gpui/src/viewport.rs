@@ -192,6 +192,115 @@ impl View {
     }
 }
 
+/// What the Asset Studio's live view shows: a loaded subject posed as
+/// `staging` says. The camera belongs to the [`StudioViewport`].
+#[derive(Clone)]
+pub(crate) struct StudioView {
+    pub subject: Arc<crate::studio::live::LiveSubject>,
+    pub staging: crate::studio::live::Staging,
+    pub quality: crate::settings::ViewportQuality,
+}
+
+impl StudioView {
+    /// Whether two views pose the same geometry and overlays.
+    pub fn same_pose(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.subject, &other.subject) && self.staging == other.staging
+    }
+}
+
+/// The Asset Studio's live 3D view, a second painter on the same live
+/// renderer as the scene [`Viewport`].
+#[derive(Default)]
+pub(crate) struct StudioViewport {
+    #[cfg(any(target_os = "linux", windows))]
+    surface: bevy::StudioSurface,
+    #[cfg(not(any(target_os = "linux", windows)))]
+    camera: std::cell::Cell<Option<crate::studio::live::orbit::OrbitCamera>>,
+}
+
+impl StudioViewport {
+    pub fn observe<T: 'static>(&self, cx: &mut Context<T>) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.surface.observe(cx);
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = cx;
+    }
+
+    pub fn camera(&self) -> Option<crate::studio::live::orbit::OrbitCamera> {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.surface.camera()
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            self.camera.get()
+        }
+    }
+
+    pub fn set_camera(&self, camera: crate::studio::live::orbit::OrbitCamera) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.surface.set_camera(camera);
+        #[cfg(not(any(target_os = "linux", windows)))]
+        self.camera.set(Some(camera));
+    }
+
+    /// Width over height of the live view.
+    pub fn aspect(&self) -> f32 {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.surface.aspect()
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            1.
+        }
+    }
+
+    /// Whether the drawn frame shows `view` from the current camera.
+    pub fn settled(&self, view: &StudioView) -> bool {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.surface.settled(view)
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            let _ = view;
+            true
+        }
+    }
+
+    pub fn rendered_frames(&self) -> u64 {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.surface.rendered_frames()
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            0
+        }
+    }
+
+    pub fn element(&self, view: StudioView) -> AnyElement {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.surface.element(view)
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            let _ = view;
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(VIEWPORT_UNAVAILABLE)
+                .text_color(VIEWPORT_UNAVAILABLE_TEXT)
+                .child("The live Asset Studio view is available on Linux and Windows.")
+                .into_any_element()
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Viewport {
     #[cfg(any(target_os = "linux", windows))]

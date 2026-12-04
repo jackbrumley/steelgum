@@ -344,6 +344,29 @@ impl ReviewWindow {
                     None => format!("{} · camera pose not reported", image.name),
                 }))
             })
+            .when(entry.studio.is_some(), |pane| {
+                let image = if shown < entry.images.len() { shown } else { 0 };
+                pane.child(
+                    crate::ui::action("agent-open-studio", "Look Around in Asset Studio", false)
+                        .tooltip(text_tooltip(
+                            "Show these models in the Asset Studio from this image's camera",
+                        ))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            let mut arguments = serde_json::Map::new();
+                            arguments.insert("seq".into(), serde_json::json!(seq));
+                            arguments.insert("image".into(), serde_json::json!(image));
+                            if let Err(error) = view.run_command(
+                                "studio.open_agent_entry",
+                                &arguments,
+                                Some(window),
+                                cx,
+                            ) {
+                                view.status = Some(format!("{error:#}"));
+                            }
+                            cx.notify();
+                        })),
+                )
+            })
             .when(entry.images.len() > 1, |pane| {
                 pane.child(div().flex().flex_wrap().gap(SPACE_1).children(
                     entry.images.iter().enumerate().map(|(index, other)| {

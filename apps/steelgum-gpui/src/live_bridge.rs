@@ -95,8 +95,9 @@ pub(crate) enum EditorPanel {
     Scene,
     /// The Properties pane on the right.
     Properties,
-    /// The Animation panel's player, in the centre while the Animation tool is open.
-    Animation,
+    /// The Asset Studio's live view, inspector and transport, in the centre
+    /// while the Asset Studio is open.
+    AssetStudio,
 }
 
 impl EditorPanel {
@@ -106,7 +107,7 @@ impl EditorPanel {
         Self::Workspace,
         Self::Scene,
         Self::Properties,
-        Self::Animation,
+        Self::AssetStudio,
     ];
 
     pub(crate) fn name(self) -> &'static str {
@@ -116,7 +117,7 @@ impl EditorPanel {
             Self::Workspace => "workspace",
             Self::Scene => "scene",
             Self::Properties => "properties",
-            Self::Animation => "animation",
+            Self::AssetStudio => "asset_studio",
         }
     }
 

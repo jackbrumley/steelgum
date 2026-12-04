@@ -1,5 +1,6 @@
-//! A same-device Bevy render target sampled directly by the GPUI canvas.
-use std::sync::{Arc, Mutex};
+//! The scene viewport's painter: a same-device Bevy render target sampled
+//! directly by the GPUI canvas.
+use std::sync::Arc;
 
 use steelgum_bevy::scene::{
     EnclosureGuide, SceneLighting, SceneMesh, camera_style, enclosure_grid,
@@ -8,43 +9,32 @@ use steelgum_bevy::scene::{
 use super::{EditMode, TransformHandle, TransformPreview, View};
 use crate::settings::Shadows;
 use anyhow::{Result, anyhow};
-use bevy::app::{App as BevyApp, SubApps, TerminalCtrlCHandlerPlugin};
-use bevy::asset::RenderAssetUsages;
-use bevy::camera::RenderTarget;
 use bevy::ecs as bevy_ecs;
-use bevy::input::InputPlugin;
 use bevy::light::{DirectionalLightShadowMap, NotShadowCaster};
 use bevy::prelude::*;
-use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
-use bevy::render::render_asset::RenderAssets;
-use bevy::render::renderer::{
-    RenderAdapter, RenderAdapterInfo, RenderDevice, RenderInstance, RenderQueue,
-};
-use bevy::render::settings::RenderCreation;
-use bevy::render::texture::GpuImage;
-use bevy::render::{Render, RenderApp, RenderPlugin, RenderSystems};
-use bevy::window::ExitCondition;
 
 mod camera;
 mod corners;
 mod drag;
 mod gizmo;
 mod grid;
+mod host;
 mod models;
 mod presentation;
 mod room;
+mod scene_frame;
 mod screenshot;
+mod studio;
+mod studio_surface;
 mod surface;
 mod worker;
 use super::{camera::Orbit, frame::FrameInput};
 use camera::update_camera;
+use host::Host;
+use scene_frame::FrameRequest;
+pub(super) use studio_surface::StudioSurface;
 pub(super) use surface::Surface;
-
-#[derive(Clone, Default, Resource)]
-struct RenderedFrame(Arc<Mutex<Option<wgpu::TextureView>>>);
-
-#[derive(Clone, Resource)]
-struct Target(Handle<Image>);
+use worker::Painter;
 
 #[derive(Component)]
 struct SelectionEdge;
@@ -69,66 +59,34 @@ struct GuideMaterials {
 }
 
 struct Renderer {
-    apps: SubApps,
-    frame: RenderedFrame,
-    camera: Entity,
+    host: Host,
     sun: Entity,
-    size: [u32; 2],
     displayed: Option<View>,
     orbit: Orbit,
 }
 
-impl Renderer {
+impl Painter for Renderer {
+    type Request = FrameRequest;
+
     fn new(device: Arc<wgpu::Device>, queue: Arc<wgpu::Queue>, size: [u32; 2]) -> Result<Self> {
-        let creation = render_resources(&device, &queue)?;
-
-        let mut app = BevyApp::new();
-        app.add_plugins(
-            DefaultPlugins
-                .set(WindowPlugin {
-                    primary_window: None,
-                    exit_condition: ExitCondition::DontExit,
-                    ..default()
-                })
-                .set(RenderPlugin {
-                    render_creation: creation,
-                    synchronous_pipeline_compilation: true,
-                    ..default()
-                })
-                .disable::<PipelinedRenderingPlugin>()
-                .disable::<TerminalCtrlCHandlerPlugin>()
-                .disable::<InputPlugin>(),
-        );
-
-        let mut image = Image::new_uninit(
-            extent(size),
-            wgpu::TextureDimension::D2,
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-            RenderAssetUsages::RENDER_WORLD,
-        );
-        image.texture_descriptor.usage |=
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
-        let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-        let cube = app
-            .world_mut()
-            .resource_mut::<Assets<Mesh>>()
-            .add(Cuboid::new(1., 1., 1.));
-        let arrow_head = app
-            .world_mut()
+        let mut host = Host::new(device, queue, size, |_| {})?;
+        let world = host.apps.main.world_mut();
+        world.entity_mut(host.camera).insert(ReviewCamera);
+        let cube = world.resource_mut::<Assets<Mesh>>().add(Cuboid::new(1., 1., 1.));
+        let arrow_head = world
             .resource_mut::<Assets<Mesh>>()
             .add(Cone::new(0.1, gizmo::ARROW_HEAD_HEIGHT));
-        app.insert_resource(ArrowHead(arrow_head));
-        app.insert_resource(Cube(cube));
-        let outline = app
-            .world_mut()
+        world.insert_resource(ArrowHead(arrow_head));
+        world.insert_resource(Cube(cube));
+        let outline = world
             .resource_mut::<Assets<StandardMaterial>>()
             .add(StandardMaterial {
                 base_color: Color::srgb_u8(186, 181, 255),
                 unlit: true,
                 ..default()
             });
-        app.insert_resource(OutlineMaterial(outline));
-        let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
+        world.insert_resource(OutlineMaterial(outline));
+        let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
         let mut guide = |[r, g, b]: [u8; 3]| {
             materials.add(StandardMaterial {
                 base_color: Color::srgb_u8(r, g, b),
@@ -145,38 +103,23 @@ impl Renderer {
             target: guide([255, 195, 75]),
             corner: guide([122, 84, 197]),
         };
-        app.insert_resource(guides);
-        let camera = app
-            .world_mut()
-            .spawn((
-                Camera3d::default(),
-                RenderTarget::from(target.clone()),
-                ReviewCamera,
-                Transform::default(),
-            ))
-            .id();
-        let sun = app.world_mut().spawn_empty().id();
-        app.insert_resource(Target(target.clone()));
-        let frame = RenderedFrame::default();
-        app.sub_app_mut(RenderApp)
-            .insert_resource(Target(target))
-            .insert_resource(frame.clone())
-            .add_systems(Render, publish.in_set(RenderSystems::Render));
-
-        app.finish();
-        app.cleanup();
-        let apps = std::mem::take(app.sub_apps_mut());
+        world.insert_resource(guides);
+        let sun = world.spawn_empty().id();
         Ok(Self {
-            apps,
-            frame,
-            camera,
+            host,
             sun,
-            size,
             displayed: None,
             orbit: Orbit::default(),
         })
     }
 
+    fn paint(&mut self, request: &FrameRequest, size: [u32; 2]) -> Result<wgpu::TextureView> {
+        self.render_frame(&request.view, size, request.orbit)?;
+        self.host.texture()
+    }
+}
+
+impl Renderer {
     fn render_frame(&mut self, view: &View, size: [u32; 2], orbit: Orbit) -> Result<()> {
         let first_frame = self.displayed.is_none();
         let frame = FrameInput::new(view, orbit, size);
@@ -208,7 +151,7 @@ impl Renderer {
                 != self
                     .displayed
                     .as_ref()
-                    .and_then(|old| grid::tile(old, self.orbit, self.size));
+                    .and_then(|old| grid::tile(old, self.orbit, self.host.size));
         let selection_changed = self.displayed.as_ref().is_some_and(|old| {
             view.selection != old.selection
                 || view.highlighted != old.highlighted
@@ -229,7 +172,7 @@ impl Renderer {
             .displayed
             .as_ref()
             .is_some_and(|old| old.quality.render_scale != view.quality.render_scale);
-        let camera_changed = size != self.size || self.orbit != orbit;
+        let camera_changed = size != self.host.size || self.orbit != orbit;
         let event_changed = self
             .displayed
             .as_ref()
@@ -247,7 +190,8 @@ impl Renderer {
             || camera_changed
             || event_changed
         {
-            let world = self.apps.main.world_mut();
+            self.host.resize(size)?;
+            let world = self.host.apps.main.world_mut();
             if appearance_changed || lighting_changed || flat_changed || shadows_changed {
                 let shadows = view.quality.shadows;
                 let mut environment = frame.environment;
@@ -260,7 +204,7 @@ impl Renderer {
                     .map_err(|_| anyhow!("Bevy lost the viewport light"))?
                     .insert(lighting.sun);
                 world
-                    .get_entity_mut(self.camera)
+                    .get_entity_mut(self.host.camera)
                     .map_err(|_| anyhow!("Bevy lost the viewport camera"))?
                     .insert(camera_style(
                         view.rendering.is_some() && !view.quality.flat_lighting,
@@ -276,15 +220,6 @@ impl Renderer {
                         Shadows::Off => {}
                     }
                 }
-            }
-            if size != self.size {
-                let handle = world.resource::<Target>().0.clone();
-                world
-                    .resource_mut::<Assets<Image>>()
-                    .get_mut(&handle)
-                    .ok_or_else(|| anyhow!("Bevy lost the viewport texture"))?
-                    .texture_descriptor
-                    .size = extent(size);
             }
             if scene_changed || appearance_changed || flat_changed || overlays_changed {
                 room::rebuild(world, view, &frame);
@@ -316,67 +251,14 @@ impl Renderer {
             update_camera(world, frame.camera, frame.size);
             self.displayed = Some(view.clone());
             self.orbit = orbit;
-            self.size = size;
-            self.apps.update();
+            self.host.apps.update();
             if first_frame {
                 // Startup introduces render assets. Run the next schedule before
                 // the first demand-driven paint so a parked window has a scene.
-                self.apps.update();
+                self.host.apps.update();
             }
         }
         Ok(())
-    }
-
-    fn texture(&self) -> Result<wgpu::TextureView> {
-        self.frame
-            .0
-            .lock()
-            .map_err(|_| anyhow!("Could not read the rendered viewport."))?
-            .clone()
-            .ok_or_else(|| anyhow!("No scene image is ready yet."))
-    }
-}
-
-fn extent([width, height]: [u32; 2]) -> wgpu::Extent3d {
-    wgpu::Extent3d {
-        width,
-        height,
-        depth_or_array_layers: 1,
-    }
-}
-
-fn render_resources(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<RenderCreation> {
-    let info = device.adapter_info();
-    let backends = wgpu::Backends::from(info.backend);
-    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-    descriptor.backends = backends;
-    let instance = wgpu::Instance::new(descriptor);
-
-    // wgpu gives us the existing device but Bevy also needs an adapter for capability queries.
-    let adapter = bevy::tasks::block_on(instance.enumerate_adapters(backends))
-        .into_iter()
-        .find(|candidate| {
-            let candidate = candidate.get_info();
-            candidate.name == info.name
-                && candidate.vendor == info.vendor
-                && candidate.device == info.device
-                && candidate.backend == info.backend
-        })
-        .ok_or_else(|| anyhow!("Could not match GPUI's GPU adapter: {}", info.name))?;
-    Ok(RenderCreation::manual(
-        RenderDevice::from(device.clone()),
-        RenderQueue::new(queue.clone()),
-        RenderAdapterInfo::new(info),
-        RenderAdapter::new(adapter),
-        RenderInstance::new(instance),
-    ))
-}
-
-fn publish(target: Res<Target>, images: Res<RenderAssets<GpuImage>>, frame: Res<RenderedFrame>) {
-    if let Some(image) = images.get(&target.0)
-        && let Ok(mut slot) = frame.0.lock()
-    {
-        *slot = Some((*image.texture_view).clone());
     }
 }
 

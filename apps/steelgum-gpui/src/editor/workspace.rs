@@ -43,7 +43,7 @@ impl ReviewWindow {
                 | Tool::Settings
                 | Tool::Warnings
                 | Tool::Agents
-                | Tool::Animation
+                | Tool::AssetStudio
         ) {
             self.tool = Some(tool);
             self.closing_pane = None;
@@ -106,7 +106,7 @@ impl ReviewWindow {
             Tool::Scenes => self.refresh_scenes(cx),
             Tool::Changes => self.watch_project_changes(cx),
             Tool::Build => self.refresh_playtests(cx),
-            Tool::Animation => self.open_animation(cx),
+            Tool::AssetStudio => self.open_asset_studio(cx),
             _ => {}
         }
         cx.notify();
@@ -168,7 +168,7 @@ impl ReviewWindow {
             Tool::Objects,
             Tool::Warnings,
             Tool::Assets,
-            Tool::Animation,
+            Tool::AssetStudio,
             Tool::Changes,
             Tool::Ui,
             Tool::Build,
@@ -433,7 +433,7 @@ impl ReviewWindow {
                     | Tool::Settings
                     | Tool::Warnings
                     | Tool::Agents
-                    | Tool::Animation => {
+                    | Tool::AssetStudio => {
                         unreachable!("tool lists are only in navigation")
                     }
                 })
@@ -449,7 +449,7 @@ impl ReviewWindow {
 impl Render for ReviewWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let play_panel_visible = self.play_panel_visible();
-        let animation_visible = !play_panel_visible && self.animation_visible();
+        let studio_visible = !play_panel_visible && self.asset_studio_visible();
         self.panel_bounds.clear();
         div()
             // The toolbar is always the first child.
@@ -496,11 +496,11 @@ impl Render for ReviewWindow {
                     .on_children_prepainted({
                         let navigation =
                             self.panel_bounds.child_recorder(EditorPanel::Navigation, 0);
-                        // The centre shows the Animation panel or the workspace,
+                        // The centre shows the Asset Studio or the workspace,
                         // whose scene records its own viewport bounds.
                         let scene = self.panel_bounds.child_recorder(
-                            if animation_visible {
-                                EditorPanel::Animation
+                            if studio_visible {
+                                EditorPanel::AssetStudio
                             } else {
                                 EditorPanel::Workspace
                             },
@@ -516,15 +516,15 @@ impl Render for ReviewWindow {
                     .when(!self.projects.closed, |body| {
                         body.child(if play_panel_visible {
                             self.play_session_panel(cx)
-                        } else if animation_visible {
-                            self.animation_panel(cx)
+                        } else if studio_visible {
+                            self.asset_studio_panel(cx)
                         } else {
                             self.scene(window, cx)
                         })
                     })
                     // The scene places Properties under its own toolbar.
                     .when(
-                        self.projects.closed || play_panel_visible || animation_visible,
+                        self.projects.closed || play_panel_visible || studio_visible,
                         |body| body.child(self.properties_overlay(window, cx)),
                     ),
             )

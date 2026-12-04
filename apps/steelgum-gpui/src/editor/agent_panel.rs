@@ -97,6 +97,14 @@ impl ReviewWindow {
         cx.notify();
     }
 
+    /// One logged call, when the log has been read and still keeps it.
+    pub(super) fn agent_log_entry(&self, seq: u64) -> Option<agent_activity::Entry> {
+        match &self.agents.log {
+            Some(Ok(log)) => log.entries.iter().find(|entry| entry.seq == seq).cloned(),
+            _ => None,
+        }
+    }
+
     /// Select an object an agent touched, when the open scene has it.
     fn select_agent_object(&mut self, id: String, cx: &mut Context<Self>) {
         self.show_tool(super::Tool::Objects);

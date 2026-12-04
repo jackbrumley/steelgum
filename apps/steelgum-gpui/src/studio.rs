@@ -28,7 +28,7 @@ mod posed_request;
 pub(crate) mod rebuild_skeleton;
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) mod render;
-mod request;
+pub(crate) mod request;
 mod schema;
 mod subject;
 
@@ -51,9 +51,18 @@ struct Outcome {
 
 /// Validate a `steelgum_render` call, render it in a child process and list the images.
 pub(crate) fn render(root: &Path, state: &Path, arguments: Value) -> Result<Value> {
+    let directory = crate::editor::capture_directory(state, root)?;
+    render_into(root, &directory, arguments)
+}
+
+/// Validate a `steelgum_render` request and render it into `directory`,
+/// as the MCP tool does. The Asset Studio renders its thumbnails this way.
+pub(crate) fn render_into(root: &Path, directory: &Path, arguments: Value) -> Result<Value> {
     let args: RenderArgs = serde_json::from_value(arguments)?;
     request::validate(&args)?;
-    let directory = crate::editor::capture_directory(state, root)?;
+    std::fs::create_dir_all(directory)
+        .with_context(|| format!("Could not create {}", directory.display()))?;
+    let directory = directory.to_owned();
     let (pieces, materials, view_bounds, posed_report) = if posed_request::is_posed(&args) {
         let posed = posed::resolve(root, &args, &directory)?;
         (posed.pieces, None, posed.view_bounds, Some(posed.report))

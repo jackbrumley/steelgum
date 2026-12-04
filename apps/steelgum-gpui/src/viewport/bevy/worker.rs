@@ -1,77 +1,101 @@
+//! The render thread behind a live view. A [`Worker`] owns one [`Painter`],
+//! which draws one kind of content (a scene, or an Asset Studio subject)
+//! into a texture on GPUI's own device. The newest request replaces a
+//! waiting one, and each drawn frame is published for the canvas to sample.
+
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, ensure};
 use gpui::GpuCanvasContext;
 use gpui_wgpu::WgpuRenderer;
 
-use super::{Orbit, Renderer, View, presentation, screenshot};
+use super::{presentation, screenshot};
 use crate::viewport::PendingScreenshot;
 
 pub(super) const GPU_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_QUEUED_CAPTURES: usize = 4;
 
-#[derive(Clone)]
-pub(super) struct FrameRequest {
-    pub view: View,
-    pub viewport_size: [u32; 2],
-    pub orbit: Orbit,
+/// What a painter is asked to draw.
+pub(super) trait Request: Clone + Send + 'static {
+    /// Pixels to render, after the quality's render scale.
+    fn render_size(&self) -> [u32; 2];
+    /// Whether two requests draw the same image, so the second needs no render.
+    fn same_frame(&self, other: &Self) -> bool;
 }
 
-impl FrameRequest {
-    fn render_size(&self) -> [u32; 2] {
-        self.view
-            .quality
-            .render_scale
-            .target_size(self.viewport_size)
-    }
+/// Draws one kind of content with Bevy on the shared GPU device. It is
+/// created on the render thread and never leaves it.
+pub(super) trait Painter: Sized {
+    type Request: Request;
 
-    fn same_frame(&self, other: &Self) -> bool {
-        self.viewport_size == other.viewport_size
-            && self.orbit == other.orbit
-            && self.view.same_transform_context(&other.view)
-            && self.view.same_rendering(&other.view)
-            && self.view.environment == other.view.environment
-            && self.view.quality == other.view.quality
-            && self.view.preview == other.view.preview
-            && self.view.active_handle == other.view.active_handle
-            && self.view.event_position == other.view.event_position
-    }
+    fn new(device: Arc<wgpu::Device>, queue: Arc<wgpu::Queue>, size: [u32; 2]) -> Result<Self>;
+
+    /// Draw `request` at `size` pixels and return the rendered texture.
+    fn paint(&mut self, request: &Self::Request, size: [u32; 2]) -> Result<wgpu::TextureView>;
 }
 
-pub(super) struct Frame {
-    pub request: FrameRequest,
+pub(super) struct Frame<R> {
+    pub request: R,
     pub image: presentation::Texture,
 }
 
 type CaptureReply = mpsc::Sender<Result<screenshot::Readback>>;
 
-enum Work {
-    Draw(FrameRequest),
-    Capture(FrameRequest, CaptureReply),
+enum Work<R> {
+    Draw(R),
+    Capture(R, CaptureReply),
 }
 
-#[derive(Default)]
-struct State {
-    request: Option<FrameRequest>,
-    captures: VecDeque<(FrameRequest, CaptureReply)>,
-    latest: Option<Arc<Frame>>,
+struct State<R> {
+    request: Option<R>,
+    captures: VecDeque<(R, CaptureReply)>,
+    latest: Option<Arc<Frame<R>>>,
     frames: u64,
     stopped: bool,
     error: Option<String>,
 }
 
-#[derive(Default)]
-struct Mailbox {
-    state: Mutex<State>,
+impl<R> Default for State<R> {
+    fn default() -> Self {
+        Self {
+            request: None,
+            captures: VecDeque::new(),
+            latest: None,
+            frames: 0,
+            stopped: false,
+            error: None,
+        }
+    }
+}
+
+struct Mailbox<R> {
+    state: Mutex<State<R>>,
     ready: Condvar,
 }
 
-impl Mailbox {
-    fn next(&self) -> Option<Work> {
-        let mut state = self.state.lock().expect("viewport mailbox poisoned");
+impl<R> Default for Mailbox<R> {
+    fn default() -> Self {
+        Self {
+            state: Mutex::default(),
+            ready: Condvar::new(),
+        }
+    }
+}
+
+impl<R> Mailbox<R> {
+    /// The state, even after a panic on another thread poisoned the lock:
+    /// the render thread records its own failure, so the data stays usable.
+    fn lock(&self) -> MutexGuard<'_, State<R>> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn next(&self) -> Option<Work<R>> {
+        let mut state = self.lock();
         loop {
             if state.stopped {
                 return None;
@@ -82,36 +106,36 @@ impl Mailbox {
             if let Some(request) = state.request.take() {
                 return Some(Work::Draw(request));
             }
-            state = self.ready.wait(state).expect("viewport mailbox poisoned");
+            state = self
+                .ready
+                .wait(state)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
 }
 
-pub(super) struct Worker {
-    mailbox: Arc<Mailbox>,
-    last_request: Option<FrameRequest>,
+pub(super) struct Worker<P: Painter> {
+    mailbox: Arc<Mailbox<P::Request>>,
+    last_request: Option<P::Request>,
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
 }
 
-impl Worker {
+impl<P: Painter> Worker<P> {
     pub fn start(gpu: &mut GpuCanvasContext, wake: async_channel::Sender<()>) -> Result<Self> {
         let device = gpu.try_device::<WgpuRenderer>();
         #[cfg(all(test, target_os = "linux"))]
         let device = device.or_else(|| gpu.try_device::<gpui_wgpu::WgpuHeadlessRenderer>());
         let (device, queue) =
             device.ok_or_else(|| anyhow!("GPUI is not using the wgpu renderer"))?;
-        let mailbox = Arc::new(Mailbox::default());
-        let (requests, worker_device, worker_queue) = (
-            Arc::clone(&mailbox),
-            Arc::clone(&device),
-            Arc::clone(&queue),
-        );
+        let mailbox = Arc::new(Mailbox::<P::Request>::default());
+        let (requests, worker_device, worker_queue) =
+            (Arc::clone(&mailbox), Arc::clone(&device), Arc::clone(&queue));
         std::thread::Builder::new()
             .name("Steelgum viewport".into())
             .spawn(move || {
                 let result = catch_unwind(AssertUnwindSafe(|| {
-                    render(&requests, worker_device, worker_queue, &wake)
+                    render::<P>(&requests, worker_device, worker_queue, &wake)
                 }));
                 let error = match result {
                     Ok(Ok(())) => return,
@@ -124,7 +148,7 @@ impl Worker {
                         .to_owned(),
                 };
                 eprintln!("Viewport could not render: {error}");
-                let mut state = requests.state.lock().expect("viewport mailbox poisoned");
+                let mut state = requests.lock();
                 state.stopped = true;
                 state.error = Some(error);
                 state.captures.clear();
@@ -140,7 +164,7 @@ impl Worker {
         })
     }
 
-    pub fn request(&mut self, request: FrameRequest) {
+    pub fn request(&mut self, request: P::Request) {
         if self
             .last_request
             .as_ref()
@@ -148,11 +172,7 @@ impl Worker {
         {
             return;
         }
-        let mut state = self
-            .mailbox
-            .state
-            .lock()
-            .expect("viewport mailbox poisoned");
+        let mut state = self.mailbox.lock();
         if !state.stopped {
             self.last_request = Some(request.clone());
             // Input arriving during a render supersedes the waiting frame.
@@ -161,52 +181,34 @@ impl Worker {
         }
     }
 
-    pub fn latest(&self) -> Option<Arc<Frame>> {
-        self.mailbox
-            .state
-            .lock()
-            .expect("viewport mailbox poisoned")
-            .latest
-            .clone()
+    pub fn latest(&self) -> Option<Arc<Frame<P::Request>>> {
+        self.mailbox.lock().latest.clone()
     }
 
     pub fn discard_pending(&mut self) {
-        let mut state = self
-            .mailbox
-            .state
-            .lock()
-            .expect("viewport mailbox poisoned");
+        let mut state = self.mailbox.lock();
         state.request = None;
         self.last_request = None;
         for (_, reply) in state.captures.drain(..) {
-            let _ = reply.send(Err(anyhow!("The scene preview is paused")));
+            let _ = reply.send(Err(anyhow!("The preview is paused")));
         }
     }
 
-    pub fn waiting_for(&self, presented: Option<&Frame>) -> bool {
+    pub fn waiting_for(&self, presented: Option<&Frame<P::Request>>) -> bool {
         self.last_request
             .as_ref()
             .is_some_and(|request| presented.is_none_or(|frame| !frame.request.same_frame(request)))
     }
 
     pub fn error(&self) -> Option<String> {
-        self.mailbox
-            .state
-            .lock()
-            .expect("viewport mailbox poisoned")
-            .error
-            .clone()
+        self.mailbox.lock().error.clone()
     }
 
     pub fn frames(&self) -> u64 {
-        self.mailbox
-            .state
-            .lock()
-            .expect("viewport mailbox poisoned")
-            .frames
+        self.mailbox.lock().frames
     }
 
-    pub fn capture(&self, frame: Arc<Frame>) -> PendingScreenshot {
+    pub fn capture(&self, frame: Arc<Frame<P::Request>>) -> PendingScreenshot {
         let device = Arc::clone(&self.device);
         let queue = Arc::clone(&self.queue);
         Box::new(move || {
@@ -216,13 +218,9 @@ impl Worker {
         })
     }
 
-    pub fn capture_framed(&self, request: FrameRequest) -> Result<PendingScreenshot> {
+    pub fn capture_framed(&self, request: P::Request) -> Result<PendingScreenshot> {
         let (reply, capture) = mpsc::channel();
-        let mut state = self
-            .mailbox
-            .state
-            .lock()
-            .expect("viewport mailbox poisoned");
+        let mut state = self.mailbox.lock();
         ensure!(!state.stopped, "The viewport render thread stopped");
         ensure!(
             state.captures.len() < MAX_QUEUED_CAPTURES,
@@ -239,13 +237,9 @@ impl Worker {
     }
 }
 
-impl Drop for Worker {
+impl<P: Painter> Drop for Worker<P> {
     fn drop(&mut self) {
-        let mut state = self
-            .mailbox
-            .state
-            .lock()
-            .expect("viewport mailbox poisoned");
+        let mut state = self.mailbox.lock();
         state.stopped = true;
         state.captures.clear();
         state.request = None;
@@ -253,30 +247,25 @@ impl Drop for Worker {
     }
 }
 
-fn render(
-    mailbox: &Mailbox,
+fn render<P: Painter>(
+    mailbox: &Mailbox<P::Request>,
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
     wake: &async_channel::Sender<()>,
 ) -> Result<()> {
-    let mut renderer = None;
+    let mut painter: Option<P> = None;
     let mut presentation = presentation::Presentation::default();
     while let Some(work) = mailbox.next() {
         let request = match &work {
             Work::Draw(request) | Work::Capture(request, _) => request,
         };
         let size = request.render_size();
-        let renderer = match &mut renderer {
-            Some(renderer) => renderer,
-            slot @ None => slot.insert(Renderer::new(
-                Arc::clone(&device),
-                Arc::clone(&queue),
-                size,
-            )?),
+        let painter = match &mut painter {
+            Some(painter) => painter,
+            slot @ None => slot.insert(P::new(Arc::clone(&device), Arc::clone(&queue), size)?),
         };
         presentation.wait_for_room(&device)?;
-        renderer.render_frame(&request.view, size, request.orbit)?;
-        let rendered = renderer.texture()?;
+        let rendered = painter.paint(request, size)?;
         ensure!(
             rendered.texture().width() == size[0] && rendered.texture().height() == size[1],
             "The viewport returned an image with the wrong dimensions"
@@ -284,7 +273,7 @@ fn render(
         match work {
             Work::Draw(request) => {
                 let image = presentation.publish(&device, &queue, rendered.texture())?;
-                let mut state = mailbox.state.lock().expect("viewport mailbox poisoned");
+                let mut state = mailbox.lock();
                 state.latest = Some(Arc::new(Frame { request, image }));
                 state.frames += 1;
                 let _ = wake.try_send(());
@@ -300,20 +289,4 @@ fn render(
         }
     }
     Ok(())
-}
-
-pub(super) fn visible_request<'a>(
-    frame: &'a Option<Arc<Frame>>,
-    view: &View,
-    size: [u32; 2],
-) -> Option<&'a FrameRequest> {
-    let displayed = &frame.as_ref()?.request;
-    (displayed.viewport_size == size
-        && Arc::ptr_eq(&displayed.view.review, &view.review)
-        && displayed.view.same_rendering(view)
-        && displayed.view.quality.hide_editor_overlays == view.quality.hide_editor_overlays
-        && displayed.view.before == view.before
-        && displayed.view.top_down == view.top_down
-        && displayed.view.focus == view.focus)
-        .then_some(displayed)
 }

@@ -14,7 +14,7 @@ use super::{
     camera::{pick_object, pick_surface, world_pose},
     drag::{Drag, DragMotion},
     gizmo,
-    worker::{Frame, FrameRequest, Worker, visible_request},
+    scene_frame::{FrameRequest, SceneFrame, SceneWorker, visible_request},
 };
 use crate::settings::ViewportSettings;
 use crate::ui::tokens::{ERROR, SPACE_4, VIEWPORT_SURFACE};
@@ -26,9 +26,9 @@ type SurfaceBounds = (gpui::Bounds<gpui::Pixels>, f32);
 
 #[derive(Default)]
 pub(in crate::viewport) struct Surface {
-    worker: Rc<RefCell<Option<Worker>>>,
+    worker: Rc<RefCell<Option<SceneWorker>>>,
     paused: Rc<Cell<bool>>,
-    presented: Rc<RefCell<Option<Arc<Frame>>>>,
+    presented: Rc<RefCell<Option<Arc<SceneFrame>>>>,
     notifications: Notifications,
     orbit: Rc<Cell<Orbit>>,
     navigation: NavigationInput,
@@ -42,9 +42,9 @@ pub(in crate::viewport) struct Surface {
     bounds: Rc<Cell<Option<SurfaceBounds>>>,
 }
 
-struct Notifications {
-    ready: async_channel::Sender<()>,
-    updates: async_channel::Receiver<()>,
+pub(super) struct Notifications {
+    pub(super) ready: async_channel::Sender<()>,
+    pub(super) updates: async_channel::Receiver<()>,
 }
 
 impl Default for Notifications {
@@ -177,7 +177,7 @@ impl Surface {
     }
 
     pub fn rendered_frames(&self) -> u64 {
-        self.worker.borrow().as_ref().map_or(0, Worker::frames)
+        self.worker.borrow().as_ref().map_or(0, SceneWorker::frames)
     }
 
     #[cfg(all(test, target_os = "linux"))]
@@ -187,7 +187,7 @@ impl Surface {
             .error
             .borrow()
             .clone()
-            .or_else(|| worker.as_ref().and_then(Worker::error));
+            .or_else(|| worker.as_ref().and_then(SceneWorker::error));
         if let Some(error) = error {
             anyhow::bail!("{error}");
         }
@@ -319,7 +319,7 @@ impl Surface {
             }
             let worker = match &mut *worker {
                 Some(worker) => worker,
-                slot @ None => match Worker::start(gpu, ready.clone()) {
+                slot @ None => match SceneWorker::start(gpu, ready.clone()) {
                     Ok(worker) => slot.insert(worker),
                     Err(failure) => {
                         let message = format!("Viewport could not start: {failure:#}");
@@ -549,7 +549,7 @@ impl Surface {
             .error
             .borrow()
             .clone()
-            .or_else(|| self.worker.borrow().as_ref().and_then(Worker::error));
+            .or_else(|| self.worker.borrow().as_ref().and_then(SceneWorker::error));
         if let Some(message) = failure {
             return div()
                 .size_full()
@@ -577,7 +577,7 @@ fn set_inspection_zoom(orbit: &Cell<Orbit>, zoom: Option<Inspection>) -> bool {
     changed
 }
 
-fn physical_size(size: gpui::Size<gpui::Pixels>, scale: f32) -> [u32; 2] {
+pub(super) fn physical_size(size: gpui::Size<gpui::Pixels>, scale: f32) -> [u32; 2] {
     [size.width, size.height].map(|dimension| (dimension.0 * scale).round().max(1.) as u32)
 }
 

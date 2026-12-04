@@ -22,7 +22,7 @@ pub(crate) mod overlay;
 pub(in crate::studio) mod plan;
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) mod render;
-pub(in crate::studio) mod request;
+pub(crate) mod request;
 mod schema;
 
 use plan::Plan;

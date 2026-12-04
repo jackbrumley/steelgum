@@ -11,7 +11,7 @@ use crate::viewport::{View, Viewport};
 pub(crate) mod agent;
 mod agent_panel;
 mod agent_window;
-mod animation_viewer;
+mod asset_studio;
 mod assets;
 mod bridge;
 mod definitions;
@@ -161,7 +161,7 @@ pub(crate) struct ReviewWindow {
     extra_selection: Vec<String>,
     review_draft: ReviewDraft,
     assets: assets::AssetBrowser,
-    animation: animation_viewer::AnimationViewer,
+    studio: asset_studio::AssetStudio,
     rename: Option<object_rename::RenameDraft>,
     references: Option<object_references::ObjectReferences>,
     groups: object_groups::GroupState,
@@ -222,6 +222,8 @@ impl ReviewWindow {
         Self::sample_viewport_fps(cx);
         let viewport = Viewport::default();
         viewport.observe(cx);
+        let studio = asset_studio::AssetStudio::default();
+        studio.viewport.observe(cx);
         let selected = first_selection(&project.review);
         let (navigation_width, layout_error) =
             recent::read_sidebar_width("sidebar-width.json", recent::DEFAULT_SIDEBAR_WIDTH);
@@ -236,7 +238,7 @@ impl ReviewWindow {
             extra_selection: Vec::new(),
             review_draft: ReviewDraft::default(),
             assets: assets::AssetBrowser::default(),
-            animation: Default::default(),
+            studio,
             rename: None,
             references: None,
             groups: Default::default(),

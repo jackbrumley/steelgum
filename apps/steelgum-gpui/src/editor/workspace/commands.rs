@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::Tool;
 use crate::editor::ReviewWindow;
 
-mod animation;
+mod asset_studio;
 mod project;
 mod table;
 #[cfg(test)]
@@ -35,7 +35,7 @@ static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
     table::COMMANDS
         .iter()
         .chain(project::COMMANDS)
-        .chain(animation::COMMANDS)
+        .chain(asset_studio::COMMANDS)
         .copied()
         .collect()
 });

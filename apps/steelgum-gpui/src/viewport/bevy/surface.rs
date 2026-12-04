@@ -591,7 +591,7 @@ pub(super) fn physical_size(size: gpui::Size<gpui::Pixels>, scale: f32) -> [u32;
 fn shows(displayed: &View, expected: &View) -> bool {
     displayed.same_transform_context(expected)
         && displayed.same_rendering(expected)
-        && displayed.environment == expected.environment
+        && displayed.clock == expected.clock
         && displayed.quality == expected.quality
         && displayed.event_position == expected.event_position
         && displayed.covered_right == expected.covered_right

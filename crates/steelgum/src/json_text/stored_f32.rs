@@ -42,7 +42,10 @@ pub fn optional<S: Serializer>(value: &Option<f32>, serializer: S) -> Result<S::
     value.map(Stored).serialize(serializer)
 }
 
-pub fn array<S: Serializer>(values: &[f32; 3], serializer: S) -> Result<S::Ok, S::Error> {
+pub fn array<S: Serializer, const N: usize>(
+    values: &[f32; N],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     values.map(Stored).serialize(serializer)
 }
 

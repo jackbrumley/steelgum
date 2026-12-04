@@ -29,6 +29,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             material,
             mover,
             interactable,
+            light,
             group,
         } => typed(source, |document| {
             fresh_id(document, &id)?;
@@ -46,6 +47,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                 material,
                 mover,
                 interactable,
+                light,
             });
             if let Some(group) = group {
                 group_mut(document, &group)?.members.push(id.clone());
@@ -92,6 +94,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             material,
             mover,
             interactable,
+            light,
         } => typed(source, |document| {
             check_name(&id, name.as_deref())?;
             let object = object_mut(document, &id)?;
@@ -114,6 +117,9 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             }
             if let Some(interactable) = interactable {
                 object.interactable = interactable;
+            }
+            if let Some(light) = light {
+                object.light = light;
             }
             apply_properties(&mut object.properties, properties);
             Ok(id)
@@ -296,8 +302,21 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                 Ok(ids[0].clone())
             })
         }
+        SceneOp::SetEnvironment { environment } => {
+            if let Some(environment) = &environment {
+                environment.validate().map_err(SceneEditError::Batch)?;
+            }
+            typed(source, |document| {
+                document.environment = environment;
+                Ok(ENVIRONMENT_SELECTION.to_owned())
+            })
+        }
     }
 }
+
+/// What a batch that only sets the environment reports as its selection.
+/// It names no object, so the receipt drops it.
+const ENVIRONMENT_SELECTION: &str = "environment";
 
 /// Edit the typed scene and write back only what changed.
 fn typed(
@@ -307,11 +326,13 @@ fn typed(
     let scene = Scene::from_json(source)?;
     let mut document = scene.document;
     let id = edit(&mut document)?;
-    let needs = if document.objects.iter().any(|object| {
-        object.mover.is_some()
-            || object.interactable.is_some()
-            || matches!(object.behavior, Some(Behavior::Activate { .. }))
-    }) {
+    let needs = if document.environment.is_some()
+        || document.objects.iter().any(|object| {
+            object.mover.is_some()
+                || object.interactable.is_some()
+                || object.light.is_some()
+                || matches!(object.behavior, Some(Behavior::Activate { .. }))
+        }) {
         FIRST_LOGIC_VERSION
     } else if document
         .objects

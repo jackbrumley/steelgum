@@ -174,10 +174,8 @@ impl ReviewWindow {
                     .rendering
                     .as_ref()
                     .and_then(|rendering| rendering.scene_index(&result.inspect_scene));
-                view.environment = view.rendering.as_ref().and_then(|rendering| {
-                    let cycle = rendering.scene(&result.inspect_scene)?.day_cycle.as_ref()?;
-                    Some(cycle.lighting(cycle.start_hour, rendering.environment))
-                });
+                // A saved result is drawn at the scene's authored start time.
+                view.clock = steelgum::environment::Clock::START;
                 view.review = Arc::new(review);
                 view.before = false;
                 view.focus = selection.is_some();

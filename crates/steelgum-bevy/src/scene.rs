@@ -1,54 +1,25 @@
 //! Static scene rendering for both game runners and the editor.
 
 use bevy::{core_pipeline::tonemapping::Tonemapping, prelude::*, render::view::DebandDither};
-use steelgum::{SceneObject, rendering::RenderEnvironment};
+use steelgum::SceneObject;
 
 mod box_mesh;
+mod environment;
 mod grid;
+mod lights;
 mod model;
 #[cfg(feature = "live-reload")]
 mod reload;
 mod surface;
 mod texture;
 pub use box_mesh::box_mesh;
+pub use environment::{SceneLighting, dress_camera, dress_camera_in, sky_box};
 pub use grid::{EnclosureGuide, enclosure_grid};
+pub use lights::{SceneLight, SceneLightParts, SceneLightSource, scene_light};
 pub use model::{ModelPart, static_model_parts};
 #[cfg(feature = "live-reload")]
 pub use reload::{DisplayedScene, SceneReloadPlugin};
 pub use surface::{SurfaceError, SurfaceMaterials};
-
-pub struct SceneLighting {
-    pub background: ClearColor,
-    pub ambient: GlobalAmbientLight,
-    pub sun: (DirectionalLight, Transform),
-}
-
-impl From<RenderEnvironment> for SceneLighting {
-    fn from(environment: RenderEnvironment) -> Self {
-        let [r, g, b] = environment.background;
-        Self {
-            background: ClearColor(Color::srgb_u8(r, g, b)),
-            ambient: GlobalAmbientLight {
-                brightness: environment.ambient_brightness,
-                ..default()
-            },
-            sun: (
-                DirectionalLight {
-                    color: Color::srgb_u8(
-                        environment.sun_color[0],
-                        environment.sun_color[1],
-                        environment.sun_color[2],
-                    ),
-                    illuminance: environment.sun_illuminance,
-                    shadow_maps_enabled: environment.sun_shadows,
-                    ..default()
-                },
-                Transform::from_translation(Vec3::from_array(environment.sun_from))
-                    .looking_at(Vec3::ZERO, Vec3::Y),
-            ),
-        }
-    }
-}
 
 pub fn camera_style(shaded: bool) -> (Tonemapping, DebandDither) {
     if shaded {

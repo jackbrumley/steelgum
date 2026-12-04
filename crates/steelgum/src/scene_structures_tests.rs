@@ -72,6 +72,7 @@ fn edges_and_gaps_do_not_glue() {
         material: None,
         mover: None,
         interactable: None,
+        light: None,
     };
     let origin = object([0.; 3]);
     assert!(contact(&origin, &object([1., 0., 0.])).is_some());

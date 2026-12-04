@@ -67,6 +67,8 @@ pub struct ObjectProperties {
     pub properties: BTreeMap<String, PropertyValue>,
     pub mover: Option<crate::logic::Mover>,
     pub interactable: Option<crate::interaction::Interactable>,
+    /// A point or spot light cast from the object's centre.
+    pub light: Option<crate::scene_lights::Light>,
 }
 
 impl From<&SceneObject> for ObjectProperties {
@@ -80,6 +82,7 @@ impl From<&SceneObject> for ObjectProperties {
             properties: object.properties.clone(),
             mover: object.mover.clone(),
             interactable: object.interactable.clone(),
+            light: object.light,
         }
     }
 }
@@ -109,6 +112,8 @@ pub enum SceneEdit {
         ids: Vec<String>,
         material: Option<String>,
     },
+    /// Set or remove the scene's environment. The receipt names no object.
+    Environment(Option<crate::environment::Environment>),
 }
 
 /// The exact bytes on either side of an editor operation, used for safe history.
@@ -274,6 +279,7 @@ pub(crate) fn edit_text(
                 material: None,
                 mover: None,
                 interactable: None,
+                light: None,
             };
             Ok((append_object(source, &object)?, object.id))
         }
@@ -320,6 +326,7 @@ pub(crate) fn edit_text(
                 properties,
                 mover,
                 interactable,
+                light,
             } = *properties;
             object.center = center;
             object.size = size;
@@ -329,6 +336,7 @@ pub(crate) fn edit_text(
             object.properties = properties;
             object.mover = mover;
             object.interactable = interactable;
+            object.light = light;
             if scene.object(&id) == Some(&object) {
                 return Ok((source.to_owned(), id));
             }
@@ -341,6 +349,7 @@ pub(crate) fn edit_text(
             }
             if object.mover.is_some()
                 || object.interactable.is_some()
+                || object.light.is_some()
                 || matches!(object.behavior, Some(Behavior::Activate { .. }))
             {
                 changed = raise_version(&changed, crate::FIRST_LOGIC_VERSION)?;
@@ -350,6 +359,13 @@ pub(crate) fn edit_text(
         SceneEdit::Group(edit) => crate::scene_groups::edit(source, &scene, edit),
         SceneEdit::Material { ids, material } => {
             crate::materials::assign(source, &scene, &ids, material.as_deref())
+        }
+        SceneEdit::Environment(environment) => {
+            let (text, _) = crate::scene_ops::apply_text(
+                source,
+                &[crate::scene_ops::SceneOp::SetEnvironment { environment }],
+            )?;
+            Ok((text, String::new()))
         }
     }
 }

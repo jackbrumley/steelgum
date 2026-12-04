@@ -2,12 +2,14 @@
 
 pub mod animation;
 pub mod assets;
+pub mod audio;
 pub mod build;
 pub mod capture;
 pub mod compatibility;
 pub mod day_cycle;
 pub mod declaration;
 pub mod documents;
+pub mod environment;
 pub mod error_chain;
 pub mod file_edit;
 pub mod frame_times;
@@ -36,10 +38,13 @@ pub mod review;
 pub mod scene_create;
 pub mod scene_edit;
 mod scene_groups;
+pub mod scene_lights;
 pub mod scene_links;
 pub mod scene_ops;
 mod scene_rotation;
 pub mod scene_structures;
+#[cfg(test)]
+mod scene_version_tests;
 mod scene_warnings;
 pub mod subject;
 pub mod telemetry;
@@ -53,15 +58,16 @@ use thiserror::Error;
 
 /// Version 2 added object groups, version 3 typed object properties and
 /// version 4 destructible structures, object rotation and group properties,
-/// version 5 surface materials, and version 6 movers, interactables and
-/// `activate` triggers. Older scenes load unchanged and gain the version an
-/// edit first needs.
+/// version 5 surface materials, and version 6 movers, interactables,
+/// `activate` triggers, the scene environment and object lights. Older
+/// scenes load unchanged and gain the version an edit first needs.
 const SCENE_VERSION: u32 = 6;
 const FIRST_GROUP_VERSION: u32 = 2;
 pub(crate) const FIRST_PROPERTIES_VERSION: u32 = 3;
 /// Structures, rotation and group properties arrived together in one version.
 pub(crate) const FIRST_STRUCTURE_ROTATION_VERSION: u32 = 4;
 pub(crate) const FIRST_MATERIAL_VERSION: u32 = 5;
+/// Scene logic, the environment and object lights arrived together in one version.
 pub(crate) const FIRST_LOGIC_VERSION: u32 = 6;
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 128;
 
@@ -100,6 +106,9 @@ pub struct SceneObject {
     /// The subject can use the object with an input action. See [`interaction`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interactable: Option<interaction::Interactable>,
+    /// A point or spot light cast from the object's centre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light: Option<scene_lights::Light>,
 }
 
 /// A renderer-independent behavior definition attached to an authored object.
@@ -182,6 +191,9 @@ pub struct Scene {
 #[serde(deny_unknown_fields)]
 struct SceneDocument {
     version: u32,
+    /// Sun, ambient light, sky and fog. None uses the project's lighting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    environment: Option<environment::Environment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     groups: Vec<SceneGroup>,
     objects: Vec<SceneObject>,
@@ -231,6 +243,10 @@ pub enum SceneError {
     MaterialNeedsVersion,
     #[error("object {0:?} names a material that is not a valid stable ID")]
     InvalidMaterialId(String),
+    #[error("invalid scene environment: {0}")]
+    InvalidEnvironment(String),
+    #[error("object {object:?} has an invalid light: {reason}")]
+    InvalidLight { object: String, reason: String },
     #[error(
         "group {0:?} needs a unique ID, a valid name and at least one existing object that no other group lists"
     )]
@@ -242,7 +258,7 @@ pub enum SceneError {
     #[error("structure group {group:?} is invalid: {reason}")]
     InvalidStructure { group: String, reason: String },
     #[error(
-        "movers, interactables and activate triggers need scene version {FIRST_LOGIC_VERSION} or later"
+        "movers, interactables, activate triggers, the scene environment and object lights need scene version {FIRST_LOGIC_VERSION} or later"
     )]
     LogicNeedsVersion,
     /// Rules broken inside objects, each at a JSON Pointer into the scene file.
@@ -266,6 +282,7 @@ impl Scene {
     fn empty() -> Self {
         Self::new(SceneDocument {
             version: SCENE_VERSION,
+            environment: None,
             groups: Vec::new(),
             objects: Vec::new(),
         })
@@ -283,6 +300,14 @@ impl Scene {
             && scene.groups.iter().any(|group| group.structure.is_some())
         {
             return Err(SceneError::StructuresNeedVersion);
+        }
+        if let Some(environment) = &scene.environment {
+            if scene.version < FIRST_LOGIC_VERSION {
+                return Err(SceneError::LogicNeedsVersion);
+            }
+            environment
+                .validate()
+                .map_err(SceneError::InvalidEnvironment)?;
         }
 
         let mut ids = HashSet::new();
@@ -333,6 +358,17 @@ impl Scene {
                 if !identity::valid_label(material) {
                     return Err(SceneError::InvalidMaterialId(object.id.clone()));
                 }
+            }
+            if let Some(light) = &object.light {
+                if scene.version < FIRST_LOGIC_VERSION {
+                    return Err(SceneError::LogicNeedsVersion);
+                }
+                light
+                    .validate()
+                    .map_err(|reason| SceneError::InvalidLight {
+                        object: object.id.clone(),
+                        reason,
+                    })?;
             }
         }
         scene_groups::validate(&scene.groups, &ids)?;
@@ -390,6 +426,12 @@ impl Scene {
 
     pub fn object(&self, id: &str) -> Option<&SceneObject> {
         self.objects().iter().find(|object| object.id == id)
+    }
+
+    /// The scene's authored environment. Use [`environment::resolve`] for
+    /// the lighting to draw it with.
+    pub fn environment(&self) -> Option<&environment::Environment> {
+        self.document.environment.as_ref()
     }
 
     pub fn groups(&self) -> &[SceneGroup] {

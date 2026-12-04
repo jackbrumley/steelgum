@@ -14,6 +14,8 @@ use steelgum::error_chain::ErrorChain;
 
 #[path = "scene_exit_edit.rs"]
 mod exit_edit;
+#[path = "scene_light_fields.rs"]
+mod light_fields;
 #[path = "scene_property_fields.rs"]
 mod property_fields;
 #[path = "scene_history.rs"]
@@ -62,6 +64,7 @@ struct Draft {
     typed: property_fields::TypedFields,
     /// The mover and interactable sections, generated from their schemas.
     forms: [schema_form::SchemaForm; schema_form::FORMS],
+    light: light_fields::LightFields,
     issue: Option<String>,
 }
 
@@ -120,6 +123,7 @@ impl Draft {
             },
             mover: self.forms[MOVER_FORM].value::<Mover>()?,
             interactable: self.forms[INTERACTABLE_FORM].value::<Interactable>()?,
+            light: self.light.light()?,
         })
     }
 }
@@ -164,6 +168,9 @@ impl ReviewWindow {
                     "Collision · Pass through"
                 }))
                 .child(self.typed_property_summary(object))
+                .when_some(object.light.as_ref(), |pane, light| {
+                    pane.child(note(light_fields::light_summary(light)))
+                })
                 .when_some(object.behavior.as_ref(), |pane, behavior| match behavior {
                     Behavior::OpenDoorOnEnter { target, lift } => {
                         pane.child(note(format!("On player enter · Open {target} by {lift}")))
@@ -279,6 +286,7 @@ impl ReviewWindow {
                 cx,
             ))
             .child(self.typed_property_fields(draft, window, cx))
+            .child(self.light_fields(draft, window, cx))
             .child(self.scene_exit_controls(draft, cx))
             .when_some(draft.issue.as_deref(), |pane, issue| {
                 pane.child(note(issue.to_owned()))
@@ -365,6 +373,7 @@ impl ReviewWindow {
                 cx,
             ),
             forms,
+            light: light_fields::LightFields::new(object, cx),
             issue: None,
         });
         cx.notify();
@@ -461,6 +470,7 @@ impl ReviewWindow {
             SceneEdit::Properties { .. } => "edit",
             SceneEdit::Group(_) => "group",
             SceneEdit::Material { .. } => "material",
+            SceneEdit::Environment(_) => "environment",
         };
         let properties = matches!(edit, SceneEdit::Properties { .. });
         let creates = matches!(

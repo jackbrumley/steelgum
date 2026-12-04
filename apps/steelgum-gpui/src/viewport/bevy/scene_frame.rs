@@ -28,7 +28,7 @@ impl Request for FrameRequest {
             && self.orbit == other.orbit
             && self.view.same_transform_context(&other.view)
             && self.view.same_rendering(&other.view)
-            && self.view.environment == other.view.environment
+            && self.view.clock == other.view.clock
             && self.view.quality == other.view.quality
             && self.view.preview == other.view.preview
             && self.view.active_handle == other.view.active_handle

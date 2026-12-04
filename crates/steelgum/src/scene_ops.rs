@@ -44,6 +44,8 @@ pub enum SceneOp {
         material: Option<String>,
         mover: Option<crate::logic::Mover>,
         interactable: Option<crate::interaction::Interactable>,
+        /// A point or spot light cast from the object's centre.
+        light: Option<crate::scene_lights::Light>,
         /// A group to join.
         group: Option<String>,
     },
@@ -56,7 +58,7 @@ pub enum SceneOp {
         offset: Option<[f32; 3]>,
     },
     /// Change an object's fields. `rotation`, `behavior`, `material`,
-    /// `mover` or `interactable` set to null clears it.
+    /// `mover`, `interactable` or `light` set to null clears it.
     SetObject {
         id: String,
         name: Option<String>,
@@ -76,6 +78,8 @@ pub enum SceneOp {
         mover: Option<Option<crate::logic::Mover>>,
         #[serde(default, deserialize_with = "present")]
         interactable: Option<Option<crate::interaction::Interactable>>,
+        #[serde(default, deserialize_with = "present")]
+        light: Option<Option<crate::scene_lights::Light>>,
     },
     DeleteObject {
         id: String,
@@ -127,6 +131,11 @@ pub enum SceneOp {
         ids: Vec<String>,
         yaw_degrees: f32,
         pivot: Option<[f32; 2]>,
+    },
+    /// Replace the scene's environment: sun, ambient light, sky and fog.
+    /// Null removes it, so the scene uses the project's lighting.
+    SetEnvironment {
+        environment: Option<crate::environment::Environment>,
     },
 }
 
@@ -279,6 +288,7 @@ fn op_name(op: &SceneOp) -> &'static str {
         SceneOp::DuplicateGroup { .. } => "duplicate_group",
         SceneOp::Move { .. } => "move",
         SceneOp::Rotate { .. } => "rotate",
+        SceneOp::SetEnvironment { .. } => "set_environment",
     }
 }
 

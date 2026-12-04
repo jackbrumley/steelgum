@@ -208,16 +208,3 @@ fn invalid_movers_and_triggers_are_reported_at_their_pointers() {
         ["/objects/1/behavior/target: \"nothing\" is not an object in this scene"]
     );
 }
-
-#[test]
-fn movers_need_scene_version_six() {
-    let text = scene(
-        r#"{"kind": "lift", "axis": "y", "distance": 1, "speed": 1, "easing": "linear"}"#,
-        r#"{"kind": "activate", "target": "door", "on": "enter"}"#,
-    )
-    .replace(r#""version": 6"#, r#""version": 5"#);
-    assert!(matches!(
-        Scene::from_json(&text),
-        Err(SceneError::LogicNeedsVersion)
-    ));
-}

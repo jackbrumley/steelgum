@@ -98,7 +98,8 @@ pub(crate) struct View {
     pub rendering: Option<Arc<steelgum::rendering::ProjectRendering>>,
     pub render_scene: Option<usize>,
     pub materials: Option<Arc<steelgum::materials::MaterialLibrary>>,
-    pub environment: Option<steelgum::rendering::RenderEnvironment>,
+    /// The time the scene's environment is drawn at, such as a day cycle preview hour.
+    pub clock: steelgum::environment::Clock,
     pub before: bool,
     pub selection: Option<String>,
     /// Other objects outlined with the selection: the rest of a multiple
@@ -524,7 +525,7 @@ mod tests {
             render_scene: None,
             materials: None,
             project_root: None,
-            environment: None,
+            clock: steelgum::environment::Clock::START,
             before: false,
             selection: Some("plate".to_owned()),
             highlighted: Vec::new(),

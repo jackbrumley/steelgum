@@ -122,6 +122,19 @@ impl SurfaceMaterials {
         object: &SceneObject,
         unlit: bool,
     ) -> (StandardMaterial, Option<UvMapping>) {
+        let (mut material, uv) = self.surface_for(object, unlit);
+        if let Some(light) = object.light {
+            // A lamp's box glows in its light's colour.
+            material.emissive = srgb(light.color()).to_linear() * super::lights::FIXTURE_GLOW;
+        }
+        (material, uv)
+    }
+
+    fn surface_for(
+        &self,
+        object: &SceneObject,
+        unlit: bool,
+    ) -> (StandardMaterial, Option<UvMapping>) {
         let Some(id) = &object.material else {
             return (flat(object.color, unlit), None);
         };

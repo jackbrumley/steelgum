@@ -8,9 +8,9 @@ use gpui::{
 };
 use steelgum::{
     day_cycle::DayCycle,
+    environment::Clock,
     game_settings::GameSetting,
     project::{save_day_cycle, save_game_setting},
-    rendering::RenderEnvironment,
 };
 
 use super::{ReviewWindow, Tool, app_settings::SettingsPage};
@@ -20,6 +20,9 @@ use crate::ui::{
 };
 use steelgum::error_chain::ErrorChain;
 
+#[path = "scene_environment.rs"]
+mod scene_environment;
+
 type SceneLocation = (PathBuf, PathBuf);
 
 #[derive(Default)]
@@ -28,6 +31,7 @@ pub(in crate::editor) struct ProjectControls {
     playback: Option<Instant>,
     speed: usize,
     environment: Option<EnvironmentDraft>,
+    scene_environment: Option<scene_environment::EnvironmentForm>,
     setting: Option<SettingDraft>,
 }
 
@@ -131,10 +135,16 @@ impl ReviewWindow {
         rendering.scene(scene)?.day_cycle.as_ref()
     }
 
-    pub(in crate::editor) fn preview_lighting(&self) -> Option<RenderEnvironment> {
-        let cycle = self.scene_day_cycle()?;
-        let rendering = self.project.manifest.as_ref()?.rendering.as_ref()?;
-        Some(cycle.lighting(self.preview_hour(cycle), rendering.environment))
+    /// The time the viewport draws the scene at: the Environment panel's
+    /// preview hour for a scene with a day cycle, otherwise its start.
+    pub(in crate::editor) fn preview_clock(&self) -> Clock {
+        match self.scene_day_cycle() {
+            Some(cycle) => Clock {
+                hour: Some(self.preview_hour(cycle)),
+                elapsed_seconds: 0.,
+            },
+            None => Clock::START,
+        }
     }
 
     fn preview_hour(&self, cycle: &DayCycle) -> f32 {
@@ -205,7 +215,17 @@ impl ReviewWindow {
         cx.notify();
     }
 
+    /// The scene's own environment, then the project's day cycle for it.
     pub(super) fn environment_panel(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_2)
+            .child(self.scene_environment_panel(window, cx))
+            .child(self.day_cycle_panel(window, cx))
+    }
+
+    fn day_cycle_panel(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let Some(cycle) = self.scene_day_cycle() else {
             return div().child(note("This scene has no day cycle."));
         };

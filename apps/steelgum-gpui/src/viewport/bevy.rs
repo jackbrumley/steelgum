@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use steelgum_bevy::scene::{
-    EnclosureGuide, SceneLighting, SceneMesh, camera_style, enclosure_grid,
+    EnclosureGuide, SceneLighting, SceneMesh, camera_style, dress_camera_in, enclosure_grid,
+    sky_box,
 };
 
 use super::{EditMode, TransformHandle, TransformPreview, View};
@@ -62,6 +63,8 @@ struct Renderer {
     host: Host,
     sun: Entity,
     displayed: Option<View>,
+    /// The scene lighting last applied, so an edit to the scene's environment relights it.
+    lit: Option<steelgum::environment::Lighting>,
     orbit: Orbit,
 }
 
@@ -111,6 +114,7 @@ impl Painter for Renderer {
             host,
             sun,
             displayed: None,
+            lit: None,
             orbit: Orbit::default(),
         })
     }
@@ -135,10 +139,7 @@ impl Renderer {
             .displayed
             .as_ref()
             .is_none_or(|old| !view.same_rendering(old));
-        let lighting_changed = self
-            .displayed
-            .as_ref()
-            .is_none_or(|old| old.environment != view.environment);
+        let lighting_changed = self.lit != Some(frame.environment);
         let flat_changed = self
             .displayed
             .as_ref()
@@ -202,7 +203,7 @@ impl Renderer {
             if appearance_changed || lighting_changed || flat_changed || shadows_changed {
                 let shadows = view.quality.shadows;
                 let mut environment = frame.environment;
-                environment.sun_shadows &= shadows != Shadows::Off && !view.quality.flat_lighting;
+                environment.sun.shadows &= shadows != Shadows::Off && !view.quality.flat_lighting;
                 let lighting = SceneLighting::from(environment);
                 world.insert_resource(lighting.background);
                 world.insert_resource(lighting.ambient);
@@ -210,13 +211,22 @@ impl Renderer {
                     .get_entity_mut(self.sun)
                     .map_err(|_| anyhow!("Bevy lost the viewport light"))?
                     .insert(lighting.sun);
-                world
+                // Flat lighting shows authored colours, so it draws no sky or fog.
+                let (fog, sky) = if view.quality.flat_lighting {
+                    (None, None)
+                } else {
+                    let sky = sky_box(environment.sky, &mut world.resource_mut::<Assets<Image>>());
+                    (lighting.fog, sky)
+                };
+                let mut camera = world
                     .get_entity_mut(self.host.camera)
-                    .map_err(|_| anyhow!("Bevy lost the viewport camera"))?
-                    .insert(camera_style(
-                        view.rendering.is_some() && !view.quality.flat_lighting,
-                    ));
-                if environment.sun_shadows {
+                    .map_err(|_| anyhow!("Bevy lost the viewport camera"))?;
+                camera.insert(camera_style(
+                    view.rendering.is_some() && !view.quality.flat_lighting,
+                ));
+                dress_camera_in(&mut camera, fog, sky);
+                self.lit = Some(frame.environment);
+                if environment.sun.shadows {
                     match shadows {
                         Shadows::Low => {
                             world.resource_mut::<DirectionalLightShadowMap>().size = 1024

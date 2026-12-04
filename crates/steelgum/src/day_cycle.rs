@@ -1,7 +1,7 @@
 //! Renderer-independent clock and lighting interpolation.
 use serde::{Deserialize, Serialize};
 
-use crate::rendering::RenderEnvironment;
+use crate::environment::{Lighting, SkyColors, SunLight};
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -56,7 +56,9 @@ impl DayCycle {
             .rem_euclid(24.)) as f32
     }
 
-    pub fn lighting(&self, hour: f32, base: RenderEnvironment) -> RenderEnvironment {
+    /// The keyframes' sky, sun and ambient brightness at `hour`, over the
+    /// rest of `base`, such as its fog and ambient colour.
+    pub fn apply(&self, hour: f32, base: Lighting) -> Lighting {
         let Some(first) = self.keyframes.first() else {
             return base;
         };
@@ -90,12 +92,19 @@ impl DayCycle {
         let (sin_el, cos_el) = mix(before.elevation_degrees, after.elevation_degrees)
             .to_radians()
             .sin_cos();
-        RenderEnvironment {
-            background: rgb(before.background, after.background),
-            sun_color: rgb(before.sun_color, after.sun_color),
+        let background = rgb(before.background, after.background);
+        Lighting {
+            sky: SkyColors {
+                zenith: background,
+                horizon: background,
+            },
             ambient_brightness: mix(before.ambient_brightness, after.ambient_brightness),
-            sun_illuminance: mix(before.sun_illuminance, after.sun_illuminance),
-            sun_from: [sin_az * cos_el, sin_el, cos_az * cos_el],
+            sun: SunLight {
+                from: [sin_az * cos_el, sin_el, cos_az * cos_el],
+                color: rgb(before.sun_color, after.sun_color),
+                illuminance: mix(before.sun_illuminance, after.sun_illuminance),
+                shadows: base.sun.shadows,
+            },
             ..base
         }
     }
@@ -121,17 +130,10 @@ mod tests {
             day_seconds: 24.,
             keyframes: vec![key(2., 30.), key(22., 10.)],
         };
-        let base = RenderEnvironment {
-            background: [0; 3],
-            sun_color: [255; 3],
-            ambient_brightness: 0.,
-            sun_illuminance: 0.,
-            sun_from: [1., 0., 0.],
-            sun_shadows: true,
-        };
+        let base = crate::environment::DEFAULT_LIGHTING;
         assert_eq!(cycle.validate(), Ok(()));
         assert_eq!(cycle.hour_after(2.), 1.);
-        assert_eq!(cycle.lighting(0., base).ambient_brightness, 20.);
-        assert_eq!(cycle.lighting(22., base).sun_illuminance, 10.);
+        assert_eq!(cycle.apply(0., base).ambient_brightness, 20.);
+        assert_eq!(cycle.apply(22., base).sun.illuminance, 10.);
     }
 }

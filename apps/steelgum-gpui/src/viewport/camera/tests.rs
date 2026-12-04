@@ -11,7 +11,7 @@ pub(super) fn demo_view(top_down: bool) -> View {
         render_scene: None,
         materials: None,
         project_root: None,
-        environment: None,
+        clock: steelgum::environment::Clock::START,
         before: false,
         selection: None,
         highlighted: Vec::new(),

@@ -66,7 +66,8 @@ impl DisplayedScene {
         &self.scene
     }
 
-    fn draws_object(&self, object: &SceneObject) -> bool {
+    /// Whether the game's draw rule draws this object.
+    pub fn draws_object(&self, object: &SceneObject) -> bool {
         self.draws.as_ref().is_none_or(|draws| draws(object))
     }
 }

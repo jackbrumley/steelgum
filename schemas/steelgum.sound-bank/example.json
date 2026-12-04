@@ -1,0 +1,24 @@
+{
+  "kind": "steelgum.sound-bank",
+  "version": 1,
+  "events": [
+    {
+      "id": "door.open",
+      "clips": ["sounds/door-open-1.wav", "sounds/door-open-2.wav"],
+      "choice": "random",
+      "volume": 0.7,
+      "pitch": [0.9, 1.05],
+      "playback": {"kind": "spatial", "max_distance": 20.0},
+      "max_seconds": 1.5
+    },
+    {
+      "id": "ui.click",
+      "clips": ["sounds/click.wav"],
+      "choice": "sequential",
+      "volume": 0.5,
+      "pitch": [1.0, 1.0],
+      "playback": {"kind": "global"},
+      "max_seconds": 0.25
+    }
+  ]
+}

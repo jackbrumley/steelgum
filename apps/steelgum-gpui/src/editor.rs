@@ -312,7 +312,7 @@ impl ReviewWindow {
             rendering,
             render_scene,
             materials: self.project.materials.clone(),
-            environment: self.preview_lighting(),
+            clock: self.preview_clock(),
             before: self.before,
             selection: self.selected.clone(),
             highlighted: self.highlighted_objects(),

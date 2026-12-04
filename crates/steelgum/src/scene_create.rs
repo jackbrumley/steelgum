@@ -84,6 +84,7 @@ pub fn create_scene(
                 material: None,
                 mover: None,
                 interactable: None,
+                light: None,
             });
             format!("{}\n", scene.to_json()?)
         }

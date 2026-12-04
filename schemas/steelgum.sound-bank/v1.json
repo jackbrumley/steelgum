@@ -1,0 +1,149 @@
+{
+  "$defs": {
+    "ClipChoice": {
+      "description": "How an event picks between its clips.",
+      "oneOf": [
+        {
+          "const": "random",
+          "description": "Any clip, never the same one twice in a row when there are several.",
+          "type": "string"
+        },
+        {
+          "const": "sequential",
+          "description": "Each clip in turn, starting again after the last.",
+          "type": "string"
+        }
+      ]
+    },
+    "Playback": {
+      "description": "Where an event is heard from.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Heard at the same level everywhere, such as interface sounds.",
+          "properties": {
+            "kind": {
+              "const": "global",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Heard from a point in the world, panned and fading with distance.\nListeners farther than `max_distance` metres do not hear it.",
+          "properties": {
+            "kind": {
+              "const": "spatial",
+              "type": "string"
+            },
+            "max_distance": {
+              "format": "float",
+              "maximum": 10000,
+              "minimum": 0.1,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "max_distance"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SoundEvent": {
+      "additionalProperties": false,
+      "description": "What one event sounds like.",
+      "properties": {
+        "choice": {
+          "$ref": "#/$defs/ClipChoice",
+          "description": "How each play picks a clip."
+        },
+        "clips": {
+          "description": "Project-relative WAV files. Each play picks one.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array"
+        },
+        "id": {
+          "description": "Stable IDs joined by dots, such as `door.open`, unique across every\nbank in the project. Games emit this ID.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "max_seconds": {
+          "description": "The longest any clip may last, in seconds. Validation rejects longer clips.",
+          "format": "float",
+          "maximum": 600,
+          "minimum": 0.01,
+          "type": "number"
+        },
+        "pitch": {
+          "description": "The lowest and highest playback speed; each play picks one at random.\n1 is the recorded pitch, 2 an octave up.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "playback": {
+          "$ref": "#/$defs/Playback",
+          "description": "Heard everywhere, or from the position the game gives."
+        },
+        "volume": {
+          "description": "Linear gain: 1 plays the clip as recorded.",
+          "format": "float",
+          "maximum": 4,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "clips",
+        "choice",
+        "volume",
+        "pitch",
+        "playback",
+        "max_seconds"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A bank of sound events.",
+  "properties": {
+    "events": {
+      "items": {
+        "$ref": "#/$defs/SoundEvent"
+      },
+      "maxItems": 1024,
+      "type": "array"
+    },
+    "kind": {
+      "const": "steelgum.sound-bank",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "events"
+  ],
+  "title": "SoundBank",
+  "type": "object"
+}

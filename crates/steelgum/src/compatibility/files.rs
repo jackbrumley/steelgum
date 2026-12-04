@@ -81,6 +81,30 @@ pub(super) fn check_documents(
             )),
         }
     }
+    check_sound_events(root, report);
+}
+
+/// Sound banks that each check on their own may still define one event
+/// twice, which stops a game from starting.
+fn check_sound_events(root: &Path, report: &mut CompatibilityReport) {
+    let Ok(listed) = documents::registered(root) else {
+        // The listing error is already reported above.
+        return;
+    };
+    let banks: Vec<_> = listed
+        .into_iter()
+        .filter(|(_, kind)| kind == crate::audio::SOUND_BANK_KIND)
+        .map(|(path, _)| path)
+        .collect();
+    let reported = |path: &std::path::PathBuf| report.errors.iter().any(|item| item.file == *path);
+    if banks.is_empty() || banks.iter().any(reported) {
+        return;
+    }
+    if let Err(message) = crate::audio::load_banks(root) {
+        report.error(
+            Problem::new(MANIFEST_FILE, ProblemKind::Invalid, message).at("/data_documents"),
+        );
+    }
 }
 
 fn check_routes(root: &Path, report: &mut CompatibilityReport) {

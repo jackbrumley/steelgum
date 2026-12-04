@@ -259,7 +259,7 @@ impl ReviewWindow {
                         )
                     })
                     .when(
-                        self.scene_day_cycle().is_some() && !previewing_screen,
+                        !previewing_screen && self.project.review.working_text().is_some(),
                         |bar| {
                             bar.child(
                                 action(

@@ -471,7 +471,7 @@ mod tests {
             render_scene: None,
             materials: None,
             project_root: None,
-            environment: None,
+            clock: steelgum::environment::Clock::START,
             before: false,
             selection: Some("plate".into()),
             highlighted: Vec::new(),

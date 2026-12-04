@@ -286,7 +286,7 @@ pub(super) fn definitions() -> Vec<Value> {
         "properties": {
             "op": {"enum": ["create_object", "duplicate_object", "set_object", "delete_object",
                             "create_group", "set_group", "assign", "ungroup", "delete_group",
-                            "duplicate_group", "move", "rotate"]},
+                            "duplicate_group", "move", "rotate", "set_environment"]},
             "id": {"type": "string"}, "new_id": {"type": "string"},
             "name": {"type": "string"},
             "center": vector, "size": vector, "offset": vector,
@@ -297,6 +297,8 @@ pub(super) fn definitions() -> Vec<Value> {
             "material": material,
             "mover": mover,
             "interactable": interactable,
+            "light": {"type": ["object", "null"], "description": "A point or spot light cast from the object's centre; null clears it."},
+            "environment": {"type": ["object", "null"], "description": "The scene's sun, ambient light, sky and fog; null removes it."},
             "properties": properties,
             "group": {"type": ["string", "null"]},
             "parent": {"type": "string"},
@@ -309,9 +311,9 @@ pub(super) fn definitions() -> Vec<Value> {
         json!({
             "name": EDIT_SCENE_TOOL,
             "description": "Apply a batch of scene operations all or nothing. Pass working_sha256 from steelgum_scene; a changed file is rejected. The whole result is validated before one write, and unchanged objects keep their exact text. Operations by `op`:\n\
-        - create_object: id, center, size; optional name, color, solid (default true), rotation, behavior, properties, material, mover, interactable, group\n\
+        - create_object: id, center, size; optional name, color, solid (default true), rotation, behavior, properties, material, mover, interactable, light, group\n\
         - duplicate_object: id; optional new_id, name, offset (default: beside it along X)\n\
-        - set_object: id; any of name, center, size, color, solid, rotation, behavior, properties, material, mover, interactable (null clears rotation, behavior, material, mover or interactable)\n\
+        - set_object: id; any of name, center, size, color, solid, rotation, behavior, properties, material, mover, interactable, light (null clears rotation, behavior, material, mover, interactable or light)\n\
         - delete_object: id. A delete must leave nothing naming the object: a trigger in the scene that opens it is refused from the deleter's side, and references in other documents (playtest routes, steelgum.json, other scenes' exits), found by the steelgum_find_references search, are listed under dangling and refuse the write until they are removed. A dry run lists them without refusing\n\
         - create_group: members; optional id, name, parent, properties\n\
         - set_group: id; optional name, properties\n\
@@ -319,7 +321,8 @@ pub(super) fn definitions() -> Vec<Value> {
         - ungroup: group (members join its parent); delete_group: group (and everything in it)\n\
         - duplicate_group: group; optional offset, name\n\
         - move: ids, offset; rotate: ids, yaw_degrees, optional pivot [x, z] (default: their centre)\n\
-        rotation is [x, y, z] degrees applied as yaw (y), then pitch (x), then roll (z); size is along the rotated axes. Behaviors: {\"kind\":\"activate\",\"target\":ID,\"on\":\"enter\" or \"interact\"} activates the target's mover while the player is inside this pass-through object, or each time the player uses this object's interactable; {\"kind\":\"open_door_on_enter\",\"target\":ID,\"lift\":M} lifts a solid target without a mover at once; {\"kind\":\"enter_scene\",\"scene\":PATH,\"arrival\":ID}. A mover moves its object and collider when activated; an interactable shows a prompt naming its input action's key and sends an interaction when the action is pressed (their fields are in the schema). Problems name a JSON Pointer, such as /objects/3/mover/speed. If an open Steelgum window shows the scene, the batch enters its Undo history.",
+        - set_environment: environment (null removes it, so the project's lighting applies)\n\
+        rotation is [x, y, z] degrees applied as yaw (y), then pitch (x), then roll (z); size is along the rotated axes. Behaviors: {\"kind\":\"activate\",\"target\":ID,\"on\":\"enter\" or \"interact\"} activates the target's mover while the player is inside this pass-through object, or each time the player uses this object's interactable; {\"kind\":\"open_door_on_enter\",\"target\":ID,\"lift\":M} lifts a solid target without a mover at once; {\"kind\":\"enter_scene\",\"scene\":PATH,\"arrival\":ID}. A mover moves its object and collider when activated; an interactable shows a prompt naming its input action's key and sends an interaction when the action is pressed (their fields are in the schema). Lights: {\"kind\":\"point\",\"color\":RGB,\"intensity\":LUMENS,\"range\":M} or {\"kind\":\"spot\",...,\"cone_degrees\":D}, a spot shining along the object's local -Y. Environment: {\"sun\":{\"position\":{\"kind\":\"time_of_day\",\"hour\":H,\"latitude_degrees\":L,\"day_of_year\":N,\"north_degrees\":D} or {\"kind\":\"direction\",\"from\":[x,y,z]},\"color\":RGB,\"illuminance\":LUX,\"shadows\":B},\"ambient\":{\"color\":RGB,\"brightness\":N},\"sky\":{\"kind\":\"color\",\"color\":RGB} or {\"kind\":\"gradient\",\"zenith\":RGB,\"horizon\":RGB},\"fog\":{\"color\":RGB,\"start\":M,\"end\":M}}. Movers, interactables, activate triggers, lights and an environment need scene version 6, which the first such edit sets. Problems name a JSON Pointer, such as /objects/3/mover/speed. If an open Steelgum window shows the scene, the batch enters its Undo history.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["scene", "expected_sha256", "ops"],

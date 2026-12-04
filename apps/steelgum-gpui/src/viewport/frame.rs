@@ -1,25 +1,17 @@
 //! Scene and camera data supplied to the Bevy viewport and scene exports.
-use steelgum::{SceneObject, rendering::RenderEnvironment};
+use steelgum::SceneObject;
+use steelgum::environment::{self, Lighting};
 
 use super::{
     View,
     camera::{CameraFrame, Orbit},
 };
 
-const EDITOR_LIGHTING: RenderEnvironment = RenderEnvironment {
-    background: [14, 22, 30],
-    sun_color: [255; 3],
-    ambient_brightness: 120.,
-    sun_illuminance: 9_000.,
-    sun_from: [-4., 9., 5.],
-    sun_shadows: true,
-};
-
 pub(super) struct FrameInput<'a> {
     view: &'a View,
     pub camera: CameraFrame,
     pub size: [u32; 2],
-    pub environment: RenderEnvironment,
+    pub environment: Lighting,
 }
 
 impl<'a> FrameInput<'a> {
@@ -45,10 +37,12 @@ impl<'a> FrameInput<'a> {
     }
 }
 
-pub(super) fn effective_environment(view: &View) -> RenderEnvironment {
-    view.environment.unwrap_or_else(|| {
-        view.rendering
-            .as_ref()
-            .map_or(EDITOR_LIGHTING, |profile| profile.environment)
-    })
+/// The lighting the game draws this scene with, at the view's clock.
+pub(super) fn effective_environment(view: &View) -> Lighting {
+    environment::resolve(
+        view.scene().environment(),
+        view.rendering.as_deref(),
+        view.scene_rendering().map(|scene| scene.scene.as_path()),
+        view.clock,
+    )
 }

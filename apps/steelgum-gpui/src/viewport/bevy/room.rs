@@ -1,7 +1,9 @@
 //! The scene's boxes and preview models, drawn with the project's surface materials.
 
 use bevy::prelude::*;
-use steelgum_bevy::scene::{SceneAssets, SceneMesh, SurfaceMaterials, scene_mesh};
+use steelgum_bevy::scene::{
+    SceneAssets, SceneLight, SceneMesh, SurfaceMaterials, scene_light, scene_mesh,
+};
 
 use super::{Cube, View, models};
 use crate::viewport::frame::FrameInput;
@@ -9,7 +11,7 @@ use steelgum::error_chain::ErrorChain;
 
 pub(super) fn rebuild(world: &mut World, view: &View, frame: &FrameInput<'_>) {
     let previous = world
-        .query_filtered::<Entity, With<SceneMesh>>()
+        .query_filtered::<Entity, Or<(With<SceneMesh>, With<SceneLight>)>>()
         .iter(world)
         .collect::<Vec<_>>();
     for entity in previous {
@@ -19,6 +21,10 @@ pub(super) fn rebuild(world: &mut World, view: &View, frame: &FrameInput<'_>) {
     let models = models::load(world, view, frame.flat_lighting());
     sync(world, view);
     for object in frame.visible_objects() {
+        // The same light the game casts from this object.
+        if let Some(light) = scene_light(object) {
+            light.spawn_in(world);
+        }
         if models.spawn(world, object) {
             continue;
         }

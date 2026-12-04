@@ -221,6 +221,7 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
                     behavior: None,
                     properties: Default::default(),
                     material: material.clone(),
+                    light: None,
                     rotation: *rotation,
                     mover: None,
                     interactable: None,

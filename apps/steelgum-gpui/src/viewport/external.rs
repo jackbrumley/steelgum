@@ -3,7 +3,7 @@ use std::{fs, path::Path};
 
 use anyhow::{Context as _, Result};
 use serde::Serialize;
-use steelgum::{SceneObject, rendering::RenderEnvironment};
+use steelgum::{SceneObject, environment::Lighting};
 
 mod glb;
 
@@ -17,7 +17,7 @@ pub(crate) struct Snapshot {
     pub orthographic_height: Option<f32>,
     pub near: f32,
     pub far: f32,
-    pub lighting: RenderEnvironment,
+    pub lighting: Lighting,
     pub flat: bool,
 }
 

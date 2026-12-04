@@ -528,9 +528,10 @@ their exact text. The open window applies a batch as one undoable edit.
 
 ### Data documents
 
-Besides scenes, tools edit three kinds of JSON document: `steelgum.json`,
-playtest routes in `playtests/`, and game data the game registers under
-`data_documents` in `steelgum.json`:
+Besides scenes, tools edit four kinds of JSON document: `steelgum.json`,
+playtest routes in `playtests/`, documents of a registered kind (see
+[Registered document kinds](#registered-document-kinds)), and game data
+the game lists under `data_documents` in `steelgum.json`:
 
 ```json
 "data_documents": [
@@ -542,18 +543,141 @@ playtest routes in `playtests/`, and game data the game registers under
 ```
 
 An entry names one file (`path`) or a folder of `.json` files (`folder`).
-`steelgum::documents::edit` applies a JSON Patch to the revision the caller
-read, or creates a new file, then checks the result before it writes:
+Instead of a `schema`, an entry can name a registered `kind`, such as a
+future `"kind": "steelgum.character-profile"`; the kind then supplies the
+schema, migrations and rules. `steelgum::documents::edit` applies a JSON
+Patch to the revision the caller read, or creates a new file, then checks
+the result before it writes: a registered kind's schema and rules,
 `steelgum.json` must load, a route's scene must exist, and its
 `expected_trigger` and `expected_door` must exist in a scene the route can
 reach (the starting scene, the scenes its `expected_transitions` name, and
-every scene their `enter_scene` exits lead to), the document must match the game's JSON Schema, and the game's `check`
+every scene their `enter_scene` exits lead to), the document must match the
+game's JSON Schema, and the game's `check`
 command must succeed on a candidate copy whose path replaces `{file}`. The
 command runs from the project folder with the same trust as the project's
 Cargo runner. Only the changed values' text changes. The schema checker
 supports draft 2020-12's structural and numeric keywords and local `$ref`s;
 a schema that uses any other keyword, such as `pattern`, is rejected rather
 than partly checked.
+
+`steelgum::documents::plan` and `steelgum::scene_ops::plan_scene_ops` run
+every check of an edit and return the result without writing. MCP exposes
+them as `dry_run`. Every document receipt lists each written value before
+and after, by JSON Pointer.
+
+### Registered document kinds
+
+Decision: every engine system that reads authored data owns one
+registered document kind, and every reader loads it through the registry.
+The porting plan turns each generic system into a data asset (character,
+camera and locomotion profiles, sound banks, item catalogues), so they
+share one base instead of each writing its own loader, schema and editor.
+
+`steelgum::kinds` holds the registry. A kind is a Rust type that
+implements `EngineKind`:
+
+```rust
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CharacterProfile {
+    pub version: u32,
+    /// Walking speed in metres per second.
+    #[schemars(range(min = 0.1, max = 20))]
+    pub walk_speed: f32,
+}
+
+impl EngineKind for CharacterProfile {
+    const ID: &'static str = "steelgum.character-profile";
+    const VERSION: u32 = 2;
+    const LABEL: &'static str = "Character profile";
+    const DESCRIPTION: &'static str = "Stance shapes, speeds and jump for a character.";
+    const LOCATION: Location = Location::Declared;
+
+    fn migrations() -> Vec<Migration> {
+        // Version 1 called it `speed`.
+        vec![Migration { from: 1, upgrade: |value| {
+            let speed = value.as_object_mut().and_then(|o| o.remove("speed")).ok_or("no speed")?;
+            value["walk_speed"] = speed;
+            Ok(())
+        }}]
+    }
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new() // Rules a schema cannot state, each with a JSON Pointer.
+    }
+}
+```
+
+The system then adds one line to `register_engine_kinds` in
+`crates/steelgum/src/kinds.rs`. Registration derives the JSON Schema with
+[schemars](https://github.com/GREsau/schemars) (MIT), so doc comments
+become descriptions and `#[schemars(range(...))]` and `length(...)` become
+limits, and fixes `version` to the kind's current version. It rejects a
+schema that uses a keyword Steelgum's own checker does not validate.
+Kind IDs are `steelgum.NAME`. A kind lives at a fixed path, such as
+`materials.json` for the surface material library, which needs no manifest
+entry, or wherever the project declares it with `kind` in
+`data_documents`.
+
+`Kind::load` reads `version`, applies each migration from the stored
+version up to the current one, validates the schema, deserializes the type
+and runs `check`. Every problem carries a JSON Pointer, such as
+`/materials/1/roughness`. A newer version than the engine knows is
+refused. Tools, the watcher and typed loaders all use this path, so a
+document is upgraded and checked the same way wherever it is read; an edit
+writes the upgraded document and keeps unchanged text. The surface
+material library is the first kind (`steelgum.surface-materials`, version
+1).
+
+Games will register their own kinds later through the runner's game
+declaration: a schema under the game's ID namespace, without a Rust type.
+The registry already stores kinds type-erased behind a boxed check, so a
+game kind will be a schema-only `Kind` merged into the engine's kinds for
+that project. This is a plan; only engine kinds exist now.
+
+### Live reload
+
+Decision: a running game picks up edits by polling the project's files,
+not by a message from the editor. Files are the source of truth, so the
+same path works for the editor, an agent's MCP edit and a hand edit, and
+needs no channel between processes or platform file-watching dependency.
+
+`steelgum::reload::ProjectWatcher` follows every registered document the
+project lists and the scenes a game says it shows. On each poll it reads
+each file once, compares its SHA-256 with the last poll, and loads a
+changed file through the same validation as edits: `Kind::load` for a
+document; for a scene, the scene format, its materials and its typed
+property values. It reports `Reload::Document`, `Reload::Scene` or
+`Reload::Rejected` with the reason. Each rejection is reported once, and
+the game keeps the last valid data. The game's own `check` command runs on
+tool edits only, not on reload.
+
+`steelgum_bevy::live_reload::LiveReloadPlugin` (feature `live-reload`)
+polls every 250 ms of real time when `STEELGUM_LIVE_RELOAD=1`, and writes
+`DocumentReloaded`, `SceneReloaded` and `ReloadRejected` messages in
+`PreUpdate`. Each engine system applies its own data in a hook:
+
+```rust
+app.add_plugins(LiveReloadPlugin::new(project_root))
+    .on_reload::<MaterialLibrary, _>(apply_materials) // reads Reloaded<MaterialLibrary>
+    .on_scene_reload(rebuild_colliders);              // reads SceneReloaded
+```
+
+`on_reload::<T>` turns checked documents of kind `T` into typed
+`Reloaded<T>` messages and runs the hook in `Update` only on frames with
+one. The scene renderer is the first consumer:
+`steelgum_bevy::scene::SceneReloadPlugin` follows the scene in the
+`DisplayedScene` resource a game inserts beside its `scene_mesh` entities
+and its `SurfaceMaterials`.
+A changed object gets a new transform, mesh and material, a deleted one is
+despawned, and a new one is spawned if the game's `draws` rule accepts it.
+A changed `materials.json` is decoded again and every object with a
+material is redrawn. A deterministic test drives the whole path in a
+headless Bevy app.
+
+Game rules that read the scene, such as colliders and gameplay bindings,
+need their own `on_scene_reload` hook. The editor's Play does not yet set
+`STEELGUM_LIVE_RELOAD`.
 
 ### Surface materials
 

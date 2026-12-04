@@ -219,10 +219,15 @@ destruction 8; audio 3.
 Three foundations serve every item above, so they come first:
 
 - **Registered data documents with schemas.** Every asset above is edited
-  through `steelgum_edit_document`, with validation and `dry_run`.
+  through `steelgum_edit_document`, with validation and `dry_run`. Built:
+  each ported system registers its asset as a kind in `steelgum::kinds`
+  (see [Registered document kinds](architecture.md#registered-document-kinds)).
 - **One game declaration** from the runner's `describe`. It lists shot
   fields, the state schema, clip parameters and any game-specific tools, each
   with a typed schema. Game tools are a fallback; shared tools such as a game
   master or a map designer are engine features.
 - **Live reload of data into a running game**, so an agent and the person
-  watching see each change at once.
+  watching see each change at once. Engine side built: each ported system
+  applies its kind in an `on_reload` hook (see
+  [Live reload](architecture.md#live-reload)). Still needed: Play setting
+  `STEELGUM_LIVE_RELOAD=1`, and Groundsector adding the plugin.

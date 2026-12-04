@@ -61,9 +61,9 @@ is the supervisor. See
 | `steelgum_validate` | No | Whether the project loads with this engine: each problem in `steelgum.json`, materials, scenes, routes and registered data with its file, field and reason; coplanar warnings |
 | `steelgum_verify_game` | No | `cargo dev verify-game` through MCP: compatibility, the Steelgum path dependency, fmt, Clippy and tests, with each step's result. `only` and `skip` select steps; a failed Cargo step returns its first error's `location` and its `errors`; `verbose` adds the last log lines |
 | `steelgum_edit_object` | No | Change an object's center, size, color, solid flag or typed properties; a one-operation `steelgum_edit_scene` batch |
-| `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, validated as a whole and written once; through the open window's Undo history when it shows the scene |
-| `steelgum_documents` | No | List the editable JSON documents, or read one (or one JSON Pointer inside it) with its sha256 |
-| `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route or registered game data, or create a route or folder document; checked by Steelgum's rules, the game's schema and the game's check command before writing |
+| `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, validated as a whole and written once; through the open window's Undo history when it shows the scene. `dry_run` checks it and returns the changes without writing |
+| `steelgum_documents` | No | List the editable JSON documents and the registered document kinds, read one document (or one JSON Pointer inside it) with its sha256, or describe a kind with its JSON Schema |
+| `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route, a document of a registered kind or game data, or create one; checked by the kind's schema and rules, Steelgum's rules, the game's schema and the game's check command before writing. `dry_run` returns the changed values and planned text without writing |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. `cargo dev --playtest` runs the same operation from a shell |
 | `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline. Version 2 runners render offscreen with no window |
 | `steelgum_render` | No | Still PNGs of one model asset, skinned assets posed on one skeleton, a few scene objects or material swatches in isolation, rendered offscreen, returned inline; optional clearance between posed assets |
@@ -285,6 +285,40 @@ reads are not renamed, because Steelgum cannot change the code.
 In the editor, **Find References** in the properties of a selected object
 or group lists the same results; clicking one inside a scene opens that scene
 on the object or group that holds it.
+
+### Document kinds and dry runs
+
+Engine data assets are documents of a registered kind (see
+[Registered document kinds](architecture.md#registered-document-kinds)).
+An agent authors a new one in three calls:
+
+1. `steelgum_documents` with no arguments lists the project's documents,
+   each with its `kind`, and the registered `kinds` with their versions,
+   descriptions and where each lives.
+2. `steelgum_documents` with `{"kind": "steelgum.surface-materials"}`
+   returns that kind's JSON Schema: every field, its description and its
+   limits.
+3. `steelgum_edit_document` creates or patches the document. A new
+   document of a kind starts as `{"version": N}`. A problem is reported at
+   its JSON Pointer, for example
+   `/materials/0/roughness: 3 is above the maximum 1`. A document stored in
+   an older version is upgraded by the edit, and the receipt names the
+   version it came from in `migrated_from`.
+
+`dry_run: true` on `steelgum_edit_document` or `steelgum_edit_scene` runs
+every check and writes nothing. A document dry run returns `changes`, each
+written value before and after, the planned `text` (up to 64 KiB) and
+`planned_sha256`. A scene dry run returns the changed IDs, the new
+`objects` and `groups` with the current ones under `before`, any
+`warnings`, and `planned_sha256`. In both, the file's own fingerprint
+stays in `sha256` or `working_sha256`, so the same call without `dry_run`
+applies the change. A dry run never goes through the open window and is not
+logged as agent activity.
+
+A running game applies these edits live when it adds
+`steelgum_bevy::live_reload::LiveReloadPlugin` and runs with
+`STEELGUM_LIVE_RELOAD=1` (see [Live reload](architecture.md#live-reload)).
+The editor's Play does not set that variable yet.
 
 ### Isolated renders
 
@@ -554,7 +588,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Fixing Groundsector's crouch feet | `steelgum_play` builds the shared checkout, so other agents' broken uncommitted work blocked it, and an orbit centred on the body cannot frame the feet or show a walk mid-step | Done: `steelgum_play` `worktree`, orbit `target` and `focus`, and `pose` with `strip` |
 | 2026-11-22 | Building Groundsector's third-person view | `steelgum_play` shots show only first person or an orbit, so the game's own third-person camera needed a hand-run `--capture` | Done: game-declared shot fields through the runner capture interface, version 2 |
 | 2026-11-22 | Reviewing the soldier's body and gait through sub-agents | Each `steelgum_play` call opened a game window on the person's desktop | Done: offscreen capture in runner capture interface version 2 |
-| 2026-11-22 | Building the MCP authoring tools | Checking the new tools against Groundsector meant copying the game folder by hand, because a scene or document edit writes the files it is given | A `dry_run` flag on `steelgum_edit_scene` and `steelgum_edit_document` that returns the new text and checks without writing |
+| 2026-11-22 | Building the MCP authoring tools | Checking the new tools against Groundsector meant copying the game folder by hand, because a scene or document edit writes the files it is given | Done: `dry_run` on `steelgum_edit_scene` and `steelgum_edit_document` |
 | 2026-11-22 | Auditing Groundsector's hand-edited data | Finding what agents changed meant reading `git log -p` for each file | Done: `steelgum_find_references`, with `steelgum_rename_id` for safe renames |
 | 2026-11-22 | Building `steelgum_render` | The MCP server refused Groundsector because its `steelgum.json` used an input binding newer than the engine checkout, and nothing reports that mismatch up front | Done: the compatibility report in `steelgum_validate` and `cargo dev verify-game`, naming each unknown field and newer file version |
 | 2026-11-22 | Showing Groundsector's real body in first person | `steelgum_play` shots pick a catalogue weapon but not its attachments, so a red dot or holographic sight on the real held weapon could only be checked in a unit test, and no shot can show the instant of a shot's muzzle and tracer | Done: Groundsector's declared `optic` and `muzzle` shot fields; the frame after a shot is a one-frame `fire` input step followed by a step with `shot` |
@@ -574,7 +608,9 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-04 | Running `cargo dev verify-game` on Groundsector from an agent worktree | Groundsector's `../steelgum` path dependencies always build the main checkout, so a worktree's engine change cannot be verified against the game without moving folders | A way to build a game against a chosen Steelgum checkout, such as a generated Cargo `[patch]` or path override that `verify-game --engine` applies |
 | 2026-12-04 | Building the Agents panel | The new panel could only be checked by launching the editor by hand, and no tool reports where `steelgum_play` placed the camera, so its images carry no camera pose | Panel capture done: `panel.agents` and `steelgum_capture` with a panel target. Still needed: a runner capture contract that reports each shot's camera eye, target and field of view |
 | 2026-12-04 | Reading Groundsector's `verify-game` results | Failed Cargo steps printed 60 raw log lines with no file:line, and every run repeated the slow Cargo steps when only the compatibility step mattered | Done: the first error's `file:line` in each summary, error lines only unless `--verbose`, and `--only`/`--skip` in `cargo dev verify-game` and `steelgum_verify_game` |
-| 2026-12-04 | Formatting and checking `steelgum-bevy` in an agent worktree | `steelgum-bevy` is excluded from the root workspace, so in a worktree under `.claude/worktrees` Cargo walks up to the main checkout's workspace. Cargo commands run inside `crates/steelgum-bevy`, and `cargo fmt --all` in `apps/steelgum-gpui`, fail. Formatting needed `rustfmt` on single files | Worktrees outside the main checkout, or an empty `[workspace]` table in `steelgum-bevy` so it is its own root |
+| 2026-12-04 | Formatting and checking `steelgum-bevy` in an agent worktree | `steelgum-bevy` is excluded from the root workspace, so in a worktree under `.claude/worktrees` Cargo walks up to the main checkout's workspace. Cargo commands run inside `crates/steelgum-bevy`, and `cargo fmt --all` in `apps/steelgum-gpui`, fail. Formatting needed `rustfmt` on single files | Done: `steelgum-bevy` is its own Cargo workspace |
+| 2026-12-04 | Building the document kind registry and live reload | `crates/steelgum-bevy` tests ran in no verification step or CI job, and from a worktree nested inside the main checkout Cargo treated the crate as a member of the outer checkout's workspace | Done: `scripts/verify.py` checks `steelgum-bevy` with every feature, and the crate is its own workspace like the other Bevy packages |
+| 2026-12-04 | Building live reload | No tool shows a running game applying an edit, so the reload path is proven only by a headless Bevy test | A `steelgum_play` step that applies a scene or document edit between two shots, and a runner report of the reloads and rejections it saw |
 
 ## Editor work for agents
 

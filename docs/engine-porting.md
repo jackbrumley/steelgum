@@ -264,7 +264,8 @@ own code in one change set. For items 4 and 5:
    `day_cycle` keeps working through `resolve`.
 5. Replace the `lamp` flag and `field_bay.rs`'s `light_lamps` and
    `LampFinish` with a `light` on each lamp object (a `spot` aimed down, or
-   a `point`), set through `steelgum_edit_scene`. The runner and the editor
+   a `point`), set through `steelgum_edit_scene`. If the sun must also
+   light a shadow-only render layer, list it with `GameSetup::sun_layers`. The runner and the editor
    draw it, and its box glows in the light's colour. Remove the `lamp`
    object property declaration once no object uses it.
 6. Delete `src/surfaces.rs`: it is not in the module tree, and the runner
@@ -281,7 +282,10 @@ own code in one change set. For items 4 and 5:
    checks). Emit `PlaySound::global(ID)` or `PlaySound::at(ID, position)`
    from the training events instead, with each ID a `SoundId` constant.
    Per-weapon event IDs such as `weapon.m4a1.shot` keep the catalogue
-   lookup in data.
+   lookup in data: build them with `SoundId::owned`, and declare each
+   family once in `setup` with `game.declare().sound("weapon.*.shot")`.
+   Field-bay cues that follow scene logic need no code: name the bank
+   event after the scene event, such as `mover-opened.bay-door`.
 9. Delete the `GlobalVolume::SILENT` insertion for captures in `game.rs`
    and `main.rs`: the runner silences every run that is not play.
 10. Update the ledger with `python3 scripts/game_audit.py GAME_PATH

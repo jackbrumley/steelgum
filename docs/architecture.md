@@ -1077,8 +1077,11 @@ through MCP.
 ### Scene environment and lights
 
 Scene version 6 adds an optional `environment` block and an optional
-`light` on objects. Older scenes load unchanged; the first edit that adds
-either raises the scene to version 6 and keeps the rest of its text.
+`light` on objects, beside movers, interactables and `activate` triggers
+(see [Scene logic](#scene-logic-triggers-and-movers)): all five arrived in
+version 6, with one migration. Older scenes load unchanged; the first edit
+that adds any of them raises the scene to version 6 and keeps the rest of
+its text.
 
 ```json
 {
@@ -1133,7 +1136,9 @@ draw that `Lighting` through `steelgum_bevy::scene` (`SceneLighting`,
 In a game on the runner, `runner/environment.rs` lights the scene in the
 game's `DisplayedScene`: the clear colour, ambient light, one sun, the sky
 and fog on every 3D camera, and one Bevy light per lit object the game's
-draw rule draws. A reloaded scene relights at once. The game never spawns
+draw rule draws. The sun lights render layer 0; `GameSetup::sun_layers`
+gives it other layers, such as a shadow-only layer. Headless runs and
+playtests have no renderer, so they keep only the clock. A reloaded scene relights at once. The game never spawns
 a sun. `EnvironmentClock` restarts when the displayed scene's path changes
 and runs with game time; a game holds it with
 `set_state(ClockState::Paused)`, for instance while its pause menu is open.
@@ -1165,7 +1170,7 @@ bank says what it sounds like. A bank is a document of the registered kind
   "kind": "steelgum.sound-bank",
   "version": 1,
   "events": [
-    {"id": "door.open", "clips": ["examples/door-game/sounds/door-open.wav"],
+    {"id": "mover-opened.door", "clips": ["examples/door-game/sounds/door-open.wav"],
      "choice": "random", "volume": 0.7, "pitch": [0.9, 1.0],
      "playback": {"kind": "spatial", "max_distance": 20}, "max_seconds": 1},
     {"id": "goal.reached", "clips": ["examples/door-game/sounds/goal-reached.wav"],
@@ -1196,7 +1201,16 @@ banks share an event ID does not start.
 
 `steelgum_bevy::audio` (feature `audio`, which links ALSA on Linux) plays
 the events. A game writes `PlaySound::global(ID)` or
-`PlaySound::at(ID, position)` with a `SoundId` constant; `SoundPlugin`
+`PlaySound::at(ID, position)` with a `SoundId`: a constant,
+`SoundId::new("door.open")`, or one built from data,
+`SoundId::owned(format!("weapon.{id}.shot"))`. The game declares every
+event it emits in its game declaration, as an exact ID or a pattern where
+`*` stands for one stable ID: `game.declare().sound("weapon.*.shot")`. The
+runner refuses to start when a declared sound fits no bank event, an
+undeclared event is logged as an error and not played, and
+`cargo dev verify-game` and `steelgum_verify_game` check the declared
+sounds against the banks in their `sounds` step, which runs the game's
+`--describe`. `SoundPlugin`
 picks the clip and pitch from a fixed seed, so a playtest or capture plays
 the same sounds every run, and spawns a Bevy audio player marked with a
 `PlayedSound` record. An unknown ID, or a spatial event without a position,
@@ -1207,6 +1221,12 @@ edited bank reloads through `on_reload::<SoundBank>`; a bank that would
 clash or fails its checks is rejected and the last valid banks keep
 playing. The editor has no audio output yet, so it cannot audition an
 event (see the editor work queue).
+
+Scene events sound without game code: when the runner or the game reports
+a scene event at an object, such as the scene logic's `mover-opened` at
+`door`, and a bank defines the event `KIND.OBJECT` (`mover-opened.door`),
+the runner plays it at the object. The game does not declare these
+sounds. The door game's plate and door sound this way.
 
 ## Desktop UI
 

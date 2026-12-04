@@ -66,7 +66,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_project` | No | Manifest, scene files and playtest routes |
 | `steelgum_scene` | No | A saved scene's objects, groups and fingerprint |
 | `steelgum_validate` | No | Whether the project loads with this engine: each problem in `steelgum.json`, materials, scenes, routes and registered data with its file, field and reason; coplanar warnings |
-| `steelgum_verify_game` | No | `cargo dev verify-game` through MCP: compatibility, the Steelgum path dependency, fmt, Clippy and tests, with each step's result. `only` and `skip` select steps; a failed Cargo step returns its first error's `location` and its `errors`; `verbose` adds the last log lines |
+| `steelgum_verify_game` | No | `cargo dev verify-game` through MCP: compatibility, the Steelgum path dependency, fmt, Clippy, tests and the declared sound events against the sound banks, with each step's result. `only` and `skip` select steps; a failed Cargo step returns its first error's `location` and its `errors`; `verbose` adds the last log lines |
 | `steelgum_edit_object` | No | Change an object's center, size, color, solid flag, behavior, mover, interactable or typed properties; a one-operation `steelgum_edit_scene` batch |
 | `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, validated as a whole and written once; through the open window's Undo history when it shows the scene. `dry_run` checks it and returns the changes without writing |
 | `steelgum_documents` | No | List the editable JSON documents and the registered document kinds, read one document (or one JSON Pointer inside it) with its sha256, or describe a kind with its JSON Schema |

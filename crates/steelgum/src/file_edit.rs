@@ -17,6 +17,9 @@ use thiserror::Error;
 
 use crate::project::{ProjectError, resolve_project_path};
 
+mod publish;
+pub use publish::{Publication, PublishError, publish_files};
+
 pub(crate) fn remove_json(source: &str, start: usize, end: usize) -> String {
     let following = source[end..].trim_start();
     let preceding = source[..start].trim_end();

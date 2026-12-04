@@ -29,6 +29,7 @@ pub struct GameSetup {
     pub(crate) capture_window: (u32, u32),
     pub(crate) default_input: Option<InputConfig>,
     pub(crate) input_context: Option<String>,
+    pub(crate) player_bindings: Option<String>,
     pub(crate) commands: Vec<(FlagSpec, CommandHandler)>,
     /// The render layers the runner's sun lights.
     pub(crate) sun_layers: Vec<usize>,
@@ -55,6 +56,7 @@ impl Default for GameSetup {
             capture_window: CAPTURE_WINDOW,
             default_input: None,
             input_context: None,
+            player_bindings: None,
             commands: Vec::new(),
             sun_layers: vec![0],
             options: Vec::new(),
@@ -111,6 +113,16 @@ impl GameSetup {
     /// where scenes draw; add a layer such as a shadow-only one.
     pub fn sun_layers(&mut self, layers: &[usize]) -> &mut Self {
         self.sun_layers = layers.to_vec();
+        self
+    }
+
+    /// Apply the player's own key bindings in play, from `input.json` in
+    /// the game's per-user configuration folder named `game`, such as
+    /// `~/.config/groundsector/input.json`. `game` is the game's ID:
+    /// lower-case letters, digits and hyphens. The runner then provides
+    /// `PlayerBindingsFile` for a rebind screen to save to.
+    pub fn player_bindings(&mut self, game: &str) -> &mut Self {
+        self.player_bindings = Some(game.to_owned());
         self
     }
 

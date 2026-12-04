@@ -19,7 +19,8 @@ use super::session::{Project, RunMode, RunOptions, Session};
 use super::setup::GameSetup;
 use super::state::GameState;
 use super::{
-    GamePlugin, commands, environment, events, lockstep, logic, prompt, rules_only, state, surfaces,
+    GamePlugin, commands, environment, events, lockstep, logic, player_bindings, prompt,
+    rules_only, state, surfaces,
 };
 use crate::capture::OffscreenTargetPlugin;
 use crate::input::InputActionsPlugin;
@@ -116,6 +117,7 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     if let Some((map, context)) = input_map(setup, project)? {
         app.add_plugins(InputActionsPlugin::new(map, context));
     }
+    player_bindings::plugin(&mut app, setup.player_bindings.as_deref(), session.mode())?;
     let start = session
         .scene()
         .and_then(|scene| scene.project_path.as_deref());

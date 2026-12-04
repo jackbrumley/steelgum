@@ -21,6 +21,7 @@ pub mod pause_menu;
 pub mod playtest;
 pub mod project;
 pub mod references;
+pub mod reload;
 pub mod rendering;
 pub mod review;
 pub mod scene_create;

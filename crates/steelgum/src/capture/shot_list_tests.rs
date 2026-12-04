@@ -81,6 +81,20 @@ fn the_game_gets_every_field_steelgum_does_not_time() {
     assert_eq!(shot.field("aim").unwrap(), true);
     assert!(shot.field("pose").is_some() && shot.field("orbit").is_some());
     assert!(shot.field("position").is_none());
+    assert_eq!(shot.rig, None);
+}
+
+#[test]
+fn the_rig_is_read_as_its_own_field() {
+    let mut interface = interface();
+    interface.rigs = vec!["overview".into()];
+    let list = ShotList::parse(
+        r#"{"version": 2, "shots": [{"name": "a", "position": [0, 0], "rig": "overview"}]}"#,
+        &interface,
+    )
+    .unwrap();
+    assert_eq!(list.shots[0].rig.as_deref(), Some("overview"));
+    assert!(list.shots[0].field("rig").is_none());
 }
 
 #[test]

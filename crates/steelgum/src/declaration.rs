@@ -240,6 +240,8 @@ impl GameDeclaration {
             shot_fields: self.shot_fields.clone(),
             orbit_targets: self.capture.orbit_targets.clone(),
             motions: self.capture.motions.clone(),
+            // Rigs are project data; see `CaptureInterface::rigs`.
+            rigs: Vec::new(),
         }
     }
 

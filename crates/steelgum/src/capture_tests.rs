@@ -137,3 +137,38 @@ fn rejects_an_interface_that_redefines_engine_fields() {
         .to_string();
     assert!(version.contains("version 3"), "{version}");
 }
+
+#[test]
+fn a_shot_names_one_of_the_project_camera_rigs() {
+    let mut interface = interface();
+    let none = plan_error(
+        &interface,
+        json!([{"name": "a", "position": [0, 0], "rig": "overview"}]),
+    );
+    assert!(none.contains("has no camera profile"), "{none}");
+    interface.rigs = vec!["first_person".into(), "overview".into()];
+    let shots = vec![json!({"name": "a", "position": [0, 0], "rig": "overview"})];
+    assert!(plan(&interface, shots).is_ok());
+    let unknown = plan_error(
+        &interface,
+        json!([{"name": "a", "position": [0, 0], "rig": "drone"}]),
+    );
+    assert!(
+        unknown.contains("camera rigs: first_person, overview"),
+        "{unknown}"
+    );
+    let version_1 = plan_error(
+        &CaptureInterface::version_1(),
+        json!([{"name": "a", "position": [0, 0], "rig": "overview"}]),
+    );
+    assert!(
+        version_1.contains("rig needs runner capture interface version 2"),
+        "{version_1}"
+    );
+    let declared = CaptureInterface::parse(
+        r#"{"version": 2, "shot_fields": [{"id": "rig", "label": "Rig", "kind": "flag"}]}"#,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(declared.contains("\"rig\""), "{declared}");
+}

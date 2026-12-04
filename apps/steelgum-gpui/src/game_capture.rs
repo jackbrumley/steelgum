@@ -66,7 +66,11 @@ pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value
         .prepare(args.release, &control)?
         .context("The build was cancelled")?;
     let described = describe(&executable, &worktree)?;
-    let (interface, interface_note) = (described.interface, described.note);
+    let (mut interface, interface_note) = (described.interface, described.note);
+    // A shot's `rig` names a rig of the project's camera profile, which is
+    // project data rather than part of the runner's declaration.
+    interface.rigs = steelgum::camera::rig_names(&worktree)
+        .map_err(|message| anyhow::anyhow!("The camera profile: {message}"))?;
     if args.describe {
         return Ok(json!({
             "declaration": described.declaration.as_ref().map(GameDeclaration::describe),

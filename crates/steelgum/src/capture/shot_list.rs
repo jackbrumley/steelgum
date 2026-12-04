@@ -2,8 +2,8 @@
 //! each shot.
 //!
 //! Steelgum owns every field a runner times or places: the shot's name,
-//! the player's `position`, the view's yaw and pitch, `wait_frames` and the
-//! `input` script. All other fields, such as `aim`, `stance`, `orbit`,
+//! the player's `position`, the view's yaw and pitch, `wait_frames`, the
+//! `input` script and the camera `rig`. All other fields, such as `aim`, `stance`, `orbit`,
 //! `pose` and the game's declared shot fields, are checked against the
 //! runner's interface and handed to the game in [`Shot::fields`].
 
@@ -51,6 +51,10 @@ pub struct Shot {
     /// Scripted play after the player is placed.
     #[serde(default)]
     pub input: Vec<InputStep>,
+    /// The camera rig to show the shot through, from the project's camera
+    /// profile. Without one the runner shows the profile's default rig.
+    #[serde(default)]
+    pub rig: Option<String>,
     /// Every other field, checked against the runner's interface, for the game to apply.
     #[serde(flatten)]
     pub fields: Map<String, Value>,

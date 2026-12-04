@@ -59,8 +59,11 @@ const POSE_FIELDS: [&str; 3] = ["motion", "phase", "strip"];
 
 /// Shot fields Steelgum defines, which a game cannot declare again.
 pub(crate) fn engine_shot_field(id: &str) -> bool {
-    VERSION_1_FIELDS.contains(&id) || id == "pose"
+    VERSION_1_FIELDS.contains(&id) || id == "pose" || id == RIG_FIELD
 }
+
+/// The shot field that names the camera rig to show the shot through.
+const RIG_FIELD: &str = "rig";
 
 /// What a runner's capture mode accepts, as it reports with [`INTERFACE_FLAG`].
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -79,6 +82,12 @@ pub struct CaptureInterface {
     /// Motions a shot's `pose` can hold at a fixed phase, such as `walk`.
     #[serde(default)]
     pub motions: Vec<String>,
+    /// Camera rigs a shot's `rig` can name. They come from the project's
+    /// camera profile, not the game's declaration, so whoever reads the
+    /// interface for a project fills them in with
+    /// [`crate::camera::rig_names`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rigs: Vec<String>,
 }
 
 #[derive(Debug, Error)]
@@ -103,6 +112,7 @@ impl CaptureInterface {
             shot_fields: Vec::new(),
             orbit_targets: Vec::new(),
             motions: Vec::new(),
+            rigs: Vec::new(),
         }
     }
 
@@ -131,6 +141,7 @@ impl CaptureInterface {
         for (list, names) in [
             ("orbit_targets", &interface.orbit_targets),
             ("motions", &interface.motions),
+            ("rigs", &interface.rigs),
         ] {
             let unique: BTreeSet<_> = names.iter().collect();
             if unique.len() != names.len() || !names.iter().all(|name| identity::valid_label(name))
@@ -280,8 +291,11 @@ pub(crate) fn check_shot(
     };
     if !version_2 {
         // A version 1 runner checks its own fields.
-        if shot.contains_key("pose") {
-            return Err(needs_version_2("pose"));
+        if let Some(field) = ["pose", RIG_FIELD]
+            .into_iter()
+            .find(|field| shot.contains_key(*field))
+        {
+            return Err(needs_version_2(field));
         }
         if let Some(Value::Object(orbit)) = shot.get("orbit")
             && let Some(field) = ORBIT_VERSION_2_FIELDS
@@ -318,6 +332,9 @@ pub(crate) fn check_shot(
     }
     if let Some(orbit) = shot.get("orbit") {
         check_orbit(interface, orbit)?;
+    }
+    if let Some(rig) = shot.get(RIG_FIELD) {
+        check_rig(interface, rig)?;
     }
     if let Some(pose) = shot.get("pose") {
         check_pose(interface, pose)?;
@@ -384,6 +401,23 @@ fn check_orbit(interface: &CaptureInterface, orbit: &Value) -> Result<(), String
         }
     }
     Ok(())
+}
+
+fn check_rig(interface: &CaptureInterface, rig: &Value) -> Result<(), String> {
+    let Some(rig) = rig.as_str() else {
+        return Err("rig must be the ID of a camera rig".into());
+    };
+    if interface.rigs.iter().any(|name| name == rig) {
+        return Ok(());
+    }
+    Err(format!(
+        "rig {rig:?} is not one of the project's camera rigs: {}",
+        if interface.rigs.is_empty() {
+            "the project has no camera profile".to_owned()
+        } else {
+            interface.rigs.join(", ")
+        }
+    ))
 }
 
 fn check_pose(interface: &CaptureInterface, pose: &Value) -> Result<(), String> {

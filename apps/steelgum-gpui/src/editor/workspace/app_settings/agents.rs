@@ -107,7 +107,7 @@ impl ReviewWindow {
             .gap(SPACE_1)
             .child(note(format!("Open review flags: {}", flags.len())));
         if flags.is_empty() {
-            panel = panel.child(div().child("None. Use Flag for Review on an object to add one."));
+            panel = panel.child(note("None. Use Flag for Review on an object to add one."));
         }
         for flag in &flags {
             let note_text = if flag.note.is_empty() {

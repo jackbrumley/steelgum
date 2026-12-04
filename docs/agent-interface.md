@@ -70,6 +70,8 @@ is the supervisor. See
 | `steelgum_materials` | No | The surface material library, its fingerprint and which objects use each material |
 | `steelgum_edit_material` | No | Add or replace a surface material in `materials.json`, validating every texture |
 | `steelgum_assign_material` | No | Set or clear the material of objects and groups in a saved scene, in one edit |
+| `steelgum_find_references` | No | Every definition of and reference to an ID or project file path, each with its file, JSON Pointer and kind. `steelgum --find-references` runs the same search from a shell |
+| `steelgum_rename_id` | No | Rename an object, group or material and every typed reference to it in one validated edit, with a `dry_run` plan. `steelgum --rename-id` runs it from a shell |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
 | `steelgum_server` | No | The worker's binary, build time, commit and protocol versions; `engine_worktree` switches to another Steelgum worktree's build |
@@ -91,7 +93,6 @@ These are plans, in rough order. Each one follows the principles above.
 | Tool | Purpose | Depends on |
 |---|---|---|
 | `apply_edits` | One all-or-nothing change across several files, such as a scene batch and the `steelgum.json` entries that name its objects | `steelgum_edit_scene` and `steelgum_edit_document`, which each cover one file |
-| `rename_id` | Rename an object or group ID and every reference to it: groups, door targets, `steelgum.json` and registered data | `apply_edits` |
 | `import_asset` | Copy a GLB, audio file or texture into the assets folder, check it loads, and report bounds, bones and clips | glTF loading in Steelgum |
 | Authoring CLI | `steelgum --edit-scene` and `steelgum --edit-document`, so scripts such as Groundsector's preview baker stop rewriting `steelgum.json` themselves | None. The commands exist in `steelgum::scene_ops` and `steelgum::documents` |
 | `describe` | Schemas for scenes, the manifest and game-registered object properties | Typed object properties |
@@ -122,7 +123,7 @@ everything else through Steelgum. An audit of Groundsector's history on
 | Game data, such as Groundsector's arsenal catalogue | Hand-tuned hand frames, sight anchors and icons; checked only by `cargo test` | `steelgum_edit_document` once the game registers it under `data_documents`. Groundsector embeds the catalogue with `include_str!`, so it needs a `--check-catalogue FILE` command for the check to see the candidate |
 | Capture shot lists | Passed to `steelgum_play`, never saved | None needed |
 | Asset imports: GLBs, audio, textures | Made by Blender scripts and copied in | Planned: `import_asset` |
-| IDs repeated across files | Preview models, editor-only objects, gameplay bindings and catalogue IDs kept in step by hand | Deleting an object warns about `steelgum.json` entries that name it. Planned: `rename_id` and `apply_edits` |
+| IDs repeated across files | Preview models, editor-only objects, gameplay bindings and catalogue IDs kept in step by hand | `steelgum_find_references` lists every place an ID appears; `steelgum_rename_id` renames objects, groups and materials everywhere. Deleting an object warns about `steelgum.json` entries that name it. Catalogue IDs in game data are found as untyped matches but not renamed |
 
 Still missing from the editor: manifest and data document edits do not
 enter the open window's Undo history, and rotation has no field in the
@@ -156,6 +157,50 @@ Clippy and test steps with:
 ```sh
 cd steelgum && cargo dev verify-game ../game --json
 ```
+
+### References and safe renames
+
+`steelgum_find_references` takes an `id` and returns its `definitions`,
+`references`, `untyped` matches and `problems`. It walks the typed model, not
+the text, so a match is a real use of the ID. Each entry gives the `file`,
+a JSON `pointer`, a `kind` such as `group_member`, `door_target`,
+`exit_arrival`, `structure_bond`, `material_assignment`,
+`gameplay_binding_object`, `editor_only_object`, `preview_model_object`,
+`hud_binding` or `playtest_object`, and a readable `label`. Object and group
+references also give the `scene` whose ID space they belong to, and those
+inside a scene give the `holder`, the object or group whose entry holds them.
+`kind` narrows the search to one kind of ID, and `scene` to one scene's
+objects and groups.
+
+```json
+{"id": "door", "kind": "object", "scene": "scenes/ground.json"}
+```
+
+The search covers every scene in the scene folders and every scene the
+manifest, a playtest route or a scene exit names, `steelgum.json`,
+`materials.json`, the playtest routes and registered `data_documents`.
+Steelgum has no types for game data or for the fields of a route the game
+owns, so exact string values and keys equal to the ID there are listed under
+`untyped`. A file that fails to load is listed under `problems` rather than
+skipped. Game source code is not searched.
+
+`steelgum_rename_id` renames an object or group (`kind: "object"` with its
+`scene`) or a surface material (`kind: "material"`), and rewrites every
+typed reference in the same call. With `dry_run: true` it returns each file
+it would change, the references in it and the file's `sha256_before`, and
+writes nothing. Passing those fingerprints back as `expected` applies exactly
+that plan, and a file that changed since is rejected. Every changed file is
+checked by the engine's own rules before anything is written, only the
+renamed values change in the text, and a failure part way puts the files
+already written back. The rename refuses while any searched file fails to
+load, when the new ID is taken, and when an `editor_only_objects` entry would
+also rename another scene's object of the same ID. Untyped matches are
+reported and left unchanged. Input actions, screens and other IDs game code
+reads are not renamed, because Steelgum cannot change the code.
+
+In the editor, **Find References** in the properties of a selected object
+or group lists the same results; clicking one inside a scene opens that scene
+on the object or group that holds it.
 
 ### Isolated renders
 
@@ -340,7 +385,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Building Groundsector's third-person view | `steelgum_play` shots show only first person or an orbit, so the game's own third-person camera needed a hand-run `--capture` | Done: game-declared shot fields through the runner capture interface, version 2 |
 | 2026-11-22 | Reviewing the soldier's body and gait through sub-agents | Each `steelgum_play` call opened a game window on the person's desktop | Done: offscreen capture in runner capture interface version 2 |
 | 2026-11-22 | Building the MCP authoring tools | Checking the new tools against Groundsector meant copying the game folder by hand, because a scene or document edit writes the files it is given | A `dry_run` flag on `steelgum_edit_scene` and `steelgum_edit_document` that returns the new text and checks without writing |
-| 2026-11-22 | Auditing Groundsector's hand-edited data | Finding what agents changed meant reading `git log -p` for each file | A tool that finds every reference to an object ID across scenes, `steelgum.json` and registered data |
+| 2026-11-22 | Auditing Groundsector's hand-edited data | Finding what agents changed meant reading `git log -p` for each file | Done: `steelgum_find_references`, with `steelgum_rename_id` for safe renames |
 | 2026-11-22 | Building `steelgum_render` | The MCP server refused Groundsector because its `steelgum.json` used an input binding newer than the engine checkout, and nothing reports that mismatch up front | Done: the compatibility report in `steelgum_validate` and `cargo dev verify-game`, naming each unknown field and newer file version |
 | 2026-11-22 | Showing Groundsector's real body in first person | `steelgum_play` shots pick a catalogue weapon but not its attachments, so a red dot or holographic sight on the real held weapon could only be checked in a unit test, and no shot can show the instant of a shot's muzzle and tracer | Done: Groundsector's declared `optic` and `muzzle` shot fields; the frame after a shot is a one-frame `fire` input step followed by a step with `shot` |
 | 2026-11-22 | Building Groundsector's layered clothing | `steelgum_render` shows one model, so dressing a body in several garment GLBs that share its skeleton, and posing them like a game export, needed a Python script (`tools/dress_preview.py`) that fits joint transforms to a posed preview. Checking that garment layers stay apart was a hand-written clearance script. A long-running MCP session also kept its old tool list and then lost its renderer when the binary was rebuilt | `steelgum_render` accepting several skinned assets bound to one skeleton plus a pose (joint transforms, or a game-exported pose), a check that reports where one mesh comes within a given distance of or crosses another. Done: an MCP server that picks up a rebuilt binary |

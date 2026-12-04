@@ -173,6 +173,25 @@ worktree-relative scene. The response includes a protocol version, Git base,
 and selected scene. Agents can make changes in the worktree and see them
 appear live in the open workspace.
 
+### References and renames
+
+The same reference search and rename run from a shell and print JSON. They
+use the current folder unless you pass `--project`:
+
+```sh
+steelgum --find-references door
+steelgum --find-references --kind object --scene scenes/ground.json door
+steelgum --rename-id --scene scenes/ground.json --dry-run object door front-door
+steelgum --rename-id material brick clay
+```
+
+`--kind` takes `object`, `material`, `scene`, `asset`, `input_action`,
+`input_context`, `screen`, `screen_action`, `hud_value`,
+`object_property`, `game_setting`, `gameplay_role` or `data_document`.
+In the window, **Find References** in a selected object's or group's
+properties lists the same results. [Agent interface](../../docs/agent-interface.md#references-and-safe-renames)
+describes what each command searches and when a rename is refused.
+
 ## Live editor and MCP
 
 `steelgum --mcp` starts a local stdio MCP server. Its project tools read and
@@ -343,6 +362,16 @@ Project tools, which need no window:
 - `steelgum_assign_material` for setting the `material` of listed `objects`
   and every object in listed `groups` in one edit, or clearing it with
   `null`. Pass the scene's `working_sha256`.
+- `steelgum_find_references` for every definition of and reference to an
+  `id` or project file path, each with its file, JSON Pointer and kind,
+  across scenes, `steelgum.json`, `materials.json`, playtest routes and
+  registered data documents. Pass `kind` (such as `object`, `material` or
+  `input_action`) and `scene` to narrow it. Exact matches in game data are
+  listed as `untyped`, and files that fail to load as `problems`.
+- `steelgum_rename_id` for renaming an object or group (`kind: "object"`
+  with its `scene`) or a material (`kind: "material"`) and every typed
+  reference to it in one validated edit. Run it with `dry_run: true` first
+  and pass the planned files' `sha256_before` values back as `expected`.
 - `steelgum_flags` for the objects people flagged with **Flag for Review →
   Save Flag and Copy**, with their note, scene, object ID and the copied
   request. Pass `include_resolved: true` to include handled flags.

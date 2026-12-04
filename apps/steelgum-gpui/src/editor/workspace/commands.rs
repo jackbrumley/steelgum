@@ -243,7 +243,12 @@ impl ReviewWindow {
                 command.id
             );
         }
-        (command.run)(self, arguments, window, cx)
+        let result = (command.run)(self, arguments, window, cx);
+        // A command can change anything the window shows, such as a live
+        // view's camera, and an agent's command arrives without an input
+        // event that would redraw the window.
+        cx.notify();
+        result
     }
 
     /// Run a command from a button or shortcut. A disabled command does

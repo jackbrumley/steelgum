@@ -1,6 +1,6 @@
 //! The material library as a registered document kind.
 
-use crate::kinds::{EngineKind, KindContext, Location, Problem};
+use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
 
 use super::{LIBRARY_VERSION, MATERIALS_FILE, MaterialError, MaterialLibrary};
 
@@ -10,6 +10,9 @@ impl EngineKind for MaterialLibrary {
     const LABEL: &'static str = "Surface materials";
     const DESCRIPTION: &'static str = "The project's PBR surface materials: factors, optional 8-bit PNG texture maps and box-projected UVs. Scene objects name one with `material`.";
     const LOCATION: Location = Location::Fixed(MATERIALS_FILE);
+    const SCOPE: Scope = Scope::Authored;
+    // Version 1 predates the file header. Version 2 adds `kind` (step F3).
+    const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
 
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
         match self

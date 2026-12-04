@@ -1,0 +1,227 @@
+//! Every registered kind against its committed history in `schemas/`, and
+//! the history check itself on a kind made for the test.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::history::{self, EXAMPLE_FILE, WRITE_SNAPSHOTS_VARIABLE};
+use super::*;
+
+/// Kinds whose current version still predates the file header. Each one
+/// leaves this list in the format step that gives it the header, and the
+/// list only shrinks.
+const NOT_YET_HEADED: &[&str] = &["steelgum.surface-materials"];
+
+fn repository_schemas() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(history::SCHEMAS_FOLDER)
+}
+
+#[test]
+fn every_engine_kind_matches_its_committed_history() {
+    let schemas = repository_schemas();
+    if std::env::var(WRITE_SNAPSHOTS_VARIABLE).is_ok_and(|value| value == "1") {
+        let schemas = schemas
+            .canonicalize()
+            .expect("the repository has a schemas folder");
+        for kind in engine().iter() {
+            history::write_missing_snapshot(kind, &schemas).expect("the snapshot is written");
+        }
+    }
+    let problems: Vec<String> = engine()
+        .iter()
+        .flat_map(|kind| history::check(kind, &schemas))
+        .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn every_schemas_folder_is_a_registered_kind() {
+    let entries = fs::read_dir(repository_schemas()).expect("the schemas folder is readable");
+    for entry in entries {
+        let name = entry.expect("a folder entry").file_name();
+        let name = name.to_string_lossy();
+        assert!(
+            engine().get(&name).is_some(),
+            "schemas/{name} is not a registered kind"
+        );
+    }
+}
+
+#[test]
+fn only_listed_kinds_lack_the_header_at_their_current_version() {
+    let unheaded: Vec<&str> = engine()
+        .iter()
+        .filter(|kind| !kind.unheaded().is_headed(kind.version()))
+        .map(Kind::id)
+        .collect();
+    assert_eq!(unheaded, NOT_YET_HEADED);
+}
+
+/// Version 2 renamed `size` to `width`. Version 1 stored only `version`.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Panel {
+    kind: String,
+    version: u32,
+    width: f32,
+}
+
+impl EngineKind for Panel {
+    const ID: &'static str = "steelgum.test-panel";
+    const VERSION: u32 = 2;
+    const LABEL: &'static str = "Test panel";
+    const DESCRIPTION: &'static str = "A kind for history tests.";
+    const LOCATION: Location = Location::Declared;
+    const SCOPE: Scope = Scope::Authored;
+    const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+
+    fn migrations() -> Vec<Migration> {
+        vec![Migration {
+            from: 1,
+            upgrade: |value, _| {
+                let object = value.as_object_mut().ok_or("expected an object")?;
+                let size = object.remove("size").ok_or("missing size")?;
+                object.insert("width".into(), size);
+                Ok(())
+            },
+        }]
+    }
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+}
+
+const VERSION_ONE: &str = r#"{"type": "object", "additionalProperties": false,
+    "properties": {"version": {"const": 1}, "size": {"type": "number"}},
+    "required": ["version", "size"]}"#;
+
+/// A complete history of the panel kind in a temporary folder.
+fn panel_history() -> (tempfile::TempDir, KindRegistry) {
+    let mut registry = KindRegistry::default();
+    registry.register::<Panel>().unwrap();
+    let kind = registry.get(Panel::ID).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let schemas = folder.path().canonicalize().unwrap();
+    assert!(history::write_missing_snapshot(kind, &schemas).unwrap());
+    assert!(
+        !history::write_missing_snapshot(kind, &schemas).unwrap(),
+        "an existing snapshot is never replaced"
+    );
+    let write = |path: PathBuf, value: &Value| fs::write(path, value.to_string()).unwrap();
+    let panel = history::kind_folder(&schemas, Panel::ID);
+    fs::write(history::snapshot_path(&schemas, Panel::ID, 1), VERSION_ONE).unwrap();
+    let (before, after) = history::step_paths(&schemas, Panel::ID, 1);
+    write(before, &json!({"version": 1, "size": 2}));
+    write(after, &json!({"kind": Panel::ID, "version": 2, "width": 2}));
+    write(
+        panel.join(EXAMPLE_FILE),
+        &json!({"kind": Panel::ID, "version": 2, "width": 3}),
+    );
+    (folder, registry)
+}
+
+fn problems(folder: &Path, registry: &KindRegistry) -> Vec<String> {
+    history::check(registry.get(Panel::ID).unwrap(), folder)
+}
+
+#[test]
+fn a_complete_history_passes() {
+    let (folder, registry) = panel_history();
+    assert_eq!(problems(folder.path(), &registry), Vec::<String>::new());
+}
+
+#[test]
+fn a_changed_schema_without_a_new_version_fails() {
+    let (folder, registry) = panel_history();
+    let path = history::snapshot_path(folder.path(), Panel::ID, 2);
+    let mut snapshot: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    snapshot["properties"]["width"]["maximum"] = json!(10);
+    fs::write(&path, snapshot.to_string()).unwrap();
+    let found = problems(folder.path(), &registry);
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem.contains("differs from v2.json")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn missing_snapshots_and_fixtures_fail() {
+    let (folder, registry) = panel_history();
+    fs::remove_file(history::snapshot_path(folder.path(), Panel::ID, 1)).unwrap();
+    fs::remove_file(history::step_paths(folder.path(), Panel::ID, 1).1).unwrap();
+    fs::remove_file(history::kind_folder(folder.path(), Panel::ID).join(EXAMPLE_FILE)).unwrap();
+    let found = problems(folder.path(), &registry);
+    for expected in [
+        "no readable snapshot of version 1",
+        "step v1 to v2 needs its fixture",
+        "needs example.json",
+    ] {
+        assert!(
+            found.iter().any(|problem| problem.contains(expected)),
+            "{expected}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_step_that_does_not_produce_its_after_fixture_fails() {
+    let (folder, registry) = panel_history();
+    let (_, after) = history::step_paths(folder.path(), Panel::ID, 1);
+    fs::write(
+        after,
+        json!({"kind": Panel::ID, "version": 2, "width": 5}).to_string(),
+    )
+    .unwrap();
+    let found = problems(folder.path(), &registry);
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem.contains("does not produce the after fixture")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn fixtures_must_match_the_schema_of_their_version() {
+    let (folder, registry) = panel_history();
+    let (before, _) = history::step_paths(folder.path(), Panel::ID, 1);
+    fs::write(
+        before,
+        json!({"version": 1, "size": 2, "colour": "red"}).to_string(),
+    )
+    .unwrap();
+    let found = problems(folder.path(), &registry);
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem
+                .contains("the before fixture does not match its version's schema")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_snapshot_beyond_the_current_version_fails() {
+    let (folder, registry) = panel_history();
+    fs::write(
+        history::snapshot_path(folder.path(), Panel::ID, 3),
+        VERSION_ONE,
+    )
+    .unwrap();
+    let found = problems(folder.path(), &registry);
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem.contains("v3.json exists")),
+        "{found:?}"
+    );
+}

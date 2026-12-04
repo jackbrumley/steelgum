@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::files::read_text;
 use super::{DataDocument, Document, DocumentError, DocumentKind, FILE_PLACEHOLDER};
-use crate::kinds::{self, KindContext, KindRegistry, Loaded, Location};
+use crate::kinds::{self, KindContext, KindRegistry, Location};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 
 /// Check the `data_documents` declarations in the manifest.
@@ -84,18 +84,15 @@ pub(super) fn relative(path: &Path) -> bool {
             .all(|part| matches!(part, Component::Normal(_)))
 }
 
-/// Upgrade and check a document of a registered kind.
+/// Check a document of a registered kind at its current version.
 pub(super) fn check_kind(
     kinds: &KindRegistry,
     root: &Path,
     document: &Document,
     value: Value,
-) -> Result<Loaded, DocumentError> {
+) -> Result<Value, DocumentError> {
     let Some(id) = document.kind_id() else {
-        return Ok(Loaded {
-            value,
-            migrated_from: None,
-        });
+        return Ok(value);
     };
     let kind = kinds
         .get(id)

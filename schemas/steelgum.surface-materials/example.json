@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "materials": [
+    {
+      "id": "concrete",
+      "name": "Weathered concrete",
+      "roughness": 1.0,
+      "metallic": 0.0,
+      "textures": {
+        "base_color": "assets/textures/concrete/color.png",
+        "normal": "assets/textures/concrete/normal.png",
+        "orm": "assets/textures/concrete/orm.png"
+      },
+      "uv": {"projection": "world_box", "tile_size": 2.0}
+    },
+    {
+      "id": "painted-steel",
+      "name": "Painted steel",
+      "base_color": [200, 60, 40],
+      "object_tint": true,
+      "roughness": 0.45,
+      "metallic": 0.8,
+      "uv": {"projection": "object_box", "tile_size": 1.0}
+    }
+  ]
+}

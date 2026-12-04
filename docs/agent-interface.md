@@ -372,11 +372,12 @@ An agent authors a new one in three calls:
    returns that kind's JSON Schema: every field, its description and its
    limits.
 3. `steelgum_edit_document` creates or patches the document. A new
-   document of a kind starts as `{"version": N}`. A problem is reported at
-   its JSON Pointer, for example
+   document of a kind starts with its header, `{"kind": ID, "version": N}`
+   (only `{"version": N}` for a kind that predates the `kind` field). A
+   problem is reported at its JSON Pointer, for example
    `/materials/0/roughness: 3 is above the maximum 1`. A document stored in
-   an older version is upgraded by the edit, and the receipt names the
-   version it came from in `migrated_from`.
+   an older version is refused with an error naming
+   `steelgum --upgrade-project`; an edit never upgrades it.
 
 `dry_run: true` on `steelgum_edit_document` or `steelgum_edit_scene` runs
 every check and writes nothing. A document dry run returns `changes`, each

@@ -1,0 +1,149 @@
+{
+  "$defs": {
+    "MaterialTextures": {
+      "additionalProperties": false,
+      "description": "Project-relative 8-bit PNG files.",
+      "properties": {
+        "base_color": {
+          "description": "Albedo in sRGB.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "normal": {
+          "description": "Tangent-space normal map, OpenGL convention (green points up the image).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "orm": {
+          "description": "Linear occlusion (red), roughness (green) and metallic (blue).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SurfaceMaterial": {
+      "additionalProperties": false,
+      "properties": {
+        "base_color": {
+          "description": "sRGB factor multiplied with the base colour texture.",
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "id": {
+          "description": "Stable ID: lowercase letters, digits, `-` and `_`, not shaped like a\nUUID, and unique in the library.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "metallic": {
+          "default": 0.0,
+          "description": "Metallic factor, multiplied with the ORM texture's blue channel.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "name": {
+          "description": "Display name on one line.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "object_tint": {
+          "description": "Also multiply by each object's own `color`, so one material can be painted many colours.",
+          "type": "boolean"
+        },
+        "roughness": {
+          "description": "Perceptual roughness, multiplied with the ORM texture's green channel.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "textures": {
+          "$ref": "#/$defs/MaterialTextures"
+        },
+        "uv": {
+          "$ref": "#/$defs/UvMapping"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "roughness",
+        "uv"
+      ],
+      "type": "object"
+    },
+    "UvMapping": {
+      "additionalProperties": false,
+      "description": "How texture coordinates are laid on an object's box faces.",
+      "properties": {
+        "projection": {
+          "$ref": "#/$defs/UvProjection"
+        },
+        "tile_size": {
+          "description": "Metres covered by one repeat of the textures, on every face.",
+          "format": "float",
+          "maximum": 1000,
+          "minimum": 0.01,
+          "type": "number"
+        }
+      },
+      "required": [
+        "projection",
+        "tile_size"
+      ],
+      "type": "object"
+    },
+    "UvProjection": {
+      "oneOf": [
+        {
+          "const": "world_box",
+          "description": "Each face is projected along its axis from world coordinates, so\nneighbouring boxes continue the same pattern and any size tiles evenly.",
+          "type": "string"
+        },
+        {
+          "const": "object_box",
+          "description": "As `world_box`, measured from the object's minimum corner, so the\npattern moves with the object.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A project's surface materials, which scene objects name by `material`.",
+  "properties": {
+    "materials": {
+      "items": {
+        "$ref": "#/$defs/SurfaceMaterial"
+      },
+      "maxItems": 256,
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "version",
+    "materials"
+  ],
+  "title": "MaterialLibrary",
+  "type": "object"
+}

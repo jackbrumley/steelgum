@@ -109,21 +109,12 @@ fn reloads_registered_documents_through_their_kind() {
 
     project.write("materials.json", &MATERIALS.replace("0.5", "0.75"));
     let reloads = watcher.poll();
-    let [
-        Reload::Document {
-            path,
-            kind,
-            value,
-            migrated_from,
-        },
-    ] = reloads.as_slice()
-    else {
+    let [Reload::Document { path, kind, value }] = reloads.as_slice() else {
         panic!("expected a document reload, got {reloads:?}");
     };
     assert_eq!(path, Path::new("materials.json"));
     assert_eq!(kind, "steelgum.surface-materials");
     assert_eq!(value["materials"][0]["roughness"], 0.75);
-    assert_eq!(*migrated_from, None);
 
     project.write("materials.json", &MATERIALS.replace("0.5", "7"));
     let (_, reason) = rejection(watcher.poll());

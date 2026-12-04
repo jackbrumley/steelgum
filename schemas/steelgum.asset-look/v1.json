@@ -1,0 +1,170 @@
+{
+  "$defs": {
+    "LookAttachment": {
+      "additionalProperties": false,
+      "description": "One rigid model that follows a joint.",
+      "properties": {
+        "asset": {
+          "description": "The project-relative model: `.glb`, `.gltf` or a preview model `.json`.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Stable ID, unique in the look: lowercase letters, digits, `-` and `_`.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "joint": {
+          "description": "The base skeleton's joint it follows, by name.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "offset": {
+          "$ref": "#/$defs/LookOffset",
+          "default": {
+            "rotation_degrees": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": 1.0,
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "description": "Where the model sits relative to the joint."
+        }
+      },
+      "required": [
+        "id",
+        "asset",
+        "joint"
+      ],
+      "type": "object"
+    },
+    "LookLayer": {
+      "additionalProperties": false,
+      "description": "One skinned model worn over the base.",
+      "properties": {
+        "hide_joints": {
+          "description": "Leave out this layer's triangles that lie wholly on these joints.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "path": {
+          "description": "The project-relative skinned `.glb` or `.gltf` model.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "LookOffset": {
+      "additionalProperties": false,
+      "description": "A placement relative to a joint.",
+      "properties": {
+        "rotation_degrees": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "description": "Degrees about X, then Y, then Z, each about the axes the previous\nrotation left (intrinsic XYZ), as joint overrides use.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "scale": {
+          "default": 1.0,
+          "description": "Uniform scale of the attached model.",
+          "format": "float",
+          "maximum": 1000,
+          "minimum": 0.001,
+          "type": "number"
+        },
+        "translation": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "description": "Metres along the joint's own axes.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A base model, the skinned layers worn over it and the attachments on its joints.",
+  "properties": {
+    "attachments": {
+      "default": [],
+      "description": "Rigid models placed on joints of the base skeleton.",
+      "items": {
+        "$ref": "#/$defs/LookAttachment"
+      },
+      "maxItems": 32,
+      "type": "array"
+    },
+    "base": {
+      "description": "The project-relative `.glb` or `.gltf` model the look is built on.\nWhen it has a skin, that skin is the skeleton every layer and\nattachment binds to.",
+      "type": "string"
+    },
+    "hide_joints": {
+      "default": [],
+      "description": "Leave out the base's triangles that lie wholly on these joints, such\nas skin a layer covers, as a game hides a covered surface.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "kind": {
+      "const": "steelgum.asset-look",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "layers": {
+      "default": [],
+      "description": "Skinned models worn over the base, in drawing order, bound to the\nbase skeleton by joint name.",
+      "items": {
+        "$ref": "#/$defs/LookLayer"
+      },
+      "maxItems": 15,
+      "type": "array"
+    },
+    "name": {
+      "description": "Display name on one line.",
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "name",
+    "base"
+  ],
+  "title": "AssetLook",
+  "type": "object"
+}

@@ -201,22 +201,17 @@ impl MaterialLibrary {
     }
 
     /// Parse and check the library's own rules, without touching texture
-    /// files. An older version is upgraded through the registered kind.
+    /// files. Only the registered kind's current version is accepted.
     pub fn parse(text: &str) -> Result<Self, MaterialError> {
         let parse_error = |source| MaterialError::Parse {
             path: PathBuf::from(MATERIALS_FILE),
             source,
         };
         let value = serde_json::from_str(text).map_err(parse_error)?;
-        let upgraded = crate::kinds::engine_kind::<Self>()
-            .upgrade(
-                value,
-                &crate::kinds::MigrationContext {
-                    document: Path::new(MATERIALS_FILE),
-                },
-            )
+        crate::kinds::engine_kind::<Self>()
+            .require_current(&value)
             .map_err(MaterialError::Version)?;
-        let library: Self = serde_json::from_value(upgraded.value).map_err(parse_error)?;
+        let library: Self = serde_json::from_value(value).map_err(parse_error)?;
         library.validate()?;
         Ok(library)
     }

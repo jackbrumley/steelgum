@@ -7,10 +7,12 @@ use serde_json::{Value, json};
 use super::*;
 use crate::materials::MaterialLibrary;
 
-/// A kind at version 3 that shipped as versions 1 and 2, to exercise migrations.
+/// A kind at version 3 that shipped as versions 1 and 2, to exercise
+/// migrations. Versions 1 and 2 stored `version` but no `kind`.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Profile {
+    kind: String,
     version: u32,
     /// Metres per second.
     #[schemars(range(min = 0.1, max = 20))]
@@ -24,6 +26,8 @@ impl EngineKind for Profile {
     const LABEL: &'static str = "Test profile";
     const DESCRIPTION: &'static str = "A kind for registry tests.";
     const LOCATION: Location = Location::Declared;
+    const SCOPE: Scope = Scope::Authored;
+    const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 2 };
 
     fn migrations() -> Vec<Migration> {
         vec![
@@ -77,6 +81,11 @@ fn context() -> KindContext<'static> {
     }
 }
 
+/// A current profile document.
+fn current(walk_speed: f64, stances: Value) -> Value {
+    json!({"kind": Profile::ID, "version": 3, "walk_speed": walk_speed, "stances": stances})
+}
+
 #[test]
 fn engine_kinds_register_with_checkable_schemas() {
     let kind = engine()
@@ -84,6 +93,7 @@ fn engine_kinds_register_with_checkable_schemas() {
         .expect("materials are registered");
     assert_eq!(kind.version(), 1);
     assert_eq!(kind.location(), Location::Fixed("materials.json"));
+    assert_eq!(kind.scope(), Scope::Authored);
     assert_eq!(
         engine().fixed(Path::new("materials.json")).map(Kind::id),
         Some(MaterialLibrary::ID)
@@ -104,6 +114,14 @@ fn engine_kinds_register_with_checkable_schemas() {
 }
 
 #[test]
+fn a_headed_kind_requires_both_header_fields_as_constants() {
+    let registry = registry();
+    let schema = registry.get(Profile::ID).unwrap().schema();
+    assert_eq!(schema["properties"]["kind"]["const"], Profile::ID);
+    assert_eq!(schema["properties"]["version"]["const"], 3);
+}
+
+#[test]
 fn rejects_malformed_registrations() {
     let mut registry = registry();
     let error = registry.register::<Profile>().unwrap_err();
@@ -119,42 +137,67 @@ fn rejects_malformed_registrations() {
         const LABEL: &'static str = "Unversioned";
         const DESCRIPTION: &'static str = "";
         const LOCATION: Location = Location::Declared;
+        const SCOPE: Scope = Scope::Authored;
+        const UNHEADED: Unheaded = Unheaded::None;
         fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
             Vec::new()
         }
     }
     let error = registry.register::<Unversioned>().unwrap_err();
-    assert!(error.contains("version field"), "{error}");
+    assert!(error.contains("required top-level kind field"), "{error}");
+
+    /// Version 2 with no step from version 1.
+    #[derive(Serialize, Deserialize, JsonSchema)]
+    struct Gapped {
+        kind: String,
+        version: u32,
+    }
+    impl EngineKind for Gapped {
+        const ID: &'static str = "steelgum.gapped";
+        const VERSION: u32 = 2;
+        const LABEL: &'static str = "Gapped";
+        const DESCRIPTION: &'static str = "";
+        const LOCATION: Location = Location::Declared;
+        const SCOPE: Scope = Scope::Authored;
+        const UNHEADED: Unheaded = Unheaded::None;
+        fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+            Vec::new()
+        }
+    }
+    let error = registry.register::<Gapped>().unwrap_err();
+    assert!(error.contains("no migration from version 1"), "{error}");
 }
 
 #[test]
-fn migrates_each_shipped_version_to_the_current_one() {
+fn upgrades_each_shipped_version_to_the_current_one() {
     let registry = registry();
     let kind = registry.get(Profile::ID).unwrap();
-    let loaded = kind
-        .load(
+    let upgraded = kind
+        .upgrade(
             json!({"version": 1, "speed": 4.5, "stance": "stand"}),
-            &context(),
+            &context().migration(),
         )
         .unwrap();
-    assert_eq!(
-        loaded.value,
-        json!({"version": 3, "walk_speed": 4.5, "stances": ["stand"]})
-    );
-    assert_eq!(loaded.migrated_from, Some(1));
+    assert_eq!(upgraded.value, current(4.5, json!(["stand"])));
+    assert_eq!(upgraded.migrated_from, Some(1));
 
-    let current = json!({"version": 3, "walk_speed": 2, "stances": ["crouch"]});
-    let loaded = kind.load(current.clone(), &context()).unwrap();
+    let document = current(2.0, json!(["crouch"]));
+    let upgraded = kind
+        .upgrade(document.clone(), &context().migration())
+        .unwrap();
     assert_eq!(
-        loaded,
-        Loaded {
-            value: current,
+        upgraded,
+        Upgraded {
+            value: document,
             migrated_from: None
         }
     );
 
     let failed = kind
-        .load(json!({"version": 2, "walk_speed": 1}), &context())
+        .upgrade(
+            json!({"version": 2, "walk_speed": 1}),
+            &context().migration(),
+        )
         .unwrap_err();
     assert_eq!(failed.problems[0].pointer, "");
     assert!(
@@ -162,6 +205,100 @@ fn migrates_each_shipped_version_to_the_current_one() {
             .message
             .contains("upgrading version 2 to 3: missing stance"),
         "{failed}"
+    );
+}
+
+#[test]
+fn loading_refuses_an_older_authored_document_and_names_the_upgrade() {
+    let registry = registry();
+    let kind = registry.get(Profile::ID).unwrap();
+    let older = json!({"version": 2, "walk_speed": 1, "stance": "stand"});
+    let error = kind.load(older.clone(), &context()).unwrap_err();
+    assert_eq!(error.problems[0].pointer, "/version");
+    assert!(
+        error.problems[0].message.contains(UPGRADE_COMMAND)
+            && error.problems[0].message.contains("version 2"),
+        "{error}"
+    );
+    let per_user = kind.upgrade_per_user(older, &context()).unwrap_err();
+    assert!(
+        per_user.to_string().contains("authored project data"),
+        "{per_user}"
+    );
+    assert!(
+        kind.load(current(2.0, json!(["crouch"])), &context())
+            .is_ok()
+    );
+}
+
+/// A per-user kind upgrades on load, so its owner can write it back.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Preferences {
+    kind: String,
+    version: u32,
+    theme: String,
+}
+
+impl EngineKind for Preferences {
+    const ID: &'static str = "steelgum.test-preferences";
+    const VERSION: u32 = 2;
+    const LABEL: &'static str = "Test preferences";
+    const DESCRIPTION: &'static str = "A per-user kind for registry tests.";
+    const LOCATION: Location = Location::Declared;
+    const SCOPE: Scope = Scope::PerUser;
+    // Version 1 stored neither header field.
+    const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+
+    fn migrations() -> Vec<Migration> {
+        vec![Migration {
+            from: 1,
+            upgrade: |value, _| {
+                let object = value.as_object_mut().ok_or("expected an object")?;
+                let dark = object.remove("dark").ok_or("missing dark")?;
+                let theme = if dark == json!(true) { "dark" } else { "light" };
+                object.insert("theme".into(), json!(theme));
+                Ok(())
+            },
+        }]
+    }
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_per_user_kind_upgrades_on_load() {
+    let mut registry = KindRegistry::default();
+    registry.register::<Preferences>().unwrap();
+    let kind = registry.get(Preferences::ID).unwrap();
+    let upgraded = kind
+        .upgrade_per_user(json!({"dark": true}), &context())
+        .unwrap();
+    assert_eq!(
+        upgraded.value,
+        json!({"kind": Preferences::ID, "version": 2, "theme": "dark"})
+    );
+    assert_eq!(upgraded.migrated_from, Some(1));
+    let error = kind.load(json!({"dark": true}), &context()).unwrap_err();
+    assert!(error.to_string().contains(UPGRADE_COMMAND), "{error}");
+}
+
+#[test]
+fn identifies_a_document_by_its_header() {
+    let registry = registry();
+    let kind = registry.identify(&current(1.0, json!([]))).unwrap();
+    assert_eq!(kind.id(), Profile::ID);
+    assert_eq!(
+        registry
+            .identify(&json!({"kind": "steelgum.unknown", "version": 1}))
+            .err(),
+        Some(HeaderError::UnknownKind("steelgum.unknown".into()))
+    );
+    assert_eq!(
+        registry.identify(&json!({"version": 1})).err(),
+        Some(HeaderError::MissingKind)
     );
 }
 
@@ -177,15 +314,22 @@ fn reports_each_problem_at_its_pointer() {
             .map(|problem| problem.pointer)
             .collect()
     };
-    assert_eq!(pointers(json!({"version": 4})), ["/version"]);
+    assert_eq!(
+        pointers(json!({"kind": Profile::ID, "version": 4})),
+        ["/version"]
+    );
     assert_eq!(pointers(json!({"walk_speed": 1})), ["/version"]);
     assert_eq!(pointers(json!({"version": 0})), ["/version"]);
+    assert_eq!(pointers(json!({"version": 3, "walk_speed": 1})), ["/kind"]);
     assert_eq!(
-        pointers(json!({"version": 3, "walk_speed": 40, "stances": [], "extra": true})),
-        ["/extra", "/walk_speed"]
+        pointers(json!({"kind": "steelgum.other", "version": 3})),
+        ["/kind"]
     );
+    let mut extra = current(40.0, json!([]));
+    extra["extra"] = json!(true);
+    assert_eq!(pointers(extra), ["/extra", "/walk_speed"]);
     assert_eq!(
-        pointers(json!({"version": 3, "walk_speed": 1, "stances": ["a", "b", "a"]})),
+        pointers(current(1.0, json!(["a", "b", "a"]))),
         ["/stances/2"]
     );
 }
@@ -228,6 +372,7 @@ fn checks_material_rules_with_pointers() {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Lights {
+    kind: String,
     version: u32,
     lights: Vec<Light>,
 }
@@ -249,6 +394,8 @@ impl EngineKind for Lights {
     const LABEL: &'static str = "Test lights";
     const DESCRIPTION: &'static str = "A kind for identity keyword tests.";
     const LOCATION: Location = Location::Declared;
+    const SCOPE: Scope = Scope::Authored;
+    const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
 
     fn migrations() -> Vec<Migration> {
         // Version 1 had no record UUIDs. The test writes a stand-in built from
@@ -289,18 +436,19 @@ fn a_kind_marks_its_records_and_references() {
     assert_eq!(light["x-steelgum-record"], "object");
     assert_eq!(light["properties"]["tints"]["x-steelgum-ref"], "material");
 
-    let loaded = kind
-        .load(
+    let upgraded = kind
+        .upgrade(
             json!({"version": 1, "lights": [{"id": "lamp", "tints": "glass"}]}),
-            &context(),
+            &context().migration(),
         )
         .unwrap();
     assert_eq!(
-        loaded.value["lights"][0]["uuid"], "profiles/walker.json/lamp",
+        upgraded.value["lights"][0]["uuid"], "profiles/walker.json/lamp",
         "the migration reads the document path from its context"
     );
+    let loaded = kind.load(upgraded.value, &context()).unwrap();
     assert_eq!(
-        kind.identity_sites(&loaded.value),
+        kind.identity_sites(&loaded),
         [
             IdentitySite {
                 pointer: "/lights/0".into(),
@@ -320,6 +468,7 @@ fn a_kind_marks_its_records_and_references() {
 fn rejects_a_kind_that_marks_an_unknown_record_kind() {
     #[derive(Serialize, Deserialize, JsonSchema)]
     struct Arsenal {
+        kind: String,
         version: u32,
         #[schemars(extend("x-steelgum-ref" = "weapon"))]
         primary: String,
@@ -330,6 +479,8 @@ fn rejects_a_kind_that_marks_an_unknown_record_kind() {
         const LABEL: &'static str = "Test arsenal";
         const DESCRIPTION: &'static str = "";
         const LOCATION: Location = Location::Declared;
+        const SCOPE: Scope = Scope::Authored;
+        const UNHEADED: Unheaded = Unheaded::None;
         fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
             Vec::new()
         }

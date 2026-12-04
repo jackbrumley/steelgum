@@ -1,0 +1,224 @@
+//! A kind's committed history: a schema snapshot per version, a fixture
+//! pair per migration step, and an example of the current version.
+//!
+//! The files live in `schemas/<kind id>/` at the repository root:
+//!
+//! - `v<N>.json`: the JSON Schema of version N, as the registry derived it
+//!   when N was current. A snapshot never changes once committed.
+//! - `v<N>-to-v<N+1>.before.json` and `.after.json`: a document of version
+//!   N and exactly what the step to N+1 makes of it.
+//! - `example.json`: a document of the current version.
+//!
+//! [`check`] compares one registered kind with its folder. A format change
+//! without a version bump changes the derived schema, so the snapshot of
+//! the current version no longer matches and the check fails. The tests in
+//! `kinds/history_tests.rs` run it for every engine kind.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use super::{Kind, MigrationContext};
+
+/// The folder, relative to the repository root, that holds every kind's history.
+pub const SCHEMAS_FOLDER: &str = "schemas";
+/// The current-version document in a kind's folder.
+pub const EXAMPLE_FILE: &str = "example.json";
+/// The document path migration steps see when they run on fixtures.
+pub const FIXTURE_DOCUMENT: &str = "fixture.json";
+/// Set to `1` to let the history test write a missing snapshot of a
+/// kind's current version. It never overwrites a committed snapshot.
+pub const WRITE_SNAPSHOTS_VARIABLE: &str = "STEELGUM_WRITE_SCHEMAS";
+
+/// The folder of one kind's history.
+pub fn kind_folder(schemas: &Path, kind: &str) -> PathBuf {
+    schemas.join(kind)
+}
+
+/// The schema snapshot of one version.
+pub fn snapshot_path(schemas: &Path, kind: &str, version: u32) -> PathBuf {
+    kind_folder(schemas, kind).join(format!("v{version}.json"))
+}
+
+/// The `before` and `after` fixtures of the step from version `from`.
+pub fn step_paths(schemas: &Path, kind: &str, from: u32) -> (PathBuf, PathBuf) {
+    let folder = kind_folder(schemas, kind);
+    let stem = format!("v{from}-to-v{}", from + 1);
+    (
+        folder.join(format!("{stem}.before.json")),
+        folder.join(format!("{stem}.after.json")),
+    )
+}
+
+/// Every way a kind's folder disagrees with the registered kind. An empty
+/// list means the history is complete and the current schema is unchanged.
+pub fn check(kind: &Kind, schemas: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    let id = kind.id();
+    let current = kind.version();
+    let mut snapshots = Vec::new();
+    for version in 1..=current {
+        match read_json(&snapshot_path(schemas, id, version)) {
+            Ok(snapshot) => {
+                if let Err(error) = crate::json_schema::check_schema(&snapshot) {
+                    problems.push(format!(
+                        "{id} v{version}.json is not a schema Steelgum checks: {error}"
+                    ));
+                }
+                snapshots.push(Some(snapshot));
+            }
+            Err(error) => {
+                problems.push(missing_snapshot(id, version, current, &error));
+                snapshots.push(None);
+            }
+        }
+    }
+    let newer = snapshot_path(schemas, id, current + 1);
+    if newer.exists() {
+        problems.push(format!(
+            "{} exists, but {id} is at version {current}",
+            newer.display()
+        ));
+    }
+    if let Some(Some(snapshot)) = snapshots.last()
+        && snapshot != kind.schema()
+    {
+        problems.push(format!(
+            "the schema of {id} version {current} differs from v{current}.json. A format change needs a new version: raise the version, add a migration step with before and after fixtures, and snapshot the new version"
+        ));
+    }
+    let snapshot = |version: u32| snapshots[(version - 1) as usize].as_ref();
+    for from in 1..current {
+        problems.extend(check_step(
+            kind,
+            schemas,
+            from,
+            snapshot(from),
+            snapshot(from + 1),
+        ));
+    }
+    problems.extend(check_example(kind, schemas));
+    problems
+}
+
+fn missing_snapshot(id: &str, version: u32, current: u32, error: &str) -> String {
+    if version == current {
+        format!(
+            "{id} has no readable snapshot of version {current} ({error}). Run the kind history test with {WRITE_SNAPSHOTS_VARIABLE}=1 to write it, then review and commit it"
+        )
+    } else {
+        format!("{id} has no readable snapshot of version {version} ({error})")
+    }
+}
+
+/// One migration step against its fixtures and the schemas on each side.
+fn check_step(
+    kind: &Kind,
+    schemas: &Path,
+    from: u32,
+    before_schema: Option<&Value>,
+    after_schema: Option<&Value>,
+) -> Vec<String> {
+    let id = kind.id();
+    let step = format!("{id} step v{from} to v{}", from + 1);
+    let (before_path, after_path) = step_paths(schemas, id, from);
+    let (before, after) = match (read_json(&before_path), read_json(&after_path)) {
+        (Ok(before), Ok(after)) => (before, after),
+        (before, after) => {
+            return [before.err(), after.err()]
+                .into_iter()
+                .flatten()
+                .map(|error| format!("{step} needs its fixture: {error}"))
+                .collect();
+        }
+    };
+    let mut problems = Vec::new();
+    match kind.stored_version(&before) {
+        Ok(version) if version == from => {}
+        Ok(version) => problems.push(format!("{step}: the before fixture is version {version}")),
+        Err(error) => problems.push(format!("{step}: the before fixture {error}")),
+    }
+    for (side, value, schema) in [
+        ("before", &before, before_schema),
+        ("after", &after, after_schema),
+    ] {
+        if let Some(schema) = schema
+            && let Err(found) = crate::json_schema::validate(schema, value)
+        {
+            for problem in found {
+                problems.push(format!(
+                    "{step}: the {side} fixture does not match its version's schema: {problem}"
+                ));
+            }
+        }
+    }
+    let context = MigrationContext {
+        document: Path::new(FIXTURE_DOCUMENT),
+    };
+    match kind.step(before, from, &context) {
+        Ok(stepped) if stepped == after => {}
+        Ok(stepped) => problems.push(format!(
+            "{step} does not produce the after fixture. It produces:\n{}",
+            pretty(&stepped)
+        )),
+        Err(error) => problems.push(format!("{step} fails: {error}")),
+    }
+    problems
+}
+
+/// The example is a current document, and upgrading it changes nothing.
+fn check_example(kind: &Kind, schemas: &Path) -> Vec<String> {
+    let id = kind.id();
+    let path = kind_folder(schemas, id).join(EXAMPLE_FILE);
+    let example = match read_json(&path) {
+        Ok(example) => example,
+        Err(error) => return vec![format!("{id} needs {EXAMPLE_FILE}: {error}")],
+    };
+    let mut problems = Vec::new();
+    if let Err(error) = kind.require_current(&example) {
+        problems.push(format!("{id} {EXAMPLE_FILE} {error}"));
+        return problems;
+    }
+    if let Err(found) = crate::json_schema::validate(kind.schema(), &example) {
+        for problem in found {
+            problems.push(format!(
+                "{id} {EXAMPLE_FILE} does not match the schema: {problem}"
+            ));
+        }
+    }
+    let context = MigrationContext {
+        document: Path::new(FIXTURE_DOCUMENT),
+    };
+    match kind.upgrade(example.clone(), &context) {
+        Ok(upgraded) if upgraded.value == example && upgraded.migrated_from.is_none() => {}
+        Ok(_) => problems.push(format!("upgrading {id} {EXAMPLE_FILE} changed it")),
+        Err(error) => problems.push(format!("upgrading {id} {EXAMPLE_FILE} fails: {error}")),
+    }
+    problems
+}
+
+/// Write the current version's snapshot when it is missing. Returns
+/// whether a file was written. An existing snapshot is never replaced.
+/// `schemas` must be a canonical path.
+pub fn write_missing_snapshot(kind: &Kind, schemas: &Path) -> io::Result<bool> {
+    fs::create_dir_all(kind_folder(schemas, kind.id()))?;
+    let text = format!("{}\n", pretty(kind.schema()));
+    crate::file_edit::create_new(
+        &snapshot_path(schemas, kind.id(), kind.version()),
+        text.as_bytes(),
+    )
+}
+
+fn read_json(path: &Path) -> Result<Value, String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn pretty(value: &Value) -> String {
+    match serde_json::to_string_pretty(value) {
+        Ok(text) => text,
+        Err(error) => format!("<not serialisable: {error}>"),
+    }
+}

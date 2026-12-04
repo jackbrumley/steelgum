@@ -1,0 +1,18 @@
+{
+  "kind": "steelgum.asset-look",
+  "version": 1,
+  "name": "Walker",
+  "base": "models/body.glb",
+  "hide_joints": [],
+  "layers": [
+    {"path": "models/coat.glb", "hide_joints": ["spine"]}
+  ],
+  "attachments": [
+    {
+      "id": "lamp",
+      "asset": "models/lamp.json",
+      "joint": "hand_r",
+      "offset": {"translation": [0.0, 0.1, 0.0], "rotation_degrees": [0.0, 90.0, 0.0], "scale": 1.0}
+    }
+  ]
+}

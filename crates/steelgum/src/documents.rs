@@ -9,8 +9,8 @@
 //! so the Git diff shows only the edit. [`plan`] runs every check and
 //! returns the result without writing, for a dry run.
 //!
-//! Checks run in this order: the registered kind (upgrading an older
-//! version, then its schema and rules), the engine's own rules for the
+//! Checks run in this order: the registered kind (its header, which must
+//! name the current version, then its schema and rules), the engine's own rules for the
 //! manifest and playtests, the game's JSON Schema, then the game's check
 //! command run against the candidate file before anything is written.
 
@@ -176,9 +176,6 @@ pub struct DocumentReceipt {
     pub changes: Vec<ValueChange>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    /// The version the document was stored in, when the edit upgraded it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub migrated_from: Option<u32>,
     /// Output of the game's check command, when one ran.
     pub check_output: Option<String>,
     #[serde(skip)]
@@ -439,10 +436,7 @@ fn plan_in(
         path: path.clone(),
         source,
     };
-    let loaded = check_kind(kinds, root, &document, node.to_value().map_err(json_error)?)?;
-    if loaded.migrated_from.is_some() {
-        node = Node::from_value(&loaded.value);
-    }
+    let value = check_kind(kinds, root, &document, node.to_value().map_err(json_error)?)?;
     let after = if current.is_some() {
         rewrite(&before, &node, Numbers::Exact).map_err(json_error)?
     } else {
@@ -455,7 +449,7 @@ fn plan_in(
     let rules = [document_rules(&document), document.extra.as_ref()];
     let mut check_output = None;
     for rules in rules.into_iter().flatten() {
-        check_schema(root, rules, &path, &loaded.value)?;
+        check_schema(root, rules, &path, &value)?;
         if let Some(output) = run_check(root, rules, &path, &after)? {
             check_output = Some(output);
         }
@@ -471,7 +465,6 @@ fn plan_in(
             .map(|op| op.target().to_owned())
             .collect(),
         changes: changes::value_changes(&original, &node, patch),
-        migrated_from: loaded.migrated_from,
         path,
         check_output,
         before: current.unwrap_or_default(),
@@ -508,12 +501,21 @@ fn starting_point(
                     "steelgum.json cannot be created through a document edit".into(),
                 ));
             }
-            // A registered kind starts at its current version, so a patch only adds content.
+            // A registered kind starts with its header at the current
+            // version, so a patch only adds content.
             let version = document.kind_id().and_then(|id| kinds.get(id)).map(|kind| {
-                Node::Object(vec![(
-                    "version".into(),
+                let mut header = Vec::new();
+                if kind.unheaded().is_headed(kind.version()) {
+                    header.push((
+                        kinds::header::KIND_FIELD.into(),
+                        Node::String(kind.id().to_owned()),
+                    ));
+                }
+                header.push((
+                    kinds::header::VERSION_FIELD.into(),
                     Node::Number(kind.version().to_string()),
-                )])
+                ));
+                Node::Object(header)
             });
             let start = match initial {
                 Some(initial) => Node::from_value(initial),

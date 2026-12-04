@@ -132,7 +132,6 @@ pub struct DocumentReloaded {
     pub path: PathBuf,
     pub kind: String,
     pub value: Arc<Value>,
-    pub migrated_from: Option<u32>,
 }
 
 /// A followed scene changed and loads cleanly.
@@ -217,18 +216,12 @@ fn poll(
     live.last_poll = Some(now);
     for reload in live.watcher.poll() {
         match reload {
-            Reload::Document {
-                path,
-                kind,
-                value,
-                migrated_from,
-            } => {
+            Reload::Document { path, kind, value } => {
                 info!("Steelgum live reload: {} changed", path.display());
                 documents.write(DocumentReloaded {
                     path,
                     kind,
                     value: Arc::new(value),
-                    migrated_from,
                 });
             }
             Reload::Scene { path, scene } => {

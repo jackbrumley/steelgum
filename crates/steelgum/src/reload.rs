@@ -23,12 +23,11 @@ use crate::project::{MANIFEST_FILE, ProjectManifest};
 /// What changed on disk since the last poll.
 #[derive(Debug)]
 pub enum Reload {
-    /// A document of a registered kind, upgraded and checked.
+    /// A document of a registered kind at its current version, checked.
     Document {
         path: PathBuf,
         kind: String,
         value: Value,
-        migrated_from: Option<u32>,
     },
     /// A watched scene that loads and whose materials and typed properties check.
     Scene { path: PathBuf, scene: Scene },
@@ -184,11 +183,10 @@ impl ProjectWatcher {
         };
         match source {
             Source::Document(kind) => match self.load_document(path, kind, &text) {
-                Ok((value, migrated_from)) => Reload::Document {
+                Ok(value) => Reload::Document {
                     path: path.to_owned(),
                     kind: kind.clone(),
                     value,
-                    migrated_from,
                 },
                 Err(reason) => rejected(reason),
             },
@@ -202,26 +200,19 @@ impl ProjectWatcher {
         }
     }
 
-    fn load_document(
-        &self,
-        path: &Path,
-        kind: &str,
-        text: &str,
-    ) -> Result<(Value, Option<u32>), String> {
+    fn load_document(&self, path: &Path, kind: &str, text: &str) -> Result<Value, String> {
         let kind = kinds::engine()
             .get(kind)
             .ok_or_else(|| format!("unknown document kind {kind:?}"))?;
         let value = serde_json::from_str(text).map_err(|error| error.to_string())?;
-        let loaded = kind
-            .load(
-                value,
-                &KindContext {
-                    root: &self.root,
-                    document: path,
-                },
-            )
-            .map_err(|error| error.to_string())?;
-        Ok((loaded.value, loaded.migrated_from))
+        kind.load(
+            value,
+            &KindContext {
+                root: &self.root,
+                document: path,
+            },
+        )
+        .map_err(|error| error.to_string())
     }
 
     /// A scene the renderer and game rules can use: it parses, names only

@@ -1,16 +1,17 @@
-//! An edit of a document stored in an older version of its kind.
+//! Edits of documents stored in another version of their kind.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::*;
-use crate::kinds::{EngineKind, KindContext, Migration, Problem};
+use crate::kinds::{EngineKind, KindContext, Migration, Problem, Scope, UPGRADE_COMMAND, Unheaded};
 
-/// Shipped as version 1 with the sun's strength in `sun`.
+/// Shipped as version 1 with the sun's strength in `sun`, and no `kind`.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Lighting {
+    kind: String,
     version: u32,
     sky: [u8; 3],
     sun_lux: f32,
@@ -22,6 +23,8 @@ impl EngineKind for Lighting {
     const LABEL: &'static str = "Test lighting";
     const DESCRIPTION: &'static str = "A kind for migration tests.";
     const LOCATION: Location = Location::Fixed("lighting.json");
+    const SCOPE: Scope = Scope::Authored;
+    const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
 
     fn migrations() -> Vec<Migration> {
         vec![Migration {
@@ -55,54 +58,61 @@ fn project() -> (tempfile::TempDir, KindRegistry) {
     (folder, kinds)
 }
 
-#[test]
-fn an_edit_upgrades_an_older_document_and_keeps_its_layout() {
-    let (folder, kinds) = project();
+fn edit_error(folder: &Path, kinds: &KindRegistry, text: &str) -> String {
+    std::fs::write(folder.join("lighting.json"), text).unwrap();
     let patch: Vec<PatchOp> =
         serde_json::from_value(json!([{"op": "replace", "path": "/sky/0", "value": 12}])).unwrap();
-    let receipt = plan_in(
-        &kinds,
-        folder.path(),
+    plan_in(
+        kinds,
+        folder,
         "lighting.json",
-        Some(&fingerprint(STORED)),
+        Some(&fingerprint(text)),
         None,
         &patch,
     )
-    .unwrap();
-    assert_eq!(receipt.migrated_from, Some(1));
-    assert_eq!(
-        receipt.after,
-        "{\n  \"version\": 2,\n  \"sky\": [12, 20, 30],\n  \"sun_lux\": 1000\n}\n"
-    );
-    assert_eq!(
-        receipt.changes,
-        [ValueChange {
-            pointer: "/sky/0".into(),
-            before: Some(json!(10)),
-            after: Some(json!(12)),
-        }]
+    .unwrap_err()
+    .to_string()
+}
+
+#[test]
+fn an_edit_refuses_an_older_document_and_names_the_upgrade() {
+    let (folder, kinds) = project();
+    let error = edit_error(folder.path(), &kinds, STORED);
+    assert!(
+        error.contains("/version: is steelgum.test-lighting version 1")
+            && error.contains(UPGRADE_COMMAND),
+        "{error}"
     );
 }
 
 #[test]
 fn refuses_a_document_newer_than_its_kind() {
     let (folder, kinds) = project();
-    let newer = STORED.replace("\"version\": 1", "\"version\": 3");
-    std::fs::write(folder.path().join("lighting.json"), &newer).unwrap();
-    let patch: Vec<PatchOp> =
-        serde_json::from_value(json!([{"op": "replace", "path": "/sky/0", "value": 12}])).unwrap();
-    let error = plan_in(
-        &kinds,
-        folder.path(),
-        "lighting.json",
-        Some(&fingerprint(&newer)),
-        None,
-        &patch,
-    )
-    .unwrap_err()
-    .to_string();
+    let newer = "{\n  \"kind\": \"steelgum.test-lighting\",\n  \"version\": 3,\n  \"sun_lux\": 1000,\n  \"sky\": [10, 20, 30]\n}\n";
+    let error = edit_error(folder.path(), &kinds, newer);
     assert!(
-        error.contains("/version: version 3 is newer than this Steelgum reads (2)"),
+        error.contains(
+            "/version: is steelgum.test-lighting version 3, newer than this Steelgum reads (2)"
+        ),
         "{error}"
+    );
+}
+
+#[test]
+fn a_new_document_starts_with_its_full_header() {
+    let (folder, kinds) = project();
+    std::fs::remove_file(folder.path().join("lighting.json")).unwrap();
+    let patch: Vec<PatchOp> = serde_json::from_value(json!([
+        {"op": "add", "path": "/sky", "value": [1, 2, 3]},
+        {"op": "add", "path": "/sun_lux", "value": 500}
+    ]))
+    .unwrap();
+    let receipt = plan_in(&kinds, folder.path(), "lighting.json", None, None, &patch).unwrap();
+    assert!(
+        receipt
+            .after
+            .starts_with(r#"{"kind": "steelgum.test-lighting", "version": 2,"#),
+        "{}",
+        receipt.after
     );
 }

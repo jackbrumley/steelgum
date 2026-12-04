@@ -585,6 +585,7 @@ implements `EngineKind`:
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CharacterProfile {
+    pub kind: String,
     pub version: u32,
     /// Walking speed in metres per second.
     #[schemars(range(min = 0.1, max = 20))]
@@ -597,10 +598,12 @@ impl EngineKind for CharacterProfile {
     const LABEL: &'static str = "Character profile";
     const DESCRIPTION: &'static str = "Stance shapes, speeds and jump for a character.";
     const LOCATION: Location = Location::Declared;
+    const SCOPE: Scope = Scope::Authored;
+    const UNHEADED: Unheaded = Unheaded::None;
 
     fn migrations() -> Vec<Migration> {
         // Version 1 called it `speed`.
-        vec![Migration { from: 1, upgrade: |value| {
+        vec![Migration { from: 1, upgrade: |value, _context| {
             let speed = value.as_object_mut().and_then(|o| o.remove("speed")).ok_or("no speed")?;
             value["walk_speed"] = speed;
             Ok(())
@@ -617,22 +620,30 @@ The system then adds one line to `register_engine_kinds` in
 `crates/steelgum/src/kinds.rs`. Registration derives the JSON Schema with
 [schemars](https://github.com/GREsau/schemars) (MIT), so doc comments
 become descriptions and `#[schemars(range(...))]` and `length(...)` become
-limits, and fixes `version` to the kind's current version. It rejects a
-schema that uses a keyword Steelgum's own checker does not validate.
+limits, and fixes `kind` to the kind's ID and `version` to its current
+version. It rejects a schema that uses a keyword Steelgum's own checker does
+not validate, a missing header field, and a migration chain with a gap.
 Kind IDs are `steelgum.NAME`. A kind lives at a fixed path, such as
 `materials.json` for the surface material library, which needs no manifest
 entry, or wherever the project declares it with `kind` in
 `data_documents`.
 
-`Kind::load` reads `version`, applies each migration from the stored
-version up to the current one, validates the schema, deserializes the type
-and runs `check`. Every problem carries a JSON Pointer, such as
-`/materials/1/roughness`. A newer version than the engine knows is
-refused. Tools, the watcher and typed loaders all use this path, so a
-document is upgraded and checked the same way wherever it is read; an edit
-writes the upgraded document and keeps unchanged text. The surface
-material library is the first kind (`steelgum.surface-materials`, version
-1).
+`Kind::load` reads the file header (`kind` and `version`), validates the
+schema, deserializes the type and runs `check`. Every problem carries a
+JSON Pointer, such as `/materials/1/roughness`. It accepts only the
+current version: an older authored document is refused with an error that
+names `steelgum --upgrade-project`, and a newer one asks for a newer
+Steelgum. Only the upgrade command runs the migrations (`Kind::upgrade`),
+so a project moves to a new format as one reviewed Git diff. Per-user
+kinds upgrade through `Kind::upgrade_per_user`, and their owner writes the
+result back. Tools, the watcher and typed loaders all use this path, so a
+document is checked the same way wherever it is read. Each kind keeps its
+schema snapshots, migration fixtures and an example in
+`schemas/<kind id>/`, and a test fails when the derived schema of the
+current version changes. [Data formats](data-formats.md) has the rules.
+The surface material library is the first kind
+(`steelgum.surface-materials`, version 1, which predates the `kind`
+field).
 
 Games will register their own kinds later through the runner's game
 declaration: a schema under the game's ID namespace, without a Rust type.

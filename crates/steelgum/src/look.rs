@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use crate::animation::Transform;
 use crate::documents::{self, DocumentError, DocumentReceipt};
 use crate::json_patch::PatchOp;
-use crate::kinds::{EngineKind, KindContext, Location, Problem};
+use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
 use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path};
 
 pub const LOOK_VERSION: u32 = 1;
@@ -41,6 +41,9 @@ const SCALE_RANGE: std::ops::RangeInclusive<f32> = 0.001..=1000.;
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AssetLook {
+    /// Always `steelgum.asset-look`: looks carry the file header from
+    /// version 1.
+    pub kind: String,
     pub version: u32,
     /// Display name on one line.
     #[schemars(length(min = 1, max = crate::MAX_DISPLAY_NAME_LENGTH))]
@@ -152,6 +155,7 @@ impl AssetLook {
     /// A look of the base alone.
     pub fn of(name: impl Into<String>, base: PathBuf) -> Self {
         Self {
+            kind: Self::ID.to_owned(),
             version: LOOK_VERSION,
             name: name.into(),
             base,
@@ -266,6 +270,8 @@ impl EngineKind for AssetLook {
     const LABEL: &'static str = "Asset look";
     const DESCRIPTION: &'static str = "A base model, skinned layers bound to its skeleton by joint name, and rigid attachments on its joints. The editor's Asset Studio shows, poses and saves looks.";
     const LOCATION: Location = Location::Declared;
+    const SCOPE: Scope = Scope::Authored;
+    const UNHEADED: Unheaded = Unheaded::None;
 
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
         self.problems(context.root)

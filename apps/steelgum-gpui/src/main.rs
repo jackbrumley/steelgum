@@ -3,6 +3,7 @@ mod editor;
 mod game_capture;
 mod live_bridge;
 mod mcp_supervisor;
+mod references_cli;
 mod review_flags;
 mod settings;
 mod studio;
@@ -46,6 +47,9 @@ fn main() -> Result<()> {
     {
         return mcp_supervisor::run(&arguments[1..]);
     }
+    if let Some(result) = references_cli::run(&arguments) {
+        return result;
+    }
     if arguments
         .first()
         .is_some_and(|argument| argument == "--live")
@@ -60,6 +64,12 @@ fn main() -> Result<()> {
             println!("Usage: steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]");
             println!("       steelgum --agent --help | --live --help");
             println!("       steelgum --mcp [--project PATH] [--engine-worktree PATH]");
+            println!(
+                "       steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] ID"
+            );
+            println!(
+                "       steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] object|material FROM TO"
+            );
             println!("       steelgum --version | --check-updates | --update");
             println!("       steelgum [--scene PATH] [--capture PATH]");
             return Ok(());

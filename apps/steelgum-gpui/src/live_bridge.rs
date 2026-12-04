@@ -353,6 +353,15 @@ fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// The tool definitions the MCP worker lists, for the capability coverage test.
+#[cfg(test)]
+pub(crate) fn tool_definitions() -> Vec<Value> {
+    match mcp::tools() {
+        Value::Array(tools) => tools,
+        _ => unreachable!("tool definitions form an array"),
+    }
+}
+
 /// Serve MCP over stdio. Project tools use `project`, or the current folder.
 pub(crate) fn run_mcp(project: Option<PathBuf>) -> Result<()> {
     mcp::run(project)

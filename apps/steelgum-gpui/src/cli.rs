@@ -19,6 +19,14 @@ pub(crate) struct CliCommand {
     run: fn(&[OsString]) -> Result<()>,
 }
 
+impl CliCommand {
+    /// The command's name, for the capability coverage test.
+    #[cfg(test)]
+    pub(crate) fn name(&self) -> &'static str {
+        self.flags[0]
+    }
+}
+
 pub(crate) static COMMANDS: &[CliCommand] = &[
     CliCommand {
         flags: &["--help", "-h"],

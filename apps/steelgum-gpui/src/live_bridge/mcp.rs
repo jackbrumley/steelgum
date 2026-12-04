@@ -275,7 +275,7 @@ fn error(id: Value, code: i32, message: impl AsRef<str>) -> Value {
     })
 }
 
-fn tools() -> Value {
+pub(super) fn tools() -> Value {
     let no_arguments = json!({"type": "object", "additionalProperties": false});
     let mut tools = json!([
         {

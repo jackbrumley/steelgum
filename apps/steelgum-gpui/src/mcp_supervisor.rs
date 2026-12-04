@@ -94,6 +94,12 @@ fn worktree_binary(worktree: &Path) -> Result<PathBuf> {
     Ok(binary)
 }
 
+/// The tool the supervisor answers itself, for the capability coverage test.
+#[cfg(test)]
+pub(crate) fn server_tool_definition() -> Value {
+    relay::server_tool()
+}
+
 /// What a worker reports about its build in its initialize reply's `_meta`.
 pub(crate) fn build_meta() -> Value {
     json!({

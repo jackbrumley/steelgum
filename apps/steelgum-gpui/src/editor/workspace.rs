@@ -11,6 +11,8 @@ use gpui::{
 };
 
 mod app_settings;
+#[cfg(test)]
+mod capability_coverage;
 mod command_palette;
 pub(super) mod commands;
 mod external_preview;

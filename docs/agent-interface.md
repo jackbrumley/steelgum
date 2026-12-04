@@ -782,6 +782,47 @@ declared fields, in `ShotStage`. Steelgum asks a runner for `--describe`
 before `--capture-interface` (see
 [Game declaration and scripted playtests](#game-declaration-and-scripted-playtests)).
 
+## Capability coverage
+
+Every Steelgum operation should be reachable from MCP and from a human
+surface: an editor command or a command line. A test checks this against the
+real registries. Run it with:
+
+```sh
+cd apps/steelgum-gpui && cargo test --locked capability_coverage
+```
+
+`apps/steelgum-gpui/src/editor/workspace/capability_coverage/table.rs`
+lists each operation with the MCP tools, editor command IDs and command lines
+that run it. The test loads the MCP worker's tool list and the supervisor's
+`steelgum_server`, the editor command table, the `steelgum` command table in
+`src/cli.rs`, the `steelgum --live` parser and the `cargo dev` usage text.
+`cargo dev` is a separate binary, so its usage text is the only record the
+desktop crate can read. The test fails when:
+
+- an MCP tool, editor command or top-level command line runs no listed
+  operation and has no entry in `SURFACES_WITHOUT_OPERATION`;
+- a table entry names a tool, command ID or command line that does not exist,
+  or a `steelgum --live` line that does not parse;
+- an operation has no MCP tool, or no editor command or command line, and no
+  entry in `MISSING_SURFACES`. A reason starting `Gap:` is missing work and
+  needs a row below in **Tool requests** that names the operation ID, such as
+  `scene.edit`;
+- an exemption is stale: its surface is gone, it now runs an operation, or
+  the operation now has both surfaces;
+- an MCP tool is missing from **Available tools**, or a row there names no
+  tool;
+- a tool name breaks the convention: `steelgum_` and lower-case words joined
+  by `_`, at most 64 characters with the client's `mcp__steelgum__` prefix,
+  never starting with a synonym such as `get`, `update` or `create`. A tool
+  that changes something starts with a verb from the table's `VERBS`, each
+  with one meaning; a read-only tool (`readOnlyHint`) may be a bare noun, such
+  as `steelgum_scene`.
+
+Editor commands that only change what the window shows (panels, settings
+pages, selection, the camera, the play session) are exempt with that reason.
+An agent runs them through `steelgum_run_command`.
+
 ## Tool requests
 
 Agents add an entry here when a missing tool slowed down or blocked a task.
@@ -836,6 +877,13 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-04 | Testing the editor command tools from Groundsector against the person's editor | Editor tests had filled the person's Recent Projects with deleted temporary projects, the editor could not reopen its last project, and no command could open another | Done: isolated test state, recent-project pruning and fallback, `project.open` and `project.open_recent` behind an Agent Access setting, and `disabled_reason` |
 | 2026-12-04 | Building the runner kit | The door game had no input actions, so a scripted route could not drive it, and starter projects that play the bundled game declare none | Done: `GameSetup::default_input` for a bundled game's actions. Still needed: an editor view of a game's declaration and its published state during Play |
 | 2026-12-04 | Building the runner kit | Its code could only be written, not compiled or run, while the maintainer needed the CPU, and nothing checks a branch's Rust without a build | A light check that names type and borrow errors in changed files without a full build, or a scheduled verification queue that runs when the machine is idle |
+| 2026-12-04 | Checking capability coverage | Scene and document authoring has no command line, and the editor cannot list documents or show a kind's schema: coverage gaps `scene.edit`, `document.read` and `document.edit` | The planned authoring CLI (`steelgum --edit-scene`, `--documents`, `--edit-document`) over `steelgum::scene_ops` and `steelgum::documents`, and editor commands for the Properties form's edits |
+| 2026-12-04 | Checking capability coverage | Materials can be listed, edited and assigned only through MCP: coverage gaps `materials.read`, `materials.edit` and `materials.assign` | A Materials panel with editor commands, and `steelgum --materials`, `--edit-material` and `--assign-material` over the same operations |
+| 2026-12-04 | Checking capability coverage | Shots through the runner capture interface and isolated renders have no editor command or command line: coverage gaps `game.capture` and `asset.render` | `steelgum --play SHOTS.json` and `steelgum --render REQUEST.json` that call the same operations as `steelgum_play` and `steelgum_render` |
+| 2026-12-04 | Checking capability coverage | A review flag can be marked handled only through MCP: coverage gap `flags.resolve` | A **Resolve** action on each flag under **Settings → Agent Access**, registered as an editor command |
+| 2026-12-04 | Checking capability coverage | Building the game with diagnostics has no headless MCP tool: coverage gap `game.build` | The planned `build` tool over `steelgum::job::CargoBuild` |
+| 2026-12-04 | Checking capability coverage | Git changes grouped like the Changes panel have no MCP tool: coverage gap `project.changes` | The planned `changes` tool |
+| 2026-12-04 | Checking capability coverage | Only the Assets panel imports an asset file: coverage gap `asset.import` | The planned `import_asset` tool over the editor's import operation |
 
 ## Editor work for agents
 

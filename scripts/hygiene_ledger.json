@@ -6,10 +6,6 @@
         "count": 1,
         "reason": "Recorded when the rule started covering pub(crate) aliases on 2026-12-04: scenes::discover is re-exported as discover_scenes. Import scenes::discover directly or rename it, then remove this entry."
       },
-      "apps/steelgum-gpui/src/editor/recent.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule started covering pub(crate) aliases on 2026-12-04: steelgum::state::directory is re-exported as state_directory under its old name. Call steelgum::state::directory at each use, then remove this entry."
-      },
       "apps/steelgum-gpui/src/editor/scenes.rs": {
         "count": 4,
         "reason": "Recorded when the rule was added on 2026-12-04: code that still reads or names an older shape. Lower it as the old paths go."
@@ -228,10 +224,6 @@
       },
       "crates/steelgum/src/project.rs": {
         "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "crates/steelgum/src/references/rename.rs": {
-        "count": 2,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
       },
       "crates/steelgum/src/scene_edit.rs": {

@@ -175,6 +175,47 @@ rather than played, and run declared game tools. With the `audio` feature
 the runner plays sound banks and silences captures, headless runs and
 playtests itself, so a game no longer sets its own volume.
 
+### Groundsector's next switch: playtest modes, bindings and the cursor
+
+The runner now covers four gaps Groundsector logged on 2026-12-05 (see
+[Architecture](architecture.md#rules-only-and-full-playtests)). In one
+change set, Groundsector:
+
+1. **Playtests.** Passes the new third argument in `src/game_tests.rs`:
+   `Runner::playtest(&route, None, false)`. Its seven routes now run
+   rules-only, so no GLB, texture or WAV loads. Replace the `RunMode::Play
+   | RunMode::Capture` test around the arsenal catalogue's `check_files`
+   with `session.loads_assets()`. A route whose rules need loaded asset
+   data sets `"mode": "full"`; none of the seven does today. Debug a route
+   with `GAME --playtest ROUTE --trace-state` instead of a temporary print.
+2. **Player bindings.** Calls `.player_bindings("groundsector")` in
+   `GamePlugin::setup`; the file stays `~/.config/groundsector/input.json`
+   (`%USERPROFILE%\.config\groundsector\input.json` on Windows), so players
+   keep their keys. Delete the `player_keys` branch of
+   `input_actions::configure` (and its parameter) and `player_bindings_path`.
+   `src/rebind.rs` reads the path from `Res<PlayerBindingsFile>` and saves
+   with `PlayerBindings::save` as now. A broken file now stops the game
+   with an error naming it instead of being ignored with a log line.
+3. **Cursor.** In `src/game.rs`, delete `set_cursor_capture`, the
+   `ButtonInput<MouseButton>` and `CursorOptions` reads in `player_input`,
+   `walk` and `training_view.rs` (`advance`, `is_playing`), and the
+   `menu.scripted` stand-ins. Gate play input on
+   `Res<CursorCapture>::playing()`. When the pause menu, a custom menu, the
+   arsenal or the controls screen opens or closes, call
+   `set_screen_open(open)`; on the pause key with no pause menu, call
+   `release()`. Feed `PointerClick { position }` messages to
+   `menu.custom_input` and `menu.hovered_action` (which take a position
+   instead of the window's `clicked` flag). Keep the window title text in
+   the game, chosen from `CursorCapture::state()`. The
+   `game_tests.rs` checks of `CursorGrabMode::Locked` read
+   `CursorCapture::state()` instead and drive focus through the window.
+4. Update the ledger with `python3 scripts/game_audit.py GAME_PATH
+   --update-baseline`; the game should shrink.
+
+Still in the game afterwards: drawing its menus and hit-testing their
+buttons (porting item 6 brings authored screens), the rebind screen itself
+(item 6) and its menu sound and title text.
+
 ## Switching to interactions and scene logic
 
 Items 2 and 3 are built: `steelgum::interaction`, `steelgum::logic` and

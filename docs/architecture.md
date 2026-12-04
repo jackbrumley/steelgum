@@ -780,7 +780,7 @@ linked scene, and adds the project's input actions, or the game's
 |---|---|
 | `GAME [--scene PATH] [--time-of-day HOUR]` | Play in a window. Live reload follows `STEELGUM_LIVE_RELOAD=1`; telemetry follows `STEELGUM_TELEMETRY=1`. `--time-of-day` fixes the scene's clock in every mode |
 | `GAME --headless` | Starts without a window or renderer, runs one tick and prints the published state |
-| `GAME --playtest ROUTE.json` | Plays a scripted route headless, one fixed tick per frame, and prints a playtest report |
+| `GAME --playtest ROUTE.json [--trace-state]` | Plays a scripted route headless, one fixed tick per frame, rules-only unless the route asks for `full`, and prints a playtest report, with a state timeline when asked |
 | `GAME --capture SHOTS.json --capture-dir DIR` | Shows each shot, offscreen when the list asks, and saves PNGs and `capture-results.json` |
 | `GAME --describe` | Prints the game declaration |
 | `GAME --capture-interface` | Prints the version 2 capture interface the declaration implies, for older editors |
@@ -882,6 +882,103 @@ phase by object ID: `closed`, `opening`, `open` or `closing`),
 `logic.triggers` (the enter triggers the subject stands in),
 `interaction.available` (`{object, action, prompt}` and `hold_seconds` for a
 held one, or null) and `interaction.progress` (a hold from 0 to 1, or null).
+
+#### Rules-only and full playtests
+
+Decision: headless playtests are rules-only by default. A playtest draws
+nothing and its expectations read only declared state and scene events,
+so loading models, textures and sounds cost minutes (Groundsector's seven
+routes took about five) and checked nothing a route can see. A route opts
+into the full mode with `"mode": "full"` when its game's rules read
+loaded asset data. `RunMode::Playtest` carries the mode, and
+`Session::loads_assets` tells a game which one runs.
+
+| Feature | Rules (default) | Full |
+|---|---|---|
+| Game rules, fixed ticks, physics, input actions, analog holds, turns, game commands | Yes | Yes |
+| Scene logic, interactions, published state, scene events, transitions | Yes | Yes |
+| Material library rules and scene material references | Checked | Checked |
+| Surface texture files | Not opened or decoded | Opened and decoded |
+| The game's `AssetServer` loads (GLBs, images, audio clips) | Never read; handles stay loading | Loaded |
+| Embedded assets such as the default font | Loaded | Loaded |
+| Runner HUD widgets (the interaction prompt) | Not built | Built (not drawn: headless) |
+| Rendering and audio output | None | None |
+
+In rules mode the runner registers a default asset source whose reads
+never finish (`runner/rules_only.rs`), so a game's load calls still
+return handles and its systems run unchanged, nothing touches the disk,
+and a project copy without its assets logs no missing-path errors. A read
+that fails would be logged as an error; these are skipped by choice, and
+the runner logs how many were skipped when the route ends. Captures and
+play always load everything.
+
+#### Playtest state timeline
+
+`"trace_state": true` on a route, `--trace-state` on the runner,
+`trace_state` on `steelgum_run_playtest` or `cargo dev --playtest ...
+--trace-state`, or the third argument of `Runner::playtest`, add a
+`timeline` to the report (`steelgum::playtest::trace`):
+
+```json
+"timeline": [
+  {"tick": 1, "changed": {"goal.reached": false, "player.position": [0, 0.3, 4]}},
+  {"tick": 2, "step": {"index": 0, "ticks": 45, "actions": ["move-forward"]},
+   "changed": {"player.position": [0, 0.3, 3.9]}},
+  {"tick": 47, "step": {"index": 1, "ticks": 1, "actions": ["fire"]},
+   "note": "input applied for 1 tick changed no declared state; the game ignored it"}
+]
+```
+
+The first entry holds every value published before the first tick. Each
+later entry lists the declared values that changed in that tick, and the
+step that starts on it with the actions, analog holds, turn and commands
+it applies. A step that applies input and changes no declared state in
+any of its ticks gets the generic note on its last tick; the runner does
+not know a game's reasons. A value the game stops publishing shows as
+`null`. Reports carry the run's `mode` too. Traced reports may reach 16 MiB
+(1 MiB otherwise), so trace short routes or the steps being debugged.
+
+#### Player bindings
+
+`GameSetup::player_bindings("groundsector")` gives a game the player's own
+key bindings from `input.json` in its per-user configuration folder,
+beside Steelgum's: `~/.config/groundsector/input.json` (or under
+`$XDG_CONFIG_HOME`), `%USERPROFILE%\.config\groundsector\input.json` on
+Windows. `steelgum_user_folders::game_config` owns the folder and
+`PlayerBindings::path_for_game` the file. In play, the only mode with live
+input, the runner applies the file over the project's defaults before the
+game's plugin builds, so every system and the interaction prompt see the
+player's keys. An unreadable, unparseable or newer-version file stops the
+game with an error naming it and telling the player to fix or delete it.
+A change the declared input refuses (an unknown action, a binding that
+does not parse, a conflict) keeps that action's default, is logged as a
+warning and is listed in `PlayerBindingsFile::issues` for the game to show.
+Captures and playtests press the authored defaults so they replay the same
+on every machine. The engine has no rebind screen yet (porting item 6); a
+game's own screen saves with `PlayerBindings::save` to
+`PlayerBindingsFile::path`, so it and the runner share one file.
+
+#### Cursor capture and screen clicks
+
+The runner owns the mouse pointer in play (`CursorCapture`, a state
+machine in `runner/cursor.rs`):
+
+| State | Cursor | Enters when |
+|---|---|---|
+| `Starting` | Free | Play starts |
+| `Captured` | Grabbed and hidden | The first focused frame with no screen open, a screen closing, or a click while `AwaitingClick` |
+| `OverScreen` | Free and visible | The game reports a screen open with `set_screen_open(true)` |
+| `AwaitingClick` | Free | The window loses focus, or the game calls `release()` |
+| `Scripted` | Never grabbed | Captures, playtests and headless runs |
+
+`CursorCapture::playing()` is true while `Captured` or `Scripted`; games
+gate play input on it instead of reading the window's grab mode. A primary
+click over an open screen arrives as a `PointerClick { position }` message
+in window coordinates for the game's screen to hit-test. That click and
+the click that grabs the cursor are taken out of the mouse state before
+input actions resolve, so neither fires a game action. Drawing screens
+and hit-testing their buttons stay with the game until the engine owns
+authored screens (porting item 6).
 
 ### Scene logic: triggers and movers
 

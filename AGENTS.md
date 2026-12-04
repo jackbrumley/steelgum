@@ -36,6 +36,42 @@ implementation details do not apply.
   or release process. Describe planned capabilities as plans. Every command
   described as available must exist and work from the documented entry point.
 
+## Games drive the engine
+
+These rules are mandatory. They override any instruction to "just get the
+game working".
+
+- Groundsector and every other game exist to find out what Steelgum is
+  missing. Building the game is not the goal yet. Building Steelgum so an
+  agent can make the whole game through MCP tools and authored data is the
+  goal.
+- **Game code is a Steelgum gap.** If a game task needs Rust, a script, a
+  Blender step or any other code in the game repository, Steelgum is missing
+  a capability. Stop. Add a row to **Tool requests**, then build or schedule
+  the capability in Steelgum. Do not write the game code as a workaround.
+- Game repositories hold data, assets, playtest routes and a thin plugin
+  that registers the game with Steelgum. Engine systems (animation,
+  movement, cameras, items, physics, projectiles, effects, audio, screens,
+  HUD, input, AI, missions, capture, playtests) live in Steelgum, never in a
+  game.
+- Every Steelgum system is genre-neutral and works for any game. Name
+  things in neutral terms: "attachments on joints", not "weapons in hands".
+  Genre-specific behaviour goes in an optional kit crate built on neutral
+  modules.
+- Design each system properly from the start: an engine module, a versioned
+  data asset with a schema, validation, MCP tools, editor UI and tests. Do
+  not add patches, per-game special cases or temporary game-side copies.
+- Existing game code is debt. [Engine porting plan](docs/engine-porting.md)
+  orders its removal. Each port lands in Steelgum first, then the game
+  switches to it and deletes its own code in the same change set.
+- Game code may only shrink. `python3 scripts/game_audit.py GAME_PATH` lists
+  the code in a game, flags engine work, tuning constants and embedded data,
+  and fails when game code grows past the game's recorded ledger. A game
+  change that adds code is allowed only when Jack explicitly approves it.
+  The ledger entry then names the Tool requests row that removes it.
+- Every capability must also work for a human developer without an AI,
+  through the editor or a CLI command that calls the same operation.
+
 ## Tool requests
 
 Steelgum is built so agents can do most of the work through its tools. Any

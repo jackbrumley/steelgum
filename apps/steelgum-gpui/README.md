@@ -205,6 +205,67 @@ tools use the folder the agent starts the server in. Pass
 repository can commit a `.mcp.json` like Groundsector's so that Claude Code
 offers the server when it opens the folder.
 
+### Fresh tools after a rebuild
+
+`steelgum --mcp` is a small supervisor that the coding agent keeps for the
+whole session. It runs the real MCP server as a worker process and passes
+messages between the two. It watches the worker's binary. When a rebuild
+replaces that file, it waits for the file to settle and for the worker to
+finish any call in progress. It then starts a new worker from the new build,
+replays the session's `initialize`, and sends the agent
+`notifications/tools/list_changed`. Claude Code then reads the new tool list,
+so new tools and fixes reach a running session without a restart. Calls sent
+during the change wait and go to the new worker. If a worker crashes, the
+call it was handling returns a JSON-RPC error that says so, and the
+supervisor starts a new worker. A worker that exits before answering
+anything is not restarted. Rebuild, or switch builds with `steelgum_server`.
+
+To serve the tools from another Steelgum worktree's build, pass
+`--engine-worktree`:
+
+```json
+{
+  "mcpServers": {
+    "steelgum": {
+      "command": "/path/to/steelgum/apps/steelgum-gpui/target/debug/steelgum-gpui",
+      "args": ["--mcp", "--project", "../groundsector",
+               "--engine-worktree", "/path/to/steelgum-materials"]
+    }
+  }
+}
+```
+
+The worker then runs that worktree's
+`apps/steelgum-gpui/target/debug/steelgum-gpui`, which must already exist.
+The supervisor never builds it. Run `cargo dev --build-only` in that
+worktree first, and rebuild there to update the tools. This option chooses
+the Steelgum engine build. `steelgum_play`'s `worktree` field is separate:
+it chooses the game checkout to build and run.
+
+The `steelgum_server` tool reports which build serves the tools: the
+worker's binary, its `built_at` time (when the file was linked), its Git
+`commit` (HEAD when it was built; uncommitted changes are not recorded), the
+MCP protocol version, the live window protocol and the engine worktree. It
+also reports the supervisor's own binary and commit. Pass
+`{"engine_worktree": "/absolute/path"}` to switch the worker to another
+worktree's build in a running session, or `{"engine_worktree": null}` to go
+back to the configured binary. The tool list then changes. A worker built
+before build reporting shows a `null` commit.
+
+The supervisor itself is not replaced, so a change to the supervisor needs
+a new session. A worker's parent process is the supervisor. The supervisor
+gives each worker the coding agent's process ID in
+`STEELGUM_MCP_CLIENT_PID`. It also sets `STEELGUM_MCP_WORKER=1`, which makes
+`--mcp` serve directly. Supervisor messages go to standard error, which
+Claude Code keeps in its MCP log.
+
+On Windows a running executable cannot be replaced. Each worker runs from
+a copy in a temporary folder, as `cargo dev` does, so the worker never
+blocks a build. The supervisor's own executable stays locked while the
+session runs. To rebuild that checkout during a session, start the
+supervisor from a copy of `steelgum-gpui.exe` or another checkout, and pass
+`--engine-worktree` for the checkout you rebuild.
+
 Project tools, which need no window:
 
 - `steelgum_project` for the parsed `steelgum.json`, the scene files the
@@ -284,6 +345,9 @@ Project tools, which need no window:
   request. Pass `include_resolved: true` to include handled flags.
 - `steelgum_resolve_flag` for marking a flag as handled, with a short note
   about what changed.
+- `steelgum_server` for the build that serves the tools, or to switch it
+  to another Steelgum worktree's build with `engine_worktree`. See
+  [Fresh tools after a rebuild](#fresh-tools-after-a-rebuild).
 
 Flags and a log of agent edits, resolved flags and playtest runs are stored
 per worktree in the Steelgum state directory, outside the project, so they

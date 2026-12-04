@@ -12,7 +12,9 @@ use super::view::run;
 use super::{Listing, ModelFilter};
 use crate::editor::ReviewWindow;
 use crate::editor::workspace::Tool;
-use crate::ui::tokens::{BORDER, ERROR, RADIUS_SMALL, SHELL, SPACE_1, SPACE_2};
+use crate::ui::tokens::{
+    BORDER, ERROR, MUTED, RADIUS_SMALL, SHELL, SPACE_1, SPACE_2, TYPE_CAPTION,
+};
 use crate::ui::{
     action, sidebar_heading, sidebar_item, sidebar_list, sidebar_note, sidebar_scroll_list,
     text_tooltip,
@@ -135,7 +137,15 @@ impl ReviewWindow {
                         .flex_col()
                         .min_w_0()
                         .child(div().truncate().child(label))
-                        .child(sidebar_note(detail)),
+                        // A plain caption: a sidebar note's inset would wrap
+                        // the word in this narrow column.
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(TYPE_CAPTION)
+                                .text_color(MUTED)
+                                .child(detail),
+                        ),
                 ),
             selected,
         )

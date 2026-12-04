@@ -299,7 +299,7 @@ fn check_code(request: &RenameRequest, code: &[CodeReference]) -> Result<(), Ref
         .map(|found| format!("{}:{}: {}", found.file.display(), found.line, found.text))
         .collect();
     Err(invalid(format!(
-        "game code names {:?}, and a rename cannot change code, so nothing was renamed:\n{}\nGame code is a Steelgum gap (AGENTS.md, \"Games drive the engine\"): port this code to authored data or a Steelgum capability, then rename. To rename anyway and fix the code by hand, pass allow_code_references",
+        "game code names {:?}, and a rename cannot change code, so nothing was renamed:\n{}\nGame code is a Steelgum gap (AGENTS.md, \"Games drive the engine\"): port this code to authored data or a Steelgum capability, then rename. To rename anyway and fix the code by hand, pass allow_code_references (--allow-code-references on the command line)",
         request.from,
         lines.join("\n")
     )))

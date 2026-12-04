@@ -69,7 +69,7 @@ impl ProjectContext {
             });
         Self {
             root,
-            state: crate::editor::state_directory(),
+            state: crate::user_dirs::state(),
         }
     }
 

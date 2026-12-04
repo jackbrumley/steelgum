@@ -268,7 +268,7 @@ impl ReviewWindow {
         let Some((repo, scene)) = &self.project.source else {
             return Ok(());
         };
-        let saved = crate::editor::state_directory()
+        let saved = crate::user_dirs::state()
             .context("No Steelgum state directory is available")
             .and_then(|state| {
                 let worktree = repo

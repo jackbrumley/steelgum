@@ -14,7 +14,7 @@ use crate::live_bridge::{
 };
 use crate::viewport::PendingScreenshot;
 
-use super::{Job, ReviewWindow, RunState, state_directory};
+use super::{Job, ReviewWindow, RunState};
 
 enum Reply {
     Json(Value),
@@ -39,7 +39,7 @@ fn shows_viewport(query: &Query) -> bool {
 
 impl ReviewWindow {
     pub(crate) fn start_agent_bridge(&mut self, cx: &mut Context<Self>) {
-        let result = state_directory()
+        let result = crate::user_dirs::state()
             .context("No Steelgum state directory is available")
             .and_then(|path| Session::start(&path));
         match result {

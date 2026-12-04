@@ -23,7 +23,7 @@ mod object_references;
 mod object_rename;
 mod pause_menu;
 mod projects;
-mod recent;
+pub(crate) mod recent;
 mod review_request;
 mod runner;
 mod scenes;
@@ -32,7 +32,6 @@ mod workspace;
 
 pub(crate) use bridge::scene_sha256;
 use live_refresh::SourceStamp;
-pub(crate) use recent::{ProjectLoadError, state_directory};
 use review_request::ReviewDraft;
 pub(crate) use runner::{capture_directory, tail};
 pub(crate) use scenes::discover as discover_scenes;
@@ -185,7 +184,7 @@ pub(crate) struct ReviewWindow {
     refresh_requested: bool,
     live_issue: Option<String>,
     /// The last project, when it could not be reopened at startup.
-    pub(crate) last_project_error: Option<ProjectLoadError>,
+    pub(crate) last_project_error: Option<recent::ProjectLoadError>,
     viewport: Viewport,
     project_controls: workspace::ProjectControls,
     viewport_focus: FocusHandle,

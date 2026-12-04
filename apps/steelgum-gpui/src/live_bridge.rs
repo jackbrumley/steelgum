@@ -241,7 +241,7 @@ const NOT_RUNNING: &str = "Open a Steelgum window before using the live tools.";
 
 fn query_live(query: Query) -> Result<Value> {
     let state =
-        crate::editor::state_directory().context("No Steelgum state directory is available")?;
+        crate::user_dirs::state().context("No Steelgum state directory is available")?;
     query_at(&state, query)
 }
 

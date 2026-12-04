@@ -5,7 +5,6 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use super::Project;
-pub(crate) use crate::user_dirs::state as state_directory;
 
 const RECENT_LIMIT: usize = 8;
 pub(super) const DEFAULT_SIDEBAR_WIDTH: f32 = 182.;
@@ -44,6 +43,8 @@ pub(crate) struct Reopened {
     pub(crate) project: Option<Project>,
     /// Why the last project could not be reopened.
     pub(crate) failure: Option<ProjectLoadError>,
+    /// Recent projects tried after it that also failed to load.
+    pub(crate) skipped: Vec<ProjectLoadError>,
 }
 
 impl Reopened {
@@ -54,11 +55,19 @@ impl Reopened {
             || "Opened the example instead.".to_owned(),
             |project| format!("Opened {} instead.", project.name),
         );
-        Some(format!(
+        let mut notice = format!(
             "Could not reopen the last project {}: {} {instead}",
             failure.path.display(),
             failure.message
-        ))
+        );
+        for skipped in &self.skipped {
+            notice.push_str(&format!(
+                " Skipped {}: {}.",
+                skipped.path.display(),
+                skipped.message
+            ));
+        }
+        Some(notice)
     }
 }
 
@@ -88,31 +97,35 @@ impl ProjectHistory {
     }
 
     /// Load the active project, or when it fails, the next recent project
-    /// that loads. Returns what loaded and why the active project failed.
+    /// that loads. Returns what loaded and every project that failed, in the
+    /// order tried, so the active project's failure comes first.
     fn reopen<T>(
         &self,
         mut load: impl FnMut(&RecentProject) -> Result<T>,
-    ) -> (Option<T>, Option<ProjectLoadError>) {
+    ) -> (Option<T>, Vec<ProjectLoadError>) {
         let Some(active) = &self.active else {
-            return (None, None);
+            return (None, Vec::new());
         };
-        let failure = match load(active) {
-            Ok(loaded) => return (Some(loaded), None),
-            Err(error) => ProjectLoadError {
-                path: active.worktree.clone(),
-                message: format!("{error:#}"),
-            },
-        };
-        let fallback = self
-            .recent
-            .iter()
-            .filter(|entry| entry.worktree != active.worktree)
-            .find_map(|entry| load(entry).ok());
-        (fallback, Some(failure))
+        let candidates = std::iter::once(active).chain(
+            self.recent
+                .iter()
+                .filter(|entry| entry.worktree != active.worktree),
+        );
+        let mut failures = Vec::new();
+        for entry in candidates {
+            match load(entry) {
+                Ok(loaded) => return (Some(loaded), failures),
+                Err(error) => failures.push(ProjectLoadError {
+                    path: entry.worktree.clone(),
+                    message: format!("{error:#}"),
+                }),
+            }
+        }
+        (None, failures)
     }
 
     fn update(edit: impl FnOnce(&mut Self)) -> Result<()> {
-        let Some(directory) = state_directory() else {
+        let Some(directory) = crate::user_dirs::state() else {
             return Ok(());
         };
         let mut history = Self::read(&directory)?;
@@ -125,11 +138,12 @@ impl Project {
     /// Reopen the last project. When it fails, open the next recent project
     /// that loads and remember it, or forget a last project whose folder is gone.
     pub(crate) fn reopen() -> Result<Reopened> {
-        let Some(directory) = state_directory() else {
+        let Some(directory) = crate::user_dirs::state() else {
             return Ok(Reopened::default());
         };
-        let (project, failure) = ProjectHistory::read(&directory)?
+        let (project, mut failures) = ProjectHistory::read(&directory)?
             .reopen(|entry| entry.clone().load().map(super::LoadedProject::into_project));
+        let failure = (!failures.is_empty()).then(|| failures.remove(0));
         if let Some(failure) = &failure {
             match &project {
                 Some(project) => project.remember()?,
@@ -137,7 +151,11 @@ impl Project {
                 None => {}
             }
         }
-        Ok(Reopened { project, failure })
+        Ok(Reopened {
+            project,
+            failure,
+            skipped: failures,
+        })
     }
 
     pub(crate) fn remember(&self) -> Result<()> {
@@ -165,7 +183,7 @@ impl Project {
 }
 
 pub(super) fn recent_projects() -> Result<Vec<RecentProject>> {
-    state_directory().map_or_else(
+    crate::user_dirs::state().map_or_else(
         || Ok(Vec::new()),
         |directory| Ok(ProjectHistory::read(&directory)?.recent),
     )
@@ -176,7 +194,7 @@ pub(super) fn forget_active_project() -> Result<()> {
 }
 
 pub(super) fn read_sidebar_width(file: &str, default: f32) -> (f32, Option<String>) {
-    let Some(directory) = state_directory() else {
+    let Some(directory) = crate::user_dirs::state() else {
         return (default, None);
     };
     match read_json::<f32>(&directory.join(file)) {
@@ -194,7 +212,7 @@ pub(super) fn read_sidebar_width(file: &str, default: f32) -> (f32, Option<Strin
 }
 
 pub(super) fn write_sidebar_width(file: &str, width: f32) -> Result<()> {
-    if let Some(directory) = state_directory() {
+    if let Some(directory) = crate::user_dirs::state() {
         write_json(&directory.join(file), &width)?;
     }
     Ok(())
@@ -263,7 +281,7 @@ mod tests {
             recent: [last, broken, next].map(entry).to_vec(),
         };
         let mut tried = Vec::new();
-        let (loaded, failure) = history.reopen(|item| {
+        let (loaded, failures) = history.reopen(|item| {
             tried.push(item.worktree.clone());
             if item.worktree == next {
                 Ok(item.worktree.clone())
@@ -273,22 +291,20 @@ mod tests {
         });
         assert_eq!(tried, [last, broken, next]);
         assert_eq!(loaded.as_deref(), Some(next));
-        assert_eq!(
-            failure,
-            Some(ProjectLoadError {
-                path: last.to_owned(),
-                message: "No such file or directory".to_owned(),
-            })
-        );
+        let failed = |path: &Path| ProjectLoadError {
+            path: path.to_owned(),
+            message: "No such file or directory".to_owned(),
+        };
+        assert_eq!(failures, [failed(last), failed(broken)]);
 
-        let (loaded, failure) = history.reopen(|item| Ok(item.worktree.clone()));
+        let (loaded, failures) = history.reopen(|item| Ok(item.worktree.clone()));
         assert_eq!(loaded.as_deref(), Some(last));
-        assert!(failure.is_none());
+        assert!(failures.is_empty());
         let closed = ProjectHistory {
             active: None,
             recent: vec![entry(next)],
         };
-        let (loaded, failure) = closed.reopen(|item| Ok(item.worktree.clone()));
-        assert!(loaded.is_none() && failure.is_none());
+        let (loaded, failures) = closed.reopen(|item| Ok(item.worktree.clone()));
+        assert!(loaded.is_none() && failures.is_empty());
     }
 }

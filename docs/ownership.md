@@ -83,7 +83,7 @@ else uses, and what must never happen anywhere else.
 | Agent queries to the open editor window | `gpui/live_bridge.rs` (`Query`), `gpui/editor/bridge.rs` | `live_bridge::Query` | Reach into editor state from the MCP server. |
 | Agent activity log | `gpui/agent_activity.rs` | `agent_activity::record`, `read_log`, `log_path` | Write tool-call history elsewhere. |
 | Review flags | `gpui/review_flags.rs` | `review_flags::record`, `list`, `resolve` | Store flags in the project. |
-| Editor commands | `gpui/editor/workspace/commands.rs`, `gpui/editor/workspace/commands/table.rs` (`COMMANDS`), with one table per panel such as `commands/animation.rs` | Toolbar buttons, shortcuts, the command palette and `steelgum_run_command` all run commands from the table | Bind an editor action to a button or key without a command. |
+| Editor commands | `gpui/editor/workspace/commands.rs` (`COMMANDS`, read only through `commands::all`), joining `commands/table.rs`, `commands/project.rs` and one table per panel such as `commands/animation.rs` | Toolbar buttons, shortcuts, the command palette and `steelgum_run_command` all run commands from the registry | Bind an editor action to a button or key without a command. |
 | `steelgum` command line | `gpui/main.rs` (flag dispatch and `--help`) | One module per flag: `references_cli::run`, `studio::inspect::run_cli`, `studio::animation::run_cli`, `updates::handle_cli`, `live_bridge::run_cli`, `editor::agent::run`, `mcp_supervisor::run` | Parse a flag outside `main.rs` and its command module. |
 | `cargo dev` | `tools/steelgum-dev/src/main.rs` | `--build-only`, `--playtest`, `verify-game` | Add a development entry point elsewhere. |
 
@@ -93,7 +93,8 @@ else uses, and what must never happen anywhere else.
 | --- | --- | --- | --- |
 | Desktop app settings | `gpui/settings.rs` | `Settings::path`, `Settings::load` | Read or write `settings.json` elsewhere. |
 | Per-user state folder | `steelgum/state.rs` | `steelgum::state::directory` | Read `XDG_STATE_HOME`, `LOCALAPPDATA` or `STEELGUM_STATE_DIR` elsewhere. |
-| Recent projects | `gpui/editor/recent.rs` | `recent_projects`, `Project::reopen`, `Project::remember`, `forget_active_project` | Track recent projects elsewhere. |
+| Editor paths to the state and config folders | `gpui/user_dirs.rs` | `user_dirs::state`, `user_dirs::config`; test builds get a private temporary pair | Call `steelgum::state::directory` or `app_config_directory` from editor code. A test enforces this. |
+| Recent projects | `gpui/editor/recent.rs` | `recent_projects`, `Project::reopen` (with the fallback to the next recent project), `Project::remember`, `forget_active_project` | Track recent projects elsewhere. |
 | Update discovery, installer handoff and the update log | `crates/steelgum-update` | `check_for_updates`, `Installation`, `log_message`, `update_log_path`, `open_update_log`, `open_release_notes` | Contact the release site or write the update log elsewhere. |
 | Animation panel selection and playback | `gpui/editor/animation_viewer.rs` (with `actions.rs`, `catalog.rs`, `view.rs`) | The `animation.*` and `panel.animation` commands | Keep a second copy of the viewer's asset, clip or playhead state. |
 | Editor colours, spacing, radii and type sizes | `gpui/ui/tokens.rs` | `crate::ui::tokens::*` | Write a colour literal in editor code. `scripts/hygiene.py` enforces this. |

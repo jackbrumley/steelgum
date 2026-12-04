@@ -86,7 +86,7 @@ impl ReviewWindow {
         let Some((root, _)) = &self.project.source else {
             return div().child(note("Open a project to see its review flags."));
         };
-        let loaded = crate::editor::state_directory()
+        let loaded = crate::user_dirs::state()
             .context("No Steelgum state directory is available")
             .and_then(|state| {
                 let worktree = root.canonicalize()?;

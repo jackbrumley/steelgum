@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::Context as _;
 use gpui::{Context, Task};
 
-use super::{ReviewWindow, state_directory};
+use super::ReviewWindow;
 use crate::agent_activity::{self, Log};
 
 #[cfg(all(test, target_os = "linux"))]
@@ -44,7 +44,7 @@ impl ReviewWindow {
         let Some((repo, _)) = &self.project.source else {
             return;
         };
-        let paths = state_directory()
+        let paths = crate::user_dirs::state()
             .context("No Steelgum state directory is available")
             .and_then(|state| {
                 let worktree = repo

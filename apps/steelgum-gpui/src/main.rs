@@ -173,7 +173,7 @@ pub(crate) fn packaged_player() -> Option<PathBuf> {
 type Startup = (
     editor::Project,
     Option<String>,
-    Option<editor::ProjectLoadError>,
+    Option<editor::recent::ProjectLoadError>,
 );
 
 fn project(arguments: &[OsString]) -> Result<Startup> {

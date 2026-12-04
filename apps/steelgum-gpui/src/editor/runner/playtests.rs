@@ -196,7 +196,7 @@ impl ReviewWindow {
             return summary;
         };
         let root = root.clone();
-        let directory = crate::editor::state_directory()
+        let directory = crate::user_dirs::state()
             .map(|state| history::directory(&state, &root, &route))
             .context("The playtest state folder is unavailable");
         let finished_at = history::now();
@@ -279,7 +279,7 @@ impl ReviewWindow {
         let root = root.clone();
         let route = route.to_owned();
         let Some(directory) =
-            crate::editor::state_directory().map(|state| history::directory(&state, &root, &route))
+            crate::user_dirs::state().map(|state| history::directory(&state, &root, &route))
         else {
             self.definitions.playtests.history.issue =
                 Some("The playtest state folder is unavailable".to_owned());

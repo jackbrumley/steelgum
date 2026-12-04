@@ -30,6 +30,7 @@ pub mod scene_structures;
 mod scene_warnings;
 pub mod state;
 pub mod telemetry;
+pub mod verify_game;
 
 use std::collections::HashSet;
 use std::sync::OnceLock;

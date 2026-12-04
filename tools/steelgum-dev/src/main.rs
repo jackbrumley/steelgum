@@ -21,6 +21,17 @@ const USAGE: &str = "Usage: cargo dev [--build-only | WORKTREE [SCENE_PATH_RELAT
 type Snapshot = BTreeMap<PathBuf, (SystemTime, u64)>;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut verify_arguments = std::env::args_os().skip(1);
+    if verify_arguments
+        .next()
+        .is_some_and(|first| first == "verify-game")
+    {
+        let usage = format!("{USAGE}\n{}", verify_game::USAGE);
+        if !verify_game::run(&verify_arguments.collect::<Vec<_>>(), &usage)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let mut arguments = std::env::args_os().skip(1).collect::<Vec<_>>();
     if arguments.first().is_some_and(|flag| flag == "--playtest") {
         if !playtest::run(&arguments[1..], USAGE)? {
@@ -214,3 +225,5 @@ impl Drop for RunningApp {
         }
     }
 }
+
+mod verify_game;

@@ -22,6 +22,36 @@ The workspace loads the scene and runner declared in `steelgum.json`.
 See the [desktop workspace guide](apps/steelgum-gpui/README.md) for review,
 project setup, and the local agent interface.
 
+## Verify a game against this checkout
+
+```sh
+cargo dev verify-game /path/to/game
+cargo dev verify-game /path/to/game --json
+```
+
+`verify-game` runs these steps in order and reports each one's pass or fail:
+
+1. **compatibility**: loads `steelgum.json`, `materials.json`, every scene,
+   playtest route and registered data document with this engine. Each error
+   names the file, the JSON Pointer of the field and the reason. A file
+   written for a newer engine reports
+   `needs a newer Steelgum: scene version 6, this engine supports up to 5`,
+   and every field this engine does not know is named on its own.
+2. **steelgum-dependency**: the game's `steelgum` and `steelgum-*` path
+   dependencies must point into this checkout. The step names the branch and
+   commit the game builds against.
+3. **format**: `cargo fmt --check`.
+4. **clippy**: `cargo clippy --locked --all-targets -- -D warnings`.
+5. **test**: `cargo test --locked`.
+
+Cargo steps run in the game folder with the game's own toolchain, and pass
+`--locked` only when the game has a `Cargo.lock`. Every step runs even after
+one fails. The command exits non-zero if any step fails. `--json` prints the
+whole result on standard output for CI and agents; progress and Cargo output
+go to standard error. The `steelgum_validate` MCP tool returns the
+compatibility report alone, and `steelgum_verify_game` runs the whole
+sequence.
+
 ## Run the Door Game examples
 
 To run the game rules without opening a window:

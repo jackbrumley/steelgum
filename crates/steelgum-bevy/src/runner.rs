@@ -36,6 +36,7 @@ mod app;
 mod capture;
 mod cli;
 mod commands;
+mod cursor;
 mod environment;
 mod events;
 mod lockstep;
@@ -53,6 +54,7 @@ mod surfaces;
 
 pub use capture::ShotStage;
 pub use commands::GameCommand;
+pub use cursor::{CursorCapture, CursorState, PointerClick};
 pub use environment::{ClockState, EnvironmentClock, EnvironmentSun};
 pub use events::{FixedTick, GameEvents, TELEMETRY_VARIABLE};
 pub use logic::{Interacted, SceneLogic, Subject};

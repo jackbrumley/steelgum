@@ -374,10 +374,17 @@ impl ReviewWindow {
             Tool::Settings => SettingsPage::matching(query)
                 .next()
                 .map(SidebarResult::Settings),
+            // The Asset Studio filters its model list by the same search, so
+            // a matching model keeps the tool in the menu.
+            Tool::AssetStudio => self
+                .studio
+                .catalog()?
+                .browse(self.studio.filter, query)
+                .next()
+                .map(|model| SidebarResult::StudioModel(model.path.clone())),
             Tool::Build
             | Tool::Agents
             | Tool::AgentEntry
-            | Tool::AssetStudio
             | Tool::Project
             | Tool::Starter
             | Tool::SceneDraft
@@ -407,6 +414,12 @@ impl ReviewWindow {
                 self.preview_asset(path, cx);
             }
             Some(SidebarResult::Settings(page)) => self.open_app_settings(page, cx),
+            Some(SidebarResult::StudioModel(path)) => {
+                self.open_asset_studio(cx);
+                if let Err(error) = self.studio_select_asset(&path, cx) {
+                    self.status = Some(format!("{error:#}"));
+                }
+            }
             None => self.open_navigation_tool(tool, cx),
         }
     }
@@ -420,6 +433,7 @@ enum SidebarResult {
     Asset(std::path::PathBuf),
     ChangedFile(std::path::PathBuf),
     Settings(SettingsPage),
+    StudioModel(std::path::PathBuf),
 }
 
 #[cfg(all(test, target_os = "linux"))]

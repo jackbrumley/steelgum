@@ -89,6 +89,8 @@ propose it and ask.
 
 ## Code and architecture
 
+- Choose the strictest option. When a rule can be checked by a tool, add the
+  check (hygiene, Clippy, a test) in the same change.
 - Fix errors at their source. Validate files and other external data at their
   boundary. Report invalid data with context and surface operation failures.
   Silent fallback, swallowed errors and fabricated defaults hide defects.

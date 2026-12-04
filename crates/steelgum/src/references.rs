@@ -11,7 +11,9 @@
 //! reported as a problem rather than skipped.
 //!
 //! [`rename_id`] uses the same search through [`Index::report`], so a rename
-//! rewrites exactly the typed references [`find_references`] lists.
+//! rewrites exactly the typed references [`find_references`] lists, and
+//! [`dangling_references`] uses it to find what a scene delete would leave
+//! naming a missing object.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -22,6 +24,7 @@ use thiserror::Error;
 use crate::identity::Uuid;
 
 mod code;
+mod deleted;
 mod files;
 mod kinds;
 mod rename;
@@ -29,9 +32,10 @@ mod scan;
 mod untyped;
 
 pub use code::CodeReference;
-pub use files::Searched;
+pub use deleted::{Dangling, dangling_references};
+pub use files::{CodeSearched, Searched};
 pub use kinds::{IdKind, RefKind};
-pub use rename::{Change, FileChange, RenamePlan, RenameRequest, rename_id};
+pub use rename::{Change, FileChange, RenamePlan, RenameRequest, RenameScenes, rename_id};
 
 use files::ProjectFiles;
 
@@ -68,7 +72,7 @@ pub struct Reference {
 }
 
 /// A file that could not be searched, with the reason.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Problem {
     pub file: PathBuf,
     pub message: String,
@@ -86,6 +90,39 @@ pub struct Query {
     /// those that apply to every scene. Other kinds are unaffected.
     #[serde(default)]
     pub scene: Option<PathBuf>,
+    /// List every code file searched, not only their count and the matches.
+    #[serde(default)]
+    pub verbose: bool,
+}
+
+/// The object and group ID spaces a search keeps.
+#[derive(Clone, Debug)]
+enum Scenes {
+    Every,
+    /// These scenes' spaces, plus references that apply to every scene.
+    Only(BTreeSet<PathBuf>),
+}
+
+/// What [`Index::report`] looks for: a [`Query`], or a rename's or a
+/// delete's own question, which may cover several scenes.
+#[derive(Clone, Debug)]
+struct Search {
+    id: String,
+    kind: Option<IdKind>,
+    scenes: Scenes,
+}
+
+impl From<&Query> for Search {
+    fn from(query: &Query) -> Self {
+        Self {
+            id: query.id.clone(),
+            kind: query.kind,
+            scenes: match &query.scene {
+                Some(scene) => Scenes::Only(BTreeSet::from([scene.clone()])),
+                None => Scenes::Every,
+            },
+        }
+    }
 }
 
 /// Every definition and reference of one ID.
@@ -131,7 +168,7 @@ pub fn find_references(root: &Path, query: &Query) -> Result<ReferenceReport, Re
     if query.id.is_empty() {
         return Err(ReferenceError::Invalid("the ID to find is empty".into()));
     }
-    Ok(Index::load(root)?.report(query))
+    Ok(Index::load(root)?.report(&Search::from(query), query.verbose))
 }
 
 /// A project's searched files and their typed references, read once so a
@@ -145,54 +182,73 @@ struct Index {
 
 impl Index {
     fn load(root: &Path) -> Result<Self, ReferenceError> {
-        let files = ProjectFiles::load(root)?;
+        Ok(Self::of(root, ProjectFiles::load(root)?))
+    }
+
+    /// The index of files already loaded, possibly with edited text.
+    fn of(root: &Path, files: ProjectFiles) -> Self {
         let (typed, scan_problems) = scan::scan(&files);
         let mut problems = files.problems.clone();
         problems.extend(scan_problems);
-        Ok(Self {
+        Self {
             root: root.to_owned(),
             files,
             typed,
             problems,
-        })
+        }
     }
 
-    /// The one search behind [`find_references`] and [`rename_id`].
-    fn report(&self, query: &Query) -> ReferenceReport {
-        let (mut definitions, mut references) = self.typed(query);
+    /// The one search behind [`find_references`], [`rename_id`] and
+    /// [`dangling_references`]. `verbose` lists every code file searched.
+    fn report(&self, search: &Search, verbose: bool) -> ReferenceReport {
+        let (mut definitions, mut references) = self.typed(search);
         definitions.extend(
             self.files
-                .file_definition(&self.root, &query.id)
-                .filter(|reference| query.keeps(reference)),
+                .file_definition(&self.root, &search.id)
+                .filter(|reference| search.keeps(reference)),
         );
         definitions.sort_by(order);
         references.sort_by(order);
-        let (mut untyped, data_problems) = untyped::matches(&self.files, &self.typed, &query.id);
+        let (mut untyped, data_problems) = untyped::matches(&self.files, &self.typed, &search.id);
         untyped.sort_by(order);
-        let code = (self.files.code.iter())
-            .flat_map(|(file, text)| code::matches(file, text, &query.id))
+        let code: Vec<CodeReference> = (self.files.code.iter())
+            .flat_map(|(file, text)| code::matches(file, text, &search.id))
             .collect();
         let mut problems = self.problems.clone();
         problems.extend(data_problems);
         problems.sort_by(|a, b| a.file.cmp(&b.file));
         ReferenceReport {
-            id: query.id.clone(),
+            id: search.id.clone(),
             definitions,
             references,
             untyped,
+            searched: self.files.searched(&code, verbose),
             code,
             problems,
-            searched: self.files.searched(),
         }
     }
 
-    /// The typed definitions and references `query` keeps, unsorted.
-    fn typed(&self, query: &Query) -> (Vec<Reference>, Vec<Reference>) {
+    /// The typed definitions and references `search` keeps, unsorted.
+    fn typed(&self, search: &Search) -> (Vec<Reference>, Vec<Reference>) {
         self.typed
             .iter()
-            .filter(|reference| reference.id == query.id && query.keeps(reference))
+            .filter(|reference| reference.id == search.id && search.keeps(reference))
             .cloned()
             .partition(|reference| reference.kind.is_definition())
+    }
+
+    /// The scenes that define an object or group `id`.
+    fn defining_scenes(&self, id: &str) -> BTreeSet<PathBuf> {
+        let everywhere = Search {
+            id: id.to_owned(),
+            kind: Some(IdKind::Object),
+            scenes: Scenes::Every,
+        };
+        let (definitions, _) = self.typed(&everywhere);
+        definitions
+            .into_iter()
+            .map(|definition| definition.file)
+            .collect()
     }
 }
 
@@ -248,7 +304,7 @@ pub(crate) struct ProjectScan {
     pub problems: Vec<Problem>,
 }
 
-impl Query {
+impl Search {
     fn keeps(&self, reference: &Reference) -> bool {
         let Some(target) = reference.target else {
             return true;
@@ -256,13 +312,23 @@ impl Query {
         if self.kind.is_some_and(|kind| kind != target) {
             return false;
         }
-        match (&self.scene, target) {
-            (Some(scene), IdKind::Object) => {
-                reference.scenes.is_empty() || reference.scenes.contains(scene)
+        match (&self.scenes, target) {
+            (Scenes::Only(scenes), IdKind::Object) => {
+                reference.scenes.is_empty()
+                    || reference.scenes.iter().any(|scene| scenes.contains(scene))
             }
             _ => true,
         }
     }
+}
+
+/// Paths for a message, such as `scenes/a.json, scenes/b.json`.
+fn path_list<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> String {
+    let names: Vec<String> = paths
+        .into_iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    names.join(", ")
 }
 
 fn order(a: &Reference, b: &Reference) -> std::cmp::Ordering {

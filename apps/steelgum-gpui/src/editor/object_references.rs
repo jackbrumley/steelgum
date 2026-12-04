@@ -124,6 +124,7 @@ impl ReviewWindow {
             id: id.clone(),
             kind: Some(IdKind::Object),
             scene: Some(scene),
+            verbose: false,
         };
         cx.spawn(async move |entity, cx| {
             let found = cx

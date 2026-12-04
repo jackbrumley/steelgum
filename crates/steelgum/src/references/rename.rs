@@ -1,16 +1,22 @@
 //! Rename an object, group or material ID and every typed reference to it in
 //! one validated edit across scenes, `steelgum.json`, `materials.json` and
-//! playtest routes. The references come from [`Index::report`], the search
-//! `find_references` runs, so the two always agree.
+//! playtest routes. An object or group may be renamed in several scenes at
+//! once, so an ID several scenes define, and the entries they share such as
+//! `editor_only_objects`, change together. The references come from
+//! [`Index::report`], the search `find_references` runs, so the two always
+//! agree.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::path::{Path, PathBuf};
 
+use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
 use super::files::ProjectFiles;
 use super::{
-    CodeReference, IdKind, Index, Query, Reference, ReferenceError, ReferenceReport, scan, token,
+    CodeReference, IdKind, Index, Reference, ReferenceError, ReferenceReport, Scenes, Search,
+    Searched, path_list, scan, token,
 };
 use crate::file_edit::{self, ReplaceError, Replacement};
 use crate::json_patch::{self, PatchOp};
@@ -23,10 +29,9 @@ use crate::playtest::fingerprint;
 pub struct RenameRequest {
     /// `object` (an object or group) or `material`.
     pub kind: IdKind,
-    /// The scene whose object or group to rename. When omitted, the one
-    /// scene that defines `from`; required when several do.
+    /// The scenes whose object or group to rename. Materials take none.
     #[serde(default)]
-    pub scene: Option<PathBuf>,
+    pub scenes: RenameScenes,
     pub from: String,
     pub to: String,
     /// The `sha256_before` of each file a dry run planned to change. When
@@ -40,6 +45,61 @@ pub struct RenameRequest {
     /// literal. The code is left unchanged.
     #[serde(default)]
     pub allow_code_references: bool,
+    /// List every code file searched, not only their count and the matches.
+    #[serde(default)]
+    pub verbose: bool,
+}
+
+/// The scenes an object or group rename covers. In JSON, omitted, a list of
+/// scene paths, or `"all"`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum RenameScenes {
+    /// The one scene that defines the ID.
+    #[default]
+    Inferred,
+    /// These scenes, each of which must define the ID.
+    Listed(BTreeSet<PathBuf>),
+    /// Every scene that defines the ID.
+    All,
+}
+
+impl<'de> Deserialize<'de> for RenameScenes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ScenesVisitor;
+
+        impl<'de> Visitor<'de> for ScenesVisitor {
+            type Value = RenameScenes;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a list of scene paths, or \"all\"")
+            }
+
+            fn visit_str<E: de::Error>(self, text: &str) -> Result<RenameScenes, E> {
+                match text {
+                    "all" => Ok(RenameScenes::All),
+                    other => Err(E::invalid_value(de::Unexpected::Str(other), &self)),
+                }
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<RenameScenes, A::Error> {
+                let mut scenes = BTreeSet::new();
+                while let Some(scene) = items.next_element::<PathBuf>()? {
+                    if !scenes.insert(scene.clone()) {
+                        return Err(de::Error::custom(format!(
+                            "scene {} is listed twice",
+                            scene.display()
+                        )));
+                    }
+                }
+                if scenes.is_empty() {
+                    return Err(de::Error::invalid_length(0, &self));
+                }
+                Ok(RenameScenes::Listed(scenes))
+            }
+        }
+
+        deserializer.deserialize_any(ScenesVisitor)
+    }
 }
 
 /// One value a rename rewrites.
@@ -70,9 +130,10 @@ pub struct FileChange {
 #[derive(Clone, Debug, Serialize)]
 pub struct RenamePlan {
     pub kind: IdKind,
-    /// The scene whose object or group is renamed, as given or inferred.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scene: Option<PathBuf>,
+    /// The scenes whose object or group is renamed, as given or inferred.
+    /// Empty for a material.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<PathBuf>,
     pub from: String,
     pub to: String,
     pub written: bool,
@@ -81,19 +142,23 @@ pub struct RenamePlan {
     pub untyped: Vec<Reference>,
     /// Game code lines that spell `from` as a string literal, left unchanged.
     pub code: Vec<CodeReference>,
+    pub searched: Searched,
 }
 
 /// Plan a rename, check the whole result, and write it unless `dry_run`.
 pub fn rename_id(root: &Path, request: &RenameRequest) -> Result<RenamePlan, ReferenceError> {
     check_request(request)?;
     let index = Index::load(root)?;
-    let scene = rename_scene(request, &index)?;
-    let query = Query {
+    let scenes = rename_scenes(request, &index)?;
+    let search = Search {
         id: request.from.clone(),
         kind: Some(request.kind),
-        scene: scene.clone(),
+        scenes: match request.kind {
+            IdKind::Object => Scenes::Only(scenes.clone()),
+            _ => Scenes::Every,
+        },
     };
-    let report = index.report(&query);
+    let report = index.report(&search, request.verbose);
     if !report.problems.is_empty() {
         let problems: Vec<String> = (report.problems.iter())
             .map(|problem| format!("{}: {}", problem.file.display(), problem.message))
@@ -101,15 +166,15 @@ pub fn rename_id(root: &Path, request: &RenameRequest) -> Result<RenamePlan, Ref
         return Err(ReferenceError::Unreadable(problems.join("\n")));
     }
     if report.definitions.is_empty() {
-        let place = scene.as_ref().map_or_else(
-            || crate::materials::MATERIALS_FILE.to_owned(),
-            |scene| scene.display().to_string(),
-        );
+        let place = match request.kind {
+            IdKind::Object => path_list(&scenes),
+            _ => crate::materials::MATERIALS_FILE.to_owned(),
+        };
         return Err(invalid(format!("{place} defines no {:?}", request.from)));
     }
-    let taken = Query {
+    let taken = Search {
         id: request.to.clone(),
-        ..query.clone()
+        ..search.clone()
     };
     if let Some(taken) = index.typed(&taken).0.first() {
         return Err(invalid(format!(
@@ -119,8 +184,8 @@ pub fn rename_id(root: &Path, request: &RenameRequest) -> Result<RenamePlan, Ref
             taken.file.display()
         )));
     }
-    if let Some(scene) = &scene {
-        check_shared(request, scene, &index, &report)?;
+    if request.kind == IdKind::Object {
+        check_shared(request, &scenes, &index, &report)?;
     }
     check_code(request, &report.code)?;
 
@@ -158,20 +223,21 @@ pub fn rename_id(root: &Path, request: &RenameRequest) -> Result<RenamePlan, Ref
             after,
         });
     }
-    check_result(&query, &renamed)?;
+    check_result(&search, &renamed)?;
     check_expected(request, &changes)?;
     if !request.dry_run {
         write(root, &changes)?;
     }
     Ok(RenamePlan {
         kind: request.kind,
-        scene,
+        scenes: scenes.into_iter().collect(),
         from: request.from.clone(),
         to: request.to.clone(),
         written: !request.dry_run,
         files: changes,
         untyped: report.untyped,
         code: report.code,
+        searched: report.searched,
     })
 }
 
@@ -180,11 +246,11 @@ fn invalid(message: String) -> ReferenceError {
 }
 
 fn check_request(request: &RenameRequest) -> Result<(), ReferenceError> {
-    match (request.kind, &request.scene) {
-        (IdKind::Object, _) | (IdKind::Material, None) => {}
-        (IdKind::Material, Some(_)) => {
+    match (request.kind, &request.scenes) {
+        (IdKind::Object, _) | (IdKind::Material, RenameScenes::Inferred) => {}
+        (IdKind::Material, _) => {
             return Err(invalid(
-                "materials are shared by every scene, so a material rename takes no scene".into(),
+                "materials are shared by every scene, so a material rename takes no scenes".into(),
             ));
         }
         (kind, _) => {
@@ -205,86 +271,78 @@ fn check_request(request: &RenameRequest) -> Result<(), ReferenceError> {
     Ok(())
 }
 
-/// The scene whose object or group to rename: the one given, or the only
-/// scene that defines `from`. `None` for a material.
-fn rename_scene(request: &RenameRequest, index: &Index) -> Result<Option<PathBuf>, ReferenceError> {
+/// The scenes whose object or group to rename: those listed, every scene
+/// that defines `from`, or the only one that does. Empty for a material.
+fn rename_scenes(
+    request: &RenameRequest,
+    index: &Index,
+) -> Result<BTreeSet<PathBuf>, ReferenceError> {
     if request.kind != IdKind::Object {
-        return Ok(None);
+        return Ok(BTreeSet::new());
     }
-    if let Some(scene) = &request.scene {
-        if !index.files.scenes.contains_key(scene) {
-            return Err(invalid(format!("{} is not a scene", scene.display())));
+    let defining = index.defining_scenes(&request.from);
+    match &request.scenes {
+        RenameScenes::Listed(listed) => {
+            for scene in listed {
+                if !index.files.scenes.contains_key(scene) {
+                    return Err(invalid(format!("{} is not a scene", scene.display())));
+                }
+                if !defining.contains(scene) {
+                    return Err(invalid(format!(
+                        "{} defines no {:?}",
+                        scene.display(),
+                        request.from
+                    )));
+                }
+            }
+            Ok(listed.clone())
         }
-        return Ok(Some(scene.clone()));
-    }
-    let defining = defining_scenes(index, &request.from);
-    let mut defining = defining.into_iter();
-    match (defining.next(), defining.next()) {
-        (Some(scene), None) => Ok(Some(scene)),
-        (None, _) => Err(invalid(format!(
+        RenameScenes::Inferred if defining.len() > 1 => Err(invalid(format!(
+            "{:?} is defined in several scenes: {}. Pass the scenes to rename it in, or scenes \"all\" (--all-scenes on the command line) for every one",
+            request.from,
+            path_list(&defining)
+        ))),
+        RenameScenes::Inferred | RenameScenes::All if defining.is_empty() => Err(invalid(format!(
             "no scene defines an object or group {:?}",
             request.from
         ))),
-        (Some(first), Some(second)) => {
-            let candidates: Vec<String> = [first, second]
-                .into_iter()
-                .chain(defining)
-                .map(|scene| scene.display().to_string())
-                .collect();
-            Err(invalid(format!(
-                "{:?} is defined in several scenes, so pass the scene to rename it in: {}",
-                request.from,
-                candidates.join(", ")
-            )))
-        }
+        RenameScenes::Inferred | RenameScenes::All => Ok(defining),
     }
 }
 
-/// The scenes that define an object or group `id`.
-fn defining_scenes(index: &Index, id: &str) -> BTreeSet<PathBuf> {
-    let everywhere = Query {
-        id: id.to_owned(),
-        kind: Some(IdKind::Object),
-        scene: None,
-    };
-    let (definitions, _) = index.typed(&everywhere);
-    definitions
-        .into_iter()
-        .map(|definition| definition.file)
-        .collect()
-}
-
-/// Refuse to rename a reference that also names another scene's object of
-/// the same ID: an entry for every scene, such as an editor-only object, or
-/// a playtest route object in every scene the route reaches.
+/// Refuse to rename a reference that also names the same ID in a scene the
+/// rename leaves out: an entry for every scene, such as an editor-only
+/// object, or a playtest route object in every scene the route reaches. The
+/// refusal names every scene that defines the ID.
 fn check_shared(
     request: &RenameRequest,
-    scene: &Path,
+    scenes: &BTreeSet<PathBuf>,
     index: &Index,
     report: &ReferenceReport,
 ) -> Result<(), ReferenceError> {
-    let others: Vec<PathBuf> = defining_scenes(index, &request.from)
-        .into_iter()
-        .filter(|other| other != scene)
-        .collect();
+    let defining = index.defining_scenes(&request.from);
+    let left_out: BTreeSet<&PathBuf> = defining.difference(scenes).collect();
     for reference in &report.references {
-        let Some(other) = others
-            .iter()
-            .find(|other| reference.scenes.is_empty() || reference.scenes.contains(other))
-        else {
+        let shared: Vec<&PathBuf> = (left_out.iter().copied())
+            .filter(|other| reference.scenes.is_empty() || reference.scenes.contains(other))
+            .collect();
+        if shared.is_empty() {
             continue;
-        };
+        }
         let scope = if reference.scenes.is_empty() {
-            "for every scene".to_owned()
+            "for every scene"
         } else {
-            "for every scene the route reaches".to_owned()
+            "for every scene the route reaches"
         };
         return Err(invalid(format!(
-            "{} {} names {:?} {scope}, and {} also defines it, so renaming it here would change that scene too. Rename it there as well or split the entry first",
+            "{} {} names {:?} {scope}, and {:?} is defined in {}. Renaming it only in {} would change that entry for {} too. Rename it in every scene that defines it (scenes \"all\", or --all-scenes on the command line), or split the entry first",
             reference.file.display(),
             reference.pointer,
             request.from,
-            other.display()
+            request.from,
+            path_list(&defining),
+            path_list(scenes),
+            path_list(shared)
         )));
     }
     Ok(())
@@ -339,7 +397,7 @@ fn rewrite_file(
 
 /// Every renamed file must still load, and nothing the search covers may
 /// name the old ID.
-fn check_result(query: &Query, renamed: &ProjectFiles) -> Result<(), ReferenceError> {
+fn check_result(search: &Search, renamed: &ProjectFiles) -> Result<(), ReferenceError> {
     let (after, problems) = scan::scan(renamed);
     if !problems.is_empty() {
         let list: Vec<_> = problems
@@ -353,13 +411,13 @@ fn check_result(query: &Query, renamed: &ProjectFiles) -> Result<(), ReferenceEr
     }
     if let Some(left) = after
         .iter()
-        .find(|reference| reference.id == query.id && query.keeps(reference))
+        .find(|reference| reference.id == search.id && search.keeps(reference))
     {
         return Err(invalid(format!(
             "{} {} would still name {:?}",
             left.file.display(),
             left.pointer,
-            query.id
+            search.id
         )));
     }
     Ok(())

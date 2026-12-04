@@ -8,7 +8,9 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::json;
-use steelgum::references::{IdKind, Query, RenameRequest, find_references, rename_id};
+use steelgum::references::{
+    IdKind, Query, RenameRequest, RenameScenes, find_references, rename_id,
+};
 
 use crate::live_bridge::reference_tools;
 
@@ -16,9 +18,8 @@ mod text;
 
 pub(crate) const FIND_FLAG: &str = "--find-references";
 pub(crate) const RENAME_FLAG: &str = "--rename-id";
-const FIND_USAGE: &str =
-    "Usage: steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] [--json] ID";
-const RENAME_USAGE: &str = "Usage: steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] [--allow-code-references] [--json] object|material FROM TO";
+const FIND_USAGE: &str = "Usage: steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] [--verbose] [--json] ID";
+const RENAME_USAGE: &str = "Usage: steelgum --rename-id [--project PATH] [--scene PATH]... [--all-scenes] [--dry-run] [--allow-code-references] [--verbose] [--json] object|material FROM TO";
 
 /// `steelgum --find-references`, given the arguments after the flag.
 pub(crate) fn run_find(arguments: &[OsString]) -> Result<()> {
@@ -36,10 +37,13 @@ pub(crate) fn run_rename(arguments: &[OsString]) -> Result<()> {
 #[derive(Debug, Default)]
 struct Options {
     project: Option<PathBuf>,
-    scene: Option<PathBuf>,
+    /// Every `--scene`, in order. A rename takes several.
+    scenes: Vec<PathBuf>,
+    all_scenes: bool,
     kind: Option<String>,
     dry_run: bool,
     allow_code_references: bool,
+    verbose: bool,
     json: bool,
     positional: Vec<String>,
 }
@@ -64,10 +68,12 @@ fn options(arguments: &[OsString], usage: &str, allowed: &[&str]) -> Result<Opti
                 bail!("Unknown option {flag}\n{usage}")
             }
             "--project" => parsed.project = Some(value()?.into()),
-            "--scene" => parsed.scene = Some(value()?.into()),
+            "--scene" => parsed.scenes.push(value()?.into()),
+            "--all-scenes" => parsed.all_scenes = true,
             "--kind" => parsed.kind = Some(value()?),
             "--dry-run" => parsed.dry_run = true,
             "--allow-code-references" => parsed.allow_code_references = true,
+            "--verbose" => parsed.verbose = true,
             "--json" => parsed.json = true,
             _ => parsed.positional.push(text.to_owned()),
         }
@@ -76,6 +82,23 @@ fn options(arguments: &[OsString], usage: &str, allowed: &[&str]) -> Result<Opti
 }
 
 impl Options {
+    /// The scenes a rename covers: each `--scene`, or `--all-scenes`.
+    fn rename_scenes(&self) -> Result<RenameScenes> {
+        match (self.all_scenes, self.scenes.as_slice()) {
+            (true, []) => Ok(RenameScenes::All),
+            (true, _) => bail!("Pass --scene or --all-scenes, not both\n{RENAME_USAGE}"),
+            (false, []) => Ok(RenameScenes::Inferred),
+            (false, scenes) => {
+                let listed: std::collections::BTreeSet<PathBuf> = scenes.iter().cloned().collect();
+                anyhow::ensure!(
+                    listed.len() == scenes.len(),
+                    "A --scene is given twice\n{RENAME_USAGE}"
+                );
+                Ok(RenameScenes::Listed(listed))
+            }
+        }
+    }
+
     fn root(&self) -> Result<PathBuf> {
         let folder = match &self.project {
             Some(folder) => folder.clone(),
@@ -95,15 +118,21 @@ fn find(arguments: &[OsString]) -> Result<String> {
     let options = options(
         arguments,
         FIND_USAGE,
-        &["--project", "--kind", "--scene", "--json"],
+        &["--project", "--kind", "--scene", "--verbose", "--json"],
     )?;
     let [id] = options.positional.as_slice() else {
         bail!("{FIND_USAGE}");
     };
+    let scene = match options.scenes.as_slice() {
+        [] => None,
+        [scene] => Some(scene.clone()),
+        _ => bail!("--find-references takes one --scene\n{FIND_USAGE}"),
+    };
     let query = Query {
         id: id.clone(),
         kind: options.kind.as_deref().map(kind).transpose()?,
-        scene: options.scene.clone(),
+        scene,
+        verbose: options.verbose,
     };
     let root = options.root()?;
     if options.json {
@@ -121,8 +150,10 @@ fn rename(arguments: &[OsString]) -> Result<String> {
         &[
             "--project",
             "--scene",
+            "--all-scenes",
             "--dry-run",
             "--allow-code-references",
+            "--verbose",
             "--json",
         ],
     )?;
@@ -131,12 +162,13 @@ fn rename(arguments: &[OsString]) -> Result<String> {
     };
     let request = RenameRequest {
         kind: kind(id_kind)?,
-        scene: options.scene.clone(),
+        scenes: options.rename_scenes()?,
         from: from.clone(),
         to: to.clone(),
         expected: Default::default(),
         dry_run: options.dry_run,
         allow_code_references: options.allow_code_references,
+        verbose: options.verbose,
     };
     let root = options.root()?;
     if options.json {
@@ -163,7 +195,7 @@ mod tests {
             &["--kind", "--scene"],
         )
         .unwrap();
-        assert_eq!(parsed.scene, Some(PathBuf::from("scenes/a.json")));
+        assert_eq!(parsed.scenes, [PathBuf::from("scenes/a.json")]);
         assert_eq!(parsed.positional, ["door"]);
         assert_eq!(
             kind(parsed.kind.as_deref().unwrap()).unwrap(),
@@ -181,5 +213,32 @@ mod tests {
         assert!(allowed.allow_code_references && allowed.json);
         assert!(kind("doors").is_err());
         assert!(run_find(&arguments(&[])).is_err());
+    }
+
+    #[test]
+    fn a_rename_takes_several_scenes_or_all_of_them() {
+        let allowed = &["--scene", "--all-scenes", "--verbose"];
+        let parse = |text: &[&str]| options(&arguments(text), RENAME_USAGE, allowed).unwrap();
+        let two = parse(&["--scene", "scenes/b.json", "--scene", "scenes/a.json"]);
+        assert_eq!(
+            two.rename_scenes().unwrap(),
+            RenameScenes::Listed(
+                [
+                    PathBuf::from("scenes/a.json"),
+                    PathBuf::from("scenes/b.json")
+                ]
+                .into()
+            )
+        );
+        assert_eq!(
+            parse(&["--all-scenes"]).rename_scenes().unwrap(),
+            RenameScenes::All
+        );
+        assert_eq!(parse(&[]).rename_scenes().unwrap(), RenameScenes::Inferred);
+        let both = parse(&["--all-scenes", "--scene", "scenes/a.json"]);
+        assert!(both.rename_scenes().is_err());
+        let twice = parse(&["--scene", "scenes/a.json", "--scene", "scenes/a.json"]);
+        assert!(twice.rename_scenes().is_err());
+        assert!(parse(&["--verbose"]).verbose);
     }
 }

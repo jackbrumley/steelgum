@@ -84,20 +84,27 @@ pub(super) fn definitions() -> Vec<Value> {
                 "properties": {
                     "id": {"type": "string", "minLength": 1, "description": "The ID, or a project-relative path for scenes and assets."},
                     "kind": {"type": "string", "enum": kinds, "description": "Only references to this kind of ID. Object covers groups too."},
-                    "scene": {"type": "string", "minLength": 1, "description": "Only object and group references in this scene's ID space, plus those that apply to every scene."}
+                    "scene": {"type": "string", "minLength": 1, "description": "Only object and group references in this scene's ID space, plus those that apply to every scene."},
+                    "verbose": {"type": "boolean", "description": "List every game code file searched under searched.code.files. By default searched.code gives their count and the files that matched. Defaults to false."}
                 }
             },
             "annotations": {"readOnlyHint": true},
         }),
         json!({
             "name": RENAME_ID_TOOL,
-            "description": "Rename an object, group or material ID and every typed reference to it across scenes, steelgum.json, materials.json and playtest routes, in one validated edit. Call with dry_run true first: it returns each file to change with its references and sha256_before. Pass those as expected to apply exactly that plan; a changed file is rejected. It changes exactly the typed definitions and references steelgum_find_references lists for that ID and scene; each change gives its pointer, old and new value. Untyped matches in game data are reported and left unchanged. Game code that spells the old ID as a string literal is reported under code and blocks the write unless allow_code_references is true; code is never changed. Refuses a rename that leaves any file invalid, or one a route or editor-only entry shares with another scene's object.",
+            "description": "Rename an object, group or material ID and every typed reference to it across scenes, steelgum.json, materials.json and playtest routes, in one validated edit. Call with dry_run true first: it returns each file to change with its references and sha256_before. Pass those as expected to apply exactly that plan; a changed file is rejected. It changes exactly the typed definitions and references steelgum_find_references lists for that ID and scene; each change gives its pointer, old and new value. Untyped matches in game data are reported and left unchanged. Game code that spells the old ID as a string literal is reported under code and blocks the write unless allow_code_references is true; code is never changed. Refuses a rename that leaves any file invalid. An object or group ID several scenes define is renamed in the scenes given, or in every one with scenes \"all\", in one all-or-nothing edit that also renames the entries they share, such as editor_only_objects; a rename that would change a shared entry for a scene it leaves out is refused, naming every scene that defines the ID.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["kind", "from", "to"],
                 "properties": {
                     "kind": {"type": "string", "enum": ["object", "material"], "description": "object covers groups, which share the ID space."},
-                    "scene": {"type": "string", "minLength": 1, "description": "The scene that defines the object or group. Inferred when exactly one scene defines it; required when several do."},
+                    "scenes": {
+                        "description": "The scenes whose object or group to rename: a list of scene paths, each of which must define it, or \"all\" for every scene that does. Inferred when exactly one scene defines it; required when several do.",
+                        "oneOf": [
+                            {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "uniqueItems": true},
+                            {"const": "all"}
+                        ]
+                    },
                     "from": {"type": "string", "minLength": 1},
                     "to": {"type": "string", "pattern": "^[a-z0-9_-]+$"},
                     "expected": {
@@ -106,7 +113,8 @@ pub(super) fn definitions() -> Vec<Value> {
                         "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
                     },
                     "dry_run": {"type": "boolean", "description": "Plan and check without writing. Defaults to false."},
-                    "allow_code_references": {"type": "boolean", "description": "Write even though game code spells the old ID as a string literal. The code is left unchanged. Defaults to false."}
+                    "allow_code_references": {"type": "boolean", "description": "Write even though game code spells the old ID as a string literal. The code is left unchanged. Defaults to false."},
+                    "verbose": {"type": "boolean", "description": "List every game code file searched under searched.code.files. Defaults to false."}
                 }
             },
             "annotations": {"readOnlyHint": false, "idempotentHint": false, "openWorldHint": false},
@@ -182,10 +190,13 @@ mod tests {
     #[test]
     fn a_dry_run_rename_applies_with_its_fingerprints() -> Result<()> {
         let (_folder, context) = project()?;
-        let rename = json!({"kind": "object", "scene": "scenes/room.json",
+        let rename = json!({"kind": "object", "scenes": ["scenes/room.json"],
                             "from": "door", "to": "gate", "dry_run": true});
         let plan = run(&context, RENAME_ID_TOOL, rename)?;
         assert_eq!(plan["written"], false);
+        assert_eq!(plan["scenes"], json!(["scenes/room.json"]));
+        assert_eq!(plan["searched"]["code"]["count"], 0);
+        assert!(plan["searched"]["code"].get("files").is_none());
         assert_eq!(plan["files"].as_array().unwrap().len(), 2);
         let change = &plan["files"][0]["changes"][0];
         assert_eq!(
@@ -201,7 +212,7 @@ mod tests {
                 (path, file["sha256_before"].clone())
             })
             .collect();
-        let apply = json!({"kind": "object", "scene": "scenes/room.json",
+        let apply = json!({"kind": "object", "scenes": "all",
                            "from": "door", "to": "gate", "expected": expected});
         let written = run(&context, RENAME_ID_TOOL, apply.clone())?;
         assert_eq!(written["written"], true);
@@ -211,7 +222,7 @@ mod tests {
         let stale = run(&context, RENAME_ID_TOOL, apply)
             .unwrap_err()
             .to_string();
-        assert!(stale.contains("defines no"), "{stale}");
+        assert!(stale.contains("no scene defines"), "{stale}");
         let logged =
             crate::live_bridge::activity::describe(RENAME_ID_TOOL, &json!({}), &Ok(written));
         assert_eq!(logged.summary, "Renamed door to gate in 2 file(s)");

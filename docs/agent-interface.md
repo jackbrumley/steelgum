@@ -310,13 +310,22 @@ anywhere, skipping `target`, `.git`, `node_modules`, `__pycache__`, `.venv`,
 `venv` and `.claude`. The two rules are kept the same. A code file that cannot be
 read as UTF-8 text is listed under `problems`.
 
+`searched` lists the scenes, playtest routes and data documents the search
+read. A game has many code files, so `searched.code` gives their `count` and
+the files that `matched`; `verbose: true` (`--verbose`) adds every code file
+searched as `files`. A rename's result has the same `searched`.
+
 `steelgum_rename_id` renames an object or group (`kind: "object"`) or a
 surface material (`kind: "material"`), and rewrites every typed reference in
 the same call. It runs the same search as `steelgum_find_references` and
 changes exactly the definitions and references that search lists for the ID
-and scene. An object rename takes the `scene` that defines it; when exactly
-one scene defines the ID, the scene is inferred, and when several do the
-rename lists them and asks for one. With `dry_run: true` it returns each file
+and scenes. An object rename takes `scenes`: a list of scenes that each
+define it, or `"all"` for every scene that does. When exactly one scene
+defines the ID and `scenes` is omitted, that scene is inferred; when several
+do, the rename lists them and asks for `scenes`. Renaming in several scenes
+is one all-or-nothing edit: each scene's definition and references change,
+and so do the entries those scenes share, such as `editor_only_objects`, a
+route's expected object, or gameplay bindings. With `dry_run: true` it returns each file
 it would change, its `sha256_before` and its `changes`, each with the
 reference's `pointer`, `old` and `new` value, and writes nothing. Passing
 those fingerprints back as `expected` applies exactly that plan, and a file
@@ -325,9 +334,11 @@ own rules before anything is written, only the renamed values change in the
 text, and a failure part way puts the files already written back.
 
 The rename refuses while any searched file fails to load, when the new ID is
-taken, and when a reference shared between scenes would also rename another
-scene's object of the same ID: an `editor_only_objects` entry, or a route's
-expected object when another scene the route reaches defines the same ID.
+taken, and when a reference shared between scenes would also rename an
+object of the same ID in a scene the rename leaves out: an
+`editor_only_objects` entry, or a route's expected object when another scene
+the route reaches defines the same ID. That refusal names every scene that
+defines the ID, so the rename can be run again with all of them.
 It also refuses to write while game code spells the old ID as a string
 literal, and says the code must be ported first; `allow_code_references:
 true` writes anyway and leaves the code unchanged. A dry run always succeeds
@@ -335,11 +346,14 @@ past this check and lists the `code` matches. Untyped matches are reported
 and left unchanged. Input actions, screens and other IDs game code reads are
 not renamed, because Steelgum cannot change the code.
 
-From a shell, `steelgum --find-references [--kind KIND] [--scene PATH] ID`
-and `steelgum --rename-id [--scene PATH] [--dry-run]
-[--allow-code-references] object|material FROM TO` print readable text, with
-each planned change as `pointer: "old" → "new"`. `--json` prints the same
-JSON as the MCP tools, and `--project PATH` picks the project folder.
+From a shell, `steelgum --find-references [--kind KIND] [--scene PATH]
+[--verbose] ID` and `steelgum --rename-id [--scene PATH]... [--all-scenes]
+[--dry-run] [--allow-code-references] [--verbose] object|material FROM TO`
+print readable text, with
+each planned change as `pointer: "old" → "new"`. `--scene` repeats to
+rename in several scenes, and `--all-scenes` renames in every scene that
+defines the ID. `--json` prints the same JSON as the MCP tools, and
+`--project PATH` picks the project folder.
 
 In the editor, **Find References** in the properties of a selected object
 or group lists the same results and the game code to port; clicking one

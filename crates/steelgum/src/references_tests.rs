@@ -234,6 +234,7 @@ fn finds_scene_references_and_definitions_in_every_scene() {
         id: "door".into(),
         kind: Some(IdKind::Object),
         scene: Some("scenes/shed.json".into()),
+        verbose: false,
     };
     let report = find_references(folder.path(), &shed_only).unwrap();
     assert_eq!(report.definitions.len(), 1);

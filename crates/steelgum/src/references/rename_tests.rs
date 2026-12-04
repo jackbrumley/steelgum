@@ -7,12 +7,16 @@ use crate::Scene;
 fn request(kind: IdKind, scene: Option<&str>, from: &str, to: &str) -> RenameRequest {
     RenameRequest {
         kind,
-        scene: scene.map(PathBuf::from),
+        scenes: match scene {
+            Some(scene) => RenameScenes::Listed([PathBuf::from(scene)].into()),
+            None => RenameScenes::Inferred,
+        },
         from: from.into(),
         to: to.into(),
         expected: BTreeMap::new(),
         dry_run: false,
         allow_code_references: false,
+        verbose: false,
     }
 }
 
@@ -200,8 +204,8 @@ fn renames_an_object_a_route_reaches_through_a_transition() {
     rename.dry_run = true;
     let plan = rename_id(root, &rename).unwrap();
     assert_eq!(
-        plan.scene.as_deref(),
-        Some(Path::new("scenes/yard.json")),
+        plan.scenes,
+        [Path::new("scenes/yard.json")],
         "the only scene that defines it"
     );
     let planned = pointers(
@@ -280,7 +284,8 @@ fn game_code_literals_warn_and_block_a_write_unless_allowed() {
     assert_eq!(found.code.len(), 1);
     assert_eq!(found.code[0].file, Path::new("src/main.rs"));
     assert_eq!(found.code[0].line, 2);
-    assert_eq!(found.searched.code, [Path::new("src/main.rs")]);
+    assert_eq!(found.searched.code.count, 1);
+    assert_eq!(found.searched.code.matched, [Path::new("src/main.rs")]);
 
     let mut rename = request(
         IdKind::Object,
@@ -301,4 +306,164 @@ fn game_code_literals_warn_and_block_a_write_unless_allowed() {
     rename.allow_code_references = true;
     assert!(rename_id(root, &rename).unwrap().written);
     assert_eq!(read(root, "src/main.rs"), code, "code is never changed");
+}
+
+#[test]
+fn a_shared_entry_refusal_names_every_scene_that_defines_the_id() {
+    let folder = fixture();
+    let root = folder.path();
+    let shed = SHED.replace(r#""id": "door""#, r#""id": "spawn""#);
+    std::fs::write(root.join("scenes/shed.json"), shed).unwrap();
+    let yard = YARD.replace(
+        "\n]}",
+        r#",
+  {"id": "spawn", "center": [2, 0.5, 0], "size": [1, 1, 1], "color": [9, 9, 9], "solid": false}
+]}"#,
+    );
+    std::fs::write(root.join("scenes/yard.json"), yard).unwrap();
+    let rename = request(IdKind::Object, Some("scenes/room.json"), "spawn", "start");
+    let error = rename_id(root, &rename).unwrap_err().to_string();
+    assert!(
+        error.contains("scenes/room.json, scenes/shed.json, scenes/yard.json"),
+        "every defining scene: {error}"
+    );
+    assert!(
+        error.contains("for scenes/shed.json, scenes/yard.json too"),
+        "{error}"
+    );
+    assert_eq!(read(root, "scenes/room.json"), ROOM);
+}
+
+#[test]
+fn renames_an_id_in_several_scenes_in_one_edit() {
+    let folder = fixture();
+    let root = folder.path();
+    let shed = SHED.replace(r#""id": "door""#, r#""id": "spawn""#);
+    std::fs::write(root.join("scenes/shed.json"), &shed).unwrap();
+
+    let mut all = request(IdKind::Object, None, "spawn", "start");
+    all.scenes = RenameScenes::All;
+    all.dry_run = true;
+    let plan = rename_id(root, &all).unwrap();
+    assert_eq!(
+        plan.scenes,
+        [Path::new("scenes/room.json"), Path::new("scenes/shed.json")]
+    );
+    let files: Vec<_> = plan
+        .files
+        .iter()
+        .map(|change| change.file.clone())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            PathBuf::from("scenes/room.json"),
+            "scenes/shed.json".into(),
+            "steelgum.json".into()
+        ]
+    );
+    let mut listed = all.clone();
+    listed.scenes = RenameScenes::Listed(
+        [
+            PathBuf::from("scenes/room.json"),
+            PathBuf::from("scenes/shed.json"),
+        ]
+        .into(),
+    );
+    let same = rename_id(root, &listed).unwrap();
+    let fingerprints = |plan: &RenamePlan| -> Vec<(PathBuf, String)> {
+        (plan.files.iter())
+            .map(|change| (change.file.clone(), change.sha256_after.clone()))
+            .collect()
+    };
+    assert_eq!(fingerprints(&same), fingerprints(&plan));
+
+    all.dry_run = false;
+    all.expected = (plan.files.iter())
+        .map(|change| (change.file.clone(), change.sha256_before.clone()))
+        .collect();
+    let written = rename_id(root, &all).unwrap();
+    assert!(written.written);
+    for change in &plan.files {
+        assert_eq!(read(root, change.file.to_str().unwrap()), change.after);
+    }
+    assert_eq!(
+        read(root, "scenes/shed.json"),
+        shed.replace("spawn", "start")
+    );
+    let manifest = read(root, "steelgum.json");
+    assert!(
+        manifest.contains(r#""editor_only_objects": ["start"]"#),
+        "{manifest}"
+    );
+    let gone = find(root, "spawn");
+    assert!(gone.definitions.is_empty() && gone.references.is_empty());
+    assert_eq!(find(root, "start").definitions.len(), 2);
+
+    // A listed scene must define the ID.
+    let mut missing = request(IdKind::Object, None, "start", "begin");
+    missing.scenes = RenameScenes::Listed(
+        [
+            PathBuf::from("scenes/room.json"),
+            PathBuf::from("scenes/yard.json"),
+        ]
+        .into(),
+    );
+    let error = rename_id(root, &missing).unwrap_err().to_string();
+    assert!(error.contains("scenes/yard.json defines no"), "{error}");
+    let mut material = request(IdKind::Material, None, "brick", "clay");
+    material.scenes = RenameScenes::All;
+    assert!(
+        rename_id(root, &material).is_err(),
+        "materials take no scenes"
+    );
+}
+
+#[test]
+fn rename_scenes_read_a_list_or_all() {
+    let parse = |value: serde_json::Value| serde_json::from_value::<RenameScenes>(value);
+    assert_eq!(parse(serde_json::json!("all")).unwrap(), RenameScenes::All);
+    assert_eq!(
+        parse(serde_json::json!(["scenes/b.json", "scenes/a.json"])).unwrap(),
+        RenameScenes::Listed(
+            [
+                PathBuf::from("scenes/a.json"),
+                PathBuf::from("scenes/b.json")
+            ]
+            .into()
+        )
+    );
+    assert!(parse(serde_json::json!([])).is_err());
+    assert!(parse(serde_json::json!("every")).is_err());
+    assert!(parse(serde_json::json!(["a.json", "a.json"])).is_err());
+    let request: RenameRequest =
+        serde_json::from_value(serde_json::json!({"kind": "object", "from": "a", "to": "b"}))
+            .unwrap();
+    assert_eq!(request.scenes, RenameScenes::Inferred);
+}
+
+#[test]
+fn searched_code_lists_matches_and_all_files_only_when_verbose() {
+    let folder = fixture();
+    let root = folder.path();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/main.rs"), "let a = \"door\";\n").unwrap();
+    std::fs::write(root.join("src/other.rs"), "let b = 1;\n").unwrap();
+    let compact = find(root, "door").searched.code;
+    assert_eq!(compact.count, 2);
+    assert_eq!(compact.matched, [Path::new("src/main.rs")]);
+    assert_eq!(compact.files, None);
+    let json = serde_json::to_value(&compact).unwrap();
+    assert!(json.get("files").is_none(), "{json}");
+
+    let verbose = Query {
+        id: "door".into(),
+        verbose: true,
+        ..Query::default()
+    };
+    let full = find_references(root, &verbose).unwrap().searched.code;
+    assert_eq!(
+        full.files,
+        Some(vec![PathBuf::from("src/main.rs"), "src/other.rs".into()])
+    );
 }

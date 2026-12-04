@@ -421,10 +421,13 @@ Project tools, which need no window:
   registered data documents. Pass `kind` (such as `object`, `material` or
   `input_action`) and `scene` to narrow it. Exact matches in game data are
   listed as `untyped`, and files that fail to load as `problems`.
+  `searched.code` counts the code files searched and lists those that
+  matched; `verbose: true` lists every one.
 - `steelgum_rename_id` for renaming an object or group (`kind: "object"`
-  with its `scene`) or a material (`kind: "material"`) and every typed
-  reference to it in one validated edit. Run it with `dry_run: true` first
-  and pass the planned files' `sha256_before` values back as `expected`.
+  with its `scenes`, a list or `"all"`) or a material (`kind: "material"`)
+  and every typed reference to it in one validated edit, across every scene
+  given. Run it with `dry_run: true` first and pass the planned files'
+  `sha256_before` values back as `expected`.
 - `steelgum_flags` for the objects people flagged with **Flag for Review →
   Save Flag and Copy**, with their note, scene, object ID and the copied
   request. Pass `include_resolved: true` to include handled flags.

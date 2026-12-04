@@ -32,8 +32,13 @@ pub(super) fn report(report: &ReferenceReport) -> String {
         searched.scenes.len(),
         searched.playtests.len(),
         searched.data_documents.len(),
-        searched.code.len()
+        searched.code.count
     ));
+    if let Some(files) = &searched.code.files {
+        section(&mut lines, "Code files searched", files, |file| {
+            file.display().to_string()
+        });
+    }
     lines.join("\n")
 }
 
@@ -42,10 +47,7 @@ pub(super) fn plan(plan: &RenamePlan) -> String {
         IdKind::Material => "material",
         _ => "object",
     };
-    let place = match &plan.scene {
-        Some(scene) => format!(" in {}", scene.display()),
-        None => String::new(),
-    };
+    let place = scenes(&plan.scenes);
     let action = if plan.written {
         "Renamed"
     } else {

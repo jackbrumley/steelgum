@@ -205,7 +205,11 @@ pub(super) fn describe(name: &str, arguments: &Value, result: &Result<Value>) ->
             entry.objects = text(&value["id"]).into_iter().collect();
         }
         project_tools::RENAME_ID_TOOL => {
-            entry.scene = path(&value["scene"]);
+            // An entry has one scene, so a rename across several records none.
+            entry.scene = match strings(&value["scenes"]).as_slice() {
+                [scene] => Some(PathBuf::from(scene)),
+                _ => None,
+            };
             if value["kind"] == "object" {
                 // Only the new ID exists in the scene once the rename is written.
                 entry.objects = text(

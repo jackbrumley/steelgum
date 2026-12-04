@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::{IdKind, Problem, RefKind, Reference, ReferenceError, code};
+use super::{CodeReference, IdKind, Problem, RefKind, Reference, ReferenceError, code};
 use crate::playtest::RouteInfo;
 use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path, validate_relative};
 use crate::scene_links::{LinkError, SceneFile};
@@ -35,8 +35,19 @@ pub struct Searched {
     pub playtests: Vec<PathBuf>,
     pub data_documents: Vec<PathBuf>,
     pub materials: bool,
-    /// Game code files searched for string literals.
-    pub code: Vec<PathBuf>,
+    pub code: CodeSearched,
+}
+
+/// The game code files searched for string literals. A game has many, so
+/// only their count and the files that matched are listed unless asked.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CodeSearched {
+    pub count: usize,
+    /// The code files with a match, each once.
+    pub matched: Vec<PathBuf>,
+    /// Every code file searched, in a verbose search.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<PathBuf>>,
 }
 
 impl ProjectFiles {
@@ -253,14 +264,25 @@ impl ProjectFiles {
         })
     }
 
-    pub fn searched(&self) -> Searched {
+    /// The files searched, with `matches` naming the code files that matched.
+    pub fn searched(&self, matches: &[CodeReference], verbose: bool) -> Searched {
+        let matched: BTreeSet<PathBuf> = matches.iter().map(|found| found.file.clone()).collect();
         Searched {
             scenes: self.scenes.keys().cloned().collect(),
             playtests: self.playtests.keys().cloned().collect(),
             data_documents: self.data.keys().cloned().collect(),
             materials: self.materials.is_some(),
-            code: self.code.keys().cloned().collect(),
+            code: CodeSearched {
+                count: self.code.len(),
+                matched: matched.into_iter().collect(),
+                files: verbose.then(|| self.code.keys().cloned().collect()),
+            },
         }
+    }
+
+    /// Use `text` for the scene at `path`, as an edit would leave it.
+    pub fn set_scene(&mut self, path: &Path, text: String) {
+        self.scenes.insert(path.to_owned(), text);
     }
 
     /// A loaded scene, for following scene links without reading the disk again.

@@ -2,6 +2,7 @@
 
 pub mod build;
 pub mod capture;
+pub mod compatibility;
 pub mod day_cycle;
 pub mod documents;
 mod file_edit;

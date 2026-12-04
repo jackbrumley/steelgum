@@ -455,14 +455,37 @@ fn check_engine_rules(root: &Path, document: &Document, text: &str) -> Result<()
     }
 }
 
-fn check_schema(
+/// Check an existing document against the game's registered schemas without
+/// running its check command. Returns `None` when the file does not exist.
+pub fn schema_problems(
     root: &Path,
-    rules: &DataDocument,
-    path: &Path,
-    value: &Value,
-) -> Result<(), DocumentError> {
+    name: &str,
+) -> Result<Option<Vec<crate::json_schema::Problem>>, DocumentError> {
+    let document = resolve(root, name)?;
+    let Some(text) = read_text(root, &document.path)? else {
+        return Ok(None);
+    };
+    let value: Value = serde_json::from_str(&text).map_err(|source| DocumentError::Json {
+        path: document.path.clone(),
+        source,
+    })?;
+    let mut problems = Vec::new();
+    for rules in [document_rules(&document), document.extra.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        if let Some(schema) = load_schema(root, rules)?
+            && let Err(found) = crate::json_schema::validate(&schema, &value)
+        {
+            problems.extend(found);
+        }
+    }
+    Ok(Some(problems))
+}
+
+fn load_schema(root: &Path, rules: &DataDocument) -> Result<Option<Value>, DocumentError> {
     let Some(schema_path) = &rules.schema else {
-        return Ok(());
+        return Ok(None);
     };
     let text = read_text(root, schema_path)?.ok_or_else(|| DocumentError::Missing {
         path: schema_path.clone(),
@@ -473,6 +496,18 @@ fn check_schema(
     })?;
     crate::json_schema::check_schema(&schema)
         .map_err(|error| DocumentError::Invalid(format!("{}: {error}", schema_path.display())))?;
+    Ok(Some(schema))
+}
+
+fn check_schema(
+    root: &Path,
+    rules: &DataDocument,
+    path: &Path,
+    value: &Value,
+) -> Result<(), DocumentError> {
+    let Some(schema) = load_schema(root, rules)? else {
+        return Ok(());
+    };
     crate::json_schema::validate(&schema, value).map_err(|problems| DocumentError::Schema {
         path: path.to_owned(),
         problems: problems

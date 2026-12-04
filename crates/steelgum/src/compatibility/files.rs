@@ -1,0 +1,93 @@
+//! Playtest routes and the data documents a game registers.
+
+use std::path::Path;
+
+use super::{CompatibilityReport, Problem, ProblemKind, field_problems, read_json};
+use crate::documents::{self, DocumentError};
+use crate::playtest::{self, PlaytestError};
+use crate::project::{MANIFEST_FILE, ProjectManifest};
+
+pub(super) fn check_documents(
+    root: &Path,
+    manifest: &ProjectManifest,
+    report: &mut CompatibilityReport,
+) {
+    check_routes(root, report);
+    if manifest.data_documents.is_empty() {
+        return;
+    }
+    let listed = match documents::list(root) {
+        Ok(listed) => listed,
+        Err(error) => {
+            report.error(Problem::new(
+                MANIFEST_FILE,
+                ProblemKind::Invalid,
+                error.to_string(),
+            ));
+            return;
+        }
+    };
+    for (name, path, _) in listed {
+        // Skip the manifest, checked first, and files already reported.
+        if path == Path::new(MANIFEST_FILE) || report.errors.iter().any(|item| item.file == path) {
+            continue;
+        }
+        match documents::schema_problems(root, &name) {
+            Ok(None) => report.warnings.push(Problem::new(
+                &path,
+                ProblemKind::Missing,
+                "steelgum.json registers this data document, but the file does not exist",
+            )),
+            Ok(Some(problems)) => {
+                if !report.checked.contains(&path) {
+                    report.checked.push(path.clone());
+                }
+                for problem in problems {
+                    report.error(
+                        Problem::new(&path, ProblemKind::Schema, problem.message)
+                            .at(problem.pointer),
+                    );
+                }
+            }
+            Err(DocumentError::Json { path, source }) => {
+                report.error(Problem::new(path, ProblemKind::Syntax, source.to_string()));
+            }
+            Err(error) => report.error(Problem::new(path, ProblemKind::Invalid, error.to_string())),
+        }
+    }
+}
+
+fn check_routes(root: &Path, report: &mut CompatibilityReport) {
+    let routes = match playtest::routes(root) {
+        Ok(routes) => routes,
+        Err(error) => {
+            report.error(Problem::new(
+                playtest::ROUTE_DIRECTORY,
+                ProblemKind::Unreadable,
+                error.to_string(),
+            ));
+            return;
+        }
+    };
+    for route in routes {
+        let Some((text, _)) = read_json(root, &route, report) else {
+            continue;
+        };
+        let fields = field_problems(&text, |text| {
+            match playtest::validate_route(root, &route, text) {
+                Err(PlaytestError::Parse { source, .. }) => Err(source),
+                _ => Ok(()),
+            }
+        });
+        if !report.fields(&route, fields) {
+            continue;
+        }
+        if let Err(error) = playtest::validate_route(root, &route, &text) {
+            let kind = match error {
+                PlaytestError::Links(_) => ProblemKind::Reference,
+                _ => ProblemKind::Invalid,
+            };
+            report.error(Problem::new(&route, kind, error.to_string()));
+        }
+    }
+}

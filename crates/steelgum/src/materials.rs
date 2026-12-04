@@ -27,7 +27,7 @@ pub use edit::{MaterialEditReceipt, save_material};
 
 /// The library file, relative to the project root.
 pub const MATERIALS_FILE: &str = "materials.json";
-const LIBRARY_VERSION: u32 = 1;
+pub(crate) const LIBRARY_VERSION: u32 = 1;
 pub const MAX_MATERIALS: usize = 256;
 /// Largest accepted texture edge, in pixels.
 pub const MAX_TEXTURE_EDGE: u32 = 8192;

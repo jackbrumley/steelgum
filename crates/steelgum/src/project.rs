@@ -25,6 +25,8 @@ use controls::edit_manifest;
 pub use controls::{save_day_cycle, save_game_setting, save_input_bindings};
 
 pub const MANIFEST_FILE: &str = "steelgum.json";
+/// The newest `steelgum.json` version this engine reads.
+pub const PROJECT_VERSION: u32 = 1;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -148,7 +150,7 @@ impl ProjectManifest {
                 path: path.to_owned(),
                 source,
             })?;
-        if manifest.version != 1 {
+        if manifest.version != PROJECT_VERSION {
             return Err(invalid("unsupported project version"));
         }
         if manifest.name.trim().is_empty() || manifest.name.chars().any(char::is_control) {

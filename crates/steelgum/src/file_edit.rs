@@ -1,8 +1,15 @@
+//! The single owner of writes to authored project files: JSON text edits,
+//! stale-checked atomic replacement, and all-or-nothing replacement of
+//! several files.
+
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
+use thiserror::Error;
+
+use crate::project::{ProjectError, resolve_project_path};
 
 pub(crate) fn remove_json(source: &str, start: usize, end: usize) -> String {
     let following = source[end..].trim_start();
@@ -42,6 +49,10 @@ pub(crate) fn append_json(
 }
 
 /// Publish a validated edit after checking the reviewed file and its path again.
+///
+/// `requested` is the path the caller named and `target` its canonical form.
+/// Returns `Ok(false)`, writing nothing, when the path now resolves elsewhere
+/// or the file no longer holds `expected`.
 pub(crate) fn replace_unchanged(
     requested: &Path,
     target: &Path,
@@ -61,3 +72,120 @@ pub(crate) fn replace_unchanged(
     temporary.persist(target).map_err(|error| error.error)?;
     Ok(true)
 }
+
+/// One project file in an all-or-nothing replacement.
+pub(crate) struct Replacement<'a> {
+    /// The project-relative path, as errors report it.
+    pub path: &'a Path,
+    /// The text the caller read and planned the change from.
+    pub expected: &'a [u8],
+    pub changed: &'a [u8],
+}
+
+#[derive(Debug, Error)]
+pub(crate) enum ReplaceError {
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+    #[error("{0} changed since it was read")]
+    Stale(PathBuf),
+    #[error("could not read {path}: {source}")]
+    Read { path: PathBuf, source: io::Error },
+    #[error("could not write {path}: {source}")]
+    Write { path: PathBuf, source: io::Error },
+    #[error("{failure}. These files were changed and could not be put back: {}", list(.unrestored))]
+    Unrestored {
+        failure: Box<ReplaceError>,
+        unrestored: Vec<PathBuf>,
+    },
+}
+
+fn list(paths: &[PathBuf]) -> String {
+    let names: Vec<String> = paths
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    names.join(", ")
+}
+
+/// A replacement with its path inside the project resolved.
+struct Resolved<'a> {
+    replacement: &'a Replacement<'a>,
+    requested: PathBuf,
+    target: PathBuf,
+}
+
+/// Replace every file in the project at `root`, or none.
+///
+/// Every file must still hold its `expected` text before the first write.
+/// Each file is replaced atomically and checked again as it is written. If a
+/// later file fails, the files already written are put back, and the error
+/// names any that could not be.
+pub(crate) fn replace_many(root: &Path, files: &[Replacement<'_>]) -> Result<(), ReplaceError> {
+    replace_each(root, files, |file, from, to| {
+        replace_unchanged(&file.requested, &file.target, from, to)
+    })
+}
+
+/// [`replace_many`] with the per-file publish step passed in, so tests can
+/// fail a chosen write.
+fn replace_each(
+    root: &Path,
+    files: &[Replacement<'_>],
+    mut publish: impl FnMut(&Resolved<'_>, &[u8], &[u8]) -> io::Result<bool>,
+) -> Result<(), ReplaceError> {
+    let resolved = resolve_unchanged(root, files)?;
+    for (index, file) in resolved.iter().enumerate() {
+        let replacement = file.replacement;
+        let failure = match publish(file, replacement.expected, replacement.changed) {
+            Ok(true) => continue,
+            Ok(false) => ReplaceError::Stale(replacement.path.to_owned()),
+            Err(source) => ReplaceError::Write {
+                path: replacement.path.to_owned(),
+                source,
+            },
+        };
+        let unrestored: Vec<PathBuf> = resolved[..index]
+            .iter()
+            .filter(|done| {
+                let written = done.replacement;
+                !matches!(publish(done, written.changed, written.expected), Ok(true))
+            })
+            .map(|done| done.replacement.path.to_owned())
+            .collect();
+        if unrestored.is_empty() {
+            return Err(failure);
+        }
+        return Err(ReplaceError::Unrestored {
+            failure: Box::new(failure),
+            unrestored,
+        });
+    }
+    Ok(())
+}
+
+/// Resolve every path and check every file before anything is written.
+fn resolve_unchanged<'a>(
+    root: &Path,
+    files: &'a [Replacement<'a>],
+) -> Result<Vec<Resolved<'a>>, ReplaceError> {
+    let mut resolved = Vec::with_capacity(files.len());
+    for replacement in files {
+        let target = resolve_project_path(root, replacement.path)?;
+        let current = fs::read(&target).map_err(|source| ReplaceError::Read {
+            path: replacement.path.to_owned(),
+            source,
+        })?;
+        if current != replacement.expected {
+            return Err(ReplaceError::Stale(replacement.path.to_owned()));
+        }
+        resolved.push(Resolved {
+            replacement,
+            requested: root.join(replacement.path),
+            target,
+        });
+    }
+    Ok(resolved)
+}
+
+#[cfg(test)]
+mod tests;

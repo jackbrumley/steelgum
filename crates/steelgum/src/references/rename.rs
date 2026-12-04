@@ -12,6 +12,7 @@ use super::files::ProjectFiles;
 use super::{
     CodeReference, IdKind, Index, Query, Reference, ReferenceError, ReferenceReport, scan, token,
 };
+use crate::file_edit::{self, ReplaceError, Replacement};
 use crate::json_patch::{self, PatchOp};
 use crate::json_text::{Node, Numbers, rewrite};
 use crate::playtest::fingerprint;
@@ -376,53 +377,22 @@ fn check_expected(request: &RenameRequest, changes: &[FileChange]) -> Result<(),
     Ok(())
 }
 
-/// Write every file, or none: each must still hold the text the plan read,
-/// and a failure part way puts the files already written back.
+/// Write every file, or none, through [`file_edit::replace_many`].
 fn write(root: &Path, changes: &[FileChange]) -> Result<(), ReferenceError> {
-    let mut targets = Vec::with_capacity(changes.len());
-    for change in changes {
-        let target = crate::project::resolve_project_path(root, &change.file)?;
-        let current = std::fs::read(&target).map_err(|source| ReferenceError::Write {
-            path: change.file.clone(),
-            source,
-        })?;
-        if current != change.before.as_bytes() {
-            return Err(ReferenceError::Stale(change.file.clone()));
+    let replacements: Vec<Replacement<'_>> = changes
+        .iter()
+        .map(|change| Replacement {
+            path: &change.file,
+            expected: change.before.as_bytes(),
+            changed: change.after.as_bytes(),
+        })
+        .collect();
+    file_edit::replace_many(root, &replacements).map_err(|error| match error {
+        ReplaceError::Project(error) => ReferenceError::Project(error),
+        ReplaceError::Stale(path) => ReferenceError::Stale(path),
+        ReplaceError::Write { path, source } => ReferenceError::Write { path, source },
+        error @ (ReplaceError::Read { .. } | ReplaceError::Unrestored { .. }) => {
+            invalid(error.to_string())
         }
-        targets.push(target);
-    }
-    let publish = |change: &FileChange, target: &Path, from: &str, to: &str| {
-        crate::file_edit::replace_unchanged(
-            &root.join(&change.file),
-            target,
-            from.as_bytes(),
-            to.as_bytes(),
-        )
-    };
-    for (index, (change, target)) in changes.iter().zip(&targets).enumerate() {
-        let failure = match publish(change, target, &change.before, &change.after) {
-            Ok(true) => continue,
-            Ok(false) => ReferenceError::Stale(change.file.clone()),
-            Err(source) => ReferenceError::Write {
-                path: change.file.clone(),
-                source,
-            },
-        };
-        let unrestored: Vec<String> = changes[..index]
-            .iter()
-            .zip(&targets)
-            .filter(|(done, target)| {
-                !matches!(publish(done, target, &done.after, &done.before), Ok(true))
-            })
-            .map(|(done, _)| done.file.display().to_string())
-            .collect();
-        if unrestored.is_empty() {
-            return Err(failure);
-        }
-        return Err(invalid(format!(
-            "{failure}. These files were renamed and could not be put back: {}",
-            unrestored.join(", ")
-        )));
-    }
-    Ok(())
+    })
 }

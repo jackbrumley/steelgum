@@ -383,7 +383,8 @@ pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {
 /// The live query a `steelgum --live` command line names, or `None` after
 /// printing its help.
 pub(crate) fn parse_cli(arguments: &[OsString]) -> Result<Option<Query>> {
-    const USAGE: &str = "Usage: steelgum --live status | list-objects | capture [OBJECT_ID [before|after]] | capture-window [toolbar|navigation|scene|properties|animation] | list-commands | run COMMAND_ID [JSON_ARGUMENTS]";
+    let usage = usage();
+    let usage = usage.as_str();
     let utf8 = |argument: &OsString| {
         argument
             .to_str()
@@ -392,7 +393,7 @@ pub(crate) fn parse_cli(arguments: &[OsString]) -> Result<Option<Query>> {
     };
     let query = match arguments {
         [argument] if argument == "--help" || argument == "-h" => {
-            println!("{USAGE}");
+            println!("{usage}");
             return Ok(None);
         }
         [argument] if argument == "status" => Query::Status,
@@ -418,7 +419,7 @@ pub(crate) fn parse_cli(arguments: &[OsString]) -> Result<Option<Query>> {
             revision: Some(match revision.to_str() {
                 Some("before") => Revision::Before,
                 Some("after") => Revision::After,
-                _ => bail!(USAGE),
+                _ => bail!("{usage}"),
             }),
         },
         [argument] if argument == "list-commands" => Query::ListCommands,
@@ -433,14 +434,23 @@ pub(crate) fn parse_cli(arguments: &[OsString]) -> Result<Option<Query>> {
         [argument, panel @ ..] if argument == "capture-window" && panel.len() <= 1 => {
             Query::CaptureWindow {
                 panel: match panel.first() {
-                    Some(name) => Some(EditorPanel::parse(&utf8(name)?).context(USAGE)?),
+                    Some(name) => Some(EditorPanel::parse(&utf8(name)?).context(usage.to_owned())?),
                     None => None,
                 },
             }
         }
-        _ => bail!(USAGE),
+        _ => bail!("{usage}"),
     };
     Ok(Some(query))
+}
+
+/// The `--live` help, naming every panel `capture-window` accepts.
+fn usage() -> String {
+    let panels: Vec<&str> = EditorPanel::ALL.iter().map(|panel| panel.name()).collect();
+    format!(
+        "Usage: steelgum --live status | list-objects | capture [OBJECT_ID [before|after]] | capture-window [{}] | list-commands | run COMMAND_ID [JSON_ARGUMENTS]",
+        panels.join("|")
+    )
 }
 
 #[cfg(test)]
@@ -448,6 +458,23 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn live_help_names_every_capture_panel() {
+        let Err(refusal) = parse_cli(&["capture-window".into(), "animation".into()]) else {
+            panic!("an unknown panel is refused");
+        };
+        let help = format!("{refusal:#}");
+        for panel in EditorPanel::ALL {
+            assert!(help.contains(panel.name()), "{help}");
+        }
+        assert!(matches!(
+            parse_cli(&["capture-window".into(), "asset_studio".into()]),
+            Ok(Some(Query::CaptureWindow {
+                panel: Some(EditorPanel::AssetStudio)
+            }))
+        ));
+    }
 
     #[test]
     fn client_reads_a_reply_from_the_active_session() -> Result<()> {

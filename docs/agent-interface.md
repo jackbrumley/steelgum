@@ -247,8 +247,9 @@ Data documents are checked against the game's schemas. Their check commands
 are game code, so the check does not run them. `steelgum_validate` returns
 this report.
 
-`steelgum::verify_game::verify` adds the Steelgum path dependency check and
-the game's `cargo fmt --check`, Clippy and tests, with `--locked` when the
+`steelgum::verify_game::verify` adds the Steelgum path dependency check,
+which also reports a game `Cargo.lock` that is stale against Steelgum's
+crates and asks for `cargo update -p steelgum` in the game, and the game's `cargo fmt --check`, Clippy and tests, with `--locked` when the
 game has a `Cargo.lock`. `cargo dev verify-game GAME [--json] [--verbose]
 [--only STEP[,STEP]] [--skip STEP[,STEP]]` and `steelgum_verify_game` (with
 `only`, `skip` and `verbose` arguments) both call it, after

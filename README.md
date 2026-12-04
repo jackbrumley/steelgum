@@ -44,7 +44,11 @@ cargo dev verify-game /path/to/game --skip test --verbose
    and every field this engine does not know is named on its own.
 2. **steelgum-dependency**: the game's `steelgum` and `steelgum-*` path
    dependencies must point into this checkout. The step names the branch and
-   commit the game builds against.
+   commit the game builds against. When the game has a `Cargo.lock`, the
+   step also runs `cargo metadata --locked`: a lock that is stale against
+   Steelgum's crates, for example after Steelgum adds a dependency, fails
+   here with "Run `cargo update -p steelgum` in the game" instead of failing
+   Clippy and the tests with a lock error.
 3. **format**: `cargo fmt --check`.
 4. **clippy**: `cargo clippy --locked --message-format=json --all-targets -- -D warnings`.
 5. **test**: `cargo test --locked --message-format=json`.

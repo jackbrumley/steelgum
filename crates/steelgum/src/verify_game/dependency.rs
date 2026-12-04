@@ -106,17 +106,8 @@ pub(super) fn check(game: &Path, engine: &EngineCheckout) -> (bool, String) {
         .map(|(name, _)| name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    if outside.is_empty() {
-        (
-            true,
-            format!(
-                "{names} build from {} ({})",
-                engine.root.display(),
-                engine.describe()
-            ),
-        )
-    } else {
-        (
+    if !outside.is_empty() {
+        return (
             false,
             format!(
                 "the game builds {}, not this checkout {} ({}). Run verify-game from the checkout the game builds against",
@@ -124,8 +115,49 @@ pub(super) fn check(game: &Path, engine: &EngineCheckout) -> (bool, String) {
                 engine.root.display(),
                 engine.describe()
             ),
-        )
+        );
     }
+    if let Err(error) = check_lock(game) {
+        return (false, error);
+    }
+    (
+        true,
+        format!(
+            "{names} build from {} ({})",
+            engine.root.display(),
+            engine.describe()
+        ),
+    )
+}
+
+/// Check that the game's `Cargo.lock` still resolves Steelgum's crates as
+/// they are now. When Steelgum adds or changes a dependency the lock is
+/// stale, and every `--locked` Cargo step would fail with a lock error
+/// rather than a finding about the game.
+fn check_lock(game: &Path) -> Result<(), String> {
+    if !game.join("Cargo.lock").is_file() {
+        return Ok(());
+    }
+    let output = Command::new("cargo")
+        .current_dir(game)
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .args(["metadata", "--locked", "--format-version", "1"])
+        .stdout(std::process::Stdio::null())
+        .output()
+        .map_err(|error| format!("could not run cargo metadata: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(lock_failure(&String::from_utf8_lossy(&output.stderr)))
+}
+
+/// The step's summary for a failed `cargo metadata --locked`.
+fn lock_failure(stderr: &str) -> String {
+    // Cargo says "the lock file PATH needs to be updated but --locked was passed".
+    if stderr.contains("lock file") && stderr.contains("needs to be updated") {
+        return "the game's Cargo.lock is stale against Steelgum's crates, so the locked Cargo steps cannot build. Run `cargo update -p steelgum` in the game, then verify again".into();
+    }
+    format!("cargo metadata --locked failed: {}", stderr.trim())
 }
 
 /// `(name, path)` of each distinct `steelgum` or `steelgum-*` path dependency.
@@ -168,6 +200,20 @@ fn steelgum_paths(metadata: &Value) -> Vec<(String, PathBuf)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stale_lock_asks_for_cargo_update() {
+        let stale = "error: the lock file /game/Cargo.lock needs to be updated but --locked was passed to prevent this\nIf you want to try to generate the lock file without accessing the network, remove the --locked flag and use --offline instead.\n";
+        let summary = lock_failure(stale);
+        assert!(
+            summary.contains("Run `cargo update -p steelgum` in the game"),
+            "{summary}"
+        );
+        assert_eq!(
+            lock_failure("error: failed to parse manifest\n"),
+            "cargo metadata --locked failed: error: failed to parse manifest"
+        );
+    }
 
     #[test]
     fn lists_steelgum_path_dependencies_only() {

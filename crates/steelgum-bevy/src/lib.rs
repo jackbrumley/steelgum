@@ -9,5 +9,7 @@ pub use fps::FpsOverlayPlugin;
 
 #[cfg(feature = "input-actions")]
 pub mod input;
+#[cfg(feature = "live-reload")]
+pub mod live_reload;
 #[cfg(feature = "scene-rendering")]
 pub mod scene;

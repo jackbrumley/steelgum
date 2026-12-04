@@ -6,11 +6,15 @@ use steelgum::{SceneObject, rendering::RenderEnvironment};
 mod box_mesh;
 mod grid;
 mod model;
+#[cfg(feature = "live-reload")]
+mod reload;
 mod surface;
 mod texture;
 pub use box_mesh::box_mesh;
 pub use grid::{EnclosureGuide, enclosure_grid};
 pub use model::{ModelPart, static_model_parts};
+#[cfg(feature = "live-reload")]
+pub use reload::{DisplayedScene, SceneReloadPlugin};
 pub use surface::{SurfaceError, SurfaceMaterials};
 
 pub struct SceneLighting {

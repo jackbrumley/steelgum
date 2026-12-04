@@ -10,6 +10,17 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 RENDERER = ROOT / "apps/door-game-bevy"
 DESKTOP = ROOT / "apps/steelgum-gpui"
+BEVY_CRATE = ROOT / "crates/steelgum-bevy"
+
+
+def bevy_feature_checks():
+    """steelgum-bevy stays outside the headless workspace. Check it on its own, with
+    every feature enabled together."""
+    yield BEVY_CRATE, ["cargo", "fmt", "--check"]
+    yield BEVY_CRATE, [
+        "cargo", "clippy", "--all-features", "--all-targets", "--", "-D", "warnings",
+    ]
+    yield BEVY_CRATE, ["cargo", "test", "--all-features"]
 
 
 def workspace_checks(directory, lock_flags):
@@ -42,6 +53,7 @@ def main():
         checks.insert(1, (ROOT, ["cargo", "dev", "--build-only"]))
         checks.extend(workspace_checks(RENDERER, []))
         checks.extend(workspace_checks(DESKTOP, ["--locked"]))
+        checks.extend(bevy_feature_checks())
 
     for directory, command in checks:
         print(f"+ [{directory.relative_to(ROOT)}] {' '.join(command)}", flush=True)

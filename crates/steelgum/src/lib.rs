@@ -35,6 +35,7 @@ pub mod object_properties;
 pub mod pause_menu;
 pub mod playtest;
 pub mod project;
+pub mod recipe;
 pub mod references;
 pub mod reload;
 pub mod rendering;

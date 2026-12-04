@@ -1,0 +1,1443 @@
+{
+  "$defs": {
+    "Background": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "transparent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A flat linear RGB colour.",
+          "properties": {
+            "color": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "color",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "color"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BakeSource": {
+      "description": "What a bake reads its detail from.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The input model's own materials, such as a blockout's flat colours.\nAmbient occlusion comes from its own shape.",
+          "properties": {
+            "kind": {
+              "const": "own_materials",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A detailed model placed over the input. Rays cast from the input's\nsurface, out to `cage_extrusion` metres, pick up its shape. Bakes\n`normal`, `ambient_occlusion` and `base_color` only.",
+          "properties": {
+            "cage_extrusion": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            "kind": {
+              "const": "high_poly",
+              "type": "string"
+            },
+            "mesh": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "mesh",
+            "cage_extrusion"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Bevel": {
+      "additionalProperties": false,
+      "description": "Rounded edges.",
+      "properties": {
+        "segments": {
+          "format": "uint32",
+          "maximum": 16,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "width": {
+          "description": "How far the rounding reaches from each edge, in metres.",
+          "format": "double",
+          "maximum": 10,
+          "minimum": 0.0001,
+          "type": "number"
+        }
+      },
+      "required": [
+        "width",
+        "segments"
+      ],
+      "type": "object"
+    },
+    "BooleanCut": {
+      "additionalProperties": false,
+      "description": "One boolean with another part.",
+      "properties": {
+        "operation": {
+          "$ref": "#/$defs/BooleanOperation"
+        },
+        "part": {
+          "description": "The tool part's `id`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation",
+        "part"
+      ],
+      "type": "object"
+    },
+    "BooleanOperation": {
+      "oneOf": [
+        {
+          "const": "difference",
+          "description": "Cut the tool's volume away.",
+          "type": "string"
+        },
+        {
+          "const": "union",
+          "description": "Join the tool's volume on.",
+          "type": "string"
+        },
+        {
+          "const": "intersect",
+          "description": "Keep only the volume both share.",
+          "type": "string"
+        }
+      ]
+    },
+    "DecalContent": {
+      "description": "What a decal shows.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One line of text in Blender's built-in font, filling the decal's\nheight, on a clear background.",
+          "properties": {
+            "color": {
+              "description": "Linear RGB from 0 to 1.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "text",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text",
+            "color"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A project `.png`; its alpha decides where it covers.",
+          "properties": {
+            "image": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "image",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "image"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DecalLayer": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/DecalContent"
+        },
+        "placement": {
+          "$ref": "#/$defs/DecalPlacement"
+        }
+      },
+      "required": [
+        "content",
+        "placement"
+      ],
+      "type": "object"
+    },
+    "DecalPlacement": {
+      "description": "Where a decal lands.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A rectangle in UV space, (0, 0) at the texture's bottom left.",
+          "properties": {
+            "center": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "kind": {
+              "const": "uv",
+              "type": "string"
+            },
+            "rotation_degrees": {
+              "format": "double",
+              "type": "number"
+            },
+            "size": {
+              "description": "Width and height as shares of the texture.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "center",
+            "size",
+            "rotation_degrees"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A projector in model space, like a slide projector: it looks along\nits local -Z with +Y up, after `rotation_degrees` (X, then Y, then\nZ), and paints surfaces within `depth` metres of its plane through\nthe UVs they have.",
+          "properties": {
+            "depth": {
+              "format": "double",
+              "maximum": 100,
+              "minimum": 0.0001,
+              "type": "number"
+            },
+            "kind": {
+              "const": "projector",
+              "type": "string"
+            },
+            "origin": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "rotation_degrees": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "size": {
+              "description": "Width and height in metres.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "origin",
+            "rotation_degrees",
+            "size",
+            "depth"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FlatMaterial": {
+      "additionalProperties": false,
+      "description": "A plain PBR material: one colour, metallic and roughness value.",
+      "properties": {
+        "base_color": {
+          "description": "Linear RGB, each from 0 to 1.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "id": {
+          "description": "Unique among the recipe's materials; also the glTF material name.",
+          "type": "string"
+        },
+        "metallic": {
+          "format": "double",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "roughness": {
+          "format": "double",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "base_color",
+        "metallic",
+        "roughness"
+      ],
+      "type": "object"
+    },
+    "LodLevel": {
+      "additionalProperties": false,
+      "description": "One level of detail.",
+      "properties": {
+        "output": {
+          "type": "string"
+        },
+        "ratio": {
+          "description": "The share of the input's triangles to keep. Each level keeps fewer\nthan the one before.",
+          "format": "double",
+          "maximum": 0.999,
+          "minimum": 0.001,
+          "type": "number"
+        }
+      },
+      "required": [
+        "ratio",
+        "output"
+      ],
+      "type": "object"
+    },
+    "MapOutput": {
+      "additionalProperties": false,
+      "description": "One map a step writes, and where.",
+      "properties": {
+        "map": {
+          "$ref": "#/$defs/PbrMap"
+        },
+        "output": {
+          "description": "The project-relative `.png` to write.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "map",
+        "output"
+      ],
+      "type": "object"
+    },
+    "Part": {
+      "additionalProperties": false,
+      "description": "One primitive placed in the blockout.",
+      "properties": {
+        "bevel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Bevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Round the part's edges after its booleans."
+        },
+        "booleans": {
+          "description": "Other parts cut from or joined to this one, in order. A part any\nboolean names is a tool: it shapes others and is not written itself.\nAbsent means none.",
+          "items": {
+            "$ref": "#/$defs/BooleanCut"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "id": {
+          "description": "Unique among the parts; the node name in the output.",
+          "type": "string"
+        },
+        "material": {
+          "description": "A material `id` from `materials`.",
+          "type": "string"
+        },
+        "parent": {
+          "description": "The part this one is placed relative to. Absent for a root part.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rotation_degrees": {
+          "description": "Euler angles in degrees, applied about X, then Y, then Z.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "shading": {
+          "$ref": "#/$defs/Shading",
+          "description": "Flat faces, or normals smoothed across edges flatter than 30 degrees."
+        },
+        "shape": {
+          "$ref": "#/$defs/Shape"
+        },
+        "translation": {
+          "description": "Metres from the parent, or from the origin for a root part.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "shape",
+        "translation",
+        "rotation_degrees",
+        "material",
+        "shading"
+      ],
+      "type": "object"
+    },
+    "PbrMap": {
+      "description": "One PBR map a step can bake.",
+      "oneOf": [
+        {
+          "const": "base_color",
+          "description": "sRGB colour.",
+          "type": "string"
+        },
+        {
+          "const": "roughness",
+          "description": "Greyscale, white is rough.",
+          "type": "string"
+        },
+        {
+          "const": "metallic",
+          "description": "Greyscale, white is metal.",
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "Tangent-space normals, OpenGL convention (+Y up), as glTF expects.",
+          "type": "string"
+        },
+        {
+          "const": "ambient_occlusion",
+          "description": "Greyscale, black is fully occluded.",
+          "type": "string"
+        }
+      ]
+    },
+    "PreviewStyle": {
+      "oneOf": [
+        {
+          "const": "shaded",
+          "description": "The model's materials under a soft key light.",
+          "type": "string"
+        },
+        {
+          "const": "silhouette",
+          "description": "The model's outline in flat white, for icons.",
+          "type": "string"
+        }
+      ]
+    },
+    "PreviewView": {
+      "description": "Where the orthographic camera looks from. The model fills the frame.",
+      "oneOf": [
+        {
+          "const": "front",
+          "description": "From -Z, Steelgum's forward, so a model facing forward shows its face.",
+          "type": "string"
+        },
+        {
+          "const": "back",
+          "description": "From +Z.",
+          "type": "string"
+        },
+        {
+          "const": "left",
+          "description": "From -X.",
+          "type": "string"
+        },
+        {
+          "const": "right",
+          "description": "From +X.",
+          "type": "string"
+        },
+        {
+          "const": "top",
+          "description": "From +Y.",
+          "type": "string"
+        },
+        {
+          "const": "three_quarter",
+          "description": "From the front right and above.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProceduralMaterial": {
+      "description": "A parameterised surface finish. Colours are linear RGB from 0 to 1.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Blotches of two to five colours, such as woodland or desert camouflage.",
+          "properties": {
+            "colors": {
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "maxItems": 5,
+              "minItems": 2,
+              "type": "array"
+            },
+            "kind": {
+              "const": "camo",
+              "type": "string"
+            },
+            "roughness": {
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "scale": {
+              "description": "Roughly how many blotches cross the texture.",
+              "format": "double",
+              "maximum": 64,
+              "minimum": 0.5,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "colors",
+            "scale",
+            "roughness"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Bare or painted metal.",
+          "properties": {
+            "brushed": {
+              "description": "How strongly fine brushing lines streak the surface along U.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "color": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "metal",
+              "type": "string"
+            },
+            "roughness": {
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "variation": {
+              "description": "How much the colour and roughness drift across the surface.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "color",
+            "roughness",
+            "brushed",
+            "variation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Woven cloth.",
+          "properties": {
+            "color": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "fabric",
+              "type": "string"
+            },
+            "roughness": {
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "variation": {
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "weave_scale": {
+              "description": "Threads across the texture in each direction.",
+              "format": "double",
+              "maximum": 2048,
+              "minimum": 4,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "color",
+            "weave_scale",
+            "roughness",
+            "variation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Moulded rubber with a fine grain.",
+          "properties": {
+            "color": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "grain": {
+              "description": "How deep the grain bumps are.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "kind": {
+              "const": "rubber",
+              "type": "string"
+            },
+            "roughness": {
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "color",
+            "roughness",
+            "grain"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Shading": {
+      "enum": [
+        "flat",
+        "smooth"
+      ],
+      "type": "string"
+    },
+    "Shape": {
+      "description": "A primitive shape, centred on its part's origin. Round shapes have their\naxis along the part's +Y.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Width (X), height (Y) and depth (Z) in metres.",
+          "properties": {
+            "kind": {
+              "const": "box",
+              "type": "string"
+            },
+            "size": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "size"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "depth": {
+              "description": "Length along +Y in metres.",
+              "format": "double",
+              "maximum": 1000,
+              "minimum": 0.0001,
+              "type": "number"
+            },
+            "kind": {
+              "const": "cylinder",
+              "type": "string"
+            },
+            "radius": {
+              "format": "double",
+              "maximum": 1000,
+              "minimum": 0.0001,
+              "type": "number"
+            },
+            "segments": {
+              "format": "uint32",
+              "maximum": 256,
+              "minimum": 3,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "radius",
+            "depth",
+            "segments"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "depth": {
+              "format": "double",
+              "maximum": 1000,
+              "minimum": 0.0001,
+              "type": "number"
+            },
+            "kind": {
+              "const": "cone",
+              "type": "string"
+            },
+            "radius_bottom": {
+              "format": "double",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "number"
+            },
+            "radius_top": {
+              "format": "double",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "number"
+            },
+            "segments": {
+              "format": "uint32",
+              "maximum": 256,
+              "minimum": 3,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "radius_bottom",
+            "radius_top",
+            "depth",
+            "segments"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "sphere",
+              "type": "string"
+            },
+            "radius": {
+              "format": "double",
+              "maximum": 1000,
+              "minimum": 0.0001,
+              "type": "number"
+            },
+            "rings": {
+              "format": "uint32",
+              "maximum": 128,
+              "minimum": 2,
+              "type": "integer"
+            },
+            "segments": {
+              "format": "uint32",
+              "maximum": 256,
+              "minimum": 3,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "radius",
+            "segments",
+            "rings"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A ring around +Y.",
+          "properties": {
+            "kind": {
+              "const": "torus",
+              "type": "string"
+            },
+            "major_radius": {
+              "format": "double",
+              "maximum": 1000,
+              "minimum": 0.0001,
+              "type": "number"
+            },
+            "major_segments": {
+              "format": "uint32",
+              "maximum": 256,
+              "minimum": 3,
+              "type": "integer"
+            },
+            "minor_radius": {
+              "format": "double",
+              "maximum": 1000,
+              "minimum": 0.0001,
+              "type": "number"
+            },
+            "minor_segments": {
+              "format": "uint32",
+              "maximum": 128,
+              "minimum": 3,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "major_radius",
+            "minor_radius",
+            "major_segments",
+            "minor_segments"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Step": {
+      "description": "The step types Steelgum ships. Each has a schema here and a script in\n`steelgum-blender`, versioned together with this format.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Build a mesh from primitives with transforms, booleans and bevels,\nas named parts in a hierarchy.",
+          "properties": {
+            "materials": {
+              "description": "The flat materials parts use, by `id`.",
+              "items": {
+                "$ref": "#/$defs/FlatMaterial"
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "type": "array"
+            },
+            "output": {
+              "description": "The project-relative `.glb` to write. Each solid part becomes a\nnode named by its `id`, under its parent's node.",
+              "type": "string"
+            },
+            "parts": {
+              "items": {
+                "$ref": "#/$defs/Part"
+              },
+              "maxItems": 256,
+              "minItems": 1,
+              "type": "array"
+            },
+            "type": {
+              "const": "blockout",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "output",
+            "materials",
+            "parts"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Unwrap a model's UVs by smart projection or along seams at sharp edges.",
+          "properties": {
+            "input": {
+              "type": "string"
+            },
+            "method": {
+              "$ref": "#/$defs/UnwrapMethod"
+            },
+            "output": {
+              "description": "The `.glb` to write, with the new UVs.",
+              "type": "string"
+            },
+            "type": {
+              "const": "uv_unwrap",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "input",
+            "output",
+            "method"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Bake a model's own materials, or a high-poly model's detail, to PBR maps.",
+          "properties": {
+            "input": {
+              "description": "The model to bake onto. It needs UVs; run `uv_unwrap` first.",
+              "type": "string"
+            },
+            "maps": {
+              "items": {
+                "$ref": "#/$defs/MapOutput"
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array"
+            },
+            "model": {
+              "description": "A `.glb` to write with the baked maps as its one material. Absent\nwrites the maps only.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "size": {
+              "description": "The edge of each square map, in pixels.",
+              "format": "uint32",
+              "maximum": 8192,
+              "minimum": 16,
+              "type": "integer"
+            },
+            "source": {
+              "$ref": "#/$defs/BakeSource"
+            },
+            "type": {
+              "const": "bake",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "input",
+            "source",
+            "size",
+            "maps"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Reduce a model's triangle count.",
+          "properties": {
+            "input": {
+              "type": "string"
+            },
+            "output": {
+              "type": "string"
+            },
+            "ratio": {
+              "description": "The share of triangles to keep, above 0 and below 1.",
+              "format": "double",
+              "maximum": 0.999,
+              "minimum": 0.001,
+              "type": "number"
+            },
+            "type": {
+              "const": "decimate",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "input",
+            "output",
+            "ratio"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Write several reduced levels of detail of a model.",
+          "properties": {
+            "input": {
+              "type": "string"
+            },
+            "levels": {
+              "items": {
+                "$ref": "#/$defs/LodLevel"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            "type": {
+              "const": "lods",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "input",
+            "levels"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Bake a parameterised procedural material with optional wear to PBR\nmaps, on a tileable square or on a model's UVs.",
+          "properties": {
+            "maps": {
+              "items": {
+                "$ref": "#/$defs/MapOutput"
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array"
+            },
+            "material": {
+              "$ref": "#/$defs/ProceduralMaterial"
+            },
+            "seed": {
+              "description": "Picks the noise pattern: the same seed bakes the same maps.",
+              "format": "uint32",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "size": {
+              "description": "The edge of each square map, in pixels.",
+              "format": "uint32",
+              "maximum": 8192,
+              "minimum": 16,
+              "type": "integer"
+            },
+            "surface": {
+              "$ref": "#/$defs/Surface"
+            },
+            "type": {
+              "const": "procedural_texture",
+              "type": "string"
+            },
+            "wear": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Wear"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Wear laid over the material. Absent leaves it clean."
+            }
+          },
+          "required": [
+            "type",
+            "surface",
+            "material",
+            "size",
+            "seed",
+            "maps"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Project text or an image onto a model's base colour, for markings\nand numbers.",
+          "properties": {
+            "base_color_output": {
+              "description": "The `.png` base colour map to write, the old colour with the decals.",
+              "type": "string"
+            },
+            "decals": {
+              "description": "Laid in order, later ones on top.",
+              "items": {
+                "$ref": "#/$defs/DecalLayer"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array"
+            },
+            "input": {
+              "description": "The model to mark. It needs UVs, and each material's base colour is\na colour or a texture.",
+              "type": "string"
+            },
+            "output": {
+              "description": "The `.glb` to write, using `base_color_output` as its base colour.",
+              "type": "string"
+            },
+            "size": {
+              "description": "The edge of the square map, in pixels.",
+              "format": "uint32",
+              "maximum": 8192,
+              "minimum": 16,
+              "type": "integer"
+            },
+            "type": {
+              "const": "decal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "input",
+            "output",
+            "base_color_output",
+            "size",
+            "decals"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Render a still image of a model.",
+          "properties": {
+            "background": {
+              "$ref": "#/$defs/Background"
+            },
+            "input": {
+              "type": "string"
+            },
+            "output": {
+              "description": "The `.png` to write.",
+              "type": "string"
+            },
+            "size": {
+              "description": "Width and height in pixels.",
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "style": {
+              "$ref": "#/$defs/PreviewStyle"
+            },
+            "type": {
+              "const": "render_preview",
+              "type": "string"
+            },
+            "view": {
+              "$ref": "#/$defs/PreviewView"
+            }
+          },
+          "required": [
+            "type",
+            "input",
+            "output",
+            "size",
+            "view",
+            "style",
+            "background"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Surface": {
+      "description": "What the texture is laid out on.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A square that tiles: the maps repeat seamlessly across its edges.",
+          "properties": {
+            "kind": {
+              "const": "plane",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A model's first UV map. Edge scuffs follow its edges.",
+          "properties": {
+            "input": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "mesh",
+              "type": "string"
+            },
+            "model": {
+              "description": "A `.glb` to write with the baked maps as its material. Absent\nwrites the maps only.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "input"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "UnwrapMethod": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Split the surface where faces turn more than the angle limit and\nproject each piece flat. Good for hard-surface models.",
+          "properties": {
+            "angle_limit_degrees": {
+              "format": "double",
+              "maximum": 89,
+              "minimum": 1,
+              "type": "number"
+            },
+            "island_margin": {
+              "description": "Space between islands, as a share of the texture.",
+              "format": "double",
+              "maximum": 0.25,
+              "minimum": 0,
+              "type": "number"
+            },
+            "kind": {
+              "const": "smart_project",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "angle_limit_degrees",
+            "island_margin"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mark seams on edges sharper than the angle, then unwrap the pieces\nwith least distortion. Good for organic and fabric surfaces.",
+          "properties": {
+            "island_margin": {
+              "format": "double",
+              "maximum": 0.25,
+              "minimum": 0,
+              "type": "number"
+            },
+            "kind": {
+              "const": "seams",
+              "type": "string"
+            },
+            "seam_angle_degrees": {
+              "format": "double",
+              "maximum": 179,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "seam_angle_degrees",
+            "island_margin"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Wear": {
+      "additionalProperties": false,
+      "description": "Wear over a procedural material. Each amount runs from 0, none, to 1.",
+      "properties": {
+        "dirt": {
+          "description": "Patchy grime in `dirt_color`.",
+          "format": "double",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "dirt_color": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "edge_scuffs": {
+          "description": "Worn paint along convex edges, showing `scuff_color`. Needs a\n`mesh` surface, which has edges.",
+          "format": "double",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "scratches": {
+          "description": "Thin scratches showing `scuff_color`.",
+          "format": "double",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "scuff_color": {
+          "description": "What shows where paint wears through, usually bare metal.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "edge_scuffs",
+        "scratches",
+        "dirt",
+        "scuff_color",
+        "dirt_color"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One content step for a digital content creation tool to run.",
+  "properties": {
+    "kind": {
+      "const": "steelgum.recipe",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "label": {
+      "description": "What the recipe makes, shown in the editor's recipe list.",
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+    },
+    "step": {
+      "$ref": "#/$defs/Step",
+      "description": "The step type and its parameters."
+    },
+    "timeout_seconds": {
+      "description": "The longest the tool may run, in seconds, before the run is stopped.",
+      "format": "uint32",
+      "maximum": 3600,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "label",
+    "timeout_seconds",
+    "step"
+  ],
+  "title": "Recipe",
+  "type": "object"
+}

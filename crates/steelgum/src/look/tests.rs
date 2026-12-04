@@ -92,7 +92,7 @@ fn accepts_a_dressed_look_and_reports_each_problem_where_it_is() {
 
     let mut broken = look.clone();
     broken["base"] = json!("models/missing.glb");
-    broken["layers"] = json!([{"path": "models/body.glb"}, {"path": "models/lamp.json"}]);
+    broken["layers"] = json!([{"path": "models/missing.glb"}, {"path": "models/lamp.json"}]);
     broken["attachments"] = json!([
         {"id": "Lamp", "asset": "models/lamp.png", "joint": "hand_r"},
         {"id": "Lamp", "asset": "models/lamp.json", "joint": "hand_l"},

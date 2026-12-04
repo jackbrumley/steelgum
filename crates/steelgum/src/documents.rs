@@ -69,6 +69,8 @@ pub struct DataDocument {
 
 #[derive(Debug, Error)]
 pub enum DocumentError {
+    #[error(transparent)]
+    EngineKinds(#[from] kinds::EngineKindsError),
     #[error(
         "unknown document {0:?}. Use steelgum.json, a playtests/NAME.json route, a registered data document ID, a registered kind's file, or a file in a registered folder"
     )]
@@ -182,8 +184,9 @@ pub struct DocumentReceipt {
     pub kind: Option<String>,
     /// Output of the game's check command, when one ran.
     pub check_output: Option<String>,
+    /// The text before the edit, or None when the edit creates the document.
     #[serde(skip)]
-    pub before: String,
+    pub before: Option<String>,
     #[serde(skip)]
     pub after: String,
 }
@@ -208,7 +211,7 @@ pub fn list(root: &Path) -> Result<Vec<Listing>, DocumentError> {
         "Project manifest",
         "manifest",
     )];
-    for kind in kinds::engine().iter() {
+    for kind in kinds::engine()?.iter() {
         if let Location::Fixed(path) = kind.location() {
             documents.push(entry(path.into(), path.into(), kind.label(), kind.id()));
         }
@@ -249,9 +252,10 @@ pub fn list(root: &Path) -> Result<Vec<Listing>, DocumentError> {
 
 /// The project-relative paths of every document of a registered kind, with the kind ID.
 pub fn registered(root: &Path) -> Result<Vec<(PathBuf, String)>, DocumentError> {
+    let kinds = kinds::engine()?;
     Ok(list(root)?
         .into_iter()
-        .filter(|listing| kinds::engine().get(&listing.kind).is_some())
+        .filter(|listing| kinds.get(&listing.kind).is_some())
         .map(|listing| (listing.path, listing.kind))
         .collect())
 }
@@ -265,7 +269,7 @@ fn manifest(root: &Path) -> Result<ProjectManifest, DocumentError> {
 /// path, a data document ID, or a project-relative JSON file inside
 /// `playtests/` or a registered folder.
 pub fn resolve(root: &Path, name: &str) -> Result<Document, DocumentError> {
-    resolve_in(kinds::engine(), root, name)
+    resolve_in(kinds::engine()?, root, name)
 }
 
 fn resolve_in(kinds: &KindRegistry, root: &Path, name: &str) -> Result<Document, DocumentError> {
@@ -360,7 +364,8 @@ pub fn schema_problems(
         source,
     })?;
     let mut problems = Vec::new();
-    if let Some(kind) = document.kind_id().and_then(|id| kinds::engine().get(id))
+    let engine = kinds::engine()?;
+    if let Some(kind) = document.kind_id().and_then(|id| engine.get(id))
         && let Err(error) = kind.load(
             value.clone(),
             &kinds::KindContext {
@@ -395,7 +400,7 @@ pub fn edit(
     patch: &[PatchOp],
 ) -> Result<DocumentReceipt, DocumentError> {
     let receipt = plan(root, name, expected_sha256, initial, patch)?;
-    let expected = (!receipt.created).then_some(receipt.before.as_str());
+    let expected = receipt.before.as_deref();
     write(root, &receipt.path, expected, &receipt.after)?;
     Ok(receipt)
 }
@@ -408,7 +413,14 @@ pub fn plan(
     initial: Option<&Value>,
     patch: &[PatchOp],
 ) -> Result<DocumentReceipt, DocumentError> {
-    plan_in(kinds::engine(), root, name, expected_sha256, initial, patch)
+    plan_in(
+        kinds::engine()?,
+        root,
+        name,
+        expected_sha256,
+        initial,
+        patch,
+    )
 }
 
 fn plan_in(
@@ -471,7 +483,7 @@ fn plan_in(
         changes: changes::value_changes(&original, &node, patch),
         path,
         check_output,
-        before: current.unwrap_or_default(),
+        before: current,
         after,
     })
 }

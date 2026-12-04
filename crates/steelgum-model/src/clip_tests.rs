@@ -129,7 +129,7 @@ fn world_frames_built_from_a_glb_skeleton_round_trip() {
     let rebuilt = builder.finish().unwrap();
     assert!(rebuilt.root_motion.is_none());
     let file = ClipFile::new("column.glb".into(), rebuilt);
-    let reread = ClipFile::parse(file.to_json().as_bytes()).unwrap();
+    let reread = ClipFile::parse(file.to_json().unwrap().as_bytes()).unwrap();
     reread.validate(&skeleton).unwrap();
     for step in 0..=4 {
         let time = step as f32 / 4.;

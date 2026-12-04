@@ -124,7 +124,7 @@ pub enum ProjectError {
 }
 
 impl ProjectManifest {
-    /// Read an explicit project manifest, or return None for a legacy worktree.
+    /// Read the folder's project manifest, or return None when it has none.
     pub fn discover(root: &Path) -> Result<Option<Self>, ProjectError> {
         Ok(Self::discover_with_text(root)?.map(|(manifest, _)| manifest))
     }
@@ -407,11 +407,12 @@ pub fn create_screen(root: &Path) -> Result<(ScreenDefinition, ManifestEditRecei
         let (id, title, button_label) = if manifest.screens.is_empty() {
             ("main-menu".to_owned(), "Main Menu", "Play")
         } else {
-            let id = (2..)
-                .map(|number| format!("screen-{number}"))
-                .find(|id| manifest.screens.iter().all(|screen| screen.id != *id))
-                .expect("a finite screen list cannot occupy all IDs");
-            (id, "New Screen", "Continue")
+            let taken = |id: &str| manifest.screens.iter().any(|screen| screen.id == id);
+            let mut number = 2;
+            while taken(&format!("screen-{number}")) {
+                number += 1;
+            }
+            (format!("screen-{number}"), "New Screen", "Continue")
         };
         let screen = ScreenDefinition {
             id,
@@ -534,7 +535,8 @@ pub fn save_pause_menu(
         let previous = layout.pause_menu.get();
         let offset = previous.as_ptr().addr() - original.as_ptr().addr();
         let serialized = serde_json::to_string_pretty(menu).map_err(parse_error)?;
-        let line = original[..offset].rsplit('\n').next().unwrap_or_default();
+        let before = &original[..offset];
+        let line = before.rsplit_once('\n').map_or(before, |(_, line)| line);
         let indent = &line[..line.len() - line.trim_start().len()];
         let mut changed = original.to_owned();
         changed.replace_range(

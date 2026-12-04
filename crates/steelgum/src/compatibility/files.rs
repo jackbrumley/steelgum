@@ -28,11 +28,22 @@ pub(super) fn check_documents(
             return;
         }
     };
+    let engine = match crate::kinds::engine() {
+        Ok(engine) => engine,
+        Err(error) => {
+            report.error(Problem::new(
+                MANIFEST_FILE,
+                ProblemKind::Invalid,
+                ErrorChain(&error).to_string(),
+            ));
+            return;
+        }
+    };
     for listing in listed {
         let (name, path) = (listing.document, listing.path);
         // Skip the manifest, checked first, engine documents at fixed paths
         // such as materials.json, checked on their own, and files already reported.
-        let fixed = crate::kinds::engine().fixed(&path).is_some();
+        let fixed = engine.fixed(&path).is_some();
         if fixed
             || path == Path::new(MANIFEST_FILE)
             || report.errors.iter().any(|item| item.file == path)

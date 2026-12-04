@@ -119,7 +119,8 @@ fn replace_section(
         serde_json::from_str::<BTreeMap<String, &RawValue>>(original).map_err(parse_error)?;
     let old = sections.get(key).ok_or(ProjectError::Stale)?.get();
     let offset = old.as_ptr() as usize - original.as_ptr() as usize;
-    let line = original[..offset].rsplit('\n').next().unwrap_or_default();
+    let before = &original[..offset];
+    let line = before.rsplit_once('\n').map_or(before, |(_, line)| line);
     let indent = &line[..line.len() - line.trim_start().len()];
     let serialized = serde_json::to_string_pretty(value).map_err(parse_error)?;
     let mut changed = original.to_owned();

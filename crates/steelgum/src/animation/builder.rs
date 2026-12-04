@@ -131,12 +131,14 @@ impl<'a> ClipBuilder<'a> {
         }
         let skeleton = self.skeleton;
         let mut given: Vec<Option<Mat4>> = vec![None; skeleton.joints().len()];
-        let unknown: Vec<&str> = frame
-            .joints
-            .iter()
-            .filter(|(name, _)| skeleton.joint(name).is_none())
-            .map(|(name, _)| name.as_str())
-            .collect();
+        let mut unknown: Vec<&str> = Vec::new();
+        let mut known = Vec::with_capacity(frame.joints.len());
+        for (name, transform) in &frame.joints {
+            match skeleton.joint(name) {
+                Some(joint) => known.push((name, transform, joint)),
+                None => unknown.push(name),
+            }
+        }
         if let Some(first) = unknown.first() {
             return Err(invalid(format!(
                 "Frame at {time} s names joints the skeleton lacks: {}. {}",
@@ -144,13 +146,12 @@ impl<'a> ClipBuilder<'a> {
                 skeleton.unknown(first)
             )));
         }
-        for (name, transform) in &frame.joints {
+        for (name, transform, joint) in known {
             if !transform.is_valid() {
                 return Err(invalid(format!(
                     "Frame at {time} s: joint {name} has an invalid transform"
                 )));
             }
-            let joint = skeleton.joint(name).expect("checked above");
             if given[joint].replace(transform.matrix()).is_some() {
                 return Err(invalid(format!(
                     "Frame at {time} s lists joint {name} twice"

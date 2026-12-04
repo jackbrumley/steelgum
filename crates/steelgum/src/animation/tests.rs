@@ -120,9 +120,9 @@ fn validation_names_unknown_joints_and_out_of_order_keys() {
 #[test]
 fn clip_files_check_their_format_and_version() {
     let file = ClipFile::new("assets/column.glb".into(), bend_clip());
-    let parsed = ClipFile::parse(file.to_json().as_bytes()).unwrap();
+    let parsed = ClipFile::parse(file.to_json().unwrap().as_bytes()).unwrap();
     assert_eq!(parsed, file);
-    let mut newer: serde_json::Value = serde_json::from_str(&file.to_json()).unwrap();
+    let mut newer: serde_json::Value = serde_json::from_str(&file.to_json().unwrap()).unwrap();
     newer["version"] = json!(2);
     newer["frames"] = json!([]);
     let error = ClipFile::parse(newer.to_string().as_bytes()).unwrap_err();
@@ -134,7 +134,7 @@ fn clip_files_check_their_format_and_version() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("format must be"), "{error}");
-    let mut outside: serde_json::Value = serde_json::from_str(&file.to_json()).unwrap();
+    let mut outside: serde_json::Value = serde_json::from_str(&file.to_json().unwrap()).unwrap();
     outside["skeleton"] = json!("../column.glb");
     assert!(ClipFile::parse(outside.to_string().as_bytes()).is_err());
 }

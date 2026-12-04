@@ -12,7 +12,7 @@ use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::error_chain::ErrorChain;
@@ -68,39 +68,38 @@ struct Output {
 }
 
 impl JobControl {
+    /// The output buffer. Each update leaves it whole (a line is pushed or
+    /// popped in one step), so a panic in another holder cannot leave it
+    /// half written, and its lines stay readable after the lock is poisoned.
+    fn lines(&self) -> MutexGuard<'_, Output> {
+        self.0.output.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Keep a line of output, dropping the oldest beyond the last 100.
     pub fn record(&self, line: String) {
-        if let Ok(mut output) = self.0.output.lock() {
-            if output.lines.len() == OUTPUT_LINES {
-                output.lines.pop_front();
-            }
-            output.lines.push_back(line);
-            output.revision = output.revision.wrapping_add(1);
+        let mut output = self.lines();
+        if output.lines.len() == OUTPUT_LINES {
+            output.lines.pop_front();
         }
+        output.lines.push_back(line);
+        output.revision = output.revision.wrapping_add(1);
     }
 
     /// The recent output, one line per entry.
     pub fn output(&self) -> String {
-        self.0
-            .output
-            .lock()
-            .map(|output| {
-                output
-                    .lines
-                    .iter()
-                    .map(String::as_str)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .unwrap_or_default()
+        let output = self.lines();
+        output
+            .lines
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// A revision that changes with each line, and the latest line.
     pub fn progress(&self) -> (u64, Option<String>) {
-        self.0.output.lock().map_or_else(
-            |_| (0, None),
-            |output| (output.revision, output.lines.back().cloned()),
-        )
+        let output = self.lines();
+        (output.revision, output.lines.back().cloned())
     }
 
     pub fn cancel(&self) {

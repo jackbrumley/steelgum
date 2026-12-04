@@ -89,13 +89,17 @@ fn current(walk_speed: f64, stances: Value) -> Value {
 #[test]
 fn engine_kinds_register_with_checkable_schemas() {
     let kind = engine()
+        .unwrap()
         .get(MaterialLibrary::ID)
         .expect("materials are registered");
     assert_eq!(kind.version(), 1);
     assert_eq!(kind.location(), Location::Fixed("materials.json"));
     assert_eq!(kind.scope(), Scope::Authored);
     assert_eq!(
-        engine().fixed(Path::new("materials.json")).map(Kind::id),
+        engine()
+            .unwrap()
+            .fixed(Path::new("materials.json"))
+            .map(Kind::id),
         Some(MaterialLibrary::ID)
     );
     let schema = kind.schema();
@@ -341,7 +345,7 @@ fn checks_material_rules_with_pointers() {
         root: folder.path(),
         document: Path::new("materials.json"),
     };
-    let kind = engine_kind::<MaterialLibrary>();
+    let kind = engine_kind::<MaterialLibrary>().unwrap();
     let library = |materials| json!({"version": 1, "materials": materials});
     let paint = json!({"id": "paint", "name": "Paint", "roughness": 0.5,
                        "uv": {"projection": "world_box", "tile_size": 1}});

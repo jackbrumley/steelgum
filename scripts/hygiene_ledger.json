@@ -17,18 +17,6 @@
       "apps/steelgum-gpui/src/mcp_supervisor/relay.rs": {
         "count": 2,
         "reason": "Recorded when the rule was added on 2026-12-04: code that still reads or names an older shape. Lower it as the old paths go."
-      },
-      "crates/steelgum/src/playtest.rs": {
-        "count": 3,
-        "reason": "Recorded when the rule was added on 2026-12-04: code that still reads or names an older shape. Lower it as the old paths go."
-      },
-      "crates/steelgum/src/project.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04: code that still reads or names an older shape. Lower it as the old paths go."
-      },
-      "crates/steelgum/src/project_screen.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04: code that still reads or names an older shape. Lower it as the old paths go."
       }
     },
     "silent-fallback": {
@@ -92,31 +80,7 @@
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
       },
-      "crates/steelgum/src/capture.rs": {
-        "count": 2,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
       "crates/steelgum/src/compatibility/scenes.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "crates/steelgum/src/documents.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "crates/steelgum/src/input/binding.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "crates/steelgum/src/job.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "crates/steelgum/src/project.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "crates/steelgum/src/project_controls.rs": {
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
       },
@@ -225,34 +189,6 @@
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
       },
       "crates/steelgum-physics/src/structures.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "crates/steelgum/src/animation/builder.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "crates/steelgum/src/animation/file.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "crates/steelgum/src/json_text/rewrite.rs": {
-        "count": 6,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "crates/steelgum/src/kinds.rs": {
-        "count": 2,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "crates/steelgum/src/materials.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "crates/steelgum/src/materials/assign.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "crates/steelgum/src/project.rs": {
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
       },

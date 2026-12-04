@@ -105,9 +105,9 @@ impl ClipFile {
         self.clip.validate(skeleton)
     }
 
-    pub fn to_json(&self) -> String {
-        let mut text = serde_json::to_string(self).expect("clips serialize");
+    pub fn to_json(&self) -> Result<String, AnimationError> {
+        let mut text = serde_json::to_string(self).map_err(AnimationError::Write)?;
         text.push('\n');
-        text
+        Ok(text)
     }
 }

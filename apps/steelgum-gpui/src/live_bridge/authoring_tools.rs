@@ -226,7 +226,7 @@ pub(crate) fn scene_ops_reply(
 }
 
 fn read_documents(root: &Path, args: DocumentsArgs) -> Result<Value> {
-    let kinds = steelgum::kinds::engine();
+    let kinds = steelgum::kinds::engine()?;
     if let Some(id) = args.kind {
         anyhow::ensure!(
             args.document.is_none(),

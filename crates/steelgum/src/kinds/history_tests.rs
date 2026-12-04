@@ -29,11 +29,12 @@ fn every_engine_kind_matches_its_committed_history() {
         let schemas = schemas
             .canonicalize()
             .expect("the repository has a schemas folder");
-        for kind in engine().iter() {
+        for kind in engine().unwrap().iter() {
             history::write_missing_snapshot(kind, &schemas).expect("the snapshot is written");
         }
     }
     let problems: Vec<String> = engine()
+        .unwrap()
         .iter()
         .flat_map(|kind| history::check(kind, &schemas))
         .collect();
@@ -47,7 +48,7 @@ fn every_schemas_folder_is_a_registered_kind() {
         let name = entry.expect("a folder entry").file_name();
         let name = name.to_string_lossy();
         assert!(
-            engine().get(&name).is_some(),
+            engine().unwrap().get(&name).is_some(),
             "schemas/{name} is not a registered kind"
         );
     }
@@ -56,6 +57,7 @@ fn every_schemas_folder_is_a_registered_kind() {
 #[test]
 fn only_listed_kinds_lack_the_header_at_their_current_version() {
     let unheaded: Vec<&str> = engine()
+        .unwrap()
         .iter()
         .filter(|kind| !kind.unheaded().is_headed(kind.version()))
         .map(Kind::id)

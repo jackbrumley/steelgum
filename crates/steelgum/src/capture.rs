@@ -366,7 +366,9 @@ fn check_orbit(interface: &CaptureInterface, orbit: &Value) -> Result<(), String
         }
     }
     if let Some(target) = orbit.get("target") {
-        let target = target.as_str().unwrap_or_default();
+        let Some(target) = target.as_str() else {
+            return Err("orbit.target must be a string".into());
+        };
         if !interface.orbit_targets.iter().any(|name| name == target) {
             return Err(format!(
                 "orbit.target {target:?} is not one of this game's targets: {}",
@@ -387,10 +389,12 @@ fn check_pose(interface: &CaptureInterface, pose: &Value) -> Result<(), String> 
     {
         return Err(format!("unknown pose field {field:?}"));
     }
-    let motion = pose
-        .get("motion")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let Some(motion) = pose.get("motion").and_then(Value::as_str) else {
+        return Err(format!(
+            "pose.motion must name one of this game's motions: {}",
+            listing(&interface.motions)
+        ));
+    };
     if !interface.motions.iter().any(|name| name == motion) {
         return Err(format!(
             "pose.motion {motion:?} is not one of this game's motions: {}",

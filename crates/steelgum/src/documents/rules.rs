@@ -58,8 +58,9 @@ pub fn validate_declarations(documents: &[DataDocument]) -> Result<(), String> {
 
 fn validate_kind_declaration(document: &DataDocument, kind: &str) -> Result<(), String> {
     let id = &document.id;
-    let registered = kinds::engine().get(kind).ok_or_else(|| {
-        let known: Vec<&str> = kinds::engine().iter().map(kinds::Kind::id).collect();
+    let engine = kinds::engine().map_err(|error| ErrorChain(&error).to_string())?;
+    let registered = engine.get(kind).ok_or_else(|| {
+        let known: Vec<&str> = engine.iter().map(kinds::Kind::id).collect();
         format!(
             "data document {id:?} names unknown kind {kind:?}. Registered kinds: {}",
             known.join(", ")

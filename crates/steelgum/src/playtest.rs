@@ -291,7 +291,9 @@ pub fn run(
             source,
         })?;
     check_door_pair(route, &info)?;
-    let legacy_door_route = !info.expected_trigger.is_empty();
+    // A route that names its expected trigger and door is checked against
+    // that door event, so it may report no assertions.
+    let expects_door_event = !info.expected_trigger.is_empty();
     let original_route_sha256 = fingerprint(&route_bytes);
     drop(route_bytes);
     let scene = route_scene(route, info.scene.clone())?;
@@ -353,7 +355,7 @@ pub fn run(
     })?;
     let report: Report = serde_json::from_slice(&output)
         .map_err(PlaytestError::json("Could not decode the playtest report"))?;
-    ensure(legacy_door_route || !report.assertions.is_empty(), || {
+    ensure(expects_door_event || !report.assertions.is_empty(), || {
         format!(
             "Playtest {} must report at least one assertion",
             route.display()
@@ -370,7 +372,7 @@ pub fn run(
         .filter(|assertion| !assertion.passed)
         .find_map(|assertion| assertion.object.as_deref().zip(assertion.scene.as_ref()))
         .or_else(|| {
-            if legacy_door_route {
+            if expects_door_event {
                 return None;
             }
             report

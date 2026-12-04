@@ -272,6 +272,7 @@ impl ProjectWatcher {
 
     fn load_document(&self, path: &Path, kind: &str, text: &str) -> Result<Value, String> {
         let kind = kinds::engine()
+            .map_err(|error| ErrorChain(&error).to_string())?
             .get(kind)
             .ok_or_else(|| format!("unknown document kind {kind:?}"))?;
         let value = serde_json::from_str(text).map_err(|error| ErrorChain(&error).to_string())?;

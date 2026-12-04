@@ -43,6 +43,8 @@ pub enum AnimationError {
     },
     #[error("{0}")]
     Invalid(String),
+    #[error("could not write the animation clip")]
+    Write(#[source] serde_json::Error),
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> AnimationError {

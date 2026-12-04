@@ -158,3 +158,21 @@ fn rejects_malformed_pointers() {
     assert!(pointer_tokens("a").is_err());
     assert!(pointer_tokens("/a~2").is_err());
 }
+
+#[test]
+fn strings_render_with_serde_json_escapes() {
+    let texts = [
+        "plain",
+        "quote \" slash \\ /",
+        "lines\n\r\t",
+        "\u{08}\u{0c}\u{01}\u{1f}",
+        "\u{7f} é 🎮",
+    ];
+    for text in texts {
+        let node = Node::String(text.to_owned());
+        assert_eq!(node.to_json(), serde_json::to_string(text).unwrap());
+        assert_eq!(node.to_pretty(), serde_json::to_string(text).unwrap());
+    }
+    let key = Node::Object(vec![("a\"b\n".to_owned(), Node::Null)]);
+    assert_eq!(key.to_json(), r#"{"a\"b\n":null}"#);
+}

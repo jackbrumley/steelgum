@@ -112,6 +112,8 @@ pub enum UvProjection {
 
 #[derive(Debug, Error)]
 pub enum MaterialError {
+    #[error(transparent)]
+    EngineKinds(#[from] crate::kinds::EngineKindsError),
     #[error("could not read {path}")]
     Read { path: PathBuf, source: io::Error },
     #[error("could not parse {path}")]
@@ -209,7 +211,7 @@ impl MaterialLibrary {
             source,
         };
         let value = serde_json::from_str(text).map_err(parse_error)?;
-        crate::kinds::engine_kind::<Self>()
+        crate::kinds::engine_kind::<Self>()?
             .require_current(&value)
             .map_err(MaterialError::Version)?;
         let library: Self = serde_json::from_value(value).map_err(parse_error)?;
@@ -317,19 +319,18 @@ pub fn png_size(path: &Path) -> Result<[u32; 2], String> {
             "the file is {length} bytes; the limit is {MAX_TEXTURE_BYTES}"
         ));
     }
-    let mut header = Vec::with_capacity(26);
+    let mut header = [0_u8; 26];
     File::open(path)
-        .and_then(|file| file.take(26).read_to_end(&mut header))
-        .map_err(|error| format!("could not read a PNG header: {}", ErrorChain(&error)))?;
-    if header.len() < 26 || header[..8] != *b"\x89PNG\r\n\x1a\n" || header[12..16] != *b"IHDR" {
+        .and_then(|mut file| file.read_exact(&mut header))
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::UnexpectedEof => "not a PNG file".to_owned(),
+            _ => format!("could not read a PNG header: {}", ErrorChain(&error)),
+        })?;
+    if header[..8] != *b"\x89PNG\r\n\x1a\n" || header[12..16] != *b"IHDR" {
         return Err("not a PNG file".into());
     }
-    let edge = |offset: usize| {
-        u32::from_be_bytes(
-            header[offset..offset + 4]
-                .try_into()
-                .expect("a four-byte slice"),
-        )
+    let edge = |at: usize| {
+        u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
     };
     let size = [edge(16), edge(20)];
     if !size

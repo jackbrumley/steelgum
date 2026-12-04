@@ -66,10 +66,16 @@ fn spanned(source: &str, text: &str) -> Result<Spanned, serde_json::Error> {
             let mut children = Vec::with_capacity(entries.len());
             for (key, raw) in entries {
                 let child = spanned(source, raw.get())?;
-                let key_start = boundary
-                    + source[boundary..child.range.start]
+                let key_offset =
+                    source[boundary..child.range.start]
                         .find('"')
-                        .expect("an object entry starts with its key");
+                        .ok_or_else(|| {
+                            <serde_json::Error as serde::de::Error>::custom(format!(
+                                "object entry {key:?} has no key before byte {}",
+                                child.range.start
+                            ))
+                        })?;
+                let key_start = boundary + key_offset;
                 boundary = child.range.end;
                 children.push((key, key_start, child));
             }
@@ -181,7 +187,14 @@ impl Writer<'_> {
         if added.is_empty() {
             return;
         }
-        let (_, first_key, first) = &entries[0];
+        let (Some((_, first_key, first)), Some((_, _, last))) = (entries.first(), entries.last())
+        else {
+            edits.push((
+                old.range.clone(),
+                self.render_in_place(old, &Node::Object(new.to_vec())),
+            ));
+            return;
+        };
         let key_end = first_key + string_length(&self.source[*first_key..]);
         let colon = &self.source[key_end..first.range.start];
         let spaced = colon.contains(' ');
@@ -201,7 +214,7 @@ impl Writer<'_> {
         for (key, value) in added {
             insertion.push(',');
             insertion.push_str(&separator);
-            insertion.push_str(&serde_json::to_string(key).expect("strings serialize"));
+            push_string(key, &mut insertion);
             insertion.push_str(colon);
             match sibling {
                 Some(sibling) if !self.text(&sibling.range).contains('\n') => {
@@ -211,7 +224,7 @@ impl Writer<'_> {
                 _ => render_compact(value, spaced, &mut insertion),
             }
         }
-        let end = entries.last().expect("checked nonempty").2.range.end;
+        let end = last.range.end;
         edits.push((end..end, insertion));
     }
 
@@ -346,9 +359,7 @@ pub(super) fn render_compact(node: &Node, spaced: bool, out: &mut String) {
         Node::Null => out.push_str("null"),
         Node::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
         Node::Number(literal) => out.push_str(literal),
-        Node::String(text) => {
-            out.push_str(&serde_json::to_string(text).expect("strings serialize"))
-        }
+        Node::String(text) => push_string(text, out),
         Node::Array(items) => {
             out.push('[');
             for (at, item) in items.iter().enumerate() {
@@ -365,13 +376,35 @@ pub(super) fn render_compact(node: &Node, spaced: bool, out: &mut String) {
                 if at > 0 {
                     out.push_str(comma);
                 }
-                out.push_str(&serde_json::to_string(key).expect("strings serialize"));
+                push_string(key, out);
                 out.push_str(colon);
                 render_compact(value, spaced, out);
             }
             out.push('}');
         }
     }
+}
+
+/// Append `text` as a JSON string literal, escaped the way `serde_json`
+/// escapes it, so rendering a string cannot fail.
+fn push_string(text: &str, out: &mut String) {
+    out.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            control if u32::from(control) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", u32::from(control)));
+            }
+            other => out.push(other),
+        }
+    }
+    out.push('"');
 }
 
 const INLINE_LIMIT: usize = 100;
@@ -410,7 +443,7 @@ pub(super) fn render_pretty(node: &Node, indent: &str, out: &mut String) {
             for (at, (key, value)) in entries.iter().enumerate() {
                 out.push_str(if at > 0 { ",\n" } else { "\n" });
                 out.push_str(&inner);
-                out.push_str(&serde_json::to_string(key).expect("strings serialize"));
+                push_string(key, out);
                 out.push_str(": ");
                 render_pretty(value, &inner, out);
             }

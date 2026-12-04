@@ -547,28 +547,41 @@ fn register_engine_kinds(registry: &mut KindRegistry) -> Result<(), String> {
     Ok(())
 }
 
+/// Steelgum's own kinds did not register: a defect in Steelgum, not in the
+/// project. `kinds::tests` registers them, so the test suite catches it.
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("Steelgum's document kinds are invalid: {0}")]
+pub struct EngineKindsError(String);
+
 /// The engine's kinds, registered once.
-pub fn engine() -> &'static KindRegistry {
-    static ENGINE: OnceLock<KindRegistry> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        let mut registry = KindRegistry::default();
-        // Engine kinds are fixed at compile time and `kinds::tests` registers
-        // them, so a failure here is a defect caught by the test suite.
-        register_engine_kinds(&mut registry).expect("engine document kinds register cleanly");
-        registry
-    })
+pub fn engine() -> Result<&'static KindRegistry, EngineKindsError> {
+    static ENGINE: OnceLock<Result<KindRegistry, EngineKindsError>> = OnceLock::new();
+    ENGINE
+        .get_or_init(|| {
+            let mut registry = KindRegistry::default();
+            register_engine_kinds(&mut registry).map_err(EngineKindsError)?;
+            Ok(registry)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 /// The engine kind a type registered, for typed loading.
-pub fn engine_kind<T: EngineKind>() -> &'static Kind {
-    engine()
-        .get(T::ID)
-        .expect("every EngineKind is listed in register_engine_kinds")
+pub fn engine_kind<T: EngineKind>() -> Result<&'static Kind, EngineKindsError> {
+    engine()?.get(T::ID).ok_or_else(|| {
+        EngineKindsError(format!("{} is not listed in register_engine_kinds", T::ID))
+    })
 }
 
 /// Load a typed engine document at its current version: validate and deserialize it.
 pub fn load<T: EngineKind>(value: Value, context: &KindContext<'_>) -> Result<T, KindError> {
-    let kind = engine_kind::<T>();
+    let kind = engine_kind::<T>().map_err(|error| KindError {
+        kind: T::ID.to_owned(),
+        problems: vec![Problem {
+            pointer: String::new(),
+            message: error.to_string(),
+        }],
+    })?;
     let value = kind.load(value, context)?;
     serde_json::from_value(value).map_err(|error| kind.problem("", ErrorChain(&error).to_string()))
 }

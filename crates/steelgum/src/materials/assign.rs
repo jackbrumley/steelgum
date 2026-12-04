@@ -25,7 +25,10 @@ pub(crate) fn assign(
             continue;
         }
         let range = object_range(source, scene, id)?;
-        let mut object = scene.object(id).expect("validated object range").clone();
+        let mut object = scene
+            .object(id)
+            .ok_or_else(|| SceneEditError::MissingObject(id.clone()))?
+            .clone();
         if object.material.as_deref() == material {
             continue;
         }

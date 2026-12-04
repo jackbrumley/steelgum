@@ -55,7 +55,7 @@ fn dressed() -> AssetLook {
 }
 
 fn pointers(root: &Path, value: serde_json::Value) -> Vec<String> {
-    let kind = engine().get(AssetLook::ID).unwrap();
+    let kind = engine().unwrap().get(AssetLook::ID).unwrap();
     let context = KindContext {
         root,
         document: Path::new("looks/walker.json"),
@@ -72,7 +72,10 @@ fn pointers(root: &Path, value: serde_json::Value) -> Vec<String> {
 
 #[test]
 fn registers_with_a_checkable_schema() {
-    let kind = engine().get(AssetLook::ID).expect("looks are registered");
+    let kind = engine()
+        .unwrap()
+        .get(AssetLook::ID)
+        .expect("looks are registered");
     assert_eq!(kind.version(), LOOK_VERSION);
     assert_eq!(kind.location(), Location::Declared);
     let schema = kind.schema();

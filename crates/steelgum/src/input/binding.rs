@@ -322,15 +322,18 @@ impl std::str::FromStr for Binding {
             text: text.to_owned(),
             reason,
         };
-        let mut parts: Vec<_> = text.split('+').collect();
-        let input = parts.pop().unwrap_or_default();
+        // The input follows the last `+`; each part before it names a modifier.
+        let (modifier_text, input) = match text.rsplit_once('+') {
+            Some((modifiers, input)) => (Some(modifiers), input),
+            None => (None, text),
+        };
         let input = Input::from_name(input).ok_or_else(|| {
             error(
                 "names an unknown input; use a key code such as KeyW or Space, or MouseLeft, MouseRight, MouseMiddle, MouseBack, MouseForward, WheelUp or WheelDown",
             )
         })?;
         let mut modifiers = Modifiers::NONE;
-        for part in parts {
+        for part in modifier_text.into_iter().flat_map(|text| text.split('+')) {
             let (modifier, _, _) = Modifiers::NAMES
                 .iter()
                 .find(|(_, name, _)| *name == part)

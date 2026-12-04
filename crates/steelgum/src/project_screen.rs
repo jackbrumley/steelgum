@@ -177,7 +177,8 @@ impl HudLabelDefinition {
 }
 
 impl ScreenDefinition {
-    /// Return the explicit focus order, with a legacy single button when present.
+    /// Return the explicit focus order, or the single button that
+    /// `button_label` and `action` describe when the screen lists none.
     pub fn menu_buttons(&self) -> Cow<'_, [ScreenButtonDefinition]> {
         match &self.buttons {
             Some(buttons) => Cow::Borrowed(buttons),

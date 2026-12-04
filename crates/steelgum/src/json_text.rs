@@ -7,6 +7,7 @@
 //! rendering new values in the style of their neighbours.
 
 mod rewrite;
+pub mod stored_f32;
 
 use std::fmt;
 

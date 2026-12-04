@@ -1,0 +1,88 @@
+//! Serialize the `f32` values a scene stores at the precision it stores them.
+//!
+//! `serde_json` widens an `f32` to the nearest `f64` when it builds a
+//! `serde_json::Value`, so a stored `0.05` reached tool replies as
+//! `0.05000000074505806`. These functions serialize the `f64` nearest the
+//! `f32`'s shortest decimal instead, so both JSON text and values read
+//! `0.05`. Scene files keep their bytes: the shortest decimal is the text
+//! `serde_json` already wrote for the `f32`.
+//!
+//! Use them with `#[serde(serialize_with = ...)]` on every `f32` field of an
+//! authored scene type.
+
+use std::collections::BTreeMap;
+
+use serde::{Serialize, Serializer};
+
+/// The `f64` nearest `value`'s shortest round-trip decimal.
+fn decimal<E: serde::ser::Error>(value: f32) -> Result<f64, E> {
+    // `f32`'s `Display` is its shortest round-trip decimal, which `f64` parses.
+    value
+        .to_string()
+        .parse()
+        .map_err(|error| E::custom(format!("could not widen {value}: {error}")))
+}
+
+/// One stored `f32`, for the containers below.
+struct Stored(f32);
+
+impl Serialize for Stored {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(decimal(self.0)?)
+    }
+}
+
+pub fn value<S: Serializer>(value: &f32, serializer: S) -> Result<S::Ok, S::Error> {
+    Stored(*value).serialize(serializer)
+}
+
+pub fn array<S: Serializer>(values: &[f32; 3], serializer: S) -> Result<S::Ok, S::Error> {
+    values.map(Stored).serialize(serializer)
+}
+
+pub fn optional_array<S: Serializer>(
+    values: &Option<[f32; 3]>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    values.map(|values| values.map(Stored)).serialize(serializer)
+}
+
+pub fn map<S: Serializer>(values: &BTreeMap<String, f32>, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(values.iter().map(|(key, value)| (key, Stored(*value))))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::{Scene, SceneObject};
+
+    const SCENE: &str = r#"{"version": 5, "objects": [
+  {"id": "plate", "center": [0.05, 0.1, -47.025], "size": [1, 0.3, 1e-7], "color": [9, 9, 9], "solid": false,
+   "rotation": [0, 33.3, 0], "behavior": {"kind": "open_door_on_enter", "target": "door", "lift": 2.2}},
+  {"id": "door", "center": [1, 1, 1], "size": [1, 2, 0.2], "color": [9, 9, 9], "solid": true}
+]}
+"#;
+
+    #[test]
+    fn values_keep_the_stored_decimal() {
+        let scene = Scene::from_json(SCENE).unwrap();
+        let plate: &SceneObject = scene.object("plate").unwrap();
+        let value = serde_json::to_value(plate).unwrap();
+        assert_eq!(value["center"], json!([0.05, 0.1, -47.025]));
+        assert_eq!(value["size"], json!([1.0, 0.3, 1e-7]));
+        assert_eq!(value["rotation"], json!([0.0, 33.3, 0.0]));
+        assert_eq!(value["behavior"]["lift"], json!(2.2));
+        let text = serde_json::to_string(&value).unwrap();
+        assert!(!text.contains("0000000"), "{text}");
+    }
+
+    #[test]
+    fn text_matches_what_the_f32_wrote() {
+        for value in [0.05_f32, 0.1, -47.025, 1e-7, 3.4e38, 16_777_216.0, 0.0] {
+            let widened = serde_json::to_string(&super::Stored(value)).unwrap();
+            assert_eq!(widened, serde_json::to_string(&value).unwrap());
+            assert_eq!(widened.parse::<f32>().unwrap(), value);
+        }
+    }
+}

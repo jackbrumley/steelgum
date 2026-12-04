@@ -64,14 +64,20 @@ pub struct SceneObject {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub center: [f32; 3],
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub size: [f32; 3],
     pub color: [u8; 3],
     pub solid: bool,
     /// Rotation in degrees about X, Y and Z: yaw about Y, then pitch about X,
     /// then roll about Z, so a yaw adds to any rotation already authored.
     /// `size` is measured along the rotated axes. None is unrotated.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::json_text::stored_f32::optional_array"
+    )]
     pub rotation: Option<[f32; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behavior: Option<Behavior>,
@@ -89,6 +95,7 @@ pub struct SceneObject {
 pub enum Behavior {
     OpenDoorOnEnter {
         target: String,
+        #[serde(serialize_with = "crate::json_text::stored_f32::value")]
         lift: f32,
     },
     EnterScene {

@@ -60,11 +60,16 @@ fn builds_a_shack_in_one_batch_and_logs_it() -> Result<()> {
         .iter()
         .find(|object| object["id"] == "roof")
         .unwrap();
-    let center: Vec<f64> = serde_json::from_value(roof["center"].clone())?;
-    assert!(
-        (center[0] - 2.).abs() < 1e-6 && (center[1] - 2.3).abs() < 1e-6,
-        "{center:?}"
-    );
+    // Values come back at the precision the scene stores, not as widened f32 noise.
+    assert_eq!(roof["center"], json!([2., 2.3, 0.]));
+    assert_eq!(roof["size"], json!([3., 0.1, 2.]));
+    let reported = edited["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|object| object["id"] == "roof")
+        .unwrap();
+    assert_eq!(reported["center"], json!([2., 2.3, 0.]));
     assert_eq!(roof["rotation"], json!([25., 0., 0.]));
     Ok(())
 }

@@ -21,11 +21,17 @@ pub const TOUCH_GAP: f32 = 0.005;
 #[serde(deny_unknown_fields)]
 pub struct Structure {
     /// Density of every piece in kg/m³, unless `densities` overrides it.
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub density: f32,
     /// The force in newtons that breaks a bond, unless `bonds` overrides it.
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub glue: f32,
     /// Per-piece densities in kg/m³, keyed by object ID.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        serialize_with = "crate::json_text::stored_f32::map"
+    )]
     pub densities: BTreeMap<String, f32>,
     /// Per-bond glue strengths for pairs that touch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -37,6 +43,7 @@ pub struct Structure {
 #[serde(deny_unknown_fields)]
 pub struct BondStrength {
     pub between: [String; 2],
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub glue: f32,
 }
 

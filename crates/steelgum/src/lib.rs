@@ -5,6 +5,7 @@ pub mod assets;
 pub mod audio;
 pub mod build;
 pub mod capture;
+pub mod character;
 pub mod compatibility;
 pub mod day_cycle;
 pub mod declaration;

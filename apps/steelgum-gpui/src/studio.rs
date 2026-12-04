@@ -1,5 +1,6 @@
-//! Isolated still renders of one model asset or a few scene objects, for the
-//! `steelgum_render` MCP tool.
+//! Isolated still renders of model assets, a few scene objects or material
+//! swatches, for the `steelgum_render` MCP tool, and asset inspection for
+//! `steelgum_inspect_asset`.
 //!
 //! The MCP server validates the request and resolves the subject from the
 //! project, then starts this executable again with `--render-job JOB.json`.
@@ -19,6 +20,9 @@ use serde_json::{Value, json};
 use steelgum::job::{JobControl, spawn, wait};
 
 mod camera;
+pub(crate) mod inspect;
+mod posed;
+mod posed_request;
 #[cfg(any(target_os = "linux", windows))]
 mod render;
 mod request;
@@ -46,8 +50,14 @@ struct Outcome {
 pub(crate) fn render(root: &Path, state: &Path, arguments: Value) -> Result<Value> {
     let args: RenderArgs = serde_json::from_value(arguments)?;
     request::validate(&args)?;
-    let (pieces, materials) = subject::subject(root, &args)?;
     let directory = crate::editor::capture_directory(state, root)?;
+    let (pieces, materials, view_bounds, posed_report) = if posed_request::is_posed(&args) {
+        let posed = posed::resolve(root, &args, &directory)?;
+        (posed.pieces, None, posed.view_bounds, Some(posed.report))
+    } else {
+        let (pieces, materials) = subject::subject(root, &args)?;
+        (pieces, materials, Default::default(), None)
+    };
     let job = Job {
         root: root.to_owned(),
         directory: directory.clone(),
@@ -58,6 +68,7 @@ pub(crate) fn render(root: &Path, state: &Path, arguments: Value) -> Result<Valu
         size: args.size.unwrap_or(DEFAULT_SIZE),
         background: args.background.unwrap_or(DEFAULT_BACKGROUND),
         show_bounds: args.show_bounds,
+        view_bounds,
     };
     let job_path = directory.join(JOB_FILE);
     std::fs::write(&job_path, serde_json::to_vec_pretty(&job)?)?;
@@ -74,7 +85,7 @@ pub(crate) fn render(root: &Path, state: &Path, arguments: Value) -> Result<Valu
         })
         .collect();
     let bounds = outcome.bounds;
-    Ok(json!({
+    let mut result = json!({
         "captures": captures,
         "directory": directory,
         "bounds": {
@@ -84,7 +95,11 @@ pub(crate) fn render(root: &Path, state: &Path, arguments: Value) -> Result<Valu
             "size": bounds.size(),
         },
         "log": crate::editor::tail(&log, 20),
-    }))
+    });
+    if let Some(report) = posed_report {
+        result["posed"] = report;
+    }
+    Ok(result)
 }
 
 /// The running Steelgum executable, to start again as the render process.

@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
+pub(crate) use super::posed_request::{ClearanceArgs, PoseArgs, SkinnedAsset};
+
 pub(crate) const MAX_VIEWS: usize = 8;
 pub(crate) const MAX_SWATCHES: usize = 16;
 pub(crate) const DEFAULT_SIZE: [u32; 2] = [768, 768];
@@ -35,6 +37,13 @@ pub(crate) struct RenderArgs {
     pub(crate) background: Option<[u8; 3]>,
     #[serde(default)]
     pub(crate) show_bounds: bool,
+    /// Skinned assets on one skeleton, posed together.
+    #[serde(default)]
+    pub(crate) assets: Vec<SkinnedAsset>,
+    /// The GLB whose skin defines the skeleton; defaults to the first skinned asset.
+    pub(crate) skeleton: Option<PathBuf>,
+    pub(crate) pose: Option<PoseArgs>,
+    pub(crate) clearance: Option<ClearanceArgs>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -47,6 +56,11 @@ pub(crate) struct View {
     pub(crate) frame: Option<f32>,
     /// This view's look-at point, replacing the call's focus.
     pub(crate) focus: Option<[f32; 3]>,
+    /// A skeleton joint to frame: the view looks at the joint and the
+    /// geometry it and the joints below it move, and fits them when no
+    /// distance or frame is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) focus_joint: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -79,6 +93,8 @@ pub(crate) enum Piece {
     Gltf { path: PathBuf, origin: [f32; 3] },
     /// A Steelgum static preview model, by absolute path.
     Preview { path: PathBuf, origin: [f32; 3] },
+    /// Posed geometry written by the MCP server, by absolute path.
+    Posed { path: PathBuf },
     /// A scene object without a preview model, or a material swatch.
     Box {
         center: [f32; 3],
@@ -107,10 +123,14 @@ pub(crate) struct Job {
     pub(crate) size: [u32; 2],
     pub(crate) background: [u8; 3],
     pub(crate) show_bounds: bool,
+    /// Bounds a view fits instead of the whole subject's, by view name.
+    #[serde(default)]
+    pub(crate) view_bounds: std::collections::BTreeMap<String, super::camera::Bounds>,
 }
 
 pub(crate) fn validate(args: &RenderArgs) -> Result<()> {
     let picks_objects = !args.objects.is_empty() || !args.groups.is_empty();
+    super::posed_request::validate(args, picks_objects)?;
     if !args.materials.is_empty() {
         ensure!(
             args.asset.is_none() && !picks_objects && args.scene.is_none(),
@@ -127,7 +147,7 @@ pub(crate) fn validate(args: &RenderArgs) -> Result<()> {
     }
     match (&args.asset, picks_objects) {
         (Some(_), true) => bail!("Render either an asset or scene objects and groups, not both"),
-        (None, false) if !args.materials.is_empty() => {}
+        (None, false) if !args.materials.is_empty() || !args.assets.is_empty() => {}
         (None, false) => bail!("Name an asset, scene objects or groups, or materials to render"),
         (Some(asset), false) => {
             ensure!(
@@ -221,7 +241,17 @@ fn validate_view(view: &View) -> Result<()> {
             finite(focus),
             "View {name:?}: focus must be three finite numbers"
         );
+        ensure!(
+            view.focus_joint.is_none(),
+            "View {name:?}: give focus or focus_joint, not both"
+        );
     }
+    ensure!(
+        view.focus_joint
+            .as_ref()
+            .is_none_or(|joint| !joint.is_empty()),
+        "View {name:?}: focus_joint cannot be empty"
+    );
     Ok(())
 }
 

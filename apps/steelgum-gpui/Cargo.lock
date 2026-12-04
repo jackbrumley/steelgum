@@ -7385,12 +7385,26 @@ dependencies = [
  "sha2",
  "steelgum",
  "steelgum-bevy",
+ "steelgum-model",
  "steelgum-update",
  "sysinfo",
  "tempfile",
  "wgpu",
  "x11rb",
  "xkeysym",
+]
+
+[[package]]
+name = "steelgum-model"
+version = "0.1.1"
+dependencies = [
+ "base64 0.22.1",
+ "glam",
+ "gltf",
+ "serde",
+ "serde_json",
+ "steelgum",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -352,7 +352,19 @@ Project tools, which need no window:
   `below`) with an optional `frame` height in metres. Optional `focus`,
   `size`, `background` and `show_bounds` adjust the shot. It renders
   offscreen without a window and returns the images inline with the
-  subject's bounds.
+  subject's bounds. To pose skinned assets on one skeleton, pass `assets`
+  (each a `path` with optional `hide_joints`) and a `pose`: a `clip` (a
+  `.clip.json` `file`, or an `animation` name in a GLB) with a `time` and
+  optional `in_place`, or a `fit_preview`, plus optional local `joints`
+  overrides. A view's `focus_joint` frames one joint, and `clearance`
+  measures each asset against those listed before it. See
+  [Agent interface](../../docs/agent-interface.md#skinned-assets-and-poses).
+- `steelgum_inspect_asset` for what a `.glb` or `.gltf` `asset` contains:
+  meshes, materials, bounds, the skeleton with every joint's parent, rest
+  transform and length, skins, animation clips and morph targets. Pass
+  `joints_only` or `joint` (one joint and those below it) to shorten the
+  report. `steelgum --inspect-asset MODEL.glb [--joints-only] [--joint NAME]`
+  prints the same report.
 - `steelgum_materials` for the surface materials in `materials.json`,
   its `working_sha256`, and which objects in a scene use each one.
 - `steelgum_edit_material` for adding a material or replacing one with the

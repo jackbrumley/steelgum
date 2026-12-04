@@ -66,7 +66,8 @@ is the supervisor. See
 | `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route or registered game data, or create a route or folder document; checked by Steelgum's rules, the game's schema and the game's check command before writing |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. `cargo dev --playtest` runs the same operation from a shell |
 | `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline. Version 2 runners render offscreen with no window |
-| `steelgum_render` | No | Still PNGs of one model asset, a few scene objects or material swatches in isolation, rendered offscreen, returned inline |
+| `steelgum_render` | No | Still PNGs of one model asset, skinned assets posed on one skeleton, a few scene objects or material swatches in isolation, rendered offscreen, returned inline; optional clearance between posed assets |
+| `steelgum_inspect_asset` | No | A glTF model's meshes, materials, bounds, skeleton, skins, animation clips and morph targets. `steelgum --inspect-asset MODEL.glb` prints the same report |
 | `steelgum_materials` | No | The surface material library, its fingerprint and which objects use each material |
 | `steelgum_edit_material` | No | Add or replace a surface material in `materials.json`, validating every texture |
 | `steelgum_assign_material` | No | Set or clear the material of objects and groups in a saved scene, in one edit |
@@ -97,7 +98,8 @@ These are plans, in rough order. Each one follows the principles above.
 | Authoring CLI | `steelgum --edit-scene` and `steelgum --edit-document`, so scripts such as Groundsector's preview baker stop rewriting `steelgum.json` themselves | None. The commands exist in `steelgum::scene_ops` and `steelgum::documents` |
 | `describe` | Schemas for scenes, the manifest and game-registered object properties | Typed object properties |
 | `capture` (headless) | A whole scene or a game camera preset, rendered offscreen with the scene's own lighting | `steelgum_render`'s offscreen renderer, extended to scene lighting |
-| `inspect_asset` | Model bounds, bones, materials, animation clips and a thumbnail | glTF loading in Steelgum |
+| Animation viewer | Frame strips from several angles, turntable, treadmill, scrubbing and contact overlays on chosen joints, for any clip | `steelgum::animation` sampling and `steelgum-model` skinning |
+| Clip export contract | A runner command that writes `.clip.json` files through `ClipBuilder`, with engine-owned `seconds`, `fps` and travel and game-declared parameters | `steelgum::animation::ClipBuilder` |
 | `build` | Cargo build with diagnostics | Exposing `steelgum::job::CargoBuild`, which the editor and playtests already share |
 | Playtest comparison | Compare a run with the previous one for the same route | None. `steelgum::playtest::history` already reads the saved runs |
 | Scripted `play` telemetry | Return game state and telemetry alongside the frames of a scripted `steelgum_play` shot | A game state report in the runner interface |
@@ -237,6 +239,92 @@ Bevy into an offscreen image, without a window, and saves one PNG per view
 beside the job in the state directory's capture runs. Keeping it in its own
 process keeps GPU state and renderer failures out of the MCP server.
 
+### Skinned assets and poses
+
+`steelgum_render` poses several skinned assets on one skeleton. `assets`
+lists them, inner layers first; each binds to the skeleton by joint name with
+its own inverse bind matrices. The skeleton comes from `skeleton`, or the
+first asset with a skin. A single `asset` with a `pose`, `clearance` or a
+`focus_joint` view is posed the same way.
+
+```json
+{"assets": [{"path": "assets/character.glb", "hide_joints": ["spine_02"]},
+            {"path": "assets/jacket.glb"}],
+ "pose": {"clip": {"file": "anims/wave.clip.json"}, "time": 0.4, "in_place": true,
+          "joints": {"hand_r": {"euler_degrees": [0, 0, -20], "relative": true}}},
+ "clearance": {"gap": 0.005},
+ "views": [
+   {"name": "whole", "orbit": {"yaw_degrees": 180}},
+   {"name": "hand", "orbit": {"yaw_degrees": 120, "pitch_degrees": 15, "distance": 0.4},
+    "focus_joint": "hand_r"}
+ ]}
+```
+
+- `pose.clip` is a clip `file`, or an `animation` name in the skeleton's GLB
+  (or in `asset`). `time` is in seconds; times past the end hold the last
+  keys. `in_place` drops root motion. Without a clip the skeleton stands at
+  rest.
+- `pose.fit_preview` fits the pose to a preview model `.json` of the
+  skeleton's asset posed elsewhere, whose first parts are that asset's
+  primitives in order; its other parts are drawn as they are. A clip is the
+  better source; this serves exports made before clips existed.
+- `pose.joints` overrides joints in local space, relative to the parent
+  joint: `rotation` as a quaternion `[x, y, z, w]` or `euler_degrees` about
+  X, then Y, then Z (intrinsic), and `translation` in metres. `relative`
+  composes with the sampled pose instead of replacing it.
+- `hide_joints` leaves out an asset's triangles lying wholly on those joints,
+  as a game hides a surface another asset covers.
+- A view's `focus_joint` looks at the box around the geometry that joint and
+  the joints below it move, and fits it when `distance` or `frame` is left
+  out. `distance` is the framing distance.
+- `clearance` measures each asset's vertices against every asset listed
+  before it: the smallest signed distance (negative passes through), where
+  it occurs, and the joints with vertices through or nearer than `gap`. The
+  sign comes from the nearest triangle's facing, so it is approximate at
+  sharp edges and open borders.
+- Clip attachments are drawn at their sampled places.
+
+The MCP server samples the pose and skins every asset on the CPU, writes the
+posed geometry beside the job and reports the pose, joint views, hidden
+triangles, attachments and clearance under `posed`. Posed assets are drawn
+with their material colours and vertex colours, not textures.
+
+### Animation clips
+
+Steelgum animation clips are `NAME.clip.json` files, format `steelgum-clip`,
+version 1. They store local joint transforms, relative to each parent joint,
+as glTF animations do. `steelgum::animation` reads, checks, samples and
+writes them; see [Skeletal animation](architecture.md#skeletal-animation).
+
+```json
+{"format": "steelgum-clip", "version": 1, "skeleton": "assets/character.glb",
+ "clip": {"name": "wave", "duration": 1.0,
+   "joints": {"forearm_r": {
+     "rotation": {"times": [0, 0.5, 1], "values": [[0, 0, 0, 1], [0, 0, 0.38, 0.92], [0, 0, 0, 1]]}}},
+   "root_motion": {"translation": {"times": [0, 1], "values": [[0, 0, 0], [0, 0, 1.2]]}},
+   "attachments": [{"name": "prop", "asset": "assets/prop.glb", "parent": "hand_r",
+     "transform": {"translation": {"times": [0], "values": [[0, 0.04, 0.09]]}}}]}}
+```
+
+- `skeleton` is the project-relative GLB whose skin defines the joints.
+  Every joint and attachment parent must exist there.
+- Each curve has increasing `times` in seconds, one value per time, and an
+  optional `interpolation`: `linear` (the default; rotations by spherical
+  interpolation) or `step`. Rotations are quaternions `[x, y, z, w]`. A joint
+  track can have `translation`, `rotation` and `scale`; parts without a curve
+  keep the rest pose. Joints without a track stay at rest.
+- `duration` is in seconds and covers every key.
+- `root_motion` is the body's travel, kept apart from the joints.
+- An attachment follows its `parent` joint, or the root without one.
+
+A game that poses a skeleton procedurally exports clips through
+`steelgum::animation::ClipBuilder`, not a format of its own. Each
+`WorldFrame` gives a `time`, the travel as `root`, joint transforms by name
+in the character's own space, posed at the origin, in any order and any
+subset, and attachments relative to a joint (`Placement::Local`) or in the
+character's space (`Placement::Character`). Unknown joint names are errors
+that name them. `ClipFile::new(skeleton, clip).to_json()` gives the file.
+
 ### Runner capture interface, version 2
 
 `steelgum_play` builds the project's Cargo runner, or the same project in
@@ -369,7 +457,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Reviewing Groundsector's training lane | Gameplay meaning lives in object ID prefixes, which tools cannot validate | Typed object properties with `describe` and `apply_edits` |
 | 2026-11-22 | Building Groundsector's in-game controls screen | Capture shots cannot open a menu or screen, so the new screen could only be checked by a simulated-input test | Capture shots that name a menu screen or game overlay to show |
 | 2026-11-22 | Adding typed property fields to the Properties form | `steelgum_capture` grabs only the 3D viewport, so an agent cannot see the editor's panels to check a UI change | Done: `steelgum_capture` `target` of `window`, `toolbar`, `navigation`, `scene` or `properties` (Linux X11 for now) |
-| 2026-11-22 | Generating Groundsector's base bodies | No way to view a GLB or check its skeleton through Steelgum, so previews were rendered with a Blender script | Views and bounds done: `steelgum_render`. Still needed: `inspect_asset` with a bone list |
+| 2026-11-22 | Generating Groundsector's base bodies | No way to view a GLB or check its skeleton through Steelgum, so previews were rendered with a Blender script | Done: views and bounds in `steelgum_render`, and `steelgum_inspect_asset` with the joint list |
 | 2026-11-22 | Groundsector armory playtest feedback | Each interactable (armory, kit stations, benches, rover) draws its own prompt in game code | Authored interaction prompts: a HUD prompt bound to an object and an input action, previewed in the editor |
 | 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | Done: `steelgum_editor_commands` and `steelgum_run_command` over the editor command registry |
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |
@@ -380,7 +468,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Building Groundsector's breakable training shack | The attached MCP server was an older build: it lacked `steelgum_render` and refused Groundsector's `steelgum.json`, so a fresh server had to be started by hand against a worktree | Done: the `steelgum --mcp` supervisor restarts its worker on a rebuilt binary and announces the new tool list; `steelgum_server` reports the build |
 | 2026-11-22 | Building Groundsector's breakable training shack | Checking that the player fits through the doorway meant working out the collision half-width by hand | A clearance query: can the player's stance pass between two points, and which object blocks it |
 | 2026-11-22 | Moving the playtest job into the `steelgum` crate | Checking that callers and Groundsector still build meant a full Cargo build of each, and nothing listed which public `steelgum` items a game uses | A command that reports which `steelgum` APIs dependent games and apps call, so an agent can check a crate change without building them |
-| 2026-11-22 | Reviewing Groundsector's skeleton for weapon handling | No way to see the soldier's body from outside in a given pose and weapon, so hand, shoulder and head placement can only be judged from Blender renders or by Jack playing | Orbit and stance done in `steelgum_play`. Still needed: `inspect_asset` listing a GLB's bones |
+| 2026-11-22 | Reviewing Groundsector's skeleton for weapon handling | No way to see the soldier's body from outside in a given pose and weapon, so hand, shoulder and head placement can only be judged from Blender renders or by Jack playing | Orbit and stance done in `steelgum_play`. Done: `steelgum_inspect_asset` lists a GLB's joints, and `steelgum_render` poses skinned assets and frames a `focus_joint` |
 | 2026-11-22 | Fixing Groundsector's crouch feet | `steelgum_play` builds the shared checkout, so other agents' broken uncommitted work blocked it, and an orbit centred on the body cannot frame the feet or show a walk mid-step | Done: `steelgum_play` `worktree`, orbit `target` and `focus`, and `pose` with `strip` |
 | 2026-11-22 | Building Groundsector's third-person view | `steelgum_play` shots show only first person or an orbit, so the game's own third-person camera needed a hand-run `--capture` | Done: game-declared shot fields through the runner capture interface, version 2 |
 | 2026-11-22 | Reviewing the soldier's body and gait through sub-agents | Each `steelgum_play` call opened a game window on the person's desktop | Done: offscreen capture in runner capture interface version 2 |
@@ -388,9 +476,9 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Auditing Groundsector's hand-edited data | Finding what agents changed meant reading `git log -p` for each file | Done: `steelgum_find_references`, with `steelgum_rename_id` for safe renames |
 | 2026-11-22 | Building `steelgum_render` | The MCP server refused Groundsector because its `steelgum.json` used an input binding newer than the engine checkout, and nothing reports that mismatch up front | Done: the compatibility report in `steelgum_validate` and `cargo dev verify-game`, naming each unknown field and newer file version |
 | 2026-11-22 | Showing Groundsector's real body in first person | `steelgum_play` shots pick a catalogue weapon but not its attachments, so a red dot or holographic sight on the real held weapon could only be checked in a unit test, and no shot can show the instant of a shot's muzzle and tracer | Done: Groundsector's declared `optic` and `muzzle` shot fields; the frame after a shot is a one-frame `fire` input step followed by a step with `shot` |
-| 2026-11-22 | Building Groundsector's layered clothing | `steelgum_render` shows one model, so dressing a body in several garment GLBs that share its skeleton, and posing them like a game export, needed a Python script (`tools/dress_preview.py`) that fits joint transforms to a posed preview. Checking that garment layers stay apart was a hand-written clearance script. A long-running MCP session also kept its old tool list and then lost its renderer when the binary was rebuilt | `steelgum_render` accepting several skinned assets bound to one skeleton plus a pose (joint transforms, or a game-exported pose), a check that reports where one mesh comes within a given distance of or crosses another. Done: an MCP server that picks up a rebuilt binary |
+| 2026-11-22 | Building Groundsector's layered clothing | `steelgum_render` shows one model, so dressing a body in several garment GLBs that share its skeleton, and posing them like a game export, needed a Python script (`tools/dress_preview.py`) that fits joint transforms to a posed preview. Checking that garment layers stay apart was a hand-written clearance script. A long-running MCP session also kept its old tool list and then lost its renderer when the binary was rebuilt | Done: `steelgum_render` `assets` on one skeleton with a `pose` (a clip, a GLB animation, a fit to a posed preview, or joint overrides) and `clearance`. Games export clips through `steelgum::animation::ClipBuilder`. Done: an MCP server that picks up a rebuilt binary |
 | 2026-11-22 | Building destructible structures in `steelgum-physics` | Glue strengths and blast settings could only be tuned by printing joint loads from tests, and nothing shows which bonds a scene infers or which ones a blast breaks | A physics debug view through MCP and in the editor: inferred bonds coloured by load, anchors, supported and loose pieces, and a step-through of a scripted blast with `broken_bonds` per step |
-| 2026-11-22 | Seating Groundsector's rifle butts in the shoulder and the index finger on the trigger | No query reports where one mesh touches or sinks into another, so butt-to-skin depth, fingertip-to-trigger distance and the shoulder's skin profile came from hand-written winding-number and ray-cast tests over CPU-skinned bodies. Trigger points were read off ASCII side silhouettes of each weapon. `steelgum_render` failed with "Could not start the renderer" after a rebuild, and orbit shots cannot frame a hand, so the finger and thumb poses could not be seen | A contact query through MCP: the signed distance from a point, or the closest approach between two meshes, on a posed skinned body and a placed model. A side or section silhouette of a model with picked points reported in model space. `steelgum_play` shots with an orbit `focus` on a named bone |
+| 2026-11-22 | Seating Groundsector's rifle butts in the shoulder and the index finger on the trigger | No query reports where one mesh touches or sinks into another, so butt-to-skin depth, fingertip-to-trigger distance and the shoulder's skin profile came from hand-written winding-number and ray-cast tests over CPU-skinned bodies. Trigger points were read off ASCII side silhouettes of each weapon. `steelgum_render` failed with "Could not start the renderer" after a rebuild, and orbit shots cannot frame a hand, so the finger and thumb poses could not be seen | A contact query through MCP: the signed distance from a point, or the closest approach between two meshes, on a posed skinned body and a placed model. A side or section silhouette of a model with picked points reported in model space. `steelgum_play` shots with an orbit `focus` on a named bone. Done for isolated renders: `steelgum_render` `focus_joint` and `clearance` between posed assets. Still needed: point queries and placed-model contact, and `focus_joint` in `steelgum_play` |
 | 2026-11-22 | Landing the MCP capture, outliner and authoring branches on `dev` | Moving `dev` under another agent's uncommitted refactor meant `update-ref`, then a hand-run `git merge-file` for each dirty file, and nothing tested Groundsector against a Steelgum branch it needs | A `cargo dev land BRANCH` command that rebases, verifies, moves `dev` and three-way merges the changes into dirty files, reporting conflicts, plus a `--steelgum PATH` option for game checks |
 | 2026-11-22 | Matching a live Groundsector grenade throw to its headless playtest | `steelgum_play` input steps count rendered frames while the game simulates on fixed ticks, so a scripted walk covered a different distance from the replay of the same steps and the throw started elsewhere. Groundsector now locks one fixed tick per capture frame itself | A runner capture contract that steps scripted input in fixed simulation ticks, or reports the ticks each step ran, so every game gets replay-exact scripts |
 | 2026-11-22 | Tuning Groundsector's breakable shack | Steelgum's `Blast` falls off linearly to zero and pushes every piece the same whatever its face or mass; support ignores a piece's weight, so a lone post stands on its floor glue; loose pieces feel no air drag; and touching pieces need a 4 mm authored gap so they do not snag. The game now does blast falloff, face and mass scaling, drag and post toppling itself | In `steelgum-physics`: a blast falloff curve and face-area and mass-limited pushes, air drag on loose bodies, a support rule that tips slender pieces with no lateral glue, and a contact skin or low friction between neighbouring pieces so authors can place them flush |

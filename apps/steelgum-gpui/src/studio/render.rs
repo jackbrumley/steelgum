@@ -68,8 +68,15 @@ pub(super) fn render(job: &Job) -> Result<Rendered> {
     let aspect = width as f32 / height as f32;
     let mut shots = Vec::with_capacity(job.views.len());
     for view in &job.views {
-        let focus = view.focus.or(job.focus).unwrap_or_else(|| bounds.center());
-        place_camera(app.world_mut(), camera::pose(view, focus, &bounds, aspect))?;
+        // A joint-focused view frames that joint's region instead of the whole subject.
+        let (focus, fit) = match job.view_bounds.get(&view.name) {
+            Some(region) => (region.center(), region),
+            None => (
+                view.focus.or(job.focus).unwrap_or_else(|| bounds.center()),
+                &bounds,
+            ),
+        };
+        place_camera(app.world_mut(), camera::pose(view, focus, fit, aspect))?;
         let png = anyhow::Context::with_context(capture(&mut app), || {
             format!("Rendering view {}", view.name)
         })?;
@@ -187,23 +194,14 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
                 let model = anyhow::Context::with_context(StaticModel::read(path), || {
                     format!("Reading {}", path.display())
                 })?;
-                let parts = world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
-                    static_model_parts(
-                        model,
-                        &mut meshes,
-                        &mut world.resource_mut::<Assets<StandardMaterial>>(),
-                        false,
-                    )
-                });
-                let parent = world
-                    .spawn((
-                        Transform::from_translation(Vec3::from_array(*origin)),
-                        Visibility::default(),
-                    ))
-                    .id();
-                for part in parts {
-                    world.spawn((part, Transform::IDENTITY, ChildOf(parent)));
-                }
+                spawn_static(world, model, *origin);
+            }
+            Piece::Posed { path } => {
+                // Written by the MCP server for this job, so the preview size limit does not apply.
+                let bytes = anyhow::Context::with_context(std::fs::read(path), || {
+                    format!("Reading {}", path.display())
+                })?;
+                spawn_static(world, serde_json::from_slice(&bytes)?, [0.; 3]);
             }
             Piece::Box {
                 center,
@@ -241,6 +239,26 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
         }
     }
     Ok(scenes)
+}
+
+fn spawn_static(world: &mut World, model: StaticModel, origin: [f32; 3]) {
+    let parts = world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+        static_model_parts(
+            model,
+            &mut meshes,
+            &mut world.resource_mut::<Assets<StandardMaterial>>(),
+            false,
+        )
+    });
+    let parent = world
+        .spawn((
+            Transform::from_translation(Vec3::from_array(origin)),
+            Visibility::default(),
+        ))
+        .id();
+    for part in parts {
+        world.spawn((part, Transform::IDENTITY, ChildOf(parent)));
+    }
 }
 
 fn wait_for_assets(app: &mut App, scenes: &[Handle<WorldAsset>]) -> Result<()> {

@@ -169,6 +169,7 @@ mod tests {
             ortho: None,
             frame: None,
             focus: None,
+            focus_joint: None,
         }
     }
 
@@ -179,6 +180,7 @@ mod tests {
             ortho: Some(side),
             frame,
             focus: None,
+            focus_joint: None,
         }
     }
 
@@ -247,5 +249,23 @@ mod tests {
         // 1.5 m above the focus, so 3 m covers both sides.
         assert!((3.0..3.3).contains(&height), "{height}");
         assert!(front.far - front.near > 2. * UNIT.reach(focus));
+    }
+
+    /// A joint-focused view passes the joint's region as the bounds to fit.
+    #[test]
+    fn a_joint_region_is_framed_close_up() {
+        let hand = Bounds {
+            min: [-0.25, 1.3, 0.25],
+            max: [-0.15, 1.42, 0.37],
+        };
+        let center = hand.center();
+        let fitted = pose(&orbit(120., 20., None), center, &hand, 1.);
+        let distance = length(std::array::from_fn(|axis| fitted.eye[axis] - center[axis]));
+        // A 12 cm box fills the frame from well under a metre away.
+        assert!((0.2..0.5).contains(&distance), "{distance}");
+        assert_eq!(fitted.target, center);
+        let set = pose(&orbit(120., 20., Some(0.6)), center, &hand, 1.);
+        let distance = length(std::array::from_fn(|axis| set.eye[axis] - center[axis]));
+        assert!((distance - 0.6).abs() < 1e-5);
     }
 }

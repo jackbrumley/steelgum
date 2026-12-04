@@ -3,18 +3,68 @@
 use serde_json::{Value, json};
 
 use super::TOOL;
+use super::posed_request::{DEFAULT_GAP, MAX_ASSETS};
 use super::request::{DEFAULT_SIZE, MAX_PITCH, MAX_SWATCHES, MAX_VIEWS};
 
 pub(crate) fn definition() -> Value {
     let point = json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
+    let model = json!({"type": "string", "minLength": 1, "pattern": "\\.(glb|gltf)$"});
     json!({
         "name": TOOL,
-        "description": "Render still PNGs of one thing in isolation, on a plain background with studio lighting: no scene, HUD or motion. The subject is a model asset (a .glb or .gltf file, or a Steelgum preview model .json such as a posed body export), scene objects and groups by stable ID, drawn with their preview models or as boxes with their surface materials, or surface material swatches. Each view is an orbit camera or an orthographic side view. Returns each image inline and the subject's world bounds; render a fitted view first, then use the bounds to aim close-ups with focus and distance. Views use world axes, as steelgum_play does: orbit yaw 0 and ortho front look from -Z toward +Z, the front of a subject facing -Z; yaw 90 and ortho left look from -X. Images over 1 MiB are returned only by png_path. Runs offscreen without a window; the first render takes a few seconds while shaders compile.",
+        "description": "Render still PNGs of one thing in isolation, on a plain background with studio lighting: no scene, HUD or motion. The subject is a model asset (a .glb or .gltf file, or a Steelgum preview model .json such as a posed body export), scene objects and groups by stable ID, drawn with their preview models or as boxes with their surface materials, or surface material swatches. Each view is an orbit camera or an orthographic side view. Returns each image inline and the subject's world bounds; render a fitted view first, then use the bounds to aim close-ups with focus and distance. Views use world axes, as steelgum_play does: orbit yaw 0 and ortho front look from -Z toward +Z, the front of a subject facing -Z; yaw 90 and ortho left look from -X. Images over 1 MiB are returned only by png_path. Skinned assets on one skeleton (assets) are posed together: each binds to the skeleton by joint name, and pose picks a clip and time (a .clip.json file or a GLB animation), a fit to a posed preview model, or the rest pose, plus optional joint overrides. Clip attachments are drawn too. A view with focus_joint frames that joint and the geometry it and the joints below it move. clearance measures each asset against the ones listed before it. Posed assets are drawn with their material colours, not textures. Runs offscreen without a window; the first render takes a few seconds while shaders compile.",
         "inputSchema": {
             "type": "object", "additionalProperties": false,
             "required": ["views"],
             "properties": {
-                "asset": {"type": "string", "minLength": 1, "description": "Project-relative .glb, .gltf or preview model .json. Use this or objects and groups."},
+                "asset": {"type": "string", "minLength": 1, "description": "Project-relative .glb, .gltf or preview model .json. Use this or objects and groups. With pose, clearance or a focus_joint view it is posed like a one-item assets list."},
+                "assets": {
+                    "type": "array", "minItems": 1, "maxItems": MAX_ASSETS,
+                    "description": "Skinned assets on one skeleton, posed together and bound by joint name. List inner layers first.",
+                    "items": {
+                        "type": "object", "additionalProperties": false, "required": ["path"],
+                        "properties": {
+                            "path": {"description": "Project-relative .glb or .gltf.", "allOf": [model]},
+                            "hide_joints": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Leave out triangles lying wholly on these joints, as a game hides a surface another asset covers."}
+                        }
+                    }
+                },
+                "skeleton": {"description": "Project-relative GLB whose skin defines the skeleton. Defaults to the first asset with a skin.", "allOf": [model]},
+                "pose": {
+                    "type": "object", "additionalProperties": false,
+                    "description": "The pose for assets. Omit for the rest pose.",
+                    "properties": {
+                        "clip": {
+                            "type": "object", "additionalProperties": false,
+                            "description": "A Steelgum animation clip file, or an animation stored in a GLB.",
+                            "properties": {
+                                "file": {"type": "string", "minLength": 1, "description": "Project-relative .clip.json."},
+                                "animation": {"type": "string", "minLength": 1, "description": "Animation name in asset, or in the skeleton's GLB."},
+                                "asset": {"description": "GLB holding the animation.", "allOf": [model]}
+                            }
+                        },
+                        "time": {"type": "number", "minimum": 0, "description": "Seconds into the clip. Default 0; past the end holds the last keys."},
+                        "in_place": {"type": "boolean", "description": "Drop the clip's root motion so the skeleton stays at the origin."},
+                        "fit_preview": {"type": "string", "minLength": 1, "description": "Instead of a clip: a preview model .json of the skeleton's asset posed elsewhere, whose first parts are that asset's primitives in order. The pose is fitted to it and its other parts are drawn as they are."},
+                        "joints": {
+                            "type": "object",
+                            "description": "Local overrides by joint name, relative to the parent joint, applied last.",
+                            "additionalProperties": {
+                                "type": "object", "additionalProperties": false,
+                                "properties": {
+                                    "rotation": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "Quaternion [x, y, z, w]."},
+                                    "euler_degrees": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Degrees about X, then Y, then Z, each about the axes the previous rotation left (intrinsic XYZ)."},
+                                    "translation": {"description": "Metres from the parent joint.", "allOf": [point]},
+                                    "relative": {"type": "boolean", "description": "Apply after the sampled rotation and add to the sampled translation, instead of replacing them."}
+                                }
+                            }
+                        }
+                    }
+                },
+                "clearance": {
+                    "type": "object", "additionalProperties": false,
+                    "description": "Measure each posed asset against every asset listed before it: the smallest signed distance (negative passes through), where it occurs, and the joints with vertices through or nearer than gap.",
+                    "properties": {"gap": {"type": "number", "minimum": 0, "maximum": 0.25, "description": format!("Metres. Default {DEFAULT_GAP}.")}}
+                },
                 "scene": {"type": "string", "minLength": 1, "description": "Project-relative scene for objects and groups. Defaults to the starting scene."},
                 "objects": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Stable object IDs to render, with their preview models when steelgum.json binds one."},
                 "groups": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Group IDs whose objects to render."},
@@ -38,7 +88,8 @@ pub(crate) fn definition() -> Value {
                             },
                             "ortho": {"type": "string", "enum": ["front", "back", "left", "right", "top", "below"], "description": "An orthographic view of that side of the subject."},
                             "frame": {"type": "number", "minimum": 0.01, "maximum": 200, "description": "Visible height of an ortho view in metres. Omit to fit the subject."},
-                            "focus": {"description": "World [x, y, z] this view looks at, replacing the call's focus.", "allOf": [point]}
+                            "focus": {"description": "World [x, y, z] this view looks at, replacing the call's focus.", "allOf": [point]},
+                            "focus_joint": {"type": "string", "minLength": 1, "description": "A skeleton joint to frame: look at the geometry it and the joints below it move, fitted when orbit distance or ortho frame is omitted. Use orbit distance as the framing distance."}
                         }
                     }
                 },

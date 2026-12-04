@@ -44,6 +44,10 @@ Bevy runner  ---------------------------> window and screenshot
   standing. Destructible structures share the same collider set: glued
   pieces that break under impulses, blasts and impacts, and fall when
   nothing holds them up. See [Destructible structures](#destructible-structures).
+- `crates/steelgum-model` reads glTF models without Bevy for agent tools:
+  inspection, skeletons and clips from a GLB's skins and animations, CPU
+  skinning, pose fitting and clearance between posed meshes. See
+  [Skeletal animation](#skeletal-animation).
 
 The persisted scene owns authored data. A play session owns its changing
 state. The graphical runner projects that state into Bevy's world. Replacing
@@ -740,6 +744,56 @@ Groundsector's imported Training Lane assets also have separate vertex-colour
 preview meshes. Let the Bevy viewport load the same glTF meshes and textures
 as the runner so artists can inspect imported materials and model placement
 after a save.
+
+### Skeletal animation
+
+`steelgum::animation` is the engine's one animation path, for any game and
+any skeleton. It has no renderer dependency.
+
+- A `Skeleton` lists joints parent before child, each with a name, a parent
+  and a rest transform relative to the parent, as a glTF skin defines them.
+  `steelgum-model` builds one from a GLB's skins; nodes above the root
+  joints fold into the root joints' rest transforms.
+- A `Clip` holds keyframe curves of local transforms by joint name, an
+  optional root motion track and optional attachment tracks. Sampling it at
+  a time gives a `Pose`: one local transform per joint, the root transform
+  and the placed attachments.
+- `Skeleton::world` turns a pose into joint world matrices.
+  `skinning_matrices` multiplies them by a mesh's inverse bind matrices,
+  matched by joint name, so every skinned asset made on the same skeleton
+  shares one pose. Renders, tools and a future animation viewer all use this
+  path.
+
+Decisions:
+
+1. **Clips are stored in local space**, relative to the parent joint, as glTF
+   animations are. A future blending, layering and inverse kinematics system
+   works on local transforms, and glTF clips need no conversion.
+2. **Root motion is a separate track**: the root's translation and rotation,
+   such as yaw. Joints and attachments are relative to it, so a viewer can
+   play a clip on the spot (`Pose::in_place`) or with travel.
+3. **Attachments are stored relative to a parent joint**, or to the root
+   when they have none: an asset path and a transform curve. A rigid grip
+   offset is a single key.
+4. **Games produce clips through the engine.** A game that solves poses in
+   world space, as procedural rigs do, passes each frame to `ClipBuilder` by
+   joint name, posed at the origin, with its travel as `root` and its
+   attachments either relative to a joint or in the character's own space.
+   The builder converts to local space and checks every name. Joints a frame
+   leaves out hold their rest pose under their parent.
+5. **Clip files are versioned JSON** (`NAME.clip.json`, format
+   `steelgum-clip`, version 1), naming the skeleton's GLB. Loading checks the
+   version, key order and every joint against the skeleton. Clips also load
+   straight from a GLB's animations; cubic spline curves are resampled to
+   linear keys at 60 per second. A 31-frame, 53-joint clip is about 300 KB as
+   JSON. Writing clips as glTF animations, or a binary form, is a follow-up the
+   format's version field leaves room for.
+6. **Ground and contact checks use skinned geometry**, not joint positions:
+   foot joints commonly sit several centimetres above or below the sole.
+
+Clip timing (seconds, frame rate) and travel (root motion or on the spot)
+belong to the engine. Parameters a game declares for its own clips are
+separate and will come with the runner's clip export contract.
 
 ### Bevy upgrades
 

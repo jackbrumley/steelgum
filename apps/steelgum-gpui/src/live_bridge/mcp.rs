@@ -393,6 +393,7 @@ mod tests {
                 project_tools::RUN_PLAYTEST_TOOL,
                 project_tools::PLAY_TOOL,
                 project_tools::RENDER_TOOL,
+                project_tools::INSPECT_ASSET_TOOL,
                 project_tools::RESOLVE_FLAG_TOOL,
                 "steelgum_materials",
                 "steelgum_edit_material",

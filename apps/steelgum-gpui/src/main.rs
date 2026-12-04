@@ -43,6 +43,12 @@ fn main() -> Result<()> {
     }
     if arguments
         .first()
+        .is_some_and(|argument| argument == studio::inspect::CLI_FLAG)
+    {
+        return studio::inspect::run_cli(&arguments[1..]);
+    }
+    if arguments
+        .first()
         .is_some_and(|argument| argument == "--mcp")
     {
         return mcp_supervisor::run(&arguments[1..]);
@@ -71,6 +77,7 @@ fn main() -> Result<()> {
                 "       steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] object|material FROM TO"
             );
             println!("       steelgum --version | --check-updates | --update");
+            println!("       steelgum --inspect-asset MODEL.glb [--joints-only] [--joint NAME]");
             println!("       steelgum [--scene PATH] [--capture PATH]");
             return Ok(());
         }

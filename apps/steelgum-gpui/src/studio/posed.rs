@@ -1,0 +1,424 @@
+//! Pose skinned assets on one skeleton for `steelgum_render`.
+//!
+//! The MCP server samples the pose, skins every asset on the CPU and writes
+//! the posed geometry beside the render job. The render process draws it as
+//! static meshes, so posing, joint framing and clearance use exactly the
+//! geometry in the image.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use glam::{Mat4, Vec3};
+use serde_json::{Value, json};
+use steelgum::animation::{ClipFile, Pose, Skeleton};
+use steelgum::project::resolve_project_path;
+use steelgum::rendering::model::{MeshPart, StaticModel};
+use steelgum_model::clearance::{Surface, measure};
+use steelgum_model::skinning::{PosedPart, rest, skin};
+use steelgum_model::{Aabb, Model};
+
+use super::camera::Bounds;
+use super::posed_request::{DEFAULT_GAP, PoseArgs, assets};
+use super::request::{Piece, RenderArgs};
+
+/// A joint with no geometry of its own is framed in a box this many metres across.
+const BARE_JOINT: f32 = 0.1;
+
+/// What a posed render draws, how each joint-focused view frames it, and what to report.
+pub(crate) struct Posed {
+    pub(crate) pieces: Vec<Piece>,
+    pub(crate) view_bounds: BTreeMap<String, Bounds>,
+    pub(crate) report: Value,
+}
+
+struct Loaded {
+    path: PathBuf,
+    model: Model,
+}
+
+pub(crate) fn resolve(root: &Path, args: &RenderArgs, directory: &Path) -> Result<Posed> {
+    let assets = assets(args);
+    let loaded = assets
+        .iter()
+        .map(|asset| {
+            Ok(Loaded {
+                path: asset.path.clone(),
+                model: load(root, &asset.path)?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let (skeleton_path, skeleton_model) = match &args.skeleton {
+        Some(path) => (path.clone(), load(root, path)?),
+        None => {
+            let first = loaded
+                .iter()
+                .find(|asset| !asset.model.joint_nodes().is_empty())
+                .context("No asset has a skin, so there is no skeleton to pose")?;
+            (first.path.clone(), first.model.clone())
+        }
+    };
+    let skeleton = skeleton_model
+        .skeleton()
+        .with_context(|| format!("Reading the skeleton of {}", skeleton_path.display()))?;
+    let default_pose = PoseArgs::default();
+    let pose_args = args.pose.as_ref().unwrap_or(&default_pose);
+    let (pose, mut extras, pose_report) =
+        pose(root, &skeleton, &skeleton_model, &skeleton_path, pose_args)?;
+    let world = skeleton.world(&pose);
+
+    let mut pieces = Vec::new();
+    let mut posed: Vec<(PathBuf, Vec<PosedPart>)> = Vec::new();
+    let mut hidden = Vec::new();
+    for (number, (asset, loaded)) in assets.iter().zip(&loaded).enumerate() {
+        let mut parts = skin(&loaded.model, &skeleton, &world)
+            .with_context(|| format!("Posing {}", asset.path.display()))?;
+        if !asset.hide_joints.is_empty() {
+            for joint in &asset.hide_joints {
+                skeleton.require(joint)?;
+            }
+            let joints: BTreeSet<String> = asset.hide_joints.iter().cloned().collect();
+            let dropped: usize = parts.iter_mut().map(|part| part.hide_joints(&joints)).sum();
+            hidden.push(json!({"asset": asset.path, "triangles_hidden": dropped}));
+        }
+        let meshes = parts.iter().map(PosedPart::to_mesh_part).collect();
+        pieces.push(write(directory, &format!("posed-{number}"), meshes)?);
+        posed.push((asset.path.clone(), parts));
+    }
+    let mut attachments = Vec::new();
+    for attachment in &pose.attachments {
+        let matrix = Skeleton::attachment_world(&pose, attachment, &world);
+        let parts = attachment_parts(root, &attachment.asset)?
+            .into_iter()
+            .map(|part| transformed(part, matrix))
+            .collect();
+        extras.push(parts);
+        attachments.push(json!({
+            "name": attachment.name, "asset": attachment.asset,
+            "position": matrix.w_axis.truncate().to_array(),
+        }));
+    }
+    for (number, parts) in extras.into_iter().enumerate() {
+        pieces.push(write(directory, &format!("extra-{number}"), parts)?);
+    }
+
+    let view_bounds = args
+        .views
+        .iter()
+        .filter_map(|view| Some((view, view.focus_joint.as_ref()?)))
+        .map(|(view, joint)| {
+            Ok((
+                view.name.clone(),
+                joint_region(&skeleton, &world, &posed, joint)?,
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    let clearance = args
+        .clearance
+        .map(|clearance| clearance_report(&posed, clearance.gap.unwrap_or(DEFAULT_GAP)));
+    let mut report = json!({
+        "skeleton": skeleton_path,
+        "joints": skeleton.joints().len(),
+        "pose": pose_report,
+    });
+    if !hidden.is_empty() {
+        report["hidden"] = json!(hidden);
+    }
+    if !attachments.is_empty() {
+        report["attachments"] = json!(attachments);
+    }
+    if !view_bounds.is_empty() {
+        report["joint_views"] = json!(
+            view_bounds
+                .iter()
+                .map(|(name, bounds)| json!({"view": name, "center": bounds.center(), "size": bounds.size()}))
+                .collect::<Vec<_>>()
+        );
+    }
+    if let Some(clearance) = clearance {
+        report["clearance"] = clearance;
+    }
+    Ok(Posed {
+        pieces,
+        view_bounds,
+        report,
+    })
+}
+
+fn load(root: &Path, path: &Path) -> Result<Model> {
+    let full = resolve_project_path(root, path)?;
+    Ok(Model::load(&full)?)
+}
+
+/// The pose, any extra geometry the pose source brings, and a report of where it came from.
+fn pose(
+    root: &Path,
+    skeleton: &Skeleton,
+    skeleton_model: &Model,
+    skeleton_path: &Path,
+    args: &PoseArgs,
+) -> Result<(Pose, Vec<Vec<MeshPart>>, Value)> {
+    let time = args.time.unwrap_or(0.);
+    let mut extras = Vec::new();
+    let (mut pose, mut report) = match (&args.clip, &args.fit_preview) {
+        (Some(source), _) => {
+            let (clip, from) = match (&source.file, &source.animation) {
+                (Some(file), _) => {
+                    // Any skeleton with the clip's joints can play it; the file's
+                    // own skeleton is reported so a mismatch is visible.
+                    let clip_file = ClipFile::read(&resolve_project_path(root, file)?)?;
+                    clip_file.validate(skeleton).with_context(|| {
+                        format!(
+                            "{} was made for {}",
+                            file.display(),
+                            clip_file.skeleton.display()
+                        )
+                    })?;
+                    (clip_file.clip, file.display().to_string())
+                }
+                (None, Some(name)) => {
+                    let (model, asset) = match &source.asset {
+                        Some(asset) => (load(root, asset)?, asset.as_path()),
+                        None => (skeleton_model.clone(), skeleton_path),
+                    };
+                    (
+                        model.clip(name, skeleton)?,
+                        format!("{}#{name}", asset.display()),
+                    )
+                }
+                (None, None) => bail!("A clip needs a file or an animation name"),
+            };
+            let report = json!({"clip": clip.name, "from": from, "time": time,
+                "duration": clip.duration, "in_place": args.in_place});
+            (clip.sample(skeleton, time), report)
+        }
+        (None, Some(preview)) => {
+            let path = resolve_project_path(root, preview)?;
+            let model =
+                StaticModel::read(&path).with_context(|| format!("Reading {}", path.display()))?;
+            let posed: Vec<Vec<Vec3>> = model
+                .parts
+                .iter()
+                .map(|part| {
+                    part.positions
+                        .iter()
+                        .map(|p| Vec3::from_array(*p))
+                        .collect()
+                })
+                .collect();
+            let fitted = steelgum_model::fit::fit(skeleton_model, skeleton, &posed)?;
+            extras.push(model.parts.into_iter().skip(fitted.parts_matched).collect());
+            let report = json!({"fit_preview": preview, "fit": fitted.report});
+            (fitted.pose, report)
+        }
+        (None, None) => (skeleton.rest_pose(), json!({"rest": true})),
+    };
+    if args.in_place {
+        pose = pose.in_place();
+    }
+    if !args.joints.is_empty() {
+        steelgum_model::pose::apply_overrides(skeleton, &mut pose, &args.joints)?;
+        report["overrides"] = json!(args.joints.keys().collect::<Vec<_>>());
+    }
+    extras.retain(|parts: &Vec<MeshPart>| !parts.is_empty());
+    Ok((pose, extras, report))
+}
+
+/// An attachment's geometry in its own space.
+fn attachment_parts(root: &Path, asset: &Path) -> Result<Vec<MeshPart>> {
+    let path = resolve_project_path(root, asset)?;
+    match asset.extension().and_then(|extension| extension.to_str()) {
+        Some("glb" | "gltf") => Ok(rest(&Model::load(&path)?)?
+            .iter()
+            .map(PosedPart::to_mesh_part)
+            .collect()),
+        Some("json") => Ok(StaticModel::read(&path)
+            .with_context(|| format!("Reading {}", path.display()))?
+            .parts),
+        _ => bail!(
+            "Attachment {} is not a .glb, .gltf or preview model .json",
+            asset.display()
+        ),
+    }
+}
+
+fn transformed(mut part: MeshPart, matrix: Mat4) -> MeshPart {
+    for position in &mut part.positions {
+        *position = matrix
+            .transform_point3(Vec3::from_array(*position))
+            .to_array();
+    }
+    for normal in &mut part.normals {
+        *normal = matrix
+            .transform_vector3(Vec3::from_array(*normal))
+            .try_normalize()
+            .unwrap_or(Vec3::Y)
+            .to_array();
+    }
+    part
+}
+
+fn write(directory: &Path, stem: &str, parts: Vec<MeshPart>) -> Result<Piece> {
+    let path = directory.join(format!("{stem}.json"));
+    std::fs::write(&path, serde_json::to_vec(&StaticModel { parts })?)
+        .with_context(|| format!("Could not write {}", path.display()))?;
+    Ok(Piece::Posed { path })
+}
+
+/// The box around the geometry `joint` and the joints below it move, or around the joints themselves.
+fn joint_region(
+    skeleton: &Skeleton,
+    world: &[Mat4],
+    posed: &[(PathBuf, Vec<PosedPart>)],
+    joint: &str,
+) -> Result<Bounds> {
+    let root = skeleton.require(joint)?;
+    let joints = skeleton.joints();
+    let mut inside = vec![false; joints.len()];
+    inside[root] = true;
+    for index in root + 1..joints.len() {
+        inside[index] = joints[index].parent.is_some_and(|parent| inside[parent]);
+    }
+    let names: BTreeSet<&str> = joints
+        .iter()
+        .zip(&inside)
+        .filter(|(_, inside)| **inside)
+        .map(|(joint, _)| joint.name.as_str())
+        .collect();
+    let mut region = Aabb::EMPTY;
+    for (_, parts) in posed {
+        for part in parts {
+            for (vertex, point) in part.positions.iter().enumerate() {
+                if part.joint(vertex).is_some_and(|name| names.contains(name)) {
+                    region.include(*point);
+                }
+            }
+        }
+    }
+    if region.is_empty() {
+        for (index, matrix) in world.iter().enumerate() {
+            if inside[index] {
+                let head = matrix.w_axis.truncate();
+                region.include(head - Vec3::splat(BARE_JOINT * 0.5));
+                region.include(head + Vec3::splat(BARE_JOINT * 0.5));
+            }
+        }
+    }
+    if region.is_empty() {
+        return Err(anyhow!("Joint {joint} has no position"));
+    }
+    Ok(Bounds {
+        min: region.min.to_array(),
+        max: region.max.to_array(),
+    })
+}
+
+/// Each asset measured against every asset listed before it: later assets are outer layers.
+fn clearance_report(posed: &[(PathBuf, Vec<PosedPart>)], gap: f32) -> Value {
+    let mut pairs = Vec::new();
+    for (outer_index, (outer, outer_parts)) in posed.iter().enumerate() {
+        for (inner, inner_parts) in &posed[..outer_index] {
+            let report = measure(outer_parts, &Surface::new(inner_parts), gap);
+            pairs.push(json!({"outer": outer, "inner": inner, "report": report}));
+        }
+    }
+    json!({"gap": gap, "pairs": pairs})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const FIXTURES: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/steelgum-model/fixtures"
+    );
+
+    fn project() -> Result<tempfile::TempDir> {
+        let folder = tempfile::tempdir()?;
+        for name in ["column.glb", "sleeve.glb", "column.clip.json"] {
+            std::fs::copy(Path::new(FIXTURES).join(name), folder.path().join(name))?;
+        }
+        Ok(folder)
+    }
+
+    fn render(root: &Path, value: Value) -> Result<Posed> {
+        let args: RenderArgs = serde_json::from_value(value)?;
+        super::super::request::validate(&args)?;
+        resolve(root, &args, root)
+    }
+
+    fn positions(piece: &Piece) -> Vec<[f32; 3]> {
+        let Piece::Posed { path } = piece else {
+            panic!("posed pieces only")
+        };
+        let model: StaticModel = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        model
+            .parts
+            .into_iter()
+            .flat_map(|part| part.positions)
+            .collect()
+    }
+
+    #[test]
+    fn a_clip_poses_every_asset_and_its_attachment() -> Result<()> {
+        let folder = project()?;
+        let root = folder.path();
+        let posed = render(
+            root,
+            json!({
+                "assets": [{"path": "column.glb"}, {"path": "sleeve.glb"}],
+                "pose": {"clip": {"file": "column.clip.json"}, "time": 1, "in_place": true},
+                "views": [{"name": "head", "orbit": {"yaw_degrees": 0}, "focus_joint": "head"}],
+                "clearance": {},
+            }),
+        )?;
+        // Two assets and the clip's cap attachment.
+        assert_eq!(posed.pieces.len(), 3);
+        let column = positions(&posed.pieces[0]);
+        let top = Vec3::from_array(column[24 + 1]);
+        assert!((top - Vec3::new(-2., 1.1, -0.1)).length() < 1e-4, "{top}");
+        let sleeve = positions(&posed.pieces[1]);
+        assert!((Vec3::from_array(sleeve[5]) - Vec3::new(-0.5, 1.15, -0.15)).length() < 1e-4);
+
+        // The head view frames the head's rings: x from −2 to −1, y around 1.
+        let head = posed.view_bounds["head"];
+        assert!(
+            (head.min[0] + 2.).abs() < 1e-4 && (head.max[0] + 1.).abs() < 1e-4,
+            "{head:?}"
+        );
+        assert!((head.center()[1] - 1.).abs() < 1e-4);
+        let pairs = &posed.report["clearance"]["pairs"];
+        assert_eq!(pairs[0]["outer"], "sleeve.glb");
+        assert_eq!(posed.report["pose"]["clip"], "Bend");
+        Ok(())
+    }
+
+    #[test]
+    fn the_glb_animation_and_overrides_pose_a_single_asset() -> Result<()> {
+        let folder = project()?;
+        let root = folder.path();
+        let posed = render(
+            root,
+            json!({
+                "asset": "column.glb",
+                "pose": {"clip": {"animation": "Bend"}, "time": 1,
+                         "joints": {"spine": {"euler_degrees": [0, 0, 0]}}},
+                "views": [{"name": "front", "ortho": "front"}],
+            }),
+        )?;
+        // The override straightens the spine again, so the top ring stands at y = 3.
+        let top = positions(&posed.pieces[0])[25];
+        assert!((Vec3::from_array(top) - Vec3::new(0.1, 3., -0.1)).length() < 1e-4);
+        let unknown = render(
+            root,
+            json!({
+                "asset": "column.glb",
+                "views": [{"name": "hand", "ortho": "front", "focus_joint": "hand_r"}],
+            }),
+        );
+        assert!(unknown.err().unwrap().to_string().contains("\"hand_r\""));
+        Ok(())
+    }
+}

@@ -112,8 +112,8 @@ fn turns_must_be_finite_pairs() {
 
 #[test]
 fn a_turn_spreads_evenly_and_completes_on_the_last_tick() {
-    let route = ScriptedRoute::parse(&one_step(r#"{"ticks": 3, "turn_degrees": [90, -30]}"#))
-        .unwrap();
+    let route =
+        ScriptedRoute::parse(&one_step(r#"{"ticks": 3, "turn_degrees": [90, -30]}"#)).unwrap();
     let step = &route.steps[0];
     let shares: Vec<_> = (0..3).map(|tick| step.turn_at(tick)).collect();
     for share in &shares {
@@ -129,7 +129,8 @@ fn a_turn_spreads_evenly_and_completes_on_the_last_tick() {
 
 #[test]
 fn commands_need_a_stable_name_and_arguments() {
-    let error = parse_error(r#"{"ticks": 1, "commands": [{"command": "Equip Now", "arguments": {}}]}"#);
+    let error =
+        parse_error(r#"{"ticks": 1, "commands": [{"command": "Equip Now", "arguments": {}}]}"#);
     assert!(
         error.contains("/steps/0/commands/0/command: \"Equip Now\" must be a stable ID"),
         "{error}"

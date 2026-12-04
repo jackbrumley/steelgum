@@ -30,7 +30,10 @@ fn toggle(layers: &mut Vec<LookLayer>, path: &Path) -> bool {
 
 /// Put an attachment in `attachments`, replacing one with the same ID.
 fn place(attachments: &mut Vec<LookAttachment>, attachment: LookAttachment) {
-    match attachments.iter_mut().find(|other| other.id == attachment.id) {
+    match attachments
+        .iter_mut()
+        .find(|other| other.id == attachment.id)
+    {
         Some(existing) => *existing = attachment,
         None => attachments.push(attachment),
     }
@@ -98,7 +101,10 @@ impl ReviewWindow {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let catalog = self.studio_catalog()?;
-        let readable = attachment.asset.extension().is_some_and(|extension| extension == "json")
+        let readable = attachment
+            .asset
+            .extension()
+            .is_some_and(|extension| extension == "json")
             || catalog
                 .model(&attachment.asset)
                 .is_some_and(|entry| entry.error.is_none());
@@ -123,7 +129,11 @@ impl ReviewWindow {
         Ok(())
     }
 
-    pub(in crate::editor) fn studio_detach(&mut self, id: &str, cx: &mut Context<Self>) -> Result<()> {
+    pub(in crate::editor) fn studio_detach(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         let look = self.studio_look()?;
         let index = look
             .attachments
@@ -135,14 +145,22 @@ impl ReviewWindow {
         Ok(())
     }
 
-    pub(in crate::editor) fn studio_set_display(&mut self, display: Display, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn studio_set_display(
+        &mut self,
+        display: Display,
+        cx: &mut Context<Self>,
+    ) {
         self.studio.display = display;
         cx.notify();
     }
 
     /// Show or hide an overlay. Trails and contacts follow joints the
     /// subject must load, so toggling them loads it again.
-    pub(in crate::editor) fn studio_toggle_overlay(&mut self, overlay: Overlay, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn studio_toggle_overlay(
+        &mut self,
+        overlay: Overlay,
+        cx: &mut Context<Self>,
+    ) {
         let overlays = &mut self.studio.overlays;
         match overlays.iter().position(|shown| *shown == overlay) {
             Some(index) => {
@@ -192,7 +210,11 @@ impl ReviewWindow {
     }
 
     /// Save the look as `FOLDER/STEM.json` in the project's folder of looks.
-    pub(in crate::editor) fn studio_save_look(&mut self, stem: &str, cx: &mut Context<Self>) -> Result<()> {
+    pub(in crate::editor) fn studio_save_look(
+        &mut self,
+        stem: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         let root = self.studio_project_root()?;
         let look = self
             .studio
@@ -211,7 +233,11 @@ impl ReviewWindow {
     }
 
     /// Open a saved look and show it.
-    pub(in crate::editor) fn studio_open_look(&mut self, path: &Path, cx: &mut Context<Self>) -> Result<()> {
+    pub(in crate::editor) fn studio_open_look(
+        &mut self,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         let root = self.studio_project_root()?;
         let opened = look::load(&root, path)?;
         if opened.base.as_os_str().is_empty() {
@@ -263,7 +289,14 @@ mod tests {
         let mut attachments = Vec::new();
         place(
             &mut attachments,
-            attachment("lamp".into(), "lamp.glb".into(), "hand_r".into(), None, None, None),
+            attachment(
+                "lamp".into(),
+                "lamp.glb".into(),
+                "hand_r".into(),
+                None,
+                None,
+                None,
+            ),
         );
         place(
             &mut attachments,

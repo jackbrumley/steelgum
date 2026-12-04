@@ -81,7 +81,6 @@ pub(super) fn index(arguments: &Arguments, name: &str) -> Result<Option<u64>> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -103,12 +102,14 @@ mod tests {
         assert_eq!(optional_number(&given, "speed").unwrap(), None);
         assert_eq!(vector(&given, "translation").unwrap(), Some([0., 0.1, 0.]));
         assert!(vector(&given, "short").is_err());
-        assert_eq!(names(&given, "contacts").unwrap().unwrap(), ["foot_l", "foot_r"]);
+        assert_eq!(
+            names(&given, "contacts").unwrap().unwrap(),
+            ["foot_l", "foot_r"]
+        );
         assert_eq!(names(&given, "trails").unwrap().unwrap(), ["hand_l"]);
         assert!(names(&given, "bad").is_err());
         assert!(names(&given, "missing").unwrap().is_none());
         assert_eq!(index(&given, "seq").unwrap(), Some(4));
         assert!(index(&given, "time").is_err());
     }
-
 }

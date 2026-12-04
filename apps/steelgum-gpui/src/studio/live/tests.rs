@@ -61,7 +61,11 @@ fn a_dressed_look_at_rest_draws_every_part_with_its_ground_and_skeleton() -> Res
         ground: false,
         ..staging()
     })?;
-    assert_eq!(frame.parts.len(), bare.parts.len() + 1, "the ground is one part");
+    assert_eq!(
+        frame.parts.len(),
+        bare.parts.len() + 1,
+        "the ground is one part"
+    );
     assert!(!frame.overlay.lines.is_empty(), "the skeleton draws bones");
     let bounds = subject.bounds(Travel::InPlace);
     assert!(bounds.size().iter().all(|side| *side > 0.));
@@ -114,9 +118,17 @@ fn a_clip_plays_live_with_trails_contacts_and_a_marked_joint() -> Result<()> {
         joint: Some(head),
         ..staging()
     })?;
-    assert_ne!(points(&start, 0), points(&end, 0), "the clip bends the column");
+    assert_ne!(
+        points(&start, 0),
+        points(&end, 0),
+        "the clip bends the column"
+    );
     assert!(!end.overlay.rings.is_empty(), "contacts draw rings");
-    assert_eq!(marked.overlay.dots.len(), end.overlay.dots.len() + 1, "the head is marked");
+    assert_eq!(
+        marked.overlay.dots.len(),
+        end.overlay.dots.len() + 1,
+        "the head is marked"
+    );
     assert!(subject.joint("tail").is_err());
     assert!(
         subject

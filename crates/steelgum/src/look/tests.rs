@@ -58,7 +58,11 @@ fn pointers(root: &Path, value: serde_json::Value) -> Vec<String> {
     let kind = engine().get(AssetLook::ID).unwrap();
     match kind.load(value, &KindContext { root }) {
         Ok(_) => Vec::new(),
-        Err(error) => error.problems.into_iter().map(|problem| problem.pointer).collect(),
+        Err(error) => error
+            .problems
+            .into_iter()
+            .map(|problem| problem.pointer)
+            .collect(),
     }
 }
 
@@ -98,7 +102,10 @@ fn accepts_a_dressed_look_and_reports_each_problem_where_it_is() {
         "/attachments/0/asset",
         "/attachments/1/id",
     ] {
-        assert!(found.iter().any(|found| found == pointer), "{pointer} in {found:?}");
+        assert!(
+            found.iter().any(|found| found == pointer),
+            "{pointer} in {found:?}"
+        );
     }
     // The schema already rejects an empty joint and a zero scale, before
     // the look's own rules run.
@@ -131,7 +138,10 @@ fn an_attachment_follows_its_joint_with_its_offset() {
     let joint = Mat4::from_translation(Vec3::new(1., 2., 3.));
     let world = offset.world(joint);
     let origin = world.transform_point3(Vec3::ZERO);
-    assert!((origin - Vec3::new(1., 2.1, 3.)).length() < 1e-5, "{origin}");
+    assert!(
+        (origin - Vec3::new(1., 2.1, 3.)).length() < 1e-5,
+        "{origin}"
+    );
     // A quarter turn about Y takes the model's +X to −Z, doubled by the scale.
     let along = world.transform_vector3(Vec3::X);
     assert!((along - Vec3::new(0., 0., -2.)).length() < 1e-5, "{along}");
@@ -147,7 +157,10 @@ fn saving_declares_the_folder_then_replaces_the_look() {
     assert!(receipt.created);
     assert_eq!(receipt.path, Path::new("looks/walker.json"));
     assert_eq!(super::folder(root).unwrap(), Some(DEFAULT_FOLDER.into()));
-    assert_eq!(load(root, Path::new("looks/walker.json")).unwrap(), dressed());
+    assert_eq!(
+        load(root, Path::new("looks/walker.json")).unwrap(),
+        dressed()
+    );
 
     let plain = AssetLook::of("Walker", "models/body.glb".into());
     let receipt = save(root, "walker", &plain).unwrap();

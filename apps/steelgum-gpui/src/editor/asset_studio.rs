@@ -127,7 +127,9 @@ pub(in crate::editor) enum Subject {
     /// No asset is chosen.
     Empty,
     /// Loading in the background; a newer load replaces an older one.
-    Loading { generation: u64 },
+    Loading {
+        generation: u64,
+    },
     Ready(Arc<LiveSubject>),
     Failed(String),
 }
@@ -136,7 +138,9 @@ pub(in crate::editor) enum Subject {
 pub(in crate::editor) enum Playback {
     Paused,
     /// The ticker task advances the playhead until it is dropped.
-    Playing { _ticker: Task<()> },
+    Playing {
+        _ticker: Task<()>,
+    },
 }
 
 /// What inspection reported about the base asset.
@@ -290,9 +294,10 @@ impl AssetStudio {
 
     /// What an agent sees after a command.
     pub(in crate::editor) fn agent_state(&self) -> Value {
-        let camera = self.viewport.camera().map(|camera| {
-            crate::agent_activity::Camera::from(camera.pose())
-        });
+        let camera = self
+            .viewport
+            .camera()
+            .map(|camera| crate::agent_activity::Camera::from(camera.pose()));
         json!({
             "models": self.catalog().map(|catalog| catalog.models.len()),
             "listing": matches!(self.listing, Listing::Listing),

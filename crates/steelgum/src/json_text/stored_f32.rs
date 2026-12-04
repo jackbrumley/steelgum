@@ -44,10 +44,15 @@ pub fn optional_array<S: Serializer>(
     values: &Option<[f32; 3]>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    values.map(|values| values.map(Stored)).serialize(serializer)
+    values
+        .map(|values| values.map(Stored))
+        .serialize(serializer)
 }
 
-pub fn map<S: Serializer>(values: &BTreeMap<String, f32>, serializer: S) -> Result<S::Ok, S::Error> {
+pub fn map<S: Serializer>(
+    values: &BTreeMap<String, f32>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     serializer.collect_map(values.iter().map(|(key, value)| (key, Stored(*value))))
 }
 

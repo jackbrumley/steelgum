@@ -29,9 +29,13 @@ const VERTICAL: f32 = 1e-4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Lens {
-    Perspective { fov_y_degrees: f32 },
+    Perspective {
+        fov_y_degrees: f32,
+    },
     /// Visible height in metres.
-    Orthographic { height: f32 },
+    Orthographic {
+        height: f32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,7 +87,9 @@ impl OrbitCamera {
         let pose = camera::pose(&view, bounds.center(), bounds, aspect.max(0.01));
         let eye = Vec3::from_array(pose.eye);
         self.target = Vec3::from_array(pose.target);
-        self.distance = (eye - self.target).length().clamp(*DISTANCE_RANGE.start(), *DISTANCE_RANGE.end());
+        self.distance = (eye - self.target)
+            .length()
+            .clamp(*DISTANCE_RANGE.start(), *DISTANCE_RANGE.end());
         if let Lens::Orthographic { height } = &mut self.lens {
             let size = Vec3::from_array(bounds.size());
             *height = (size.y.max(size.x.max(size.z) / aspect.max(0.01)) * 1.1).max(0.01);
@@ -113,7 +119,8 @@ impl OrbitCamera {
     /// Move toward the target by `lines` scroll lines; negative moves away.
     pub(crate) fn zoom(&mut self, lines: f32) {
         let factor = ZOOM_PER_LINE.powf(lines);
-        self.distance = (self.distance * factor).clamp(*DISTANCE_RANGE.start(), *DISTANCE_RANGE.end());
+        self.distance =
+            (self.distance * factor).clamp(*DISTANCE_RANGE.start(), *DISTANCE_RANGE.end());
         if let Lens::Orthographic { height } = &mut self.lens {
             *height = (*height * factor).clamp(*DISTANCE_RANGE.start(), *DISTANCE_RANGE.end());
         }
@@ -125,7 +132,11 @@ impl OrbitCamera {
             self.yaw_degrees.to_radians(),
             self.pitch_degrees.to_radians(),
         );
-        Vec3::new(-yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos())
+        Vec3::new(
+            -yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            -yaw.cos() * pitch.cos(),
+        )
     }
 
     pub(crate) fn eye(&self) -> Vec3 {
@@ -139,7 +150,11 @@ impl OrbitCamera {
             self.yaw_degrees.to_radians(),
             self.pitch_degrees.to_radians(),
         );
-        Vec3::new(yaw.sin() * pitch.sin(), pitch.cos(), yaw.cos() * pitch.sin())
+        Vec3::new(
+            yaw.sin() * pitch.sin(),
+            pitch.cos(),
+            yaw.cos() * pitch.sin(),
+        )
     }
 
     /// The camera for the renderer and the activity log.
@@ -192,7 +207,9 @@ impl OrbitCamera {
         let lens = match (camera.vertical_fov_degrees, camera.orthographic_height) {
             (Some(fov_y_degrees), None) => Lens::Perspective { fov_y_degrees },
             (None, Some(height)) => Lens::Orthographic { height },
-            _ => anyhow::bail!("The camera needs exactly one of a field of view and an orthographic height"),
+            _ => anyhow::bail!(
+                "The camera needs exactly one of a field of view and an orthographic height"
+            ),
         };
         Ok(Self {
             target,
@@ -244,7 +261,10 @@ mod tests {
     fn framing_fits_the_subject_like_a_render() {
         let camera = OrbitCamera::framing(&BODY, 1.);
         assert!(near(camera.target, Vec3::new(0., 0.9, 0.)));
-        assert_eq!((camera.yaw_degrees, camera.pitch_degrees), (DEFAULT_YAW, DEFAULT_PITCH));
+        assert_eq!(
+            (camera.yaw_degrees, camera.pitch_degrees),
+            (DEFAULT_YAW, DEFAULT_PITCH)
+        );
         // The same fit as a render's orbit view with no distance.
         let view = View {
             name: "a".into(),
@@ -275,9 +295,17 @@ mod tests {
         // right moves the target toward +X; a drag down moves it up.
         let height = 2. * 4. * (15f32).to_radians().tan();
         camera.pan(100., 0., 100.);
-        assert!(near(camera.target, Vec3::new(height, 1., 0.)), "{}", camera.target);
+        assert!(
+            near(camera.target, Vec3::new(height, 1., 0.)),
+            "{}",
+            camera.target
+        );
         camera.pan(-100., 100., 100.);
-        assert!(near(camera.target, Vec3::new(0., 1. + height, 0.)), "{}", camera.target);
+        assert!(
+            near(camera.target, Vec3::new(0., 1. + height, 0.)),
+            "{}",
+            camera.target
+        );
 
         let mut camera = perspective(0., 0.);
         camera.zoom(1.);

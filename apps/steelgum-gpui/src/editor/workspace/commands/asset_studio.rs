@@ -24,9 +24,8 @@ fn has_subject(view: &ReviewWindow) -> Option<&'static str> {
 }
 
 fn studio_open(view: &ReviewWindow) -> Option<&'static str> {
-    project_open(view).or_else(|| {
-        (!view.asset_studio_visible()).then_some("The Asset Studio is not open")
-    })
+    project_open(view)
+        .or_else(|| (!view.asset_studio_visible()).then_some("The Asset Studio is not open"))
 }
 
 fn has_look(view: &ReviewWindow) -> Option<&'static str> {
@@ -530,7 +529,10 @@ mod tests {
             "studio.open_agent_entry",
         ] {
             assert!(ids.contains(&id), "{id} is missing");
-            assert!(super::super::find(id).is_ok(), "{id} is not in the registry");
+            assert!(
+                super::super::find(id).is_ok(),
+                "{id} is not in the registry"
+            );
         }
         assert!(
             super::super::all().all(|command| !command.id.starts_with("animation.")),
@@ -540,7 +542,11 @@ mod tests {
         assert!(!attach.takes_no_input());
         let given = arguments(json!({"id": "lamp", "asset": "a/lamp.glb", "joint": "hand_r"}));
         assert!(attach.check_arguments(&given).is_ok());
-        assert!(attach.check_arguments(&arguments(json!({"id": "lamp"}))).is_err());
+        assert!(
+            attach
+                .check_arguments(&arguments(json!({"id": "lamp"})))
+                .is_err()
+        );
         assert!(super::super::find("studio.frame").unwrap().takes_no_input());
         let stroke = gpui::Keystroke::parse("f").unwrap();
         assert_eq!(

@@ -72,7 +72,9 @@ impl Painter for Renderer {
         let mut host = Host::new(device, queue, size, |_| {})?;
         let world = host.apps.main.world_mut();
         world.entity_mut(host.camera).insert(ReviewCamera);
-        let cube = world.resource_mut::<Assets<Mesh>>().add(Cuboid::new(1., 1., 1.));
+        let cube = world
+            .resource_mut::<Assets<Mesh>>()
+            .add(Cuboid::new(1., 1., 1.));
         let arrow_head = world
             .resource_mut::<Assets<Mesh>>()
             .add(Cone::new(0.1, gizmo::ARROW_HEAD_HEIGHT));

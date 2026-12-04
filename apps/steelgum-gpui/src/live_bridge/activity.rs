@@ -467,14 +467,20 @@ mod tests {
         assert_eq!((subject.time, subject.in_place), (0.5, true));
 
         let single = json!({"asset": "a/rifle.glb", "views": []});
-        let subject = describe(RENDER_TOOL, &single, &Ok(json!({}))).studio.unwrap();
+        let subject = describe(RENDER_TOOL, &single, &Ok(json!({})))
+            .studio
+            .unwrap();
         assert_eq!(subject.assets[0].path, PathBuf::from("a/rifle.glb"));
         assert!(subject.clip.is_none());
         for other in [
             json!({"asset": "a/crate.json", "views": []}),
             json!({"scene": "s.json", "objects": ["crate"], "views": []}),
         ] {
-            assert!(describe(RENDER_TOOL, &other, &Ok(json!({}))).studio.is_none());
+            assert!(
+                describe(RENDER_TOOL, &other, &Ok(json!({})))
+                    .studio
+                    .is_none()
+            );
         }
 
         let strip = json!({"assets": [{"path": "a/body.glb"}], "clip": {"file": "c/walk.clip.json"},

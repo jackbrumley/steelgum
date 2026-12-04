@@ -91,8 +91,15 @@ impl ReviewWindow {
         continues
     }
 
-    pub(in crate::editor) fn studio_seek(&mut self, time: f32, cx: &mut Context<Self>) -> Result<()> {
-        ensure!(time.is_finite() && time >= 0., "time must be seconds, 0 or more.");
+    pub(in crate::editor) fn studio_seek(
+        &mut self,
+        time: f32,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        ensure!(
+            time.is_finite() && time >= 0.,
+            "time must be seconds, 0 or more."
+        );
         self.studio.time = time.min(self.studio.duration());
         cx.notify();
         Ok(())
@@ -106,7 +113,11 @@ impl ReviewWindow {
         cx.notify();
     }
 
-    pub(in crate::editor) fn studio_set_speed(&mut self, speed: f32, cx: &mut Context<Self>) -> Result<()> {
+    pub(in crate::editor) fn studio_set_speed(
+        &mut self,
+        speed: f32,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         ensure!(
             SPEED_RANGE.contains(&speed),
             "speed must be from {} to {}.",

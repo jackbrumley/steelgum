@@ -129,8 +129,11 @@ impl<P: Painter> Worker<P> {
         let (device, queue) =
             device.ok_or_else(|| anyhow!("GPUI is not using the wgpu renderer"))?;
         let mailbox = Arc::new(Mailbox::<P::Request>::default());
-        let (requests, worker_device, worker_queue) =
-            (Arc::clone(&mailbox), Arc::clone(&device), Arc::clone(&queue));
+        let (requests, worker_device, worker_queue) = (
+            Arc::clone(&mailbox),
+            Arc::clone(&device),
+            Arc::clone(&queue),
+        );
         std::thread::Builder::new()
             .name("Steelgum viewport".into())
             .spawn(move || {

@@ -147,8 +147,7 @@ impl RouteStep {
         }
         for (index, command) in self.commands.iter().enumerate() {
             let pointer = format!("{at}/commands/{index}");
-            let Err(found) = declaration.check_command(&command.command, &command.arguments)
-            else {
+            let Err(found) = declaration.check_command(&command.command, &command.arguments) else {
                 continue;
             };
             if declaration.commands.contains_key(&command.command) {

@@ -163,7 +163,8 @@ impl AssetLook {
 
     /// Every model the look draws: the base, then its layers.
     pub fn skinned_paths(&self) -> impl Iterator<Item = &Path> {
-        std::iter::once(self.base.as_path()).chain(self.layers.iter().map(|layer| layer.path.as_path()))
+        std::iter::once(self.base.as_path())
+            .chain(self.layers.iter().map(|layer| layer.path.as_path()))
     }
 
     fn problems(&self, root: &Path) -> Vec<Problem> {
@@ -316,7 +317,10 @@ pub fn save(root: &Path, stem: &str, look: &AssetLook) -> Result<DocumentReceipt
     let folder = folder.to_str().ok_or_else(|| {
         DocumentError::Invalid(format!("{} is not valid UTF-8", folder.display()))
     })?;
-    let name = format!("{}/{stem}.json", folder.replace('\\', "/").trim_end_matches('/'));
+    let name = format!(
+        "{}/{stem}.json",
+        folder.replace('\\', "/").trim_end_matches('/')
+    );
     let value = serde_json::to_value(look)
         .map_err(|error| DocumentError::Invalid(format!("could not write the look: {error}")))?;
     match documents::read(root, &name) {
@@ -358,7 +362,13 @@ fn declare_folder(root: &Path) -> Result<PathBuf, DocumentError> {
             value: json!([declaration]),
         },
     };
-    documents::edit(root, MANIFEST_FILE, Some(&manifest.sha256), None, &[operation])?;
+    documents::edit(
+        root,
+        MANIFEST_FILE,
+        Some(&manifest.sha256),
+        None,
+        &[operation],
+    )?;
     Ok(PathBuf::from(DEFAULT_FOLDER))
 }
 

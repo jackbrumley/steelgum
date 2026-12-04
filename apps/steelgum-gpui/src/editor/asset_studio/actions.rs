@@ -83,7 +83,8 @@ impl ReviewWindow {
                     .studio_project_root()
                     .is_ok_and(|current| current == root)
                 {
-                    view.studio.listing = Listing::Listed(result.map_err(|error| format!("{error:#}")));
+                    view.studio.listing =
+                        Listing::Listed(result.map_err(|error| format!("{error:#}")));
                     view.render_studio_thumbnails(cx);
                 } else {
                     view.studio.listing = Listing::NotListed;
@@ -99,7 +100,9 @@ impl ReviewWindow {
     pub(in crate::editor) fn studio_catalog(&self) -> Result<&Catalog> {
         match &self.studio.listing {
             Listing::Listed(Ok(catalog)) => Ok(catalog),
-            Listing::Listed(Err(error)) => bail!("The project's models could not be listed: {error}"),
+            Listing::Listed(Err(error)) => {
+                bail!("The project's models could not be listed: {error}")
+            }
             Listing::Listing | Listing::NotListed => {
                 bail!("The project's models are still being listed. Try again shortly.")
             }
@@ -125,9 +128,10 @@ impl ReviewWindow {
             .then(|| catalog.clips_for(asset).into_iter().next())
             .flatten();
         let joints = entry.ground_joints.clone();
-        let name = asset
-            .file_stem()
-            .map_or_else(|| asset.display().to_string(), |stem| stem.to_string_lossy().into_owned());
+        let name = asset.file_stem().map_or_else(
+            || asset.display().to_string(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
         let studio = &mut self.studio;
         studio.look = Some(AssetLook::of(name, asset.to_owned()));
         studio.look_file = None;

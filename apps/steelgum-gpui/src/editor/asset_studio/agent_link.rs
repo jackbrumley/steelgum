@@ -31,7 +31,11 @@ pub(in crate::editor) fn reconstruct(entry: &Entry, image: usize) -> Result<Reco
         )
     })?;
     let camera = match entry.images.get(image) {
-        Some(shown) => shown.camera.as_ref().map(OrbitCamera::from_agent).transpose()?,
+        Some(shown) => shown
+            .camera
+            .as_ref()
+            .map(OrbitCamera::from_agent)
+            .transpose()?,
         None => None,
     };
     Ok(Reconstruction {
@@ -53,10 +57,10 @@ fn look_of(subject: &StudioSubject) -> Result<AssetLook> {
         .assets
         .split_first()
         .context("The call recorded an empty list of models")?;
-    let name = base
-        .path
-        .file_stem()
-        .map_or_else(|| base.path.display().to_string(), |stem| stem.to_string_lossy().into_owned());
+    let name = base.path.file_stem().map_or_else(
+        || base.path.display().to_string(),
+        |stem| stem.to_string_lossy().into_owned(),
+    );
     Ok(AssetLook {
         hide_joints: base.hide_joints.clone(),
         layers: layers
@@ -111,10 +115,7 @@ impl ReviewWindow {
         studio.time = shown.time;
         studio.display = shown.display;
         studio.joint = None;
-        self.reload_studio_subject(
-            shown.camera.map_or(Placement::Frame, Placement::Exact),
-            cx,
-        );
+        self.reload_studio_subject(shown.camera.map_or(Placement::Frame, Placement::Exact), cx);
         Ok(())
     }
 }
@@ -175,7 +176,10 @@ mod tests {
         let shown = reconstruct(&strip, 0).unwrap();
         assert!(shown.camera.is_none());
         assert_eq!(shown.display, Display::Free);
-        assert_eq!(shown.clip, Some(ClipChoice::File("c/walk.clip.json".into())));
+        assert_eq!(
+            shown.clip,
+            Some(ClipChoice::File("c/walk.clip.json".into()))
+        );
         let mut scene = strip.clone();
         scene.studio = None;
         let error = reconstruct(&scene, 0).unwrap_err().to_string();

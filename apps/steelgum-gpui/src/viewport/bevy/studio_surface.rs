@@ -7,7 +7,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Corners, div, gpu_canvas, prelude::*};
-use gpui_interop::{SurfaceButton, SurfaceEvent, SurfaceInput, SurfacePoint, SurfaceScroll, surface_input};
+use gpui_interop::{
+    SurfaceButton, SurfaceEvent, SurfaceInput, SurfacePoint, SurfaceScroll, surface_input,
+};
 
 use super::studio::{StudioFrame, StudioRequest, StudioWorker};
 use super::surface::{Notifications, physical_size};
@@ -21,8 +23,14 @@ const PIXELS_PER_LINE: f32 = 40.;
 /// The camera gesture a held button drives.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Gesture {
-    Orbit { button: SurfaceButton, last: SurfacePoint },
-    Pan { button: SurfaceButton, last: SurfacePoint },
+    Orbit {
+        button: SurfaceButton,
+        last: SurfacePoint,
+    },
+    Pan {
+        button: SurfaceButton,
+        last: SurfacePoint,
+    },
 }
 
 #[derive(Default)]
@@ -139,84 +147,87 @@ impl StudioSurface {
         let camera = Rc::clone(&self.camera);
         let gesture = Rc::clone(&self.gesture);
         let size = Rc::clone(&self.size);
-        let interactive = surface_input(div().size_full().child(canvas), move |input: SurfaceInput| {
-            let Some(mut current) = camera.get() else {
-                return;
-            };
-            match input.event {
-                SurfaceEvent::PointerDown {
-                    position,
-                    button,
-                    modifiers,
-                    ..
-                } => gesture.set(match button {
-                    SurfaceButton::Left if modifiers.shift => Some(Gesture::Pan {
+        let interactive = surface_input(
+            div().size_full().child(canvas),
+            move |input: SurfaceInput| {
+                let Some(mut current) = camera.get() else {
+                    return;
+                };
+                match input.event {
+                    SurfaceEvent::PointerDown {
+                        position,
                         button,
-                        last: position,
+                        modifiers,
+                        ..
+                    } => gesture.set(match button {
+                        SurfaceButton::Left if modifiers.shift => Some(Gesture::Pan {
+                            button,
+                            last: position,
+                        }),
+                        SurfaceButton::Left => Some(Gesture::Orbit {
+                            button,
+                            last: position,
+                        }),
+                        SurfaceButton::Middle => Some(Gesture::Pan {
+                            button,
+                            last: position,
+                        }),
+                        SurfaceButton::Right | SurfaceButton::Other => None,
                     }),
-                    SurfaceButton::Left => Some(Gesture::Orbit {
-                        button,
-                        last: position,
-                    }),
-                    SurfaceButton::Middle => Some(Gesture::Pan {
-                        button,
-                        last: position,
-                    }),
-                    SurfaceButton::Right | SurfaceButton::Other => None,
-                }),
-                SurfaceEvent::PointerMove {
-                    position,
-                    pressed: Some(pressed),
-                    ..
-                } => {
-                    let height = size.get()[1] as f32;
-                    let next = match gesture.get() {
-                        Some(Gesture::Orbit { button, last }) if button == pressed => {
-                            current.orbit(
-                                (position.x - last.x) / input.scale,
-                                (position.y - last.y) / input.scale,
-                            );
-                            Some(Gesture::Orbit {
-                                button,
-                                last: position,
-                            })
-                        }
-                        Some(Gesture::Pan { button, last }) if button == pressed => {
-                            current.pan(position.x - last.x, position.y - last.y, height);
-                            Some(Gesture::Pan {
-                                button,
-                                last: position,
-                            })
-                        }
-                        other => other,
-                    };
-                    gesture.set(next);
-                    camera.set(Some(current));
-                }
-                SurfaceEvent::PointerUp { button, .. } => {
-                    let held = match gesture.get() {
-                        Some(Gesture::Orbit { button, .. } | Gesture::Pan { button, .. }) => {
-                            Some(button)
-                        }
-                        None => None,
-                    };
-                    if held == Some(button) {
-                        gesture.set(None);
+                    SurfaceEvent::PointerMove {
+                        position,
+                        pressed: Some(pressed),
+                        ..
+                    } => {
+                        let height = size.get()[1] as f32;
+                        let next = match gesture.get() {
+                            Some(Gesture::Orbit { button, last }) if button == pressed => {
+                                current.orbit(
+                                    (position.x - last.x) / input.scale,
+                                    (position.y - last.y) / input.scale,
+                                );
+                                Some(Gesture::Orbit {
+                                    button,
+                                    last: position,
+                                })
+                            }
+                            Some(Gesture::Pan { button, last }) if button == pressed => {
+                                current.pan(position.x - last.x, position.y - last.y, height);
+                                Some(Gesture::Pan {
+                                    button,
+                                    last: position,
+                                })
+                            }
+                            other => other,
+                        };
+                        gesture.set(next);
+                        camera.set(Some(current));
                     }
+                    SurfaceEvent::PointerUp { button, .. } => {
+                        let held = match gesture.get() {
+                            Some(Gesture::Orbit { button, .. } | Gesture::Pan { button, .. }) => {
+                                Some(button)
+                            }
+                            None => None,
+                        };
+                        if held == Some(button) {
+                            gesture.set(None);
+                        }
+                    }
+                    SurfaceEvent::Scroll { delta, .. } => {
+                        let lines = match delta {
+                            SurfaceScroll::Lines { y, .. } => y,
+                            SurfaceScroll::Pixels { y, .. } => y / PIXELS_PER_LINE,
+                        };
+                        current.zoom(lines);
+                        camera.set(Some(current));
+                    }
+                    SurfaceEvent::PointerMove { pressed: None, .. }
+                    | SurfaceEvent::PointerEnter { .. }
+                    | SurfaceEvent::PointerLeave { .. } => {}
                 }
-                SurfaceEvent::Scroll { delta, .. } => {
-                    let lines = match delta {
-                        SurfaceScroll::Lines { y, .. } => y,
-                        SurfaceScroll::Pixels { y, .. } => y / PIXELS_PER_LINE,
-                    };
-                    current.zoom(lines);
-                    camera.set(Some(current));
-                }
-                SurfaceEvent::PointerMove { pressed: None, .. }
-                | SurfaceEvent::PointerEnter { .. }
-                | SurfaceEvent::PointerLeave { .. } => {}
-            }
-        });
+            },
+        );
         div()
             .size_full()
             .bg(VIEWPORT_SURFACE)

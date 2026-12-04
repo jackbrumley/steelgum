@@ -6,8 +6,8 @@ use std::marker::PhantomData;
 use schemars::JsonSchema;
 
 use super::{
-    CommandDeclaration, DeclarationError, GameDeclaration, ParameterDeclaration,
-    StateDeclaration, ToolDeclaration, ToolTier, problem,
+    CommandDeclaration, DeclarationError, GameDeclaration, ParameterDeclaration, StateDeclaration,
+    ToolDeclaration, ToolTier, problem,
 };
 use crate::object_properties::PropertyDefinition;
 
@@ -103,7 +103,10 @@ impl<T> Copy for CommandKey<T> {}
 
 impl<T> std::fmt::Debug for CommandKey<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_tuple("CommandKey").field(&self.name).finish()
+        formatter
+            .debug_tuple("CommandKey")
+            .field(&self.name)
+            .finish()
     }
 }
 

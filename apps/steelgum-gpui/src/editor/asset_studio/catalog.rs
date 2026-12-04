@@ -126,12 +126,7 @@ impl Catalog {
     ) -> impl Iterator<Item = &'a ModelEntry> + 'a {
         let query = query.trim().to_lowercase();
         self.models.iter().filter(move |model| {
-            filter.admits(model)
-                && model
-                    .path
-                    .to_string_lossy()
-                    .to_lowercase()
-                    .contains(&query)
+            filter.admits(model) && model.path.to_string_lossy().to_lowercase().contains(&query)
         })
     }
 
@@ -139,10 +134,13 @@ impl Catalog {
     /// project's clip files, which any skeleton with their joints plays.
     pub(in crate::editor) fn clips_for(&self, asset: &Path) -> Vec<ClipChoice> {
         let own = self.model(asset).into_iter().flat_map(|entry| {
-            entry.animations.iter().map(|(name, _)| ClipChoice::Animation {
-                asset: asset.to_owned(),
-                name: name.clone(),
-            })
+            entry
+                .animations
+                .iter()
+                .map(|(name, _)| ClipChoice::Animation {
+                    asset: asset.to_owned(),
+                    name: name.clone(),
+                })
         });
         own.chain(
             self.clips

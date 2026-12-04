@@ -134,8 +134,7 @@ impl LiveSubject {
                 "{} has no skin, so no layer, attachment or clip can bind to it",
                 look.base.display()
             );
-            let parts =
-                rest(&base).with_context(|| format!("Reading {}", look.base.display()))?;
+            let parts = rest(&base).with_context(|| format!("Reading {}", look.base.display()))?;
             let body = Body {
                 posing: Posing::Still(parts),
                 attachments: Vec::new(),
@@ -313,11 +312,7 @@ impl Body {
                     bounds.include(*point);
                 }
             }
-            for point in geometry
-                .attachments
-                .iter()
-                .flat_map(|part| &part.positions)
-            {
+            for point in geometry.attachments.iter().flat_map(|part| &part.positions) {
                 bounds.include(Vec3::from_array(*point));
             }
         }
@@ -340,12 +335,7 @@ impl Body {
             Posing::Rest(rig) => {
                 let world = rig.skeleton.world(&rig.skeleton.rest_pose());
                 let assets = (0..rig.assets.len())
-                    .map(|index| {
-                        Ok((
-                            rig.assets[index].0.path.clone(),
-                            rig.skin(index, &world)?.0,
-                        ))
-                    })
+                    .map(|index| Ok((rig.assets[index].0.path.clone(), rig.skin(index, &world)?.0)))
                     .collect::<Result<Vec<_>>>()?;
                 Frame {
                     world,

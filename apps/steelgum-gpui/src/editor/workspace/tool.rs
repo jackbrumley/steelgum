@@ -57,7 +57,9 @@ impl Tool {
             Self::Objects => "Select and edit objects in the current scene.",
             Self::Warnings => "Inspect potential issues in the working scene.",
             Self::Assets => "Browse and import assets and preview images.",
-            Self::AssetStudio => "Browse every model, view it live, dress it, play clips and check clearance.",
+            Self::AssetStudio => {
+                "Browse every model, view it live, dress it, play clips and check clearance."
+            }
             Self::Changes => "Review Git changes to scenes, assets, and code.",
             Self::Ui => "Design and preview menus and HUDs.",
             Self::Build => "Build the game, run playtests, and review output.",

@@ -3,8 +3,8 @@
 //! Every control runs an editor command, the same ones agents use.
 
 use std::cell::Cell;
-use std::sync::Arc;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, Bounds, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
@@ -16,8 +16,8 @@ use super::sidebar::title;
 use super::{Display, Inspection, Overlay, SPEEDS, Subject};
 use crate::editor::ReviewWindow;
 use crate::ui::tokens::{
-    ACCENT, BORDER, ERROR, MUTED, PANEL, RADIUS_CONTROL, SHELL, SPACE_1, SPACE_2, SPACE_3,
-    TOOLBAR, TYPE_CAPTION, WEIGHT_HEADING,
+    ACCENT, BORDER, ERROR, MUTED, PANEL, RADIUS_CONTROL, SHELL, SPACE_1, SPACE_2, SPACE_3, TOOLBAR,
+    TYPE_CAPTION, WEIGHT_HEADING,
 };
 use crate::ui::{action, note, sidebar_heading, sidebar_item, sidebar_list, text_tooltip};
 
@@ -105,7 +105,12 @@ impl ReviewWindow {
             .bg(TOOLBAR)
             .border_b_1()
             .border_color(BORDER)
-            .child(div().font_weight(WEIGHT_HEADING).truncate().child(title_text))
+            .child(
+                div()
+                    .font_weight(WEIGHT_HEADING)
+                    .truncate()
+                    .child(title_text),
+            )
             .children(Display::ALL.map(|display| {
                 let id = match display {
                     Display::Turntable => "studio-turntable",
@@ -114,7 +119,13 @@ impl ReviewWindow {
                 };
                 action(id, title(display.name()), studio.display == display).on_click(cx.listener(
                     move |view, _, window, cx| {
-                        run(view, "studio.display", json!({"mode": display.name()}), window, cx);
+                        run(
+                            view,
+                            "studio.display",
+                            json!({"mode": display.name()}),
+                            window,
+                            cx,
+                        );
                     },
                 ))
             }))
@@ -184,16 +195,20 @@ impl ReviewWindow {
             (Subject::Failed(error), _) => error.lines().next().unwrap_or(error).to_owned(),
             (Subject::Loading { .. }, _) => "Loading…".to_owned(),
             (_, Some(subject)) => match &subject.clip {
-                Some(clip) => format!("{} · {:.2} s / {:.2} s", clip.name, studio.time, clip.duration),
+                Some(clip) => format!(
+                    "{} · {:.2} s / {:.2} s",
+                    clip.name, studio.time, clip.duration
+                ),
                 None => "Rest pose".to_owned(),
             },
             (_, None) => String::new(),
         };
-        let button = |id: &'static str, label: &'static str, selected: bool, command: &'static str| {
-            action(id, label, selected).on_click(cx.listener(move |view, _, window, cx| {
-                run(view, command, json!({}), window, cx);
-            }))
-        };
+        let button =
+            |id: &'static str, label: &'static str, selected: bool, command: &'static str| {
+                action(id, label, selected).on_click(cx.listener(move |view, _, window, cx| {
+                    run(view, command, json!({}), window, cx);
+                }))
+            };
         div()
             .flex()
             .flex_wrap()
@@ -203,20 +218,41 @@ impl ReviewWindow {
             .py(SPACE_2)
             .border_t_1()
             .border_color(BORDER)
-            .child(button("studio-step-back", "◀ Frame", false, "studio.step_back"))
+            .child(button(
+                "studio-step-back",
+                "◀ Frame",
+                false,
+                "studio.step_back",
+            ))
             .child(button(
                 "studio-play",
                 if studio.playing() { "Pause" } else { "Play" },
                 studio.playing(),
                 "studio.toggle_play",
             ))
-            .child(button("studio-step-forward", "Frame ▶", false, "studio.step_forward"))
-            .child(button("studio-loop", "Loop", studio.looping, "studio.toggle_loop"))
+            .child(button(
+                "studio-step-forward",
+                "Frame ▶",
+                false,
+                "studio.step_forward",
+            ))
+            .child(button(
+                "studio-loop",
+                "Loop",
+                studio.looping,
+                "studio.toggle_loop",
+            ))
             .child(div().w(px(1.)).h(px(18.)).bg(BORDER))
             .children(SPEEDS.into_iter().zip(SPEED_IDS).map(|(speed, id)| {
                 action(id, format!("{speed}×"), (studio.speed - speed).abs() < 1e-4).on_click(
                     cx.listener(move |view, _, window, cx| {
-                        run(view, "studio.set_speed", json!({"speed": speed}), window, cx);
+                        run(
+                            view,
+                            "studio.set_speed",
+                            json!({"speed": speed}),
+                            window,
+                            cx,
+                        );
                     }),
                 )
             }))
@@ -242,7 +278,10 @@ impl ReviewWindow {
         } else {
             0.
         };
-        let seek = |view: &mut ReviewWindow, x: Pixels, window: &mut Window, cx: &mut Context<ReviewWindow>| {
+        let seek = |view: &mut ReviewWindow,
+                    x: Pixels,
+                    window: &mut Window,
+                    cx: &mut Context<ReviewWindow>| {
             if let Some(fraction) = SCRUB.with(|scrub| scrub.fraction(x)) {
                 let time = fraction * view.studio.duration();
                 run(view, "studio.seek", json!({"time": time}), window, cx);
@@ -271,11 +310,13 @@ impl ReviewWindow {
                             seek(view, event.position.x, window, cx);
                         }),
                     )
-                    .on_mouse_move(cx.listener(move |view, event: &MouseMoveEvent, window, cx| {
-                        if event.pressed_button == Some(MouseButton::Left) {
-                            seek(view, event.position.x, window, cx);
-                        }
-                    }))
+                    .on_mouse_move(
+                        cx.listener(move |view, event: &MouseMoveEvent, window, cx| {
+                            if event.pressed_button == Some(MouseButton::Left) {
+                                seek(view, event.position.x, window, cx);
+                            }
+                        }),
+                    )
                     .child(
                         div()
                             .h_full()
@@ -300,19 +341,29 @@ impl ReviewWindow {
             .border_l_1()
             .border_color(BORDER);
         let report = match &studio.inspection {
-            Inspection::None => return panel.child(note("Nothing to inspect yet.")).into_any_element(),
+            Inspection::None => {
+                return panel
+                    .child(note("Nothing to inspect yet."))
+                    .into_any_element();
+            }
             Inspection::Loading(_) => return panel.child(note("Inspecting…")).into_any_element(),
             Inspection::Failed(error) => {
-                return panel.child(note(error.clone()).text_color(ERROR)).into_any_element();
+                return panel
+                    .child(note(error.clone()).text_color(ERROR))
+                    .into_any_element();
             }
             Inspection::Ready(report) => Arc::clone(report),
         };
         if let Some(bounds) = report.get("bounds") {
-            panel = panel
-                .child(sidebar_heading("Bounds"))
-                .child(note(format!("min {}  max {}", bounds["min"], bounds["max"])));
+            panel = panel.child(sidebar_heading("Bounds")).child(note(format!(
+                "min {}  max {}",
+                bounds["min"], bounds["max"]
+            )));
         }
-        if let Some(joints) = report["skeleton"]["joints"].as_array().filter(|joints| !joints.is_empty()) {
+        if let Some(joints) = report["skeleton"]["joints"]
+            .as_array()
+            .filter(|joints| !joints.is_empty())
+        {
             panel = panel.child(sidebar_heading(format!("Joints ({})", joints.len())));
             for joint in joints {
                 let Some(name) = joint["name"].as_str() else {
@@ -345,8 +396,14 @@ impl ReviewWindow {
             for item in items {
                 let name = item["name"].as_str().unwrap_or("(unnamed)");
                 let detail = match key {
-                    "meshes" => format!("{name} · {} vertices, {} triangles", item["vertices"], item["triangles"]),
-                    _ => format!("{name} · roughness {}, metallic {}", item["roughness"], item["metallic"]),
+                    "meshes" => format!(
+                        "{name} · {} vertices, {} triangles",
+                        item["vertices"], item["triangles"]
+                    ),
+                    _ => format!(
+                        "{name} · roughness {}, metallic {}",
+                        item["roughness"], item["metallic"]
+                    ),
                 };
                 panel = panel.child(note(detail));
             }

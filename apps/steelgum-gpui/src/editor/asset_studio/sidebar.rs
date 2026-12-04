@@ -8,12 +8,15 @@ use gpui::{AnyElement, Context, ObjectFit, Pixels, SharedString, div, img, prelu
 use serde_json::{Value, json};
 
 use super::thumbnails::Thumbnail;
-use super::{Listing, ModelFilter};
 use super::view::run;
+use super::{Listing, ModelFilter};
 use crate::editor::ReviewWindow;
 use crate::editor::workspace::Tool;
 use crate::ui::tokens::{BORDER, ERROR, RADIUS_SMALL, SHELL, SPACE_1, SPACE_2};
-use crate::ui::{action, sidebar_heading, sidebar_item, sidebar_list, sidebar_note, sidebar_scroll_list, text_tooltip};
+use crate::ui::{
+    action, sidebar_heading, sidebar_item, sidebar_list, sidebar_note, sidebar_scroll_list,
+    text_tooltip,
+};
 
 const THUMBNAIL: f32 = 36.;
 
@@ -24,31 +27,48 @@ impl ReviewWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let studio = &self.studio;
-        let filters = div().flex().flex_wrap().gap(SPACE_1).py(SPACE_1).children(
-            ModelFilter::ALL.map(|filter| {
-                let id = match filter {
-                    ModelFilter::All => "studio-filter-all",
-                    ModelFilter::Skinned => "studio-filter-skinned",
-                    ModelFilter::Rigid => "studio-filter-rigid",
-                };
-                action(id, title(filter.name()), studio.filter == filter).on_click(cx.listener(
-                    move |view, _, window, cx| {
-                        run(view, "studio.filter", json!({"kind": filter.name()}), window, cx);
-                    },
-                ))
-            }),
-        );
+        let filters =
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(SPACE_1)
+                .py(SPACE_1)
+                .children(ModelFilter::ALL.map(|filter| {
+                    let id = match filter {
+                        ModelFilter::All => "studio-filter-all",
+                        ModelFilter::Skinned => "studio-filter-skinned",
+                        ModelFilter::Rigid => "studio-filter-rigid",
+                    };
+                    action(id, title(filter.name()), studio.filter == filter).on_click(cx.listener(
+                        move |view, _, window, cx| {
+                            run(
+                                view,
+                                "studio.filter",
+                                json!({"kind": filter.name()}),
+                                window,
+                                cx,
+                            );
+                        },
+                    ))
+                }));
         let list = sidebar_scroll_list("asset-studio-items", max_height);
         let list = match &studio.listing {
-            Listing::NotListed | Listing::Listing => list.child(sidebar_note("Listing models and clips…")),
-            Listing::Listed(Err(error)) => list.child(sidebar_note(error.clone()).text_color(ERROR)),
+            Listing::NotListed | Listing::Listing => {
+                list.child(sidebar_note("Listing models and clips…"))
+            }
+            Listing::Listed(Err(error)) => {
+                list.child(sidebar_note(error.clone()).text_color(ERROR))
+            }
             Listing::Listed(Ok(catalog)) => {
                 let query = self.child_query(Tool::AssetStudio);
                 let mut list = list.child(sidebar_heading("Models"));
                 let mut shown = 0;
                 for model in catalog.browse(studio.filter, &query) {
                     shown += 1;
-                    let selected = studio.look.as_ref().is_some_and(|look| look.base == model.path);
+                    let selected = studio
+                        .look
+                        .as_ref()
+                        .is_some_and(|look| look.base == model.path);
                     let detail = match (&model.error, model.skinned) {
                         (Some(_), _) => "unreadable",
                         (None, true) => "skinned",
@@ -57,7 +77,9 @@ impl ReviewWindow {
                     list = list.child(self.studio_model_row(&model.path, detail, selected, cx));
                 }
                 if shown == 0 {
-                    list = list.child(sidebar_note("No models match. Change the filter or the search."));
+                    list = list.child(sidebar_note(
+                        "No models match. Change the filter or the search.",
+                    ));
                 }
                 list.child(self.studio_dress_rows(cx))
             }
@@ -161,7 +183,9 @@ impl ReviewWindow {
             rows = rows.child(sidebar_heading("Clips"));
             let clips = catalog.clips_for(&look.base);
             if clips.is_empty() {
-                rows = rows.child(sidebar_note("No clips: add a .clip.json or a GLB animation."));
+                rows = rows.child(sidebar_note(
+                    "No clips: add a .clip.json or a GLB animation.",
+                ));
             }
             rows = rows.child(self.studio_command_row(
                 "studio-clip-none".to_owned(),

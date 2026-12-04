@@ -200,9 +200,13 @@ impl ScriptedRoute {
 
     fn located_expectations(&self) -> impl Iterator<Item = (String, &Expectation)> {
         let steps = self.steps.iter().enumerate().flat_map(|(step, entry)| {
-            entry.expect.iter().enumerate().map(move |(index, expectation)| {
-                (format!("/steps/{step}/expect/{index}"), expectation)
-            })
+            entry
+                .expect
+                .iter()
+                .enumerate()
+                .map(move |(index, expectation)| {
+                    (format!("/steps/{step}/expect/{index}"), expectation)
+                })
         });
         steps.chain(
             self.expect

@@ -335,6 +335,24 @@ mod tests {
             }
         );
         assert!(clips.contains(&ClipChoice::File("plant.clip.json".into())));
+        // Every model sharing column.glb's joints offers its animations too,
+        // and a model without a skin plays nothing.
+        let column = catalog.model(Path::new("column.glb")).unwrap();
+        for other in catalog
+            .skinned()
+            .filter(|other| other.joints == column.joints)
+        {
+            for (name, _) in &other.animations {
+                assert!(clips.contains(&ClipChoice::Animation {
+                    asset: other.path.clone(),
+                    name: name.clone(),
+                }));
+            }
+        }
+        for rigid in catalog.browse(ModelFilter::Rigid, "") {
+            assert!(catalog.clips_for(&rigid.path).is_empty());
+        }
+        assert!(catalog.clips_for(Path::new("missing.glb")).is_empty());
         assert_eq!(ModelFilter::parse("rigid")?, ModelFilter::Rigid);
         assert!(ModelFilter::parse("props").is_err());
         Ok(())

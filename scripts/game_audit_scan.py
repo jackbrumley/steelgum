@@ -21,6 +21,11 @@ SCRIPT_SUFFIXES = {".py", ".sh", ".ps1", ".js", ".mjs", ".cjs", ".ts"}
 RUST_ROOTS = ("src", "tests", "benches", "examples")
 TEST_ROOTS = ("tests", "benches")
 
+# The version of the rules below. Bump it whenever a change to the rules
+# alters what the scan counts, so ledgers measured with older rules are
+# rebaselined deliberately with --rebaseline-rules-changed.
+RULES_VERSION = 1
+
 CATEGORIES = (
     "engine-domain",
     "tuning-constant",

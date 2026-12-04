@@ -120,7 +120,9 @@ def write(root, files):
         path.write_text(text, encoding="utf-8")
 
 
-class GameAuditTest(unittest.TestCase):
+class GameFixture:
+    """A small game with one file per audit rule; mixed into test cases."""
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -168,6 +170,8 @@ class GameAuditTest(unittest.TestCase):
     def flags(self, category):
         return [flag for flag in scan(self.game).flags() if flag.category == category]
 
+
+class GameAuditTest(GameFixture, unittest.TestCase):
     def test_inventory_counts_code_and_tests_and_skips_target(self):
         inventory = scan(self.game)
         self.assertEqual(sorted(inventory.files), [
@@ -327,7 +331,8 @@ class GameAuditTest(unittest.TestCase):
     def test_malformed_ledgers_fail(self):
         ledger = self.init()
         broken = [
-            dict(ledger, version=2),
+            dict(ledger, version=3),
+            dict(ledger, rules_version=0),
             dict(ledger, extra=True),
             dict(ledger, baseline=dict(ledger["baseline"], lines=-1)),
             dict(ledger, baseline=dict(ledger["baseline"], flags={"engine-domain": 1})),

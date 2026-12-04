@@ -10,6 +10,7 @@ The scan heuristics are documented in game_audit_scan.py.
     python3 scripts/game_audit.py GAME_PATH
     python3 scripts/game_audit.py GAME_PATH --init --output ledger.json
     python3 scripts/game_audit.py GAME_PATH --update-baseline
+    python3 scripts/game_audit.py GAME_PATH --rebaseline-rules-changed --reason "..."
 """
 
 import argparse
@@ -31,19 +32,29 @@ def parse_arguments(argv):
     parser.add_argument("--ledger", type=Path,
                         help=f"The ledger to check (default GAME/{ledgers.LEDGER_NAME}).")
     parser.add_argument("--output", type=Path,
-                        help="Where --init or --update-baseline writes the ledger "
-                             "(default: the ledger path).")
+                        help="Where --init, --update-baseline or --rebaseline-rules-changed "
+                             "writes the ledger (default: the ledger path).")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--init", action="store_true",
                         help="Write a first ledger from the current code.")
     action.add_argument("--update-baseline", action="store_true",
                         help="Lower the baseline to the current counts and drop deleted files.")
+    action.add_argument("--rebaseline-rules-changed", action="store_true",
+                        help="Measure the baseline again after the audit rules changed. "
+                             "Needs --reason; refused when the rules have not changed.")
+    parser.add_argument("--reason",
+                        help="Why --rebaseline-rules-changed is needed; kept in the ledger.")
     parser.add_argument("--json", action="store_true", help="Print the result as JSON.")
     parser.add_argument("--list-flags", action="store_true",
                         help="List every flag with its file and line.")
     parser.add_argument("--porting-plan", type=Path, default=ledgers.PORTING_PLAN,
                         help="The porting plan whose table numbers the port items.")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.rebaseline_rules_changed and not (args.reason and args.reason.strip()):
+        parser.error("--rebaseline-rules-changed needs a --reason.")
+    if args.reason is not None and not args.rebaseline_rules_changed:
+        parser.error("--reason only goes with --rebaseline-rules-changed.")
+    return args
 
 
 def port_key(port):
@@ -60,12 +71,15 @@ def file_rows(inventory, ledger):
         for flag in item.flags:
             counts[flag.category] += 1
         entry = listed.get(path)
+        ports = ledgers.ports_of(entry) if entry else ["unlisted"]
         rows.append({
             "path": path,
             "kind": item.kind,
             "lines": item.lines,
             "test_lines": item.test_lines,
-            "port_item": entry["port_item"] if entry else "unlisted",
+            "port_item": ports[0],
+            "port_items": ports,
+            "shares": entry.get("shares", {}) if entry else {},
             "flags": counts,
         })
     return sorted(rows, key=lambda row: (port_key(row["port_item"]), -row["lines"], row["path"]))
@@ -86,6 +100,17 @@ def summary(inventory, check):
 def flag_text(counts):
     shown = [f"{count} {name}" for name, count in counts.items() if count]
     return ", ".join(shown) if shown else "no flags"
+
+
+def mixed_text(row):
+    """Describe a mixed file's port items, with shares where given."""
+    if len(row["port_items"]) < 2:
+        return ""
+    parts = []
+    for port in row["port_items"]:
+        share = row["shares"].get(str(port))
+        parts.append(f"{port} {share:.0%}" if share else str(port))
+    return f" [mixed: {', '.join(parts)}]"
 
 
 def group_title(port, items):
@@ -109,7 +134,8 @@ def text_report(game, inventory, rows, items, check, list_flags):
         flags = sum(sum(row["flags"].values()) for row in members)
         lines.append(f"{group_title(port, items)}: {total:,} lines ({tests:,} test) · {flags} flags")
         for row in members:
-            lines.append(f"    {row['lines']:>6,}  {row['path']}  ({flag_text(row['flags'])})")
+            lines.append(f"    {row['lines']:>6,}  {row['path']}  ({flag_text(row['flags'])})"
+                         f"{mixed_text(row)}")
     lines.append("")
 
     lines.append(f"Top {TOP_FILES} files by lines:")
@@ -174,10 +200,34 @@ def update_baseline(args, inventory, ledger, game):
             print(f"Error: {error}", file=sys.stderr)
         raise SystemExit("--update-baseline only lowers the ledger. It never raises a "
                          "number or adds a file; it wrote nothing.")
+    if ledgers.rules_changed(ledger):
+        raise SystemExit("The audit rules changed since the ledger was measured, so "
+                         "--update-baseline cannot compare the counts; it wrote nothing. "
+                         "Use --rebaseline-rules-changed with a --reason.")
     updated = ledgers.lowered(ledger, inventory)
     output = args.output or args.ledger_path
     ledgers.write(output, updated)
     print(f"Wrote {output}: baseline {updated['baseline']['lines']:,} lines.", file=sys.stderr)
+    return updated
+
+
+def rebaseline(args, inventory, ledger, game):
+    result = ledgers.check(ledger, inventory, game)
+    unlisted = [error for error in result.errors if "missing from the ledger" in error]
+    if unlisted:
+        for error in unlisted:
+            print(f"Error: {error}", file=sys.stderr)
+        raise SystemExit("--rebaseline-rules-changed never adds a file; it wrote nothing.")
+    try:
+        updated = ledgers.rebaselined(ledger, inventory, args.reason)
+    except ledgers.LedgerError as error:
+        raise SystemExit(f"{error} It wrote nothing.") from None
+    output = args.output or args.ledger_path
+    ledgers.write(output, updated)
+    record = updated["rebaselines"][-1]
+    print(f"Wrote {output}: rules version {record['previous_rules_version']} to "
+          f"{record['rules_version']}, baseline {record['before']['lines']:,} to "
+          f"{record['after']['lines']:,} lines.", file=sys.stderr)
     return updated
 
 
@@ -207,6 +257,8 @@ def main(argv=None):
         else:
             if args.update_baseline:
                 ledger = update_baseline(args, inventory, ledger, game)
+            elif args.rebaseline_rules_changed:
+                ledger = rebaseline(args, inventory, ledger, game)
             check = ledgers.check(ledger, inventory, game)
 
     rows = file_rows(inventory, ledger)

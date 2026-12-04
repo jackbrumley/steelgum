@@ -1,9 +1,11 @@
 """Read, check and write a game's code ledger, `steelgum-game-ledger.json`.
 
-The ledger records every code file in a game, the engine porting item that
+The ledger records every code file in a game, the engine porting items that
 will replace it, and a baseline of total lines and flag counts. The baseline
 only falls. Growth needs an `approved_growth` entry that names who approved it
-and the tool request in Steelgum that would have avoided it.
+and the tool request in Steelgum that would have avoided it. When the audit
+rules themselves change, `rebaselined` measures the baseline again once and
+records why in `rebaselines`.
 """
 
 from dataclasses import dataclass, field
@@ -13,16 +15,22 @@ import json
 from pathlib import Path
 import re
 
-from game_audit_scan import CATEGORIES
+from game_audit_scan import CATEGORIES, RULES_VERSION
 
 
 LEDGER_NAME = "steelgum-game-ledger.json"
-LEDGER_VERSION = 1
+LEDGER_VERSION = 2
 GAME_RULE = "game-rule"
 UNMAPPED = "unmapped"
 PORTING_PLAN = Path(__file__).resolve().parent.parent / "docs/engine-porting.md"
 PLAN_ROW = re.compile(r"^\|\s*(\d+)\s*\|([^|]*)\|([^|]*)\|")
+LEDGER_FIELDS = ("version", "rules_version", "baseline", "files", "approved_growth",
+                 "rebaselines")
 GROWTH_FIELDS = {"date", "files", "lines", "approved_by", "tool_request"}
+REBASELINE_FIELDS = ("date", "rules_version", "previous_rules_version", "reason",
+                     "before", "after")
+# Shares are rough fractions of a mixed file; allow for rounding.
+SHARE_TOLERANCE = 0.01
 
 
 class LedgerError(ValueError):
@@ -90,18 +98,101 @@ def _text(value, where):
     _expect(isinstance(value, str) and value.strip(), f"{where} must be non-empty text.")
 
 
+def _date(value, where):
+    try:
+        date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise LedgerError(f"{where}.date must be a YYYY-MM-DD date.") from None
+
+
+def _baseline(value, where, history=False):
+    """Check a baseline. History entries keep the categories of their day."""
+    _exact_keys(value, ("lines", "test_lines", "flags"), (), where)
+    _count(value["lines"], f"{where}.lines")
+    _count(value["test_lines"], f"{where}.test_lines")
+    _expect(value["test_lines"] <= value["lines"],
+            f"{where}.test_lines cannot exceed {where}.lines.")
+    if not history:
+        _flag_counts(value["flags"], f"{where}.flags", partial=False)
+        return
+    _expect(isinstance(value["flags"], dict), f"{where}.flags must be an object.")
+    for category, count in value["flags"].items():
+        _count(count, f"{where}.flags.{category}")
+
+
+def _rules_version(value, where):
+    _expect(type(value) is int and 1 <= value <= RULES_VERSION,
+            f"{where} must be an audit rules version from 1 to {RULES_VERSION}.")
+
+
+def _port(value, items, where, allow_unmapped):
+    allowed = (GAME_RULE, UNMAPPED) if allow_unmapped else (GAME_RULE,)
+    named = " or ".join(repr(name) for name in allowed)
+    _expect(value in allowed or (type(value) is int and value in items),
+            f"{where} {value!r} is not a porting plan item or {named}.")
+
+
+def _file_entry(entry, items, where):
+    """Check a file entry: `port_item` for one item, `port_items` for several.
+
+    A mixed file lists its main item first. `shares` optionally gives the rough
+    fraction of the file per item, keyed by the item as text: {"7": 0.6}.
+    """
+    _expect(isinstance(entry, dict), f"{where} must be an object.")
+    if "port_items" not in entry:
+        _exact_keys(entry, ("port_item", "note"), (), where)
+        _port(entry["port_item"], items, f"{where}.port_item", allow_unmapped=True)
+    else:
+        _exact_keys(entry, ("port_items", "note"), ("shares",), where)
+        ports = entry["port_items"]
+        _expect(isinstance(ports, list) and len(ports) >= 2,
+                f"{where}.port_items must list two or more items; use port_item for one.")
+        for index, port in enumerate(ports):
+            _port(port, items, f"{where}.port_items[{index}]", allow_unmapped=False)
+        _expect(len({str(port) for port in ports}) == len(ports),
+                f"{where}.port_items must not repeat an item.")
+        if "shares" in entry:
+            _shares(entry["shares"], {str(port) for port in ports}, f"{where}.shares")
+    _expect(isinstance(entry["note"], str), f"{where}.note must be text.")
+
+
+def _shares(shares, names, where):
+    _expect(isinstance(shares, dict) and shares, f"{where} must be a non-empty object.")
+    for key, share in shares.items():
+        _expect(key in names, f"{where} names {key!r}, which is not in port_items.")
+        _expect(type(share) in (int, float) and 0 < share <= 1,
+                f"{where}[{key!r}] must be a fraction above 0 and at most 1.")
+    _expect(sum(shares.values()) <= 1 + SHARE_TOLERANCE, f"{where} must not add up to more than 1.")
+
+
+def ports_of(entry):
+    """Return a file entry's port items, the main item first."""
+    return list(entry["port_items"]) if "port_items" in entry else [entry["port_item"]]
+
+
+def migrate(ledger):
+    """Return the ledger upgraded to the current version, without writing it.
+
+    Version 1 had no rules version or rebaseline history; its counts were
+    measured with audit rules version 1. Version 2 adds both, and files
+    mapped to several port items.
+    """
+    _expect(isinstance(ledger, dict), "The ledger must be an object.")
+    version = ledger.get("version")
+    if version == 1:
+        ledger = dict(ledger, version=2, rules_version=1, rebaselines=[])
+        version = 2
+    _expect(version == LEDGER_VERSION,
+            f"Ledger version must be 1 or {LEDGER_VERSION}, not {version!r}.")
+    return ledger
+
+
 def validate(ledger, items):
     """Raise LedgerError unless the ledger matches the schema exactly."""
-    _exact_keys(ledger, ("version", "baseline", "files", "approved_growth"), (), "The ledger")
+    _exact_keys(ledger, LEDGER_FIELDS, (), "The ledger")
     _expect(ledger["version"] == LEDGER_VERSION, f"Ledger version must be {LEDGER_VERSION}.")
-
-    baseline = ledger["baseline"]
-    _exact_keys(baseline, ("lines", "test_lines", "flags"), (), "baseline")
-    _count(baseline["lines"], "baseline.lines")
-    _count(baseline["test_lines"], "baseline.test_lines")
-    _expect(baseline["test_lines"] <= baseline["lines"],
-            "baseline.test_lines cannot exceed baseline.lines.")
-    _flag_counts(baseline["flags"], "baseline.flags", partial=False)
+    _rules_version(ledger["rules_version"], "rules_version")
+    _baseline(ledger["baseline"], "baseline")
 
     _expect(isinstance(ledger["files"], dict), "files must be an object.")
     for path, entry in ledger["files"].items():
@@ -109,21 +200,13 @@ def validate(ledger, items):
         _expect(isinstance(path, str) and path and not path.startswith("/")
                 and "\\" not in path and ".." not in Path(path).parts,
                 f"{where} must be a relative POSIX path inside the game.")
-        _exact_keys(entry, ("port_item", "note"), (), where)
-        port = entry["port_item"]
-        _expect(port in (GAME_RULE, UNMAPPED) or (type(port) is int and port in items),
-                f"{where}.port_item {port!r} is not a porting plan item, "
-                f"{GAME_RULE!r} or {UNMAPPED!r}.")
-        _expect(isinstance(entry["note"], str), f"{where}.note must be text.")
+        _file_entry(entry, items, where)
 
     _expect(isinstance(ledger["approved_growth"], list), "approved_growth must be a list.")
     for index, entry in enumerate(ledger["approved_growth"]):
         where = f"approved_growth[{index}]"
         _exact_keys(entry, GROWTH_FIELDS, ("flags",), where)
-        try:
-            date.fromisoformat(entry["date"])
-        except (TypeError, ValueError):
-            raise LedgerError(f"{where}.date must be a YYYY-MM-DD date.") from None
+        _date(entry["date"], where)
         _expect(isinstance(entry["files"], list) and entry["files"]
                 and all(isinstance(name, str) and name for name in entry["files"]),
                 f"{where}.files must list the files that grew.")
@@ -133,12 +216,27 @@ def validate(ledger, items):
         if "flags" in entry:
             _flag_counts(entry["flags"], f"{where}.flags", partial=True)
 
+    _expect(isinstance(ledger["rebaselines"], list), "rebaselines must be a list.")
+    for index, entry in enumerate(ledger["rebaselines"]):
+        where = f"rebaselines[{index}]"
+        _exact_keys(entry, REBASELINE_FIELDS, (), where)
+        _date(entry["date"], where)
+        _rules_version(entry["rules_version"], f"{where}.rules_version")
+        _rules_version(entry["previous_rules_version"], f"{where}.previous_rules_version")
+        _expect(entry["previous_rules_version"] < entry["rules_version"],
+                f"{where} must move to a newer rules version.")
+        _text(entry["reason"], f"{where}.reason")
+        _baseline(entry["before"], f"{where}.before", history=True)
+        _baseline(entry["after"], f"{where}.after", history=True)
+
 
 def load(path, items):
+    """Read, migrate and validate a ledger. Migration happens in memory only."""
     try:
         ledger = json.loads(Path(path).read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
         raise LedgerError(f"{path} is not valid JSON: {error}") from None
+    ledger = migrate(ledger)
     validate(ledger, items)
     return ledger
 
@@ -170,6 +268,10 @@ def allowance(ledger):
     }
 
 
+def rules_changed(ledger):
+    return ledger["rules_version"] != RULES_VERSION
+
+
 def check(ledger, inventory, game):
     """Compare a valid ledger with the scanned game."""
     result = Check()
@@ -180,8 +282,16 @@ def check(ledger, inventory, game):
         reason = "no longer exists" if not (Path(game) / path).exists() else "is not code"
         result.errors.append(f"The ledger lists {path}, which {reason}.")
     for path, entry in sorted(listed.items()):
-        if entry["port_item"] == UNMAPPED:
+        if ports_of(entry) == [UNMAPPED]:
             result.warnings.append(f"{path} has no porting item; map it by hand.")
+
+    if rules_changed(ledger):
+        # Counts from different rules cannot be compared in either direction.
+        result.errors.append(
+            f"The ledger was measured with audit rules version {ledger['rules_version']}, "
+            f"and the audit now uses version {RULES_VERSION}. Review the new counts, then "
+            f"run --rebaseline-rules-changed with a --reason.")
+        return result
 
     now = measured(inventory)
     limit = allowance(ledger)
@@ -198,6 +308,10 @@ def check(ledger, inventory, game):
                 f"{category} flags grew to {now['flags'][category]}, past the "
                 f"ledger's {limit['flags'][category]}{approved}.")
     return result
+
+
+def _listed_files(ledger, inventory):
+    return {path: entry for path, entry in ledger["files"].items() if path in inventory.files}
 
 
 def lowered(ledger, inventory):
@@ -222,13 +336,42 @@ def lowered(ledger, inventory):
         return any(count and now["flags"][name] > baseline["flags"][name]
                    for name, count in entry.get("flags", {}).items())
 
-    return {
-        "version": LEDGER_VERSION,
-        "baseline": baseline,
-        "files": {path: entry for path, entry in ledger["files"].items()
-                  if path in inventory.files},
-        "approved_growth": [entry for entry in ledger["approved_growth"] if still_needed(entry)],
+    return dict(
+        ledger,
+        baseline=baseline,
+        files=_listed_files(ledger, inventory),
+        approved_growth=[entry for entry in ledger["approved_growth"] if still_needed(entry)],
+    )
+
+
+def rebaselined(ledger, inventory, reason, today=None):
+    """Return the ledger measured again because the audit rules changed.
+
+    This is the only way a baseline can rise, so it refuses unless the ledger
+    was measured with older rules. It records the reason and the counts before
+    and after, and folds approved growth into the new baseline.
+    """
+    _text(reason, "--reason")
+    _expect(rules_changed(ledger),
+            f"The ledger already uses audit rules version {RULES_VERSION}. Rebaselining "
+            f"is only for rule changes; --update-baseline lowers the baseline.")
+    after = measured(inventory)
+    record = {
+        "date": (today or date.today()).isoformat(),
+        "rules_version": RULES_VERSION,
+        "previous_rules_version": ledger["rules_version"],
+        "reason": reason.strip(),
+        "before": ledger["baseline"],
+        "after": after,
     }
+    return dict(
+        ledger,
+        rules_version=RULES_VERSION,
+        baseline=after,
+        files=_listed_files(ledger, inventory),
+        approved_growth=[],
+        rebaselines=[*ledger["rebaselines"], record],
+    )
 
 
 def subject(path):
@@ -284,7 +427,9 @@ def initial(inventory, items):
             files[path] = {"port_item": number, "note": f"Matched `{pattern}` in the porting plan."}
     return {
         "version": LEDGER_VERSION,
+        "rules_version": RULES_VERSION,
         "baseline": measured(inventory),
         "files": files,
         "approved_growth": [],
+        "rebaselines": [],
     }

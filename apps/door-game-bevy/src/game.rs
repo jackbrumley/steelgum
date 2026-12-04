@@ -4,7 +4,9 @@
 //!
 //! The plate, the door and the lever are scene data that the runner's scene
 //! logic runs: the game marks its player as the logic's `Subject` and
-//! collides with the scene where the logic has moved it.
+//! collides with the scene where the logic has moved it. The camera is the
+//! project's camera profile, an overview of the room and a first-person
+//! view, which the runner drives from the player marked `CameraSubject`.
 
 use std::sync::Arc;
 
@@ -18,8 +20,8 @@ use steelgum::input::ActionId;
 use steelgum_bevy::audio::{PlaySound, SoundId};
 use steelgum_bevy::input::InputActions;
 use steelgum_bevy::runner::{
-    GameEvents, GamePlugin, GameSetup, GameState, RunMode, RunOptions, RunnerApp, SceneLogic,
-    Session, ShotStage, Subject,
+    CameraRegion, CameraSubject, GameEvents, GamePlugin, GameSetup, GameState, RunMode, RunOptions,
+    RunnerApp, SceneLogic, Session, ShotStage, Subject,
 };
 use steelgum_bevy::scene::{DisplayedScene, SceneAssets, SurfaceMaterials, scene_mesh};
 
@@ -68,6 +70,7 @@ impl GamePlugin for DoorGamePlugin {
             .window_size(1100, 760)
             .fixed_step(STEP)
             .default_input(input)
+            .default_camera(include_str!("../../../examples/door-game/camera.json"))
             .command(
                 "--check-updates",
                 None,
@@ -191,13 +194,13 @@ fn setup_scene(
                 Subject {
                     half_extents: Vec3::new(x, y, z),
                 },
+                // The eye sits on top of the player's box, and a
+                // first-person view hides the box it looks out of.
+                CameraSubject { eye_height: y },
+                CameraRegion("body".to_owned()),
             ));
         }
     }
-    commands.spawn((
-        Camera3d::default(),
-        Transform::from_xyz(0.0, 12.5, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
 }
 
 /// One fixed step of the door game's rules, moving in world X and Z. The
@@ -265,8 +268,10 @@ fn place_player(
 ) {
     if stage.placing() {
         game.0.place_player(stage.shot.position);
+        let [yaw, pitch] = stage.view_degrees();
         for mut transform in &mut players {
             transform.translation = Vec3::from_array(game.0.status().player);
+            transform.rotation = steelgum::camera::view_rotation(yaw, pitch);
         }
     }
 }

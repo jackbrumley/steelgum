@@ -40,6 +40,8 @@ fn the_door_room_route_passes_in_the_real_game() {
     assert!(report.goal_reached);
     assert_eq!(report.ticks, 135);
     assert_eq!(report.state["goal.reached"], true);
+    // The runner drives the camera from the project's profile, from its overview.
+    assert_eq!(report.state["camera.rig"], "overview");
     let step = report
         .assertions
         .iter()
@@ -109,6 +111,10 @@ fn project_without_assets() -> tempfile::TempDir {
     copy(
         "examples/door-game/sounds.json",
         "examples/door-game/sounds.json",
+    );
+    copy(
+        "examples/door-game/camera.json",
+        "examples/door-game/camera.json",
     );
     copy(
         "schemas/steelgum.surface-materials/example.json",

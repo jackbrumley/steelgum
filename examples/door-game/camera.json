@@ -1,0 +1,33 @@
+{
+  "kind": "steelgum.camera-profile",
+  "version": 1,
+  "default_rig": "overview",
+  "rigs": [
+    {
+      "id": "overview",
+      "view": {
+        "kind": "orbit",
+        "center": {"kind": "point", "position": [0, 0, 0]},
+        "distance": 16.0078,
+        "yaw_degrees": 0,
+        "pitch_degrees": 51.3402,
+        "follows_view": false,
+        "pitch_limits_degrees": [-80, 80]
+      },
+      "fov": {"default_degrees": 45, "aim_degrees": 45, "zoom_degrees": 45, "blend_seconds": 0},
+      "near_clip": 0.1
+    },
+    {
+      "id": "first_person",
+      "view": {
+        "kind": "first_person",
+        "eye": {"kind": "subject"},
+        "offset": [0, 0, 0],
+        "hidden": {"regions": ["body"], "joints": [], "joint_weight": 0.5}
+      },
+      "fov": {"default_degrees": 70, "aim_degrees": 55, "zoom_degrees": 30, "blend_seconds": 0.15},
+      "near_clip": 0.05
+    }
+  ],
+  "lenses": []
+}

@@ -1,14 +1,14 @@
-use gpui::{
-    AnyElement, Context, FocusHandle, KeyDownEvent, SharedString, Window, div, prelude::*, px,
-};
+use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, Window, div, prelude::*};
 use steelgum::{
     Behavior, SceneObject,
+    interaction::Interactable,
+    logic::{Activation, Mover},
     scene_edit::{GroupEdit, ObjectProperties, SceneEdit, apply_scene_edit},
 };
 
 use crate::editor::{ReviewWindow, Tool, object_rename::object_label};
 use crate::ui::tokens::{SPACE_1, SPACE_2, TYPE_CONTROL, WEIGHT_HEADING};
-use crate::ui::{LineInput, action, note, sidebar_row};
+use crate::ui::{LineInput, action, note};
 use crate::viewport::TransformCommit;
 use steelgum::error_chain::ErrorChain;
 
@@ -18,6 +18,10 @@ mod exit_edit;
 mod property_fields;
 #[path = "scene_history.rs"]
 mod scene_history;
+#[path = "schema_form.rs"]
+mod schema_form;
+#[path = "scene_trigger_edit.rs"]
+mod trigger_edit;
 const FIELDS: [&str; 4] = [
     "Position (X, Y, Z)",
     "Size (X, Y, Z)",
@@ -49,12 +53,20 @@ struct Draft {
     focus: [FocusHandle; 4],
     solid: bool,
     trigger: bool,
+    /// How a trigger acts on its target: `None` lifts a door by the lift
+    /// field, `Some` activates the target's mover.
+    activation: Option<Activation>,
     exit: Option<exit_edit::ExitDraft>,
     target: Option<String>,
     picking_target: bool,
     typed: property_fields::TypedFields,
+    /// The mover and interactable sections, generated from their schemas.
+    forms: [schema_form::SchemaForm; schema_form::FORMS],
     issue: Option<String>,
 }
+
+const MOVER_FORM: usize = 0;
+const INTERACTABLE_FORM: usize = 1;
 
 impl Draft {
     fn properties(&self) -> Result<ObjectProperties, String> {
@@ -71,6 +83,14 @@ impl Draft {
         let [_, r, g, b] = value.to_be_bytes();
         let behavior = if let Some(exit) = &self.exit {
             Some(exit.behavior()?)
+        } else if self.trigger
+            && let Some(on) = self.activation
+        {
+            let target = self
+                .target
+                .clone()
+                .ok_or("Choose the mover this trigger activates.")?;
+            Some(Behavior::Activate { target, on })
         } else if self.trigger {
             let target = self
                 .target
@@ -98,6 +118,8 @@ impl Draft {
                 self.typed.apply(&mut properties)?;
                 properties
             },
+            mover: self.forms[MOVER_FORM].value::<Mover>()?,
+            interactable: self.forms[INTERACTABLE_FORM].value::<Interactable>()?,
         })
     }
 }
@@ -150,6 +172,22 @@ impl ReviewWindow {
                         "On player enter · {} · {arrival}",
                         scene.display()
                     ))),
+                    Behavior::Activate { target, on } => pane.child(note(match on {
+                        Activation::Enter => format!("On player enter · Activate {target}"),
+                        Activation::Interact => format!("On interact · Activate {target}"),
+                    })),
+                })
+                .when_some(object.mover.as_ref(), |pane, mover| {
+                    pane.child(note(format!(
+                        "Mover · {:?} along {:?} by {} m at {} m/s",
+                        mover.kind, mover.axis, mover.distance, mover.speed
+                    )))
+                })
+                .when_some(object.interactable.as_ref(), |pane, interactable| {
+                    pane.child(note(format!(
+                        "Interactable · {} · {} within {} m",
+                        interactable.prompt, interactable.action, interactable.radius
+                    )))
                 })
                 .when(
                     !self.before && self.project.review.working_text().is_some(),
@@ -232,93 +270,14 @@ impl ReviewWindow {
                     .text_size(TYPE_CONTROL)
                     .child("Behavior"),
             )
-            .child(
-                action(
-                    "toggle-trigger",
-                    if draft.trigger {
-                        "On player enter → Open door"
-                    } else {
-                        "Add door trigger"
-                    },
-                    draft.trigger,
-                )
-                .on_click(cx.listener(|view, _, _, cx| {
-                    if let Some(draft) = &mut view.definitions.authoring.draft {
-                        draft.trigger = !draft.trigger;
-                        if draft.trigger {
-                            draft.exit = None;
-                            draft.solid = false;
-                            draft.picking_target = draft.target.is_none();
-                        }
-                        cx.notify();
-                    }
-                })),
-            )
-            .when(draft.trigger, |pane| {
-                pane.child(
-                    action(
-                        "select-door",
-                        draft.target.as_deref().map_or_else(
-                            || "Choose target door".into(),
-                            |target| {
-                                format!(
-                                    "Target · {}",
-                                    self.project
-                                        .review
-                                        .after()
-                                        .object(target)
-                                        .map_or_else(|| target.into(), object_label)
-                                )
-                            },
-                        ),
-                        draft.picking_target,
-                    )
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        if let Some(draft) = &mut view.definitions.authoring.draft {
-                            draft.picking_target = !draft.picking_target;
-                            cx.notify();
-                        }
-                    })),
-                )
-                .when(draft.picking_target, |pane| {
-                    pane.child(
-                        div()
-                            .id("door-targets")
-                            .max_h(px(100.))
-                            .overflow_y_scroll()
-                            .flex()
-                            .flex_col()
-                            .children(
-                                self.project
-                                    .review
-                                    .after()
-                                    .objects()
-                                    .iter()
-                                    .filter(|candidate| candidate.solid && candidate.id != draft.id)
-                                    .map(|candidate| {
-                                        let id = candidate.id.clone();
-                                        sidebar_row(
-                                            SharedString::from(format!("door-{id}")),
-                                            object_label(candidate),
-                                            draft.target.as_ref() == Some(&id),
-                                        )
-                                        .on_click(
-                                            cx.listener(move |view, _, _, cx| {
-                                                if let Some(draft) =
-                                                    &mut view.definitions.authoring.draft
-                                                {
-                                                    draft.target = Some(id.clone());
-                                                    draft.picking_target = false;
-                                                    cx.notify();
-                                                }
-                                            }),
-                                        )
-                                    }),
-                            ),
-                    )
-                })
-                .child(field(3, cx))
-            })
+            .child(self.trigger_controls(draft, field(3, cx), cx))
+            .child(self.schema_form_fields(MOVER_FORM, &draft.forms[MOVER_FORM], window, cx))
+            .child(self.schema_form_fields(
+                INTERACTABLE_FORM,
+                &draft.forms[INTERACTABLE_FORM],
+                window,
+                cx,
+            ))
             .child(self.typed_property_fields(draft, window, cx))
             .child(self.scene_exit_controls(draft, cx))
             .when_some(draft.issue.as_deref(), |pane, issue| {
@@ -355,10 +314,31 @@ impl ReviewWindow {
         let [x, y, z] = object.center;
         let [w, h, d] = object.size;
         let [r, g, b] = object.color;
-        let (target, lift) = match &object.behavior {
-            Some(Behavior::OpenDoorOnEnter { target, lift }) => (Some(target.clone()), *lift),
-            _ => (None, 3.),
+        let (target, lift, activation) = match &object.behavior {
+            Some(Behavior::OpenDoorOnEnter { target, lift }) => (Some(target.clone()), *lift, None),
+            Some(Behavior::Activate { target, on }) => (Some(target.clone()), 3., Some(*on)),
+            Some(Behavior::EnterScene { .. }) | None => (None, 3., None),
         };
+        let forms = [
+            schema_form::SchemaForm::new(
+                "Mover",
+                &Mover::schema(),
+                object
+                    .mover
+                    .as_ref()
+                    .and_then(|mover| serde_json::to_value(mover).ok()),
+                cx,
+            ),
+            schema_form::SchemaForm::new(
+                "Interactable",
+                &Interactable::schema(),
+                object
+                    .interactable
+                    .as_ref()
+                    .and_then(|interactable| serde_json::to_value(interactable).ok()),
+                cx,
+            ),
+        ];
         let focus = std::array::from_fn(|_| cx.focus_handle());
         focus[0].focus(window, cx);
         self.definitions.authoring.draft = Some(Draft {
@@ -375,6 +355,7 @@ impl ReviewWindow {
             focus,
             solid: object.solid,
             trigger: target.is_some(),
+            activation,
             exit: exit_edit::ExitDraft::from_behavior(object.behavior.as_ref()),
             target,
             picking_target: false,
@@ -383,6 +364,7 @@ impl ReviewWindow {
                 object,
                 cx,
             ),
+            forms,
             issue: None,
         });
         cx.notify();
@@ -438,7 +420,10 @@ impl ReviewWindow {
         let id = draft.id.clone();
         let expected = draft.expected.clone();
         self.submit_scene_edit(
-            SceneEdit::Properties { id, properties },
+            SceneEdit::Properties {
+                id,
+                properties: Box::new(properties),
+            },
             Some(expected),
             None,
             cx,

@@ -174,7 +174,7 @@ fn finds_scene_references_and_definitions_in_every_scene() {
             (
                 "scenes/room.json",
                 "/objects/5/behavior/target",
-                RefKind::DoorTarget
+                RefKind::TriggerTarget
             ),
             (
                 "steelgum.json",

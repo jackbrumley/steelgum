@@ -75,6 +75,44 @@ fn builds_a_shack_in_one_batch_and_logs_it() -> Result<()> {
 }
 
 #[test]
+fn authors_a_door_mover_and_its_triggers_and_reports_bad_values_by_pointer() -> Result<()> {
+    let (_folder, context) = project()?;
+    let sha = run(&context, SCENE_TOOL, json!({}))?["working_sha256"].clone();
+    let mover = json!({"kind": "door", "axis": "y", "distance": 2, "speed": 4, "easing": "smooth", "wait": 3});
+    let batch = json!({"scene": "scenes/room.json", "expected_sha256": sha, "ops": [
+        {"op": "create_object", "id": "door", "center": [0, 1, 0], "size": [2, 2, 0.2], "mover": mover},
+        {"op": "create_object", "id": "plate", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "solid": false,
+         "behavior": {"kind": "activate", "target": "door", "on": "enter"}},
+        {"op": "create_object", "id": "lever", "center": [2, 1, 0], "size": [0.2, 0.5, 0.2],
+         "interactable": {"action": "use", "prompt": "Open", "radius": 1.5},
+         "behavior": {"kind": "activate", "target": "door", "on": "interact"}}
+    ]});
+    let edited = run(&context, EDIT_SCENE_TOOL, batch)?;
+    assert_eq!(edited["created"], json!(["door", "lever", "plate"]));
+    let text = std::fs::read_to_string(context.root()?.join("scenes/room.json"))?;
+    assert!(text.contains("\"version\":6"), "{text}");
+
+    let sha = edited["working_sha256"].clone();
+    let wrong = run(
+        &context,
+        project_tools::EDIT_TOOL,
+        json!({"scene": "scenes/room.json", "expected_sha256": sha, "object_id": "door",
+               "mover": {"kind": "door", "axis": "y", "distance": 2, "speed": -1, "easing": "linear"}}),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(wrong.contains("/objects/1/mover/speed"), "{wrong}");
+    let cleared = run(
+        &context,
+        project_tools::EDIT_TOOL,
+        json!({"scene": "scenes/room.json", "expected_sha256": sha, "object_id": "lever",
+               "behavior": null, "interactable": null}),
+    )?;
+    assert!(cleared["after"].get("interactable").is_none(), "{cleared}");
+    Ok(())
+}
+
+#[test]
 fn reads_and_patches_registered_documents() -> Result<()> {
     let (_folder, context) = project()?;
     let listed = run(&context, DOCUMENTS_TOOL, json!({}))?;

@@ -15,12 +15,14 @@ pub mod game_settings;
 pub mod gameplay_bindings;
 pub mod identity;
 pub mod input;
+pub mod interaction;
 pub mod job;
 pub mod json_patch;
 pub mod json_schema;
 pub mod json_text;
 pub mod kinds;
 pub mod log;
+pub mod logic;
 pub mod look;
 pub mod materials;
 pub mod object_properties;
@@ -39,6 +41,7 @@ pub mod scene_ops;
 mod scene_rotation;
 pub mod scene_structures;
 mod scene_warnings;
+pub mod subject;
 pub mod telemetry;
 pub mod verify_game;
 
@@ -50,14 +53,16 @@ use thiserror::Error;
 
 /// Version 2 added object groups, version 3 typed object properties and
 /// version 4 destructible structures, object rotation and group properties,
-/// and version 5 surface materials. Older scenes load unchanged and gain the
-/// version an edit first needs.
-const SCENE_VERSION: u32 = 5;
+/// version 5 surface materials, and version 6 movers, interactables and
+/// `activate` triggers. Older scenes load unchanged and gain the version an
+/// edit first needs.
+const SCENE_VERSION: u32 = 6;
 const FIRST_GROUP_VERSION: u32 = 2;
 pub(crate) const FIRST_PROPERTIES_VERSION: u32 = 3;
 /// Structures, rotation and group properties arrived together in one version.
 pub(crate) const FIRST_STRUCTURE_ROTATION_VERSION: u32 = 4;
 pub(crate) const FIRST_MATERIAL_VERSION: u32 = 5;
+pub(crate) const FIRST_LOGIC_VERSION: u32 = 6;
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 128;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -89,12 +94,20 @@ pub struct SceneObject {
     /// A surface material from the project's `materials.json`, drawn instead of the flat colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<String>,
+    /// How the object moves when a trigger activates it. See [`logic`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mover: Option<logic::Mover>,
+    /// The subject can use the object with an input action. See [`interaction`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interactable: Option<interaction::Interactable>,
 }
 
 /// A renderer-independent behavior definition attached to an authored object.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Behavior {
+    /// Lifts a solid target straight up by `lift` metres at once, the first
+    /// time the subject enters this pass-through object, and keeps it there.
     OpenDoorOnEnter {
         target: String,
         #[serde(serialize_with = "crate::json_text::stored_f32::value")]
@@ -104,6 +117,29 @@ pub enum Behavior {
         scene: std::path::PathBuf,
         arrival: String,
     },
+    /// Activates the target object's mover. See [`logic`].
+    Activate {
+        target: String,
+        on: logic::Activation,
+    },
+}
+
+impl Behavior {
+    /// The object a trigger acts on. Every reader of trigger links, such as
+    /// references, renames and copies, goes through this and [`Self::target_mut`].
+    pub fn target(&self) -> Option<&str> {
+        match self {
+            Self::OpenDoorOnEnter { target, .. } | Self::Activate { target, .. } => Some(target),
+            Self::EnterScene { .. } => None,
+        }
+    }
+
+    pub fn target_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::OpenDoorOnEnter { target, .. } | Self::Activate { target, .. } => Some(target),
+            Self::EnterScene { .. } => None,
+        }
+    }
 }
 
 /// A named set of objects that the editor lists, selects, moves and duplicates
@@ -175,7 +211,9 @@ pub enum SceneError {
         "object rotation and group properties need scene version {FIRST_STRUCTURE_ROTATION_VERSION} or later"
     )]
     RotationNeedsVersion,
-    #[error("trigger {0:?} needs a different, solid target and a finite positive lift")]
+    #[error(
+        "trigger {0:?} needs a different, solid target without a mover and a finite positive lift"
+    )]
     InvalidDoorTrigger(String),
     #[error(
         "scene exit {0:?} must be pass-through and name a project-relative scene and a valid arrival ID"
@@ -203,6 +241,18 @@ pub enum SceneError {
     StructuresNeedVersion,
     #[error("structure group {group:?} is invalid: {reason}")]
     InvalidStructure { group: String, reason: String },
+    #[error(
+        "movers, interactables and activate triggers need scene version {FIRST_LOGIC_VERSION} or later"
+    )]
+    LogicNeedsVersion,
+    /// Rules broken inside objects, each at a JSON Pointer into the scene file.
+    #[error("{}", describe_problems(.0))]
+    Problems(Vec<json_schema::Problem>),
+}
+
+fn describe_problems(problems: &[json_schema::Problem]) -> String {
+    let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
+    lines.join("; ")
 }
 
 impl Scene {
@@ -270,6 +320,12 @@ impl Scene {
                     return Err(SceneError::InvalidProperties(object.id.clone()));
                 }
             }
+            let logic = object.mover.is_some()
+                || object.interactable.is_some()
+                || matches!(object.behavior, Some(Behavior::Activate { .. }));
+            if logic && scene.version < FIRST_LOGIC_VERSION {
+                return Err(SceneError::LogicNeedsVersion);
+            }
             if let Some(material) = &object.material {
                 if scene.version < FIRST_MATERIAL_VERSION {
                     return Err(SceneError::MaterialNeedsVersion);
@@ -296,7 +352,9 @@ impl Scene {
                 Some(Behavior::OpenDoorOnEnter { target, lift })
                     if object.solid
                         || target == &object.id
-                        || objects.object(target).is_none_or(|door| !door.solid)
+                        || objects
+                            .object(target)
+                            .is_none_or(|door| !door.solid || door.mover.is_some())
                         || !lift.is_finite()
                         || *lift <= 0. =>
                 {
@@ -313,6 +371,11 @@ impl Scene {
             }
         }
         scene_structures::validate(&objects)?;
+        let mut problems = logic::problems(&objects);
+        problems.extend(interaction::problems(&objects));
+        if !problems.is_empty() {
+            return Err(SceneError::Problems(problems));
+        }
         Ok(objects)
     }
 

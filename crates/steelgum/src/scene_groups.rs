@@ -318,7 +318,7 @@ fn duplicate(
         let mut copy = object.clone();
         copy.id = renamed[object.id.as_str()].clone();
         copy.center[0] += shift;
-        if let Some(Behavior::OpenDoorOnEnter { target, .. }) = &mut copy.behavior
+        if let Some(target) = copy.behavior.as_mut().and_then(Behavior::target_mut)
             && let Some(copied) = renamed.get(target.as_str())
         {
             target.clone_from(copied);

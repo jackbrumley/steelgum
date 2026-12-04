@@ -243,6 +243,18 @@ struct EditArgs {
     #[serde(default)]
     properties:
         std::collections::BTreeMap<String, Option<steelgum::object_properties::PropertyValue>>,
+    /// Set, or clear with null. The scene batch they become checks them.
+    #[serde(default, deserialize_with = "present")]
+    behavior: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    mover: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    interactable: Option<Value>,
+}
+
+/// A field that is present, null or not, as opposed to absent.
+fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 /// Change one object: a one-operation scene batch, through the open window
@@ -257,6 +269,9 @@ fn edit_object(root: &Path, state: &Path, args: EditArgs) -> Result<Value> {
         ("size", args.size.map(|value| json!(value))),
         ("color", args.color.map(|value| json!(value))),
         ("solid", args.solid.map(|value| json!(value))),
+        ("behavior", args.behavior),
+        ("mover", args.mover),
+        ("interactable", args.interactable),
     ] {
         if let Some(value) = value {
             set(key, value);
@@ -267,7 +282,7 @@ fn edit_object(root: &Path, state: &Path, args: EditArgs) -> Result<Value> {
     }
     ensure!(
         op.len() > 2,
-        "Supply at least one of center, size, color, solid, or properties"
+        "Supply at least one of center, size, color, solid, behavior, mover, interactable or properties"
     );
     let before = read_scene(root, &args.scene)?
         .scene
@@ -339,6 +354,7 @@ pub(super) fn definitions() -> Vec<Value> {
 fn base_definitions() -> Vec<Value> {
     let no_arguments = json!({"type": "object", "additionalProperties": false});
     let read_only = json!({"readOnlyHint": true});
+    let (mover, interactable) = authoring_tools::logic_schemas();
     let mut definitions = vec![
         json!({
             "name": PROJECT_TOOL,
@@ -366,7 +382,7 @@ fn base_definitions() -> Vec<Value> {
         }),
         json!({
             "name": EDIT_TOOL,
-            "description": "Change an object's center, size, color, solid flag or typed properties in a saved scene. Pass the working_sha256 from steelgum_scene; a changed file is rejected. If an open Steelgum window shows the scene, the edit goes through it and enters its Undo history; otherwise the file is written directly.",
+            "description": "Change an object's center, size, color, solid flag, behavior, mover, interactable or typed properties in a saved scene; null clears a behavior, mover or interactable, which steelgum_edit_scene describes. Pass the working_sha256 from steelgum_scene; a changed file is rejected. If an open Steelgum window shows the scene, the edit goes through it and enters its Undo history; otherwise the file is written directly.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["scene", "expected_sha256", "object_id"],
@@ -378,6 +394,9 @@ fn base_definitions() -> Vec<Value> {
                     "size": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 3, "maxItems": 3},
                     "color": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},
                     "solid": {"type": "boolean"},
+                    "behavior": {"type": ["object", "null"]},
+                    "mover": mover,
+                    "interactable": interactable,
                     "properties": {
                         "type": "object",
                         "description": "Typed property changes, keyed by property ID from steelgum_project's object_properties. A value sets the property; null removes it.",

@@ -82,6 +82,8 @@ pub fn create_scene(
                 behavior: None,
                 properties: std::collections::BTreeMap::new(),
                 material: None,
+                mover: None,
+                interactable: None,
             });
             format!("{}\n", scene.to_json()?)
         }
@@ -195,7 +197,7 @@ mod tests {
             &text,
             crate::scene_edit::SceneEdit::Properties {
                 id: "exit".into(),
-                properties,
+                properties: Box::new(properties),
             },
         )?;
         assert_eq!(

@@ -286,6 +286,25 @@ impl Binding {
             input,
         }
     }
+
+    /// The binding as players read it in a prompt: `KeyF` is `F`, `Digit4`
+    /// is `4` and `Shift+KeyE` is `Shift+E`.
+    pub fn player_label(&self) -> String {
+        let mut label = String::new();
+        for (modifier, name, _) in Modifiers::NAMES {
+            if self.modifiers.contains(modifier) {
+                label.push_str(name);
+                label.push('+');
+            }
+        }
+        let name = self.input.name();
+        let short = ["Key", "Digit"]
+            .iter()
+            .find_map(|prefix| name.strip_prefix(prefix))
+            .filter(|rest| !rest.is_empty());
+        label.push_str(short.unwrap_or(name));
+        label
+    }
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]

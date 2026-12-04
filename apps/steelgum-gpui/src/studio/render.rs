@@ -222,6 +222,8 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
                     properties: Default::default(),
                     material: material.clone(),
                     rotation: *rotation,
+                    mover: None,
+                    interactable: None,
                 };
                 let bundle = world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
                     scene_mesh(

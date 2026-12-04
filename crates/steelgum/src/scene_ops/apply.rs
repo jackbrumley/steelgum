@@ -5,12 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{DEFAULT_COLOR, PropertyChanges, SceneOp};
 use crate::json_text::{Node, Numbers, rewrite};
 use crate::object_properties::PropertyValue;
-use crate::scene_edit::{SceneEdit, SceneEditError, edit_text, refuse_door_targets, unique_id};
+use crate::scene_edit::{SceneEdit, SceneEditError, edit_text, refuse_trigger_targets, unique_id};
 use crate::scene_groups::GroupEdit;
 use crate::scene_rotation::{wrap_degrees, yaw_about};
 use crate::{
-    Behavior, FIRST_MATERIAL_VERSION, FIRST_PROPERTIES_VERSION, FIRST_STRUCTURE_ROTATION_VERSION,
-    Scene, SceneDocument, SceneError, SceneObject, identity, valid_name,
+    Behavior, FIRST_LOGIC_VERSION, FIRST_MATERIAL_VERSION, FIRST_PROPERTIES_VERSION,
+    FIRST_STRUCTURE_ROTATION_VERSION, Scene, SceneDocument, SceneError, SceneObject, identity,
+    valid_name,
 };
 
 pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), SceneEditError> {
@@ -26,6 +27,8 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             behavior,
             properties,
             material,
+            mover,
+            interactable,
             group,
         } => typed(source, |document| {
             fresh_id(document, &id)?;
@@ -41,6 +44,8 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                 behavior,
                 properties,
                 material,
+                mover,
+                interactable,
             });
             if let Some(group) = group {
                 group_mut(document, &group)?.members.push(id.clone());
@@ -85,6 +90,8 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             behavior,
             properties,
             material,
+            mover,
+            interactable,
         } => typed(source, |document| {
             check_name(&id, name.as_deref())?;
             let object = object_mut(document, &id)?;
@@ -101,6 +108,12 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             }
             if let Some(material) = material {
                 object.material = material;
+            }
+            if let Some(mover) = mover {
+                object.mover = mover;
+            }
+            if let Some(interactable) = interactable {
+                object.interactable = interactable;
             }
             apply_properties(&mut object.properties, properties);
             Ok(id)
@@ -171,7 +184,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                 .into_iter()
                 .map(|object| object.id.clone())
                 .collect();
-            refuse_door_targets(&scene, &doomed)?;
+            refuse_trigger_targets(&scene, &doomed)?;
             typed(source, |document| {
                 document
                     .objects
@@ -294,7 +307,13 @@ fn typed(
     let scene = Scene::from_json(source)?;
     let mut document = scene.document;
     let id = edit(&mut document)?;
-    let needs = if document
+    let needs = if document.objects.iter().any(|object| {
+        object.mover.is_some()
+            || object.interactable.is_some()
+            || matches!(object.behavior, Some(Behavior::Activate { .. }))
+    }) {
+        FIRST_LOGIC_VERSION
+    } else if document
         .objects
         .iter()
         .any(|object| object.material.is_some())
@@ -398,7 +417,7 @@ fn rename_id(
         if object.id == from {
             object.id.clone_from(&to);
         }
-        if let Some(Behavior::OpenDoorOnEnter { target, .. }) = &mut object.behavior
+        if let Some(target) = object.behavior.as_mut().and_then(Behavior::target_mut)
             && target == from
         {
             target.clone_from(&to);

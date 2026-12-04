@@ -31,7 +31,7 @@ fn edits_duplicates_and_restores_objects_without_overwriting_external_changes() 
         &door.after,
         SceneEdit::Properties {
             id: "plate".into(),
-            properties,
+            properties: Box::new(properties),
         },
     )
     .unwrap();
@@ -88,7 +88,7 @@ fn typed_properties_raise_the_scene_version_and_must_match_the_declarations() {
             ORIGINAL,
             SceneEdit::Properties {
                 id: "plate".into(),
-                properties,
+                properties: Box::new(properties),
             },
         )
     };

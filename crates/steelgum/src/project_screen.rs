@@ -21,6 +21,27 @@ pub struct ScreenDefinition {
     pub buttons: Option<Vec<ScreenButtonDefinition>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hud_labels: Vec<HudLabelDefinition>,
+    /// A HUD widget that shows the available interaction's prompt with the
+    /// key bound to its action, such as `[E]  Pull lever`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interaction_prompt: Option<InteractionPrompt>,
+}
+
+/// Where a HUD screen shows the interaction prompt. See [`crate::interaction`].
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InteractionPrompt {
+    pub anchor: HudAnchor,
+}
+
+/// The prompt as players read it: the bound key, `Hold` for a held
+/// action, then what using it does.
+pub fn prompt_text(key: &str, prompt: &str, hold: bool) -> String {
+    if hold {
+        format!("Hold [{key}]  {prompt}")
+    } else {
+        format!("[{key}]  {prompt}")
+    }
 }
 
 pub const MAX_SCREEN_ELEMENTS: usize = 4;
@@ -217,6 +238,9 @@ pub(super) fn validate_screen(
                 return Err("a button must choose one action or screen transition");
             }
         }
+    }
+    if screen.interaction_prompt.is_some() && screen.kind != ScreenKind::Hud {
+        return Err("only a HUD screen can show the interaction prompt");
     }
     ids.clear();
     for label in &screen.hud_labels {

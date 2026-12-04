@@ -48,7 +48,7 @@ impl ReviewWindow {
                 self.submit_scene_edit(
                     steelgum::scene_edit::SceneEdit::Properties {
                         id: id.clone(),
-                        properties,
+                        properties: Box::new(properties),
                     },
                     frame.review.working_text().map(str::to_owned),
                     Some(commit),

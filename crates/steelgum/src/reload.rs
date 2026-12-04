@@ -20,11 +20,11 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::Scene;
 use crate::error_chain::ErrorChain;
 use crate::kinds::{self, KindContext};
 use crate::materials::{MaterialLibrary, check_references};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
+use crate::{Scene, SceneError};
 
 /// What changed on disk since the last poll.
 #[derive(Debug)]
@@ -298,6 +298,12 @@ impl ProjectWatcher {
         {
             crate::object_properties::validate_scene(&manifest.object_properties, &scene)
                 .map_err(|error| ErrorChain(&error).to_string())?;
+            if let Some(input) = &manifest.input {
+                let problems = crate::interaction::check_actions(&scene, input);
+                if !problems.is_empty() {
+                    return Err(SceneError::Problems(problems).to_string());
+                }
+            }
         }
         Ok(scene)
     }

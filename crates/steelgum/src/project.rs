@@ -15,8 +15,8 @@ mod screen;
 
 use screen::validate_screen;
 pub use screen::{
-    HudAnchor, HudBinding, HudLabelDefinition, HudValue, MAX_SCREEN_ELEMENTS,
-    ScreenButtonDefinition, ScreenDefinition, ScreenKind,
+    HudAnchor, HudBinding, HudLabelDefinition, HudValue, InteractionPrompt, MAX_SCREEN_ELEMENTS,
+    ScreenButtonDefinition, ScreenDefinition, ScreenKind, prompt_text,
 };
 
 #[path = "project_controls.rs"]
@@ -208,6 +208,16 @@ impl ProjectManifest {
                 ));
             }
             validate_screen(screen, &menu_ids, &actions).map_err(invalid)?;
+        }
+        let prompts = manifest
+            .screens
+            .iter()
+            .filter(|screen| screen.interaction_prompt.is_some())
+            .count();
+        if prompts > 1 {
+            return Err(invalid(
+                "only one HUD screen may show the interaction prompt",
+            ));
         }
         crate::game_settings::validate(&manifest.game_settings).map_err(|reason| {
             ProjectError::Invalid {
@@ -411,6 +421,7 @@ pub fn create_screen(root: &Path) -> Result<(ScreenDefinition, ManifestEditRecei
             kind: ScreenKind::Menu,
             buttons: None,
             hud_labels: Vec::new(),
+            interaction_prompt: None,
         };
         #[derive(Deserialize)]
         struct ScreenLayout<'a> {

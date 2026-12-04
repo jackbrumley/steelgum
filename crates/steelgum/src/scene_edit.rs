@@ -46,9 +46,9 @@ pub enum SceneEditError {
     #[error(transparent)]
     Material(#[from] crate::materials::MaterialError),
     #[error(
-        "deleting {deleted} leaves {holder}'s open_door_on_enter target missing. Change or delete {holder} first, in the same batch"
+        "deleting {deleted} leaves {holder}'s trigger target missing. Change or delete {holder} first, in the same batch"
     )]
-    DeleteLeavesDoorTarget { deleted: String, holder: String },
+    DeleteLeavesTriggerTarget { deleted: String, holder: String },
     /// Other documents still name what a delete removes.
     #[error("{0}")]
     DeleteLeavesReferences(String),
@@ -65,6 +65,8 @@ pub struct ObjectProperties {
     pub behavior: Option<Behavior>,
     /// Typed gameplay values. An edit replaces the whole map.
     pub properties: BTreeMap<String, PropertyValue>,
+    pub mover: Option<crate::logic::Mover>,
+    pub interactable: Option<crate::interaction::Interactable>,
 }
 
 impl From<&SceneObject> for ObjectProperties {
@@ -76,6 +78,8 @@ impl From<&SceneObject> for ObjectProperties {
             solid: object.solid,
             behavior: object.behavior.clone(),
             properties: object.properties.clone(),
+            mover: object.mover.clone(),
+            interactable: object.interactable.clone(),
         }
     }
 }
@@ -96,7 +100,8 @@ pub enum SceneEdit {
     },
     Properties {
         id: String,
-        properties: ObjectProperties,
+        /// Boxed: a full set of object fields outweighs every other edit.
+        properties: Box<ObjectProperties>,
     },
     Group(crate::scene_groups::GroupEdit),
     /// Set or clear the surface material of several objects in one edit.
@@ -122,6 +127,12 @@ pub fn apply_scene_edit(
     // Typed values are checked against the project's declarations before writing.
     let checked_properties = match &command {
         SceneEdit::Properties { id, properties } if !properties.properties.is_empty() => {
+            Some(id.clone())
+        }
+        _ => None,
+    };
+    let interactive = match &command {
+        SceneEdit::Properties { id, properties } if properties.interactable.is_some() => {
             Some(id.clone())
         }
         _ => None,
@@ -152,6 +163,13 @@ pub fn apply_scene_edit(
                 .object(object_id)
                 .ok_or_else(|| SceneEditError::MissingObject(object_id.clone()))?;
             crate::object_properties::validate_object(&definitions, object)?;
+        }
+        if let Some(interactive) = &interactive {
+            crate::interaction::check_project_actions(
+                worktree,
+                &Scene::from_json(&changed)?,
+                |object| object == interactive,
+            )?;
         }
         if let Some((destination, arrival)) = destination {
             let target = if destination == scene_path {
@@ -254,12 +272,14 @@ pub(crate) fn edit_text(
                 behavior: None,
                 properties: BTreeMap::new(),
                 material: None,
+                mover: None,
+                interactable: None,
             };
             Ok((append_object(source, &object)?, object.id))
         }
         SceneEdit::Delete { id } => {
             let (start, end) = object_range(source, &scene, &id)?;
-            refuse_door_targets(&scene, &BTreeSet::from([id.clone()]))?;
+            refuse_trigger_targets(&scene, &BTreeSet::from([id.clone()]))?;
             let changed = crate::file_edit::remove_json(source, start, end);
             let mut groups = scene.groups().to_vec();
             crate::scene_groups::remove_member(&mut groups, &id);
@@ -298,13 +318,17 @@ pub(crate) fn edit_text(
                 solid,
                 behavior,
                 properties,
-            } = properties;
+                mover,
+                interactable,
+            } = *properties;
             object.center = center;
             object.size = size;
             object.color = color;
             object.solid = solid;
             object.behavior = behavior;
             object.properties = properties;
+            object.mover = mover;
+            object.interactable = interactable;
             if scene.object(&id) == Some(&object) {
                 return Ok((source.to_owned(), id));
             }
@@ -315,6 +339,12 @@ pub(crate) fn edit_text(
             if !object.properties.is_empty() {
                 changed = raise_version(&changed, crate::FIRST_PROPERTIES_VERSION)?;
             }
+            if object.mover.is_some()
+                || object.interactable.is_some()
+                || matches!(object.behavior, Some(Behavior::Activate { .. }))
+            {
+                changed = raise_version(&changed, crate::FIRST_LOGIC_VERSION)?;
+            }
             Ok((changed, id))
         }
         SceneEdit::Group(edit) => crate::scene_groups::edit(source, &scene, edit),
@@ -324,10 +354,10 @@ pub(crate) fn edit_text(
     }
 }
 
-/// Refuse to delete an object a remaining trigger opens, and say so from the
+/// Refuse to delete an object a remaining trigger acts on, and say so from the
 /// deleter's side. Scene validation would otherwise only say the trigger's
 /// target is invalid.
-pub(crate) fn refuse_door_targets(
+pub(crate) fn refuse_trigger_targets(
     scene: &Scene,
     doomed: &BTreeSet<String>,
 ) -> Result<(), SceneEditError> {
@@ -335,11 +365,11 @@ pub(crate) fn refuse_door_targets(
         if doomed.contains(&holder.id) {
             continue;
         }
-        if let Some(Behavior::OpenDoorOnEnter { target, .. }) = &holder.behavior
+        if let Some(target) = holder.behavior.as_ref().and_then(Behavior::target)
             && doomed.contains(target)
         {
-            return Err(SceneEditError::DeleteLeavesDoorTarget {
-                deleted: target.clone(),
+            return Err(SceneEditError::DeleteLeavesTriggerTarget {
+                deleted: target.to_owned(),
                 holder: holder.id.clone(),
             });
         }

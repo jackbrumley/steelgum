@@ -22,6 +22,7 @@ use rapier3d::math::Rotation;
 use rapier3d::prelude::{
     Collider, ColliderBuilder, ColliderHandle, PhysicsWorld, QueryFilter, Ray, Vector,
 };
+use steelgum::logic::Logic;
 use steelgum::{Scene, SceneObject};
 
 /// An authored rotation as Rapier's scaled axis, composed in the scene
@@ -157,6 +158,18 @@ impl SceneColliders {
             self.refresh(handle);
         }
         Ok(())
+    }
+
+    /// Move the colliders of the scene's movers to where `logic` has them
+    /// now, so queries see open doors and raised lifts. Movers outside this
+    /// set, such as pass-through platforms in a set of solids, have no
+    /// collider here to move.
+    pub fn follow(&mut self, logic: &Logic) -> Result<(), MoveError> {
+        let moves: Vec<(&str, [f32; 3])> = logic
+            .centers()
+            .filter(|(id, _)| self.handles.contains_key(*id))
+            .collect();
+        self.move_objects(moves)
     }
 
     pub fn len(&self) -> usize {
@@ -371,6 +384,36 @@ mod tests {
             colliders.move_object("missing", [0., 0., 0.]),
             Err(MoveError::UnknownObject("missing".to_owned()))
         );
+    }
+
+    #[test]
+    fn colliders_follow_a_door_that_scene_logic_opens() {
+        let scene = Scene::from_json(
+            r#"{"version":6,"objects":[
+              {"id":"door","center":[0,1,-5],"size":[4,2,1],"color":[1,1,1],"solid":true,
+               "mover":{"kind":"door","axis":"y","distance":3,"speed":30,"easing":"linear"}},
+              {"id":"far-wall","center":[0,1,-10],"size":[4,2,1],"color":[1,1,1],"solid":true},
+              {"id":"lever","center":[2,1,-1],"size":[0.2,0.5,0.2],"color":[1,1,1],"solid":false,
+               "interactable":{"action":"use","prompt":"Open","radius":2},
+               "behavior":{"kind":"activate","target":"door","on":"interact"}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut colliders = SceneColliders::solids(&scene);
+        let mut logic = Logic::new(&scene).unwrap();
+        let first = |colliders: &SceneColliders| {
+            colliders
+                .cast_ray([0., 1., 0.], [0., 0., -1.], 100., |_| false)
+                .map(|hit| hit.object_id)
+        };
+        assert_eq!(first(&colliders).as_deref(), Some("door"));
+        logic.step(0.02, None, &["lever".to_owned()]);
+        colliders.follow(&logic).unwrap();
+        // A fifth of the way up, the door still spans the ray's height.
+        assert_eq!(first(&colliders).as_deref(), Some("door"));
+        logic.step(0.1, None, &[]);
+        colliders.follow(&logic).unwrap();
+        assert_eq!(first(&colliders).as_deref(), Some("far-wall"));
     }
 
     #[test]

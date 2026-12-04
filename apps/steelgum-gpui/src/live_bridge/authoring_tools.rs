@@ -259,6 +259,15 @@ fn read_documents(root: &Path, args: DocumentsArgs) -> Result<Value> {
     }))
 }
 
+/// The mover and interactable fields, from the engine's schemas; null clears one.
+pub(super) fn logic_schemas() -> (Value, Value) {
+    let nullable = |schema: Value| json!({"anyOf": [schema, {"type": "null"}]});
+    (
+        nullable(steelgum::logic::Mover::schema()),
+        nullable(steelgum::interaction::Interactable::schema()),
+    )
+}
+
 pub(super) fn definitions() -> Vec<Value> {
     let vector =
         json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
@@ -270,6 +279,7 @@ pub(super) fn definitions() -> Vec<Value> {
     });
     let color = json!({"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3});
     let material = json!({"type": ["string", "null"], "description": "A surface material ID from steelgum_materials; null clears it."});
+    let (mover, interactable) = logic_schemas();
     // Built apart from the tool, whose schema would exceed json!'s recursion limit.
     let op = json!({
         "type": "object", "required": ["op"],
@@ -285,6 +295,8 @@ pub(super) fn definitions() -> Vec<Value> {
             "solid": {"type": "boolean"},
             "behavior": {"type": ["object", "null"]},
             "material": material,
+            "mover": mover,
+            "interactable": interactable,
             "properties": properties,
             "group": {"type": ["string", "null"]},
             "parent": {"type": "string"},
@@ -297,9 +309,9 @@ pub(super) fn definitions() -> Vec<Value> {
         json!({
             "name": EDIT_SCENE_TOOL,
             "description": "Apply a batch of scene operations all or nothing. Pass working_sha256 from steelgum_scene; a changed file is rejected. The whole result is validated before one write, and unchanged objects keep their exact text. Operations by `op`:\n\
-        - create_object: id, center, size; optional name, color, solid (default true), rotation, behavior, properties, material, group\n\
+        - create_object: id, center, size; optional name, color, solid (default true), rotation, behavior, properties, material, mover, interactable, group\n\
         - duplicate_object: id; optional new_id, name, offset (default: beside it along X)\n\
-        - set_object: id; any of name, center, size, color, solid, rotation, behavior, properties, material (null clears rotation, behavior or material)\n\
+        - set_object: id; any of name, center, size, color, solid, rotation, behavior, properties, material, mover, interactable (null clears rotation, behavior, material, mover or interactable)\n\
         - delete_object: id. A delete must leave nothing naming the object: a trigger in the scene that opens it is refused from the deleter's side, and references in other documents (playtest routes, steelgum.json, other scenes' exits), found by the steelgum_find_references search, are listed under dangling and refuse the write until they are removed. A dry run lists them without refusing\n\
         - create_group: members; optional id, name, parent, properties\n\
         - set_group: id; optional name, properties\n\
@@ -307,7 +319,7 @@ pub(super) fn definitions() -> Vec<Value> {
         - ungroup: group (members join its parent); delete_group: group (and everything in it)\n\
         - duplicate_group: group; optional offset, name\n\
         - move: ids, offset; rotate: ids, yaw_degrees, optional pivot [x, z] (default: their centre)\n\
-        rotation is [x, y, z] degrees applied as yaw (y), then pitch (x), then roll (z); size is along the rotated axes. Behaviors: {\"kind\":\"open_door_on_enter\",\"target\":ID,\"lift\":M} or {\"kind\":\"enter_scene\",\"scene\":PATH,\"arrival\":ID}. If an open Steelgum window shows the scene, the batch enters its Undo history.",
+        rotation is [x, y, z] degrees applied as yaw (y), then pitch (x), then roll (z); size is along the rotated axes. Behaviors: {\"kind\":\"activate\",\"target\":ID,\"on\":\"enter\" or \"interact\"} activates the target's mover while the player is inside this pass-through object, or each time the player uses this object's interactable; {\"kind\":\"open_door_on_enter\",\"target\":ID,\"lift\":M} lifts a solid target without a mover at once; {\"kind\":\"enter_scene\",\"scene\":PATH,\"arrival\":ID}. A mover moves its object and collider when activated; an interactable shows a prompt naming its input action's key and sends an interaction when the action is pressed (their fields are in the schema). Problems name a JSON Pointer, such as /objects/3/mover/speed. If an open Steelgum window shows the scene, the batch enters its Undo history.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["scene", "expected_sha256", "ops"],

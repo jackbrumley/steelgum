@@ -143,13 +143,23 @@ fn scene_references(scene: &Scene, out: &mut Collector) {
             RefKind::ObjectDefinition,
             Some(&here),
         );
-        match &object.behavior {
-            Some(Behavior::OpenDoorOnEnter { target, .. }) => out.object(
+        if let Some(target) = object.behavior.as_ref().and_then(Behavior::target) {
+            out.object(
                 target,
                 format!("{base}/behavior/target"),
-                RefKind::DoorTarget,
+                RefKind::TriggerTarget,
                 Some(&here),
-            ),
+            );
+        }
+        if let Some(interactable) = &object.interactable {
+            out.value(
+                &interactable.action,
+                format!("{base}/interactable/action"),
+                RefKind::InteractableAction,
+                IdKind::InputAction,
+            );
+        }
+        match &object.behavior {
             Some(Behavior::EnterScene {
                 scene: destination,
                 arrival,
@@ -167,7 +177,7 @@ fn scene_references(scene: &Scene, out: &mut Collector) {
                     Some(destination),
                 );
             }
-            None => {}
+            Some(Behavior::OpenDoorOnEnter { .. } | Behavior::Activate { .. }) | None => {}
         }
         if let Some(material) = &object.material {
             out.value(

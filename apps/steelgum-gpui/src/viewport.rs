@@ -173,10 +173,7 @@ impl View {
         let target = selected
             .and_then(|id| self.scene().object(id))
             .and_then(|object| object.behavior.as_ref())
-            .and_then(|behavior| match behavior {
-                steelgum::Behavior::OpenDoorOnEnter { target, .. } => Some(target.as_str()),
-                steelgum::Behavior::EnterScene { .. } => None,
-            });
+            .and_then(steelgum::Behavior::target);
         selected
             .into_iter()
             .chain(target)

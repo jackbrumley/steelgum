@@ -11,7 +11,7 @@ use crate::gameplay_bindings::validate_gameplay_bindings;
 use crate::materials::{MaterialError, MaterialLibrary, check_references};
 use crate::project::{MANIFEST_FILE, ProjectManifest, validate_relative};
 use crate::scene_links::LinkedScenes;
-use crate::{SCENE_VERSION, Scene, SceneDocument};
+use crate::{SCENE_VERSION, Scene, SceneDocument, SceneError};
 
 /// The folder every project keeps its scenes in.
 const SCENE_FOLDER: &str = "scenes";
@@ -54,6 +54,9 @@ pub(super) fn check(
                 ErrorChain(&error).to_string(),
             ));
         }
+        if let Some(manifest) = manifest {
+            interactable_actions(path, manifest, &scene, report);
+        }
         for [a, b] in scene.rendered_coplanar_overlaps(hidden) {
             report.warnings.push(Problem {
                 objects: vec![a.id.clone(), b.id.clone()],
@@ -85,6 +88,14 @@ fn load(root: &Path, path: &Path, report: &mut CompatibilityReport) -> Option<Sc
     }
     match Scene::from_json(&text) {
         Ok(scene) => Some(scene),
+        Err(SceneError::Problems(problems)) => {
+            for problem in problems {
+                report.error(
+                    Problem::new(path, ProblemKind::Invalid, problem.message).at(problem.pointer),
+                );
+            }
+            None
+        }
         Err(error) => {
             report.error(Problem::new(
                 path,
@@ -93,6 +104,35 @@ fn load(root: &Path, path: &Path, report: &mut CompatibilityReport) -> Option<Sc
             ));
             None
         }
+    }
+}
+
+/// Interactables must name input actions the project declares. Without an
+/// `input` section the game's default input decides, which only its runner
+/// knows, so that is a warning to check by playing.
+fn interactable_actions(
+    path: &Path,
+    manifest: &ProjectManifest,
+    scene: &Scene,
+    report: &mut CompatibilityReport,
+) {
+    let Some(input) = &manifest.input else {
+        if scene
+            .objects()
+            .iter()
+            .any(|object| object.interactable.is_some())
+        {
+            report.warnings.push(Problem::new(
+                path,
+                ProblemKind::Reference,
+                "The project declares no input section, so interactable actions are checked against the game's default input when it starts.",
+            ));
+        }
+        return;
+    };
+    for problem in crate::interaction::check_actions(scene, input) {
+        report
+            .error(Problem::new(path, ProblemKind::Reference, problem.message).at(problem.pointer));
     }
 }
 

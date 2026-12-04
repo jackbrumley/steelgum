@@ -42,6 +42,8 @@ pub enum SceneOp {
         properties: BTreeMap<String, PropertyValue>,
         /// A surface material ID from `materials.json`.
         material: Option<String>,
+        mover: Option<crate::logic::Mover>,
+        interactable: Option<crate::interaction::Interactable>,
         /// A group to join.
         group: Option<String>,
     },
@@ -53,7 +55,8 @@ pub enum SceneOp {
         name: Option<String>,
         offset: Option<[f32; 3]>,
     },
-    /// Change an object's fields. `rotation`, `behavior` or `material` set to null clears it.
+    /// Change an object's fields. `rotation`, `behavior`, `material`,
+    /// `mover` or `interactable` set to null clears it.
     SetObject {
         id: String,
         name: Option<String>,
@@ -69,6 +72,10 @@ pub enum SceneOp {
         properties: PropertyChanges,
         #[serde(default, deserialize_with = "present")]
         material: Option<Option<String>>,
+        #[serde(default, deserialize_with = "present")]
+        mover: Option<Option<crate::logic::Mover>>,
+        #[serde(default, deserialize_with = "present")]
+        interactable: Option<Option<crate::interaction::Interactable>>,
     },
     DeleteObject {
         id: String,
@@ -343,6 +350,9 @@ fn validate(
             }
         }
     }
+    crate::interaction::check_project_actions(worktree, &scene, |id| {
+        touched().any(|touched| touched == id)
+    })?;
     for object in touched().filter_map(|id| scene.object(id)) {
         if let Some(material) = &object.material {
             crate::materials::require(worktree, material)?;

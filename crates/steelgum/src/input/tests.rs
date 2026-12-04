@@ -71,6 +71,16 @@ impl InputSource for Keys {
 }
 
 #[test]
+fn bindings_read_as_players_see_them_in_prompts() {
+    let label = |text: &str| binding(text).player_label();
+    assert_eq!(label("KeyF"), "F");
+    assert_eq!(label("Digit4"), "4");
+    assert_eq!(label("Shift+KeyE"), "Shift+E");
+    assert_eq!(label("Space"), "Space");
+    assert_eq!(label("MouseLeft"), "MouseLeft");
+}
+
+#[test]
 fn bindings_round_trip_in_canonical_order() {
     assert_eq!(binding("Shift+Ctrl+KeyS").to_string(), "Ctrl+Shift+KeyS");
     assert_eq!(

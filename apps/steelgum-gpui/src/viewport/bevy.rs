@@ -361,7 +361,10 @@ fn update_outline(world: &mut World, view: &View, orbit: Orbit, size: [u32; 2]) 
     let colors = guides.axes.clone();
     let target_material = guides.target.clone();
     let corner = guides.corner.clone();
-    if let Some(steelgum::Behavior::OpenDoorOnEnter { target, .. }) = &object.behavior
+    if let Some(target) = object
+        .behavior
+        .as_ref()
+        .and_then(steelgum::Behavior::target)
         && let Some(target) = view.scene().object(target)
     {
         box_outline(world, displayed, target_material.clone(), 0.054);

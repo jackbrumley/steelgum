@@ -392,9 +392,9 @@ logged as agent activity.
 
 A scene delete, `delete_object` or `delete_group` in `steelgum_edit_scene`
 or the editor's Delete, must leave nothing naming what it removes. A trigger
-in the scene whose `open_door_on_enter` target is deleted refuses the
-operation from the deleter's side, for example "deleting exit-door leaves
-switch-pad's open_door_on_enter target missing"; delete or change the
+in the scene whose target (`activate` or `open_door_on_enter`) is deleted
+refuses the operation from the deleter's side, for example "deleting
+exit-door leaves switch-pad's trigger target missing"; delete or change the
 trigger earlier in the same batch. References in other documents, such as a
 playtest route's expected objects, `steelgum.json` gameplay bindings and
 editor-only objects, or another scene's exit arrival, come from the same

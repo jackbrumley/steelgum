@@ -453,7 +453,7 @@ fn is_number_array(schema: &Value) -> bool {
 }
 
 /// JSON equality with numbers compared to a relative tolerance.
-fn json_equal(expected: &Value, observed: &Value) -> bool {
+pub(crate) fn json_equal(expected: &Value, observed: &Value) -> bool {
     match (expected, observed) {
         (Value::Number(a), Value::Number(b)) => match (a.as_f64(), b.as_f64()) {
             (Some(a), Some(b)) => (a - b).abs() <= NUMBER_TOLERANCE * a.abs().max(b.abs()).max(1.),

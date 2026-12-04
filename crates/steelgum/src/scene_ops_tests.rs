@@ -120,7 +120,7 @@ fn a_refused_delete_names_what_still_needs_the_object() {
     .to_string();
     assert_eq!(
         error,
-        "operation 0 (delete_object): deleting south-wall leaves switch-pad's open_door_on_enter target missing. Change or delete switch-pad first, in the same batch"
+        "operation 0 (delete_object): deleting south-wall leaves switch-pad's trigger target missing. Change or delete switch-pad first, in the same batch"
     );
     let group = apply(&folder, json!([{"op": "delete_group", "group": "walls"}]))
         .unwrap_err()

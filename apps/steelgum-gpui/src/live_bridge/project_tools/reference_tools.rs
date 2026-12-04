@@ -171,7 +171,7 @@ mod tests {
             .collect();
         assert_eq!(
             kinds,
-            ["group_member", "door_target", "gameplay_binding_object"]
+            ["group_member", "trigger_target", "gameplay_binding_object"]
         );
         assert_eq!(found["references"][2]["file"], "steelgum.json");
         assert_eq!(found["problems"], json!([]));

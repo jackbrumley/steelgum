@@ -84,6 +84,21 @@ impl std::fmt::Display for Problem {
     }
 }
 
+/// The JSON Schema of a Rust type with every subschema written in place,
+/// so it can sit inside another schema, such as one property of a tool's
+/// input, and a form can read it without following references.
+pub fn inline_schema<T: schemars::JsonSchema>() -> Value {
+    let mut schema = schemars::generate::SchemaSettings::draft2020_12()
+        .with(|settings| settings.inline_subschemas = true)
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value();
+    if let Some(object) = schema.as_object_mut() {
+        object.remove("$schema");
+    }
+    schema
+}
+
 /// Check that a schema uses only supported keywords and resolvable `$ref`s.
 pub fn check_schema(schema: &Value) -> Result<(), String> {
     fn walk(root: &Value, schema: &Value, at: &str, depth: usize) -> Result<(), String> {

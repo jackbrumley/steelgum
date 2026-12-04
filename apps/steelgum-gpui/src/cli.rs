@@ -86,11 +86,11 @@ pub(crate) static COMMANDS: &[CliCommand] = &[
         run: |arguments| studio::inspect::run_cli(&arguments[1..]),
     },
     CliCommand {
-        flags: &[studio::rerig::CLI_FLAG],
+        flags: &[studio::rebuild_skeleton::CLI_FLAG],
         usage: Some(
-            "steelgum --rerig-asset ASSET.glb --skeleton REFERENCE.glb (--output OUT.glb [--overwrite] | --dry-run)",
+            "steelgum --rebuild-skeleton ASSET.glb --skeleton REFERENCE.glb (--output OUT.glb [--overwrite] | --dry-run)",
         ),
-        run: |arguments| studio::rerig::run_cli(&arguments[1..]),
+        run: |arguments| studio::rebuild_skeleton::run_cli(&arguments[1..]),
     },
     CliCommand {
         flags: &[studio::animation::CLI_FLAG],

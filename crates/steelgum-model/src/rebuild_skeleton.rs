@@ -3,7 +3,7 @@
 //! An exporter may write every joint of a rig as a root, with its bind pose
 //! in model space. The mesh skins correctly at rest, but a local-space clip
 //! cannot drive it: a joint's rotation never reaches the joints below it.
-//! Re-rigging matches the asset's joints to a reference skeleton by name and
+//! Rebuilding a skeleton matches the asset's joints to a reference skeleton by name and
 //! rebuilds the hierarchy with the reference's rest transforms. The mesh,
 //! weights and materials stay as they are, and new inverse bind matrices
 //! keep the bind pose exactly where it was.
@@ -26,7 +26,7 @@ use crate::math::{round, rounded};
 use crate::skinning;
 use crate::{ModelError, Result};
 
-/// A re-rigged file whose rest vertices move more than this, in metres, is not written.
+/// A rebuilt file whose rest vertices move more than this, in metres, is not written.
 pub const MAX_BIND_ERROR: f32 = 1e-4;
 /// Below these the alignment is the identity, and no node is added for it.
 const SAME_ROTATION: f32 = 1e-5;
@@ -34,16 +34,16 @@ const SAME_PLACE: f32 = 1e-6;
 /// Metres along each joint axis at which the alignment compares orientations.
 const AXIS_PROBE: f32 = 0.05;
 /// The node above the new root joints that holds the alignment.
-pub const ALIGNMENT_NODE: &str = "RerigAlignment";
+pub const ALIGNMENT_NODE: &str = "SkeletonAlignment";
 
 /// The new file and what was done to make it.
-pub struct Rerig {
+pub struct SkeletonRebuild {
     pub glb: Vec<u8>,
-    pub report: RerigReport,
+    pub report: SkeletonRebuildReport,
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub struct RerigReport {
+pub struct SkeletonRebuildReport {
     /// Root joints before and after.
     pub roots_before: usize,
     pub roots_after: usize,
@@ -57,7 +57,7 @@ pub struct RerigReport {
     /// How far the aligned reference joints are from the asset's own.
     /// Inverse binds absorb the difference, so it does not move the mesh.
     pub joint_fit: JointFit,
-    /// The largest rest-pose vertex movement, re-rigged against the original, in metres.
+    /// The largest rest-pose vertex movement, rebuilt against the original, in metres.
     pub bind_pose_error: f64,
 }
 
@@ -81,15 +81,15 @@ pub struct JointFit {
     pub worst_joint: Option<String>,
 }
 
-/// Re-rig a GLB's skins onto `reference`'s skeleton by joint name.
-pub fn rerig(asset: &[u8], reference: &Model) -> Result<Rerig> {
+/// Rebuild a GLB's skeleton on `reference`'s skeleton by joint name.
+pub fn rebuild_skeleton(asset: &[u8], reference: &Model) -> Result<SkeletonRebuild> {
     let mut glb = Glb::parse(asset)?;
     let model = Model::from_slice(asset, std::path::Path::new("."))?;
     let skeleton = reference.skeleton()?;
     let joints: BTreeSet<usize> = model.joint_nodes().into_iter().collect();
     if joints.is_empty() {
         return Err(ModelError::invalid(
-            "The asset has no skin, so no joints to re-rig",
+            "The asset has no skin, so no skeleton to rebuild",
         ));
     }
     refuse_joint_animations(&model, &joints)?;
@@ -105,7 +105,7 @@ pub fn rerig(asset: &[u8], reference: &Model) -> Result<Rerig> {
         .collect();
     if matched.len() < 3 {
         return Err(ModelError::invalid(format!(
-            "Only {} of the asset's joints match the reference by name; re-rigging needs at least 3",
+            "Only {} of the asset's joints match the reference by name; rebuilding the skeleton needs at least 3",
             matched.len()
         )));
     }
@@ -156,8 +156,8 @@ pub fn rerig(asset: &[u8], reference: &Model) -> Result<Rerig> {
         write_inverse_binds(&mut glb, skin_index, &matrices)?;
     }
     let bytes = glb.to_bytes()?;
-    let rerigged = Model::from_slice(&bytes, std::path::Path::new("."))?;
-    let bind_pose_error = bind_pose_error(&model, &rerigged)?;
+    let rebuilt = Model::from_slice(&bytes, std::path::Path::new("."))?;
+    let bind_pose_error = bind_pose_error(&model, &rebuilt)?;
 
     let unmatched: Vec<String> = by_name
         .iter()
@@ -178,10 +178,10 @@ pub fn rerig(asset: &[u8], reference: &Model) -> Result<Rerig> {
             .filter(|joint| joint.parent.is_none())
             .count())
     };
-    Ok(Rerig {
-        report: RerigReport {
+    Ok(SkeletonRebuild {
+        report: SkeletonRebuildReport {
             roots_before: roots(&model)?,
-            roots_after: roots(&rerigged)?,
+            roots_after: roots(&rebuilt)?,
             matched: matched
                 .iter()
                 .map(|&(reference, _)| skeleton.joints()[reference].name.clone())
@@ -219,7 +219,7 @@ fn refuse_joint_animations(model: &Model, joints: &BTreeSet<usize>) -> Result<()
         return Ok(());
     }
     Err(ModelError::invalid(format!(
-        "The asset's clips {} animate its joints, and their curves are relative to the old hierarchy; remove them before re-rigging",
+        "The asset's clips {} animate its joints, and their curves are relative to the old hierarchy; remove them before rebuilding the skeleton",
         animated.into_iter().collect::<Vec<_>>().join(", ")
     )))
 }
@@ -453,7 +453,7 @@ pub(crate) fn write_inverse_binds(glb: &mut Glb, skin: usize, matrices: &[f32]) 
     let buffer = &glb.document["buffers"][0];
     if buffer.is_null() || buffer.get("uri").is_some() {
         return Err(ModelError::invalid(
-            "the GLB's first buffer is not its binary chunk; re-rigging writes into that chunk",
+            "the GLB's first buffer is not its binary chunk; rebuilding the skeleton writes into that chunk",
         ));
     }
     let bytes: Vec<u8> = matrices

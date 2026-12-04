@@ -25,7 +25,7 @@ impl Glb {
         };
         if bytes.get(..4) != Some(MAGIC) {
             return Err(ModelError::invalid(
-                "not a binary glTF (.glb) file; re-rigging reads and writes GLB",
+                "not a binary glTF (.glb) file; rebuilding a skeleton reads and writes GLB",
             ));
         }
         if word(4)? != 2 {

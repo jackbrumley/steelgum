@@ -11,7 +11,7 @@
 //! - [`skinning`] skins meshes on the CPU, binding every skinned asset to
 //!   one skeleton by joint name.
 //! - [`clearance`] measures how close one posed mesh comes to another.
-//! - [`rerig`] rebuilds a skinned asset's joint hierarchy from a reference
+//! - [`rebuild_skeleton`] rebuilds a skinned asset's joint hierarchy from a reference
 //!   skeleton, keeping its bind pose.
 //! - [`motion`] tracks joints over a clip, finds ground contacts and
 //!   measures how far a planted joint slides.
@@ -27,7 +27,7 @@ mod load;
 mod math;
 pub mod motion;
 pub mod pose;
-pub mod rerig;
+pub mod rebuild_skeleton;
 mod skeleton;
 pub mod skinning;
 
@@ -38,7 +38,7 @@ mod clip_tests;
 #[cfg(test)]
 mod fixture;
 #[cfg(test)]
-mod rerig_tests;
+mod rebuild_skeleton_tests;
 #[cfg(test)]
 mod tests;
 

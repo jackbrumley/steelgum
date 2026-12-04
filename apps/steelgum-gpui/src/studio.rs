@@ -24,10 +24,10 @@ mod camera;
 pub(crate) mod inspect;
 mod posed;
 mod posed_request;
+pub(crate) mod rebuild_skeleton;
 #[cfg(any(target_os = "linux", windows))]
 mod render;
 mod request;
-pub(crate) mod rerig;
 mod schema;
 mod subject;
 

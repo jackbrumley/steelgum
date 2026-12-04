@@ -38,9 +38,9 @@ first. Line counts include tests.
 | 16 | Foundations (~100) | `properties.rs`, `tests/scene_authoring.rs` | Registered schemas and typed properties in the `steelgum` scene API; engine tests in Steelgum | Document schemas and typed object properties from the game declaration |
 | 17 | Procedural primitives (~60) | `art_mesh.rs` | `steelgum::scene` primitive objects with generated meshes | Primitive properties: shape, size, bevel radius, segments |
 
-Item 11 also re-rigs Groundsector's flat body and clothing GLBs, whose 53
-joints are all roots, onto the hierarchical `base-male.glb` with
-`steelgum_rerig_asset`. It happens in the same change that hands body posing
+Item 11 also rebuilds the skeletons of Groundsector's flat body and
+clothing GLBs, whose 53 joints are all roots, from the hierarchical
+`base-male.glb` with `steelgum_rebuild_skeleton`. It happens in the same change that hands body posing
 to `steelgum::animation` and deletes the game's world-space rig solve,
 because that solve only works on flat rigs. Converting earlier would break
 the running game. The tool's dry run already matches all 53 joints with a
@@ -54,8 +54,8 @@ and depend on `steelgum::animation`. Items 15 to 17 came out of the first
 code audit: they cover the content scripts, the scene API foundations and
 generated meshes that no earlier item owned.
 
-Item 15 has its first piece. `steelgum_model::rerig`, through
-`steelgum_rerig_asset` and `steelgum --rerig-asset`, rebuilds a flat skinned
+Item 15 has its first piece. `steelgum_model::rebuild_skeleton`, through
+`steelgum_rebuild_skeleton` and `steelgum --rebuild-skeleton`, rebuilds a flat skinned
 GLB's joint hierarchy from a reference skeleton and keeps its bind pose, so
 local-space clips drive Groundsector's rig and garment exports without a
 script. Import settings as documents, model conversion and the DCC runner
@@ -286,8 +286,8 @@ destruction 8; audio 3.
    in the editor.
 7. Asset import and a DCC runner (porting item 15): GLB, audio and CC0
    materials, Blender generation and retargeting driven through MCP, model
-   placement as scene objects, and prefabs or instancing. Re-rigging a flat
-   skinned GLB onto a reference skeleton is done.
+   placement as scene objects, and prefabs or instancing. Rebuilding a flat
+   skinned GLB's skeleton from a reference skeleton is done.
 8. Projectile profiles, material resistance and effect presets.
 9. Destruction in engine physics, with data profiles.
 10. Comparison of a playtest with an earlier run. Assertions on declared

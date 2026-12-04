@@ -1,6 +1,6 @@
-//! `steelgum_rerig_asset` and `steelgum --rerig-asset`: rebuild a skinned
+//! `steelgum_rebuild_skeleton` and `steelgum --rebuild-skeleton`: rebuild a skinned
 //! asset's joint hierarchy from a reference skeleton, with
-//! `steelgum_model::rerig`, and write the result as a new GLB.
+//! `steelgum_model::rebuild_skeleton`, and write the result as a new GLB.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -10,17 +10,17 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use steelgum::project::resolve_project_path;
 use steelgum_model::Model;
-use steelgum_model::rerig::{MAX_BIND_ERROR, rerig};
+use steelgum_model::rebuild_skeleton::{MAX_BIND_ERROR, rebuild_skeleton};
 
-pub(crate) const TOOL: &str = "steelgum_rerig_asset";
-pub(crate) const CLI_FLAG: &str = "--rerig-asset";
-const USAGE: &str = "Usage: steelgum --rerig-asset ASSET.glb --skeleton REFERENCE.glb (--output OUT.glb [--overwrite] | --dry-run)";
+pub(crate) const TOOL: &str = "steelgum_rebuild_skeleton";
+pub(crate) const CLI_FLAG: &str = "--rebuild-skeleton";
+const USAGE: &str = "Usage: steelgum --rebuild-skeleton ASSET.glb --skeleton REFERENCE.glb (--output OUT.glb [--overwrite] | --dry-run)";
 /// Larger files are almost certainly not a game model; `Model::load` uses the same limit.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RerigArgs {
+struct RebuildSkeletonArgs {
     asset: PathBuf,
     skeleton: PathBuf,
     output: Option<PathBuf>,
@@ -30,9 +30,9 @@ struct RerigArgs {
     overwrite: bool,
 }
 
-/// Re-rig a project asset for the MCP tool. The output must lie inside the project.
+/// Rebuild a project asset's skeleton for the MCP tool. The output must lie inside the project.
 pub(crate) fn call(root: &Path, arguments: Value) -> Result<Value> {
-    let args: RerigArgs = serde_json::from_value(arguments)?;
+    let args: RebuildSkeletonArgs = serde_json::from_value(arguments)?;
     let asset = resolve_project_path(root, &args.asset)?;
     let skeleton = resolve_project_path(root, &args.skeleton)?;
     let output = match (&args.output, args.dry_run) {
@@ -77,7 +77,7 @@ fn project_output(root: &Path, output: &Path) -> Result<PathBuf> {
     Ok(folder.join(name))
 }
 
-/// Re-rig `asset` onto `skeleton`'s hierarchy, writing `output` when given.
+/// Rebuild `asset`'s skeleton from `skeleton`'s hierarchy, writing `output` when given.
 fn run(asset: &Path, skeleton: &Path, output: Option<&Path>, overwrite: bool) -> Result<Value> {
     for path in [asset, skeleton] {
         let extension = path.extension().and_then(|extension| extension.to_str());
@@ -98,11 +98,11 @@ fn run(asset: &Path, skeleton: &Path, output: Option<&Path>, overwrite: bool) ->
     let bytes =
         std::fs::read(asset).with_context(|| format!("Could not read {}", asset.display()))?;
     let reference = Model::load(skeleton)?;
-    let result =
-        rerig(&bytes, &reference).with_context(|| format!("Re-rigging {}", asset.display()))?;
+    let result = rebuild_skeleton(&bytes, &reference)
+        .with_context(|| format!("Rebuilding the skeleton of {}", asset.display()))?;
     ensure!(
         result.report.bind_pose_error <= f64::from(MAX_BIND_ERROR),
-        "The re-rigged bind pose moves vertices {} m, over the {MAX_BIND_ERROR} m limit; nothing was written",
+        "The rebuilt bind pose moves vertices {} m, over the {MAX_BIND_ERROR} m limit; nothing was written",
         result.report.bind_pose_error
     );
     let written = match output {
@@ -129,7 +129,7 @@ fn run(asset: &Path, skeleton: &Path, output: Option<&Path>, overwrite: bool) ->
     }))
 }
 
-/// `steelgum --rerig-asset ASSET --skeleton REFERENCE (--output OUT [--overwrite] | --dry-run)`, printing JSON.
+/// `steelgum --rebuild-skeleton ASSET --skeleton REFERENCE (--output OUT [--overwrite] | --dry-run)`, printing JSON.
 pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {
     let mut asset = None;
     let (mut skeleton, mut output) = (None, None);
@@ -165,7 +165,7 @@ pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {
     Ok(())
 }
 
-/// The activity log line for a re-rig, written or planned.
+/// The activity log line for a skeleton rebuild, written or planned.
 pub(crate) fn summary(name: &str, value: &Value) -> Option<String> {
     (name == TOOL).then(|| {
         let (asset, skeleton) = (
@@ -176,8 +176,8 @@ pub(crate) fn summary(name: &str, value: &Value) -> Option<String> {
             .as_str()
             .filter(|_| value["written"] == true)
         {
-            Some(output) => format!("Re-rigged {asset} onto {skeleton} as {output}"),
-            None => format!("Planned re-rigging {asset} onto {skeleton}"),
+            Some(output) => format!("Rebuilt the skeleton of {asset} from {skeleton} as {output}"),
+            None => format!("Planned rebuilding the skeleton of {asset} from {skeleton}"),
         }
     })
 }
@@ -185,12 +185,12 @@ pub(crate) fn summary(name: &str, value: &Value) -> Option<String> {
 pub(crate) fn definition() -> Value {
     json!({
         "name": TOOL,
-        "description": "Rebuild a skinned GLB's joint hierarchy from a reference skeleton GLB, matching joints by name, and write the result as a new GLB. Use it on a flat rig, whose joints are all roots, so local-space clips (a .clip.json file or a GLB animation made for the reference) animate it. The mesh, weights, materials and textures are kept, and new inverse bind matrices keep the bind pose where it was. A rotation or offset between the reference and the asset, such as a half turn, is fitted from the matched joints and kept on a RerigAlignment node above the root joints. Reports the matched, unmatched and reference-only joints, the alignment, how far the aligned reference joints sit from the asset's own (joint_fit), and bind_pose_error, the largest rest-pose vertex movement in metres. Nothing is written when that exceeds 0.0001 m. Use dry_run to report without writing. The asset's own clips must not animate its joints.",
+        "description": "Rebuild a skinned GLB's joint hierarchy from a reference skeleton GLB, matching joints by name, and write the result as a new GLB. Use it on a flat rig, whose joints are all roots, so local-space clips (a .clip.json file or a GLB animation made for the reference) animate it. The mesh, weights, materials and textures are kept, and new inverse bind matrices keep the bind pose where it was. A rotation or offset between the reference and the asset, such as a half turn, is fitted from the matched joints and kept on a SkeletonAlignment node above the root joints. Reports the matched, unmatched and reference-only joints, the alignment, how far the aligned reference joints sit from the asset's own (joint_fit), and bind_pose_error, the largest rest-pose vertex movement in metres. Nothing is written when that exceeds 0.0001 m. Use dry_run to report without writing. The asset's own clips must not animate its joints.",
         "inputSchema": {
             "type": "object", "additionalProperties": false,
             "required": ["asset", "skeleton"],
             "properties": {
-                "asset": {"type": "string", "minLength": 1, "description": "Project-relative skinned .glb to re-rig."},
+                "asset": {"type": "string", "minLength": 1, "description": "Project-relative skinned .glb whose skeleton to rebuild."},
                 "skeleton": {"type": "string", "minLength": 1, "description": "Project-relative .glb or .gltf whose skin defines the reference hierarchy."},
                 "output": {"type": "string", "minLength": 1, "description": "Project-relative .glb to write, in a folder that exists inside the project. Required unless dry_run."},
                 "dry_run": {"type": "boolean", "description": "Report the joint matches, alignment and bind-pose error without writing."},

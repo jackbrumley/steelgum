@@ -1,4 +1,4 @@
-//! Re-rigging a flat rig, like a game export that writes every joint as a
+//! Rebuilding a flat skeleton, like a game export that writes every joint as a
 //! root, back onto the hierarchical skeleton it came from.
 
 use std::path::Path;
@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 
 use crate::glb::Glb;
 use crate::inspect::{InspectOptions, inspect};
-use crate::rerig::{ALIGNMENT_NODE, rerig, set_transform, write_inverse_binds};
+use crate::rebuild_skeleton::{
+    ALIGNMENT_NODE, rebuild_skeleton, set_transform, write_inverse_binds,
+};
 use crate::skinning::{PosedPart, skin};
 use crate::tests::column;
 use crate::{Model, fixture};
@@ -149,9 +151,9 @@ fn a_flat_rig_warns_and_estimates_its_tails() {
 }
 
 #[test]
-fn rerigging_restores_the_hierarchy_and_keeps_the_bind_pose() {
+fn rebuilding_the_skeleton_restores_the_hierarchy_and_keeps_the_bind_pose() {
     let (original, reference) = (flat(), column());
-    let result = rerig(&flat_column(turn()), &reference).unwrap();
+    let result = rebuild_skeleton(&flat_column(turn()), &reference).unwrap();
     let report = &result.report;
     assert_eq!((report.roots_before, report.roots_after), (3, 1));
     assert_eq!(report.matched, ["hips", "spine", "head"]);
@@ -164,21 +166,21 @@ fn rerigging_restores_the_hierarchy_and_keeps_the_bind_pose() {
     assert!(report.joint_fit.max_position_error < 1e-4, "{report:?}");
     assert!(report.bind_pose_error < 1e-4, "{report:?}");
 
-    let rerigged = Model::from_slice(&result.glb, Path::new(".")).unwrap();
-    let skeleton = rerigged.skeleton().unwrap();
+    let rebuilt = Model::from_slice(&result.glb, Path::new(".")).unwrap();
+    let skeleton = rebuilt.skeleton().unwrap();
     assert_eq!(skeleton.joints()[2].parent, Some(1));
     // The same materials and mesh come through.
-    assert_eq!(rerigged.materials[0].name, original.materials[0].name);
+    assert_eq!(rebuilt.materials[0].name, original.materials[0].name);
     assert_eq!(
-        rerigged.meshes[0].primitives[0].indices,
+        rebuilt.meshes[0].primitives[0].indices,
         original.meshes[0].primitives[0].indices
     );
 
-    // The reference's own clip now bends the re-rigged column as it bends the
+    // The reference's own clip now bends the rebuilt column as it bends the
     // reference, turned with it.
     let clip = reference.clip("Bend", &skeleton).unwrap();
     let world = skeleton.world(&clip.sample(&skeleton, 1.));
-    let posed = positions(&skin(&rerigged, &skeleton, &world).unwrap());
+    let posed = positions(&skin(&rebuilt, &skeleton, &world).unwrap());
     let reference_skeleton = reference.skeleton().unwrap();
     let reference_world = reference_skeleton.world(&clip.sample(&reference_skeleton, 1.));
     let expected: Vec<Vec3> =
@@ -187,7 +189,7 @@ fn rerigging_restores_the_hierarchy_and_keeps_the_bind_pose() {
             .map(|point| turn().transform_point3(point))
             .collect();
     assert!(largest_gap(&posed, &expected) < 1e-4);
-    // The original flat asset, bound to the re-rigged skeleton by joint name, poses the same.
+    // The original flat asset, bound to the rebuilt skeleton by joint name, poses the same.
     let flat_posed = positions(&skin(&original, &skeleton, &world).unwrap());
     assert!(largest_gap(&flat_posed, &posed) < 1e-4);
     // On its own flat skeleton the clip turns only the spine's ring, not the head above it.
@@ -199,17 +201,19 @@ fn rerigging_restores_the_hierarchy_and_keeps_the_bind_pose() {
 
 #[test]
 fn an_aligned_reference_needs_no_alignment_node() {
-    let result = rerig(&flat_column(Mat4::IDENTITY), &column()).unwrap();
+    let result = rebuild_skeleton(&flat_column(Mat4::IDENTITY), &column()).unwrap();
     assert_eq!(result.report.alignment.node, None);
     assert!(result.report.bind_pose_error < 1e-4);
 }
 
 #[test]
-fn rerigging_refuses_joint_clips_other_files_and_unmatched_rigs() {
+fn rebuilding_the_skeleton_refuses_joint_clips_other_files_and_unmatched_rigs() {
     // The column's own clip animates its joints relative to the old hierarchy.
-    let error = rerig(&fixture::column(), &column()).err().unwrap();
+    let error = rebuild_skeleton(&fixture::column(), &column())
+        .err()
+        .unwrap();
     assert!(error.to_string().contains("Bend"), "{error}");
-    let error = rerig(b"{}", &column()).err().unwrap();
+    let error = rebuild_skeleton(b"{}", &column()).err().unwrap();
     assert!(error.to_string().contains("not a binary glTF"), "{error}");
     // A reference whose joints are named otherwise matches nothing.
     let mut renamed = Glb::parse(&fixture::column()).unwrap();
@@ -218,6 +222,8 @@ fn rerigging_refuses_joint_clips_other_files_and_unmatched_rigs() {
         node["name"] = json!(format!("other_{name}"));
     }
     let other = Model::from_slice(&renamed.to_bytes().unwrap(), Path::new(".")).unwrap();
-    let error = rerig(&flat_column(turn()), &other).err().unwrap();
+    let error = rebuild_skeleton(&flat_column(turn()), &other)
+        .err()
+        .unwrap();
     assert!(error.to_string().contains("Only 0"), "{error}");
 }

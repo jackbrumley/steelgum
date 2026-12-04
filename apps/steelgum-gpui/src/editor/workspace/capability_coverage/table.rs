@@ -161,11 +161,11 @@ pub(super) const OPERATIONS: &[Operation] = &[
         &["steelgum --inspect-asset"],
     ),
     op(
-        "asset.rerig",
-        "steelgum_model::rerig",
-        &["steelgum_rerig_asset"],
+        "asset.rebuild_skeleton",
+        "steelgum_model::rebuild_skeleton",
+        &["steelgum_rebuild_skeleton"],
         &[],
-        &["steelgum --rerig-asset"],
+        &["steelgum --rebuild-skeleton"],
     ),
     op(
         "animation.strip",
@@ -415,12 +415,12 @@ pub(super) const VERBS: &[(&str, &str)] = &[
     ("inspect", "report on one asset file"),
     ("list", "many entries from the open window"),
     ("play", "build and run the game to take shots"),
+    (
+        "rebuild",
+        "write a new project file from an existing one with one structure replaced; the source is unchanged",
+    ),
     ("rename", "change an ID and every reference to it"),
     ("render", "draw project content offscreen"),
-    (
-        "rerig",
-        "rebuild one asset's skeleton to match a reference rig",
-    ),
     ("resolve", "close a review flag"),
     (
         "run",

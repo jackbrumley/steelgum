@@ -39,7 +39,7 @@ pub(super) const RUN_PLAYTEST_TOOL: &str = "steelgum_run_playtest";
 pub(super) const PLAY_TOOL: &str = "steelgum_play";
 pub(super) const RENDER_TOOL: &str = crate::studio::TOOL;
 pub(super) const INSPECT_ASSET_TOOL: &str = crate::studio::inspect::TOOL;
-pub(super) const RERIG_ASSET_TOOL: &str = crate::studio::rerig::TOOL;
+pub(super) const REBUILD_SKELETON_TOOL: &str = crate::studio::rebuild_skeleton::TOOL;
 pub(super) const ANIMATION_STRIP_TOOL: &str = crate::studio::animation::TOOL;
 
 /// The project folder and local state that headless tools act on.
@@ -128,7 +128,9 @@ pub(super) fn call(
             root().and_then(|root| crate::studio::render(root, context.state()?, arguments))
         }
         INSPECT_ASSET_TOOL => root().and_then(|root| crate::studio::inspect::call(root, arguments)),
-        RERIG_ASSET_TOOL => root().and_then(|root| crate::studio::rerig::call(root, arguments)),
+        REBUILD_SKELETON_TOOL => {
+            root().and_then(|root| crate::studio::rebuild_skeleton::call(root, arguments))
+        }
         ANIMATION_STRIP_TOOL => root()
             .and_then(|root| crate::studio::animation::call(root, context.state()?, arguments)),
         _ if material_tools::handles(name) => material_tools::call(name, arguments, root())?,
@@ -147,7 +149,7 @@ pub(super) fn change_summary(name: &str, value: &Value) -> Option<String> {
     authoring_tools::summary(name, value)
         .or_else(|| material_tools::summary(name, value))
         .or_else(|| reference_tools::summary(name, value))
-        .or_else(|| crate::studio::rerig::summary(name, value))
+        .or_else(|| crate::studio::rebuild_skeleton::summary(name, value))
 }
 
 #[derive(Deserialize)]
@@ -404,7 +406,7 @@ fn base_definitions() -> Vec<Value> {
         play_schema::definition(PLAY_TOOL),
         crate::studio::definition(),
         crate::studio::inspect::definition(),
-        crate::studio::rerig::definition(),
+        crate::studio::rebuild_skeleton::definition(),
         crate::studio::animation::definition(),
         json!({
             "name": RESOLVE_FLAG_TOOL,

@@ -218,6 +218,20 @@ pub(crate) fn sidebar_command(
     )
 }
 
+/// A sidebar command that runs something, such as a playtest: a play
+/// marker in place of the bullet, so the row can show just the name.
+pub(crate) fn sidebar_run_command(
+    id: impl Into<ElementId>,
+    content: impl IntoElement,
+    selected: bool,
+) -> Stateful<Div> {
+    compact_sidebar_button(
+        id,
+        marked_sidebar_label(Icon::Play.element(MUTED), content),
+        selected,
+    )
+}
+
 fn sidebar_bullet() -> Div {
     div().size(SPACE_1).rounded_full().bg(MUTED)
 }

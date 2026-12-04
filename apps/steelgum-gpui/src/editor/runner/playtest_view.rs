@@ -9,7 +9,8 @@ use super::{HistoryView, ReviewWindow, RunResult, history};
 use crate::editor::runner::scene_timeline::scene_timeline;
 use crate::ui::tokens::{DIFF_ADDED, ERROR, SPACE_1, SPACE_2};
 use crate::ui::{
-    sidebar_command, sidebar_heading, sidebar_list, sidebar_note, sidebar_row, text_tooltip,
+    sidebar_command, sidebar_heading, sidebar_list, sidebar_note, sidebar_row, sidebar_run_command,
+    text_tooltip,
 };
 use steelgum::error_chain::ErrorChain;
 
@@ -39,14 +40,17 @@ impl ReviewWindow {
                     let path = route.clone();
                     let title = route_title(route);
                     let key = SharedString::from(format!("playtest-{}", route.display()));
+                    // The name leads, so a narrow sidebar truncates the
+                    // name's end rather than hiding it behind "Run".
                     let label = format!("Run {title}");
-                    let run = sidebar_command(key, div().truncate().child(label.clone()), false)
-                        .w_auto()
-                        .flex_1()
-                        .min_w_0()
-                        .aria_label(label.clone())
-                        .tooltip(text_tooltip(label))
-                        .tab_stop(!running);
+                    let run =
+                        sidebar_run_command(key, div().truncate().child(title.clone()), false)
+                            .w_auto()
+                            .flex_1()
+                            .min_w_0()
+                            .aria_label(label.clone())
+                            .tooltip(text_tooltip(label))
+                            .tab_stop(!running);
                     let run = if running {
                         run
                     } else {

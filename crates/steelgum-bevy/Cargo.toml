@@ -20,6 +20,7 @@ serde = { version = "1", optional = true }
 # steelgum-bevy, so blake3 compiles no C or assembly (docs/native-dependencies.md).
 # deny.toml requires the feature in every workspace.
 blake3 = { version = "1.8", default-features = false, features = ["pure"] }
+steelgum-physics = { path = "../steelgum-physics", optional = true }
 
 [features]
 default = ["fps-overlay"]
@@ -47,6 +48,9 @@ runner = [
     "bevy/wayland",
     "bevy/multi_threaded",
 ]
+# Move the game's player with the character controller: profiles, the
+# motor and scene collision through steelgum-physics. See `runner::Character`.
+character = ["runner", "dep:steelgum-physics"]
 
 [package.metadata.cargo-machete]
 # Named only to set blake3's `pure` feature; see [dependencies].

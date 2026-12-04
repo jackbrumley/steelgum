@@ -36,6 +36,9 @@ pub struct GameSetup {
     /// The render layers the runner's sun lights.
     pub(crate) sun_layers: Vec<usize>,
     pub(crate) options: Vec<FlagSpec>,
+    /// The runner's character controller, when the game uses it.
+    #[cfg(feature = "character")]
+    pub(crate) characters: Option<super::character::CharacterSetup>,
 }
 
 impl Default for GameSetup {
@@ -65,6 +68,8 @@ impl Default for GameSetup {
             commands: Vec::new(),
             sun_layers: vec![0],
             options: Vec::new(),
+            #[cfg(feature = "character")]
+            characters: None,
         }
     }
 }
@@ -137,6 +142,36 @@ impl GameSetup {
     /// `PlayerBindingsFile` for a rebind screen to save to.
     pub fn player_bindings(&mut self, game: &str) -> &mut Self {
         self.player_bindings = Some(game.to_owned());
+        self
+    }
+
+    /// Drive the game's `Character` entities with the runner's character
+    /// controller, and declare the character state it publishes
+    /// (`character.stance`, `character.motion`, `character.tier`,
+    /// `character.speed`, `character.stamina` and `character.grounded`).
+    #[cfg(feature = "character")]
+    pub fn characters(&mut self) -> &mut Self {
+        if self.characters.is_none() {
+            super::character::declare(&mut self.declaration);
+            self.characters = Some(super::character::CharacterSetup::default());
+        }
+        self
+    }
+
+    /// A character profile the game ships for projects that list no
+    /// `steelgum.character-profile` document with this `data_documents`
+    /// ID, such as starter projects that play a bundled game. A project's
+    /// own document replaces it. Turns on [`Self::characters`].
+    #[cfg(feature = "character")]
+    pub fn default_character_profile(
+        &mut self,
+        id: &str,
+        profile: steelgum::character::CharacterProfile,
+    ) -> &mut Self {
+        self.characters();
+        if let Some(characters) = &mut self.characters {
+            characters.defaults.insert(id.to_owned(), profile);
+        }
         self
     }
 

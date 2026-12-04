@@ -1,0 +1,466 @@
+//! The runner's character controller: a game marks its player entity with
+//! [`Character`] and the runner moves it.
+//!
+//! Each fixed tick, in [`CharacterSystems`], the runner builds the
+//! character's intent from the profile's input actions (presses latched
+//! from every frame since the last tick), the scripted look turn and, in
+//! play with the cursor grabbed, mouse motion; moves the scene colliders
+//! with the scene logic; and steps a `steelgum::character::CharacterMotor`
+//! through them. The entity's `Transform` follows: its translation is the
+//! body's centre and its rotation the facing. The runner makes the
+//! character the scene logic's `Subject`, carries it on the lift or
+//! platform it stands on, places it for capture shots, publishes its
+//! state and reloads its profile live. Games read [`CharacterMotion`] for
+//! the eye, stance and pitch, and run rules that depend on where the
+//! character is after [`CharacterSystems`].
+
+use std::collections::BTreeMap;
+
+use bevy::ecs::system::SystemParam;
+use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::prelude::*;
+use steelgum::character::{
+    CharacterMotor, CharacterProfile, GROUNDED_STATE, Intent, MOTION_STATE, MotorEvent,
+    SPEED_STATE, STAMINA_STATE, STANCE_STATE, TIER_STATE,
+};
+use steelgum::declaration::DeclarationBuilder;
+use steelgum::input::ActionId;
+use steelgum_physics::{CharacterQueries, ColliderFilter};
+
+use super::capture::ShotStage;
+use super::cursor::CursorCapture;
+use super::logic::{SceneLogic, Subject};
+use super::session::Session;
+use super::state::{GameState, RunnerApp};
+use crate::input::{InputActions, InputActionsSystems};
+use crate::live_reload::{LiveReloadApp, ReloadRejected, Reloaded};
+
+mod collision;
+mod profiles;
+
+pub use collision::SceneCollision;
+pub use profiles::CharacterProfiles;
+use profiles::Controls;
+
+/// What the game set up in [`super::GameSetup::characters`].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CharacterSetup {
+    /// Profiles the game ships, by ID, for projects that list none.
+    pub defaults: BTreeMap<String, CharacterProfile>,
+}
+
+/// Declare the state the runner publishes for the player character.
+pub(crate) fn declare(declaration: &mut DeclarationBuilder) {
+    declaration
+        .state(STANCE_STATE)
+        .state(MOTION_STATE)
+        .state(TIER_STATE)
+        .state(SPEED_STATE)
+        .state(STAMINA_STATE)
+        .state(GROUNDED_STATE);
+}
+
+/// Marks the game's player: the runner moves it by the named profile.
+/// Spawn it with a `Transform` at the body's centre, facing its yaw.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct Character {
+    /// The `data_documents` ID of a `steelgum.character-profile`, or of a
+    /// profile the game ships with `GameSetup::default_character_profile`.
+    pub profile: String,
+    /// The player's own look sensitivity, multiplying the profile's: 1 is
+    /// as authored, lower while aiming down a sight.
+    pub look_scale: f32,
+}
+
+impl Character {
+    pub fn new(profile: &str) -> Self {
+        Self {
+            profile: profile.to_owned(),
+            look_scale: 1.,
+        }
+    }
+}
+
+/// The runner's movement state for a [`Character`], added on its first tick.
+#[derive(Component, Clone, Debug)]
+pub struct CharacterMotion {
+    motor: CharacterMotor,
+    /// Where the character started and its facing, for a restart.
+    start: ([f32; 3], f32),
+    /// What it stood on and where that was, to carry it on a moving lift.
+    platform: Option<(String, [f32; 3])>,
+}
+
+impl CharacterMotion {
+    pub fn motor(&self) -> &CharacterMotor {
+        &self.motor
+    }
+
+    /// Put the character back where it started, at rest.
+    pub fn restart(&mut self) {
+        let (feet, yaw) = self.start;
+        self.place(feet, yaw, 0.);
+    }
+
+    /// Put the character's feet somewhere at rest, facing `yaw_degrees`
+    /// and looking `pitch_degrees` up.
+    pub fn place(&mut self, feet: [f32; 3], yaw_degrees: f32, pitch_degrees: f32) {
+        self.motor.place(feet, yaw_degrees, pitch_degrees);
+        self.platform = None;
+    }
+}
+
+/// Something a character did this tick, such as jumping or landing, for
+/// the game's sounds and effects.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct CharacterEvent {
+    pub entity: Entity,
+    pub event: MotorEvent,
+}
+
+/// The `FixedUpdate` systems that move characters. Run rules that read
+/// where a character is after them.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CharacterSystems;
+
+/// Input gathered every frame for the next fixed tick.
+#[derive(Resource, Default)]
+struct PendingInput {
+    look_degrees: [f32; 2],
+    look_pixels: [f32; 2],
+    pressed: Vec<ActionId>,
+}
+
+/// Add the character controller. Profiles load and their actions are
+/// checked here, so a broken profile stops the game before it starts.
+pub(crate) fn plugin(
+    app: &mut App,
+    setup: &CharacterSetup,
+    root: Option<&std::path::Path>,
+) -> Result<(), String> {
+    let map = app
+        .world()
+        .get_resource::<InputActions>()
+        .map(InputActions::map);
+    let profiles = CharacterProfiles::load(root, &setup.defaults, map)?;
+    app.insert_resource(profiles)
+        .init_resource::<PendingInput>()
+        .add_message::<CharacterEvent>()
+        .add_systems(PreUpdate, gather_input.after(InputActionsSystems))
+        .add_systems(
+            FixedUpdate,
+            (collision::follow_logic, attach, drive)
+                .chain()
+                .in_set(CharacterSystems),
+        )
+        .stage_shots(place_for_shots)
+        .publish_state(publish)
+        .on_reload::<CharacterProfile, _>(reload);
+    Ok(())
+}
+
+/// Latch this frame's presses and look turns for the next fixed tick.
+fn gather_input(
+    input: Option<Res<InputActions>>,
+    session: Res<Session>,
+    capture: Res<CursorCapture>,
+    mouse: Option<Res<AccumulatedMouseMotion>>,
+    profiles: Res<CharacterProfiles>,
+    characters: Query<&Character>,
+    mut pending: ResMut<PendingInput>,
+) {
+    let (Some(input), Ok(character)) = (input, characters.single()) else {
+        return;
+    };
+    if !capture.playing() {
+        return;
+    }
+    let [yaw, pitch] = input.look_degrees();
+    pending.look_degrees[0] += yaw;
+    pending.look_degrees[1] += pitch;
+    if let Some(mouse) = mouse
+        && !session.scripted()
+    {
+        pending.look_pixels[0] += mouse.delta.x;
+        pending.look_pixels[1] += mouse.delta.y;
+    }
+    let Some(loaded) = profiles.loaded(&character.profile) else {
+        return;
+    };
+    for action in loaded.controls.presses() {
+        if input.just_pressed(action) && !pending.pressed.contains(&action) {
+            pending.pressed.push(action);
+        }
+    }
+}
+
+/// Give each new character its motor and make it the logic's subject.
+fn attach(
+    mut commands: Commands,
+    profiles: Res<CharacterProfiles>,
+    added: Query<(Entity, &Character, &Transform), Without<CharacterMotion>>,
+    mut missing: Local<Vec<String>>,
+) {
+    for (entity, character, transform) in &added {
+        let Some(profile) = profiles.get(&character.profile) else {
+            if !missing.contains(&character.profile) {
+                steelgum::log::error(format_args!(
+                    "Character profile {:?} is not a steelgum.character-profile document the project lists, nor one the game ships, so the character does not move",
+                    character.profile
+                ));
+                missing.push(character.profile.clone());
+            }
+            continue;
+        };
+        let start = profile
+            .stance(&profile.start_stance)
+            .map_or(0., |stance| stance.shape.height());
+        let [x, y, z] = transform.translation.to_array();
+        let feet = [x, y - start / 2., z];
+        let (yaw, _, _) = transform.rotation.to_euler(EulerRot::YXZ);
+        let motor = CharacterMotor::new(profile, feet, yaw.to_degrees());
+        let subject = subject(profile, &motor);
+        commands.entity(entity).insert((
+            CharacterMotion {
+                motor,
+                start: (feet, yaw.to_degrees()),
+                platform: None,
+            },
+            subject,
+        ));
+    }
+}
+
+/// What a fixed tick reads besides the character.
+#[derive(SystemParam)]
+struct TickInput<'w> {
+    time: Res<'w, Time>,
+    input: Option<Res<'w, InputActions>>,
+    capture: Res<'w, CursorCapture>,
+    pending: ResMut<'w, PendingInput>,
+    profiles: Res<'w, CharacterProfiles>,
+    logic: Option<Res<'w, SceneLogic>>,
+    collision: Option<Res<'w, SceneCollision>>,
+}
+
+/// Step the player character's motor one tick.
+fn drive(
+    mut tick: TickInput,
+    mut characters: Query<(
+        Entity,
+        &Character,
+        &mut CharacterMotion,
+        &mut Transform,
+        &mut Subject,
+    )>,
+    mut events: MessageWriter<CharacterEvent>,
+    mut warned: Local<bool>,
+) {
+    let pending = std::mem::take(&mut *tick.pending);
+    let count = characters.iter().count();
+    if count > 1 && !*warned {
+        steelgum::log::error(
+            "Steelgum runner: more than one entity is a Character, so none is driven",
+        );
+        *warned = true;
+    }
+    let Ok((entity, character, mut motion, mut transform, mut subject)) = characters.single_mut()
+    else {
+        return;
+    };
+    let (Some(loaded), Some(collision)) =
+        (tick.profiles.loaded(&character.profile), tick.collision)
+    else {
+        return;
+    };
+    let profile = &*loaded.profile;
+    let mut intent = intent(
+        tick.input.as_deref(),
+        &tick.capture,
+        &loaded.controls,
+        &pending,
+    );
+    intent.look_scale = character.look_scale;
+    intent.carry = carry(&mut motion, tick.logic.as_deref());
+    let world = CharacterQueries {
+        colliders: collision.colliders(),
+        filter: ColliderFilter::All,
+    };
+    let seconds = tick.time.delta_secs();
+    let happened = motion.motor.step(profile, &intent, &world, seconds);
+    events.write_batch(
+        happened
+            .into_iter()
+            .map(|event| CharacterEvent { entity, event }),
+    );
+    place_transform(&motion.motor, profile, &mut transform);
+    *subject = self::subject(profile, &motion.motor);
+}
+
+/// The intent from the profile's actions, when play input is live.
+fn intent(
+    input: Option<&InputActions>,
+    capture: &CursorCapture,
+    controls: &Controls,
+    pending: &PendingInput,
+) -> Intent {
+    let mut intent = Intent {
+        look_degrees: pending.look_degrees,
+        look_pixels: pending.look_pixels,
+        ..Intent::default()
+    };
+    let Some(input) = input.filter(|_| capture.playing()) else {
+        return intent;
+    };
+    intent.movement = [
+        input.axis(controls.left, controls.right),
+        input.axis(controls.back, controls.forward),
+    ];
+    intent.jump = controls
+        .jump
+        .is_some_and(|jump| pending.pressed.contains(&jump));
+    intent.toggle_stance = controls
+        .stances
+        .iter()
+        .find(|(_, action)| pending.pressed.contains(action))
+        .map(|(stance, _)| stance.clone());
+    intent.tier = controls
+        .tiers
+        .iter()
+        .find(|(_, action)| input.pressed(*action))
+        .map(|(tier, _)| tier.clone());
+    intent
+}
+
+/// How far the object the character stands on moved since the last tick.
+fn carry(motion: &mut CharacterMotion, logic: Option<&SceneLogic>) -> [f32; 3] {
+    let Some(logic) = logic else {
+        return [0.; 3];
+    };
+    let now = motion.motor.ground().and_then(|id| {
+        let object = logic.scene().object(id)?;
+        Some((id.to_owned(), logic.position(object)))
+    });
+    let moved = platform_motion(motion.platform.as_ref(), now.as_ref());
+    motion.platform = now;
+    moved
+}
+
+/// How far the platform moved between two ticks: nothing when the
+/// character stepped onto another object or off the ground.
+fn platform_motion(
+    before: Option<&(String, [f32; 3])>,
+    now: Option<&(String, [f32; 3])>,
+) -> [f32; 3] {
+    match (before, now) {
+        (Some((before, from)), Some((after, to))) if before == after => {
+            std::array::from_fn(|axis| to[axis] - from[axis])
+        }
+        _ => [0.; 3],
+    }
+}
+
+/// The entity's transform: the body's centre, turned to its facing.
+fn place_transform(motor: &CharacterMotor, profile: &CharacterProfile, transform: &mut Transform) {
+    let center = Vec3::from_array(motor.body(profile).center());
+    let rotation = Quat::from_rotation_y(motor.yaw_degrees().to_radians());
+    if transform.translation != center {
+        transform.translation = center;
+    }
+    if transform.rotation != rotation {
+        transform.rotation = rotation;
+    }
+}
+
+/// The scene logic's view of the body: its shape's extent along the world
+/// axes at its facing.
+fn subject(profile: &CharacterProfile, motor: &CharacterMotor) -> Subject {
+    let [width, height, depth] = motor.shape(profile).half_extents();
+    let (sin, cos) = motor.yaw_degrees().to_radians().sin_cos();
+    let (sin, cos) = (sin.abs(), cos.abs());
+    Subject {
+        half_extents: Vec3::new(width * cos + depth * sin, height, width * sin + depth * cos),
+    }
+}
+
+/// Put the character where the capture shot stands it, facing its view.
+fn place_for_shots(
+    stage: Res<ShotStage>,
+    profiles: Res<CharacterProfiles>,
+    mut characters: Query<(&Character, &mut CharacterMotion, &mut Transform)>,
+) {
+    if !stage.placing() {
+        return;
+    }
+    let [x, z] = stage.shot.position;
+    let [yaw, pitch] = stage.view_degrees();
+    for (character, mut motion, mut transform) in &mut characters {
+        let Some(profile) = profiles.get(&character.profile) else {
+            continue;
+        };
+        let feet = [x, motion.motor.feet()[1], z];
+        motion.place(feet, yaw, pitch);
+        place_transform(&motion.motor, profile, &mut transform);
+    }
+}
+
+fn publish(
+    profiles: Res<CharacterProfiles>,
+    characters: Query<(&Character, &CharacterMotion)>,
+    mut state: ResMut<GameState>,
+) {
+    let Ok((character, motion)) = characters.single() else {
+        return;
+    };
+    let Some(profile) = profiles.get(&character.profile) else {
+        return;
+    };
+    let motor = &motion.motor;
+    state.set(STANCE_STATE, &motor.stance().to_owned());
+    state.set(MOTION_STATE, &motor.phase());
+    state.set(TIER_STATE, &motor.tier().to_owned());
+    state.set(SPEED_STATE, &motor.speed());
+    state.set(STAMINA_STATE, &motor.stamina(profile));
+    state.set(GROUNDED_STATE, &motor.grounded());
+}
+
+/// Apply an edited profile to every character that uses it. A profile
+/// that names an action the input map lacks is rejected, and the last
+/// valid one keeps moving the character.
+fn reload(
+    mut reloads: MessageReader<Reloaded<CharacterProfile>>,
+    input: Option<Res<InputActions>>,
+    mut profiles: ResMut<CharacterProfiles>,
+    mut characters: Query<(&Character, &mut CharacterMotion)>,
+    mut rejected: MessageWriter<ReloadRejected>,
+) {
+    let map = input.as_deref().map(InputActions::map);
+    for reload in reloads.read() {
+        match profiles.replace(&reload.path, &reload.document, map) {
+            Ok(changed) => {
+                for (character, mut motion) in &mut characters {
+                    if changed.contains(&character.profile) {
+                        motion.motor.refit(&reload.document);
+                    }
+                }
+                steelgum::log::info(format_args!(
+                    "Steelgum reloaded character profile {}",
+                    reload.path.display()
+                ));
+            }
+            Err(reason) => {
+                steelgum::log::warn(format_args!(
+                    "Steelgum live reload kept the last valid character profile: {reason}"
+                ));
+                rejected.write(ReloadRejected {
+                    path: reload.path.clone(),
+                    reason,
+                });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "character_tests.rs"]
+mod tests;

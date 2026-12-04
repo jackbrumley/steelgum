@@ -159,6 +159,14 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     }
     logic::plugin(&mut app, scene_logic(&session)?);
     app.add_plugins(camera);
+    #[cfg(feature = "character")]
+    if let Some(characters) = &setup.characters {
+        super::character::plugin(
+            &mut app,
+            characters,
+            project.map(|project| project.root.as_path()),
+        )?;
+    }
     // A rules-only playtest builds no HUD widgets: nothing draws them.
     if session.loads_assets() {
         prompt::plugin(

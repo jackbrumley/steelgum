@@ -1,0 +1,52 @@
+use std::path::Path;
+
+use steelgum::character::parse_profile;
+
+use super::*;
+
+fn profile() -> CharacterProfile {
+    parse_profile(
+        include_str!("../../../../schemas/steelgum.character-profile/example.json"),
+        Path::new("example.json"),
+    )
+    .expect("the example profile")
+}
+
+#[test]
+fn a_turned_box_reaches_further_along_the_world_axes() {
+    let mut profile = profile();
+    profile.start_stance = "prone".to_owned();
+    let facing = |yaw| subject(&profile, &CharacterMotor::new(&profile, [0.; 3], yaw));
+    let ahead = facing(0.).half_extents;
+    assert!(
+        (ahead - Vec3::new(0.28, 0.215, 0.82)).length() < 1e-5,
+        "{ahead}"
+    );
+    let across = facing(90.).half_extents;
+    assert!(
+        (across - Vec3::new(0.82, 0.215, 0.28)).length() < 1e-5,
+        "{across}"
+    );
+}
+
+#[test]
+fn only_the_platform_stood_on_since_the_last_tick_carries() {
+    let lift = |height: f32| ("lift".to_owned(), [0., height, 0.]);
+    let raised = platform_motion(Some(&lift(1.)), Some(&lift(1.25)));
+    assert_eq!(raised, [0., 0.25, 0.]);
+    let other = ("floor".to_owned(), [0., 0., 0.]);
+    assert_eq!(platform_motion(Some(&lift(1.)), Some(&other)), [0.; 3]);
+    assert_eq!(platform_motion(None, Some(&lift(1.))), [0.; 3]);
+    assert_eq!(platform_motion(Some(&lift(1.)), None), [0.; 3]);
+}
+
+#[test]
+fn the_body_centre_and_facing_drive_the_transform() {
+    let profile = profile();
+    let motor = CharacterMotor::new(&profile, [1., 0.5, 2.], 90.);
+    let mut transform = Transform::default();
+    place_transform(&motor, &profile, &mut transform);
+    assert!((transform.translation - Vec3::new(1., 0.5 + 0.89, 2.)).length() < 1e-5);
+    // Facing 90 degrees looks towards -X.
+    assert!((transform.forward().as_vec3() - Vec3::NEG_X).length() < 1e-5);
+}

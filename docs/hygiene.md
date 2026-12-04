@@ -97,10 +97,16 @@ cargo install --locked cargo-deny cargo-machete
 `python3 scripts/install_hooks.py` sets `core.hooksPath` to `.githooks`. Git
 for Windows runs the same hook through its bundled shell.
 
-The `pre-push` hook runs `python3 scripts/verify.py` when you push to `dev`
-or `main`, and stops the push if it fails. Other branches push without
-checks. A full `verify.py` run on a commit without tracked changes records
-the commit in `verify-passed` in the Git directory. The hook skips a recorded
-commit, so pushing it to `main` after `dev` is instant. The hook refuses a
-push while tracked files have uncommitted changes, because verification would
-then test more than the pushed commit.
+The `pre-push` hook runs `python3 scripts/verify.py` on each commit you push
+to `dev` or `main`, and stops the push if it fails. Other branches push
+without checks. Several agents share a checkout, so the hook never verifies
+the working tree: it checks the pushed commit out on its own with
+`git worktree add --detach` in a temporary folder, runs `verify.py` there,
+and removes the worktree afterwards, whether it passed or failed.
+
+A full `verify.py` run on a commit without tracked changes records the commit
+in `verify-passed` in the shared Git directory. The hook skips a recorded
+commit, so pushing it to `main` after `dev` is instant, and running
+`python3 scripts/verify.py` on a clean commit before pushing saves the hook's
+run. The temporary worktree starts without build output, so the hook's first
+run of a commit compiles every workspace from scratch.

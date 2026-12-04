@@ -1,13 +1,19 @@
 #!/bin/sh
-# Before pushing to dev or main, run the full verification (scripts/verify.py).
-# A commit that already passed it is recorded in verify-passed in the Git
-# directory, so pushing the same commit again, or to main after dev, is instant.
-# Other branches push without checks.
+# Before pushing to dev or main, run the full verification (scripts/verify.py)
+# on each pushed commit. Several agents share a checkout, so the commit is
+# checked out on its own in a temporary worktree, away from anyone's
+# uncommitted changes. verify.py records a passing commit in verify-passed in
+# the Git directory, so pushing the same commit again, or to main after dev,
+# is instant. Other branches push without checks.
 #
 # Install: python3 scripts/install_hooks.py
 
-verified_file="$(git rev-parse --git-common-dir)/verify-passed"
-needs_run=""
+verified_file="$(git rev-parse --path-format=absolute --git-common-dir)/verify-passed"
+pending=""
+
+is_verified() {
+  [ -f "$verified_file" ] && grep -q "^$1\$" "$verified_file"
+}
 
 while read -r local_ref local_sha remote_ref remote_sha; do
   case "$remote_ref" in
@@ -15,25 +21,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     *) continue ;;
   esac
   case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac
-  if [ -f "$verified_file" ] && grep -q "^$local_sha\$" "$verified_file"; then
-    continue
-  fi
-  needs_run="$local_sha"
+  is_verified "$local_sha" && continue
+  case " $pending " in *" $local_sha "*) continue ;; esac
+  pending="$pending $local_sha"
 done
 
-[ -z "$needs_run" ] && exit 0
-
-if [ "$(git rev-parse HEAD)" != "$needs_run" ]; then
-  echo "pre-push: $needs_run hasn't passed scripts/verify.py, and it isn't the"
-  echo "checked-out commit. Check it out and run: python3 scripts/verify.py"
-  exit 1
-fi
-
-if ! git diff --quiet HEAD --; then
-  echo "pre-push: tracked files have uncommitted changes, so verification would not"
-  echo "test $(echo "$needs_run" | cut -c1-8) alone. Commit them, or push from a clean worktree."
-  exit 1
-fi
+[ -z "$pending" ] && exit 0
 
 python="$(command -v python3 || command -v python)"
 if [ -z "$python" ]; then
@@ -41,8 +34,33 @@ if [ -z "$python" ]; then
   exit 1
 fi
 
-echo "pre-push: verifying $(echo "$needs_run" | cut -c1-8) (python3 scripts/verify.py)"
-"$python" "$(git rev-parse --show-toplevel)/scripts/verify.py" </dev/null || {
-  echo "pre-push: verification failed; push stopped."
-  exit 1
+scratch=""
+cleanup() {
+  if [ -n "$scratch" ]; then
+    git worktree remove --force "$scratch/commit" >/dev/null 2>&1
+    rm -rf "$scratch"
+    git worktree prune
+    scratch=""
+  fi
 }
+trap cleanup EXIT
+trap 'cleanup; exit 1' INT TERM HUP
+
+for sha in $pending; do
+  short="$(echo "$sha" | cut -c1-8)"
+  scratch="$(mktemp -d)" || exit 1
+  if ! git worktree add --quiet --detach "$scratch/commit" "$sha"; then
+    echo "pre-push: could not check out $short in a temporary worktree."
+    exit 1
+  fi
+  echo "pre-push: verifying $short in a temporary worktree (python3 scripts/verify.py)"
+  if ! (cd "$scratch/commit" && "$python" scripts/verify.py </dev/null); then
+    echo "pre-push: verification of $short failed; push stopped."
+    exit 1
+  fi
+  cleanup
+  if ! is_verified "$sha"; then
+    echo "pre-push: verify.py passed but did not record $short; push stopped."
+    exit 1
+  fi
+done

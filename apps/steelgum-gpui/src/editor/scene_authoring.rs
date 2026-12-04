@@ -6,6 +6,7 @@ use steelgum::{
     scene_edit::{GroupEdit, ObjectProperties, SceneEdit, apply_scene_edit},
 };
 
+use crate::editor::position_display::position_text;
 use crate::editor::{ReviewWindow, Tool, object_rename::object_label};
 use crate::ui::tokens::{SPACE_1, SPACE_2, TYPE_CONTROL, WEIGHT_HEADING};
 use crate::ui::{LineInput, action, note};
@@ -147,7 +148,6 @@ impl ReviewWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let editor = &self.definitions.authoring;
-        let [x, y, z] = object.center;
         let [w, h, d] = object.size;
         let [r, g, b] = object.color;
         let base = div()
@@ -159,7 +159,7 @@ impl ReviewWindow {
             draft.id == object.id && !self.before && self.tool == Some(Tool::Objects)
         }) else {
             return base
-                .child(note(format!("Position · {x}, {y}, {z}")))
+                .child(note(format!("Position · {}", position_text(object.center))))
                 .child(note(format!("Size · {w}, {h}, {d}")))
                 .child(note(format!("Colour · #{r:02x}{g:02x}{b:02x}")))
                 .child(note(if object.solid {

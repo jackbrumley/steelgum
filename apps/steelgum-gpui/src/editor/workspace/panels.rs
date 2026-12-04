@@ -10,6 +10,7 @@ use steelgum::review::ObjectChanges;
 
 use super::{Job, ReviewWindow, RunState, Tool, matches_entry};
 use crate::editor::object_groups::EntryKind;
+use crate::editor::position_display::position_text;
 use crate::editor::runner::scene_timeline::scene_timeline;
 use crate::editor::{label, object_rename::object_label};
 use crate::ui::tokens::SIDEBAR_CHILD_INDENT;
@@ -141,9 +142,9 @@ impl ReviewWindow {
             })
             .when(before.center != after.center, |panel| {
                 panel.child(note(format!(
-                    "Position · {} → {}",
-                    vector(before.center),
-                    vector(after.center)
+                    "Position · ({}) → ({})",
+                    position_text(before.center),
+                    position_text(after.center)
                 )))
             })
             .when(before.size != after.size, |panel| {

@@ -22,6 +22,7 @@ mod object_groups;
 mod object_references;
 mod object_rename;
 mod pause_menu;
+mod position_display;
 mod projects;
 pub(crate) mod recent;
 mod review_request;

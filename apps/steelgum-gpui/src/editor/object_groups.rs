@@ -7,6 +7,7 @@ use gpui::{
 use steelgum::scene_edit::{GroupEdit, SceneEdit};
 
 use super::definitions::scene_authoring::parse_vector;
+use super::position_display::position_text;
 use super::{ReviewWindow, Tool};
 use crate::ui::tokens::ACCENT;
 use crate::ui::tokens::{SPACE_1, SPACE_2, TYPE_CONTROL, WEIGHT_HEADING};
@@ -129,7 +130,7 @@ impl ReviewWindow {
                 scene.group_objects(id).len(),
                 group.id
             )))
-            .child(note(format!("Position · {}", vector(center))))
+            .child(note(format!("Position · {}", position_text(center))))
             .child(note(format!("Size · {}", vector(size))))
             .child(
                 div()

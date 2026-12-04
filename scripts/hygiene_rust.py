@@ -56,7 +56,10 @@ COMPATIBILITY_COMMENT = re.compile(
     r"\b(?:legacy|shims?|compat|deprecated)\b|\bbackwards?[- ]compatib", re.IGNORECASE)
 IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 ITEM_NAME = re.compile(r"\b(?:fn|struct|enum|mod|const|static|type|trait|union)\s+(\w+)")
-PUB_USE_ALIAS = re.compile(r"(?<![\w)])pub\s+use\b[^;]*?\bas\s+(?!_\b)(\w+)")
+# `pub`, `pub(crate)`, `pub(super)` and `pub(in path)` re-exports that rename.
+PUB_USE_ALIAS = re.compile(
+    r"(?<![\w)])(pub(?:\s*\(\s*(?:crate|super|self|in\s+[\w:]+)\s*\))?)\s+use\b"
+    r"[^;]*?\bas\s+(?!_\b)(\w+)")
 HIDDEN_PUB_USE = re.compile(r"#\[\s*doc\s*\(\s*hidden\s*\)\s*\]\s*pub\s+use\b")
 DEPRECATED_ATTRIBUTE = re.compile(r"#\[\s*deprecated\b")
 # Versioned migrations of shipped project data are supported (AGENTS.md):
@@ -92,7 +95,7 @@ def backward_compatibility(source: RustSource):
 
     found = []
     for pattern, message in (
-        (PUB_USE_ALIAS, "pub use ... as {0} gives an item a second public name; "
+        (PUB_USE_ALIAS, "{0} use ... as {1} gives an item a second name; "
                         "rename the item and update its callers."),
         (HIDDEN_PUB_USE, "#[doc(hidden)] pub use keeps an old path alive; "
                          "update the callers and remove it."),

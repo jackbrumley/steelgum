@@ -45,15 +45,27 @@ class BackwardCompatibilityTest(unittest.TestCase):
         text = """\
             pub use crate::scene::Scene as World;
             pub use io::Write as _;
-            pub(crate) use runner::tail as log_tail;
             #[doc(hidden)]
             pub use crate::old::Thing;
             #[deprecated]
             pub fn load() {}
             pub use child::{Item, Other};
+            use std::fmt::Write as FmtWrite;
             """
         self.assertEqual(found(rules.backward_compatibility, text),
-                         [(self.rule, 1), (self.rule, 4), (self.rule, 6)])
+                         [(self.rule, 1), (self.rule, 3), (self.rule, 5)])
+
+    def test_restricted_visibility_aliases(self):
+        text = """\
+            pub(crate) use steelgum::state::directory as state_directory;
+            pub(super) use runner::{tail, capture as capture_frame};
+            pub(in crate::editor) use scenes::discover as discover_scenes;
+            pub(crate) use io::Write as _;
+            pub(crate) use runner::tail;
+            """
+        findings = rules.backward_compatibility(RustSource("a.rs", textwrap.dedent(text)))
+        self.assertEqual([item.line for item in findings], [1, 2, 3])
+        self.assertIn("pub(crate) use ... as state_directory", findings[0].message)
 
     def test_identifier_words_and_comments(self):
         text = """\

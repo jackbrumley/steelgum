@@ -118,7 +118,7 @@ impl Overlay {
 /// Listing the project's models.
 pub(in crate::editor) enum Listing {
     NotListed,
-    Listing,
+    Scanning,
     Listed(Result<Catalog, String>),
 }
 
@@ -292,15 +292,25 @@ impl AssetStudio {
         })
     }
 
+    /// Whether the live view shows the current subject and camera. With no
+    /// subject there is nothing to wait for.
+    pub(in crate::editor) fn settled(&self, quality: crate::settings::ViewportQuality) -> bool {
+        self.studio_view(quality)
+            .is_none_or(|view| self.viewport.settled(&view))
+    }
+
     /// What an agent sees after a command.
-    pub(in crate::editor) fn agent_state(&self) -> Value {
+    pub(in crate::editor) fn agent_state(
+        &self,
+        quality: crate::settings::ViewportQuality,
+    ) -> Value {
         let camera = self
             .viewport
             .camera()
             .map(|camera| crate::agent_activity::Camera::from(camera.pose()));
         json!({
             "models": self.catalog().map(|catalog| catalog.models.len()),
-            "listing": matches!(self.listing, Listing::Listing),
+            "listing": matches!(self.listing, Listing::Scanning),
             "filter": self.filter.name(),
             "look": self.look,
             "look_file": self.look_file,
@@ -329,6 +339,7 @@ impl AssetStudio {
             "joint": self.joint,
             "clearance_gap": self.clearance,
             "camera": camera,
+            "camera_moving": !self.settled(quality),
             "rendered_frames": self.viewport.rendered_frames(),
             "thumbnails": self.thumbnails.summary(),
         })

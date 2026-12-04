@@ -53,7 +53,7 @@ impl ReviewWindow {
                 }));
         let list = sidebar_scroll_list("asset-studio-items", max_height);
         let list = match &studio.listing {
-            Listing::NotListed | Listing::Listing => {
+            Listing::NotListed | Listing::Scanning => {
                 list.child(sidebar_note("Listing models and clips…"))
             }
             Listing::Listed(Err(error)) => {

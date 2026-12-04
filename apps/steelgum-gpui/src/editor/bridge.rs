@@ -38,6 +38,13 @@ fn shows_viewport(query: &Query) -> bool {
 }
 
 impl ReviewWindow {
+    /// Whether the scene viewport, and the Asset Studio's view when it is
+    /// open, show what the last command asked for.
+    fn live_views_settled(&self) -> bool {
+        self.viewport.settled(&self.viewport_view())
+            && (!self.asset_studio_visible() || self.studio.settled(self.settings.viewport.quality))
+    }
+
     pub(crate) fn start_agent_bridge(&mut self, cx: &mut Context<Self>) {
         let result = crate::user_dirs::state()
             .context("No Steelgum state directory is available")
@@ -71,9 +78,9 @@ impl ReviewWindow {
                         // Capture what a command just changed, not the frame before it.
                         let started = std::time::Instant::now();
                         while started.elapsed() < VIEWPORT_SETTLE_TIMEOUT {
-                            let Ok(settled) = window.read_with(cx, |view, _| {
-                                view.viewport.settled(&view.viewport_view())
-                            }) else {
+                            let Ok(settled) =
+                                window.read_with(cx, |view, _| view.live_views_settled())
+                            else {
                                 return;
                             };
                             if settled {

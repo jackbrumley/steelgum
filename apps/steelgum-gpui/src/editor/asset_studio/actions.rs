@@ -68,10 +68,10 @@ impl ReviewWindow {
         let Ok(root) = self.studio_project_root() else {
             return;
         };
-        if matches!(self.studio.listing, Listing::Listing) {
+        if matches!(self.studio.listing, Listing::Scanning) {
             return;
         }
-        self.studio.listing = Listing::Listing;
+        self.studio.listing = Listing::Scanning;
         cx.spawn(async move |this, cx| {
             let scanned = root.clone();
             let result = cx
@@ -103,7 +103,7 @@ impl ReviewWindow {
             Listing::Listed(Err(error)) => {
                 bail!("The project's models could not be listed: {error}")
             }
-            Listing::Listing | Listing::NotListed => {
+            Listing::Scanning | Listing::NotListed => {
                 bail!("The project's models are still being listed. Try again shortly.")
             }
         }

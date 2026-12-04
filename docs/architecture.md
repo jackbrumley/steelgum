@@ -48,6 +48,7 @@ Bevy runner  ---------------------------> window and screenshot
   inspection, skeletons and clips from a GLB's skins and animations, CPU
   skinning, pose fitting and clearance between posed meshes. See
   [Skeletal animation](#skeletal-animation).
+- [Ownership register](ownership.md) names the single owning module of each shared concern.
 
 The persisted scene owns authored data. A play session owns its changing
 state. The graphical runner projects that state into Bevy's world. Replacing

@@ -1,0 +1,142 @@
+# Ownership register
+
+Every concern with shared state or a cross-cutting rule has exactly one
+owning module. This register names that owner, the entry points everyone
+else uses, and what must never happen anywhere else.
+
+- Before you add code for one of these concerns, find its owner here and go
+  through its entry points. Do not add a second reader, writer, validator,
+  cache or copy of its rule.
+- A new concern gets a row in the same change that adds it.
+- A concern with two owners today is listed under
+  [Split ownership (to fix)](#split-ownership-to-fix). Do not add a third.
+  Fixing a split means picking one owner, moving every caller to it and
+  deleting the other copy.
+- Paths are relative to the repository root. `steelgum/` means
+  `crates/steelgum/src/` and `gpui/` means `apps/steelgum-gpui/src/`.
+
+## Authored project data
+
+| Concern | Owner | Use | Never elsewhere |
+| --- | --- | --- | --- |
+| Scene model, scene version and scene validation | `steelgum/lib.rs` | `Scene::from_json`, `Scene::to_json`, `Scene::objects`, `Scene::object`, `Scene::groups` | Parse scene JSON with serde directly, or check scene rules outside the model. |
+| Reading a scene file from a project | `steelgum/scene_links.rs` | `scene_links::read_scene` | Read and parse a scene path by hand. |
+| Stable ID format | `steelgum/lib.rs` (`valid_id`, crate-private) | The validation of the model that holds the ID | Write another character rule for an authored ID. |
+| Finding and renaming stable IDs | `steelgum/references.rs`, `steelgum/references/rename.rs` | `references::find_references`, `references::rename_id` | Search or replace IDs as text. |
+| Project manifest (`steelgum.json`) model and parsing | `steelgum/project.rs` | `ProjectManifest::discover`, `ProjectManifest::parse` | Read `steelgum.json` fields from raw JSON. |
+| Typed manifest edits | `steelgum/project.rs`, `steelgum/project_controls.rs` (`edit_manifest`) | `save_project_settings`, `save_screen`, `create_screen`, `delete_screen`, `save_pause_menu`, `save_day_cycle`, `save_game_setting`, `save_input_bindings` | Write `steelgum.json` outside these functions or `documents::edit`. |
+| Project-relative paths | `steelgum/project.rs` | `project::resolve_project_path` | Join a project path by hand, or follow a symlink out of the worktree. |
+| Single scene edits | `steelgum/scene_edit.rs` | `apply_scene_edit`, `restore_scene`, `rename_object`, `add_box` | Rewrite scene text outside this module. |
+| Batches of scene edits | `steelgum/scene_ops.rs` | `apply_scene_ops`, `plan_scene_ops` | Apply a list of scene changes one write at a time. |
+| Creating scene files | `steelgum/scene_create.rs` | `scene_create::create_scene`, `scene_create::scene_path` | Write a new scene file directly. |
+| Stale-checked atomic replacement of an authored file | `steelgum/file_edit.rs` | `file_edit::replace_unchanged` | Replace an authored file with `fs::write` or a private temporary file. |
+| Layout-preserving JSON edits | `steelgum/json_text.rs`, `steelgum/json_patch.rs` | `json_text::rewrite`, `json_patch::apply` | Reserialise a whole authored file for a small change. |
+| Data documents and patch edits | `steelgum/documents.rs` | `documents::list`, `documents::read`, `documents::edit`, `documents::plan` | Patch a project JSON document outside this module. |
+| Registered document kinds, versions and migrations | `steelgum/kinds.rs` | `KindRegistry::register`, `kinds::engine`, `kinds::engine_kind`, `kinds::load`, `Kind::upgrade` | Upgrade or validate a kind's data by hand. |
+| Game JSON Schema validation | `steelgum/json_schema.rs` | `json_schema::check_schema`, `json_schema::validate` | Add another schema validator. |
+| Engine compatibility of a game project | `steelgum/compatibility.rs` | `compatibility::check_project` | Load a project's files one by one to decide compatibility. |
+| Semantic scene comparison | `steelgum/review.rs` | `SceneReview` | Diff scene objects in the editor. |
+
+## Engine systems
+
+| Concern | Owner | Use | Never elsewhere |
+| --- | --- | --- | --- |
+| Surface material library | `steelgum/materials.rs` (with `materials/edit.rs`, `materials/assign.rs`) | `MaterialLibrary::load`, `materials::check_references`, `save_material` | Read `materials.json` or texture sizes outside this module. |
+| Typed object properties | `steelgum/object_properties.rs` | `validate_definitions`, `validate_object`, `validate_values` | Check property values elsewhere. |
+| Gameplay bindings to scene objects | `steelgum/gameplay_bindings.rs` | `validate_gameplay_bindings` | Look up a role's object without these checks. |
+| Authored menus and HUD | `steelgum/project_screen.rs`, `steelgum/pause_menu.rs` | `ScreenDefinition`, `PauseMenuConfig` | Define screen data in a game or the editor. |
+| Render settings | `steelgum/rendering.rs` | `ProjectRendering`, `SceneRendering`, `RenderEnvironment` | Keep render settings in a renderer. |
+| Day cycle | `steelgum/day_cycle.rs` | `DayCycle` | Interpolate lighting elsewhere. |
+| Input actions and player rebinding | `steelgum/input.rs`, `steelgum/input/player.rs` | `InputConfig`, `InputMap`, `InputMap::apply_player_bindings`, `PlayerBindings::save` | Check key codes in game systems. |
+| Input in Bevy runners | `crates/steelgum-bevy/src/input.rs` | `InputActionsPlugin`, `InputActions` | Read Bevy keyboard or mouse state for an authored action. |
+| Collision queries and character movement | `crates/steelgum-physics/src/lib.rs`, `crates/steelgum-physics/src/character.rs` | `SceneColliders::solids`, `cast_ray`, `ray_hits`, `move_object`, `move_character`, `character_fits` | Use Rapier types outside `steelgum-physics`. |
+| Destructible structures | `steelgum/scene_structures.rs` (authored model), `crates/steelgum-physics/src/structures.rs` (simulation) | `Structure`, `SceneColliders::with_structures`, `apply_impulse`, `blast`, `step` | Break or support pieces in a game. |
+| Skeletal animation: skeletons, clips, poses, clip files | `steelgum/animation.rs` | `Skeleton`, `Clip`, `ClipBuilder`, `ClipFile`, `Pose`, `skinning_matrices` | Sample or skin a pose in a game or renderer. |
+| glTF reading, inspection, CPU skinning, pose fitting and clearance | `crates/steelgum-model` | `Model::load`, `Model::skeleton`, `Model::clip`, `inspect`, `skinning`, `fit`, `clearance` | Parse a `.glb` or `.gltf` file elsewhere. |
+| Static scene rendering in Bevy | `crates/steelgum-bevy/src/scene.rs` | `scene_mesh`, `box_mesh`, `static_model_parts`, `SceneAssets`, `SurfaceMaterials` | Build scene meshes or materials in a runner or the editor. |
+| Live reload of project data in a game | `steelgum/reload.rs`, `crates/steelgum-bevy/src/live_reload.rs` | `ProjectWatcher`, `LiveReloadPlugin`, `DocumentReloaded`, `SceneReloaded` | Poll project files in a game. |
+
+## Games, playtests and capture
+
+| Concern | Owner | Use | Never elsewhere |
+| --- | --- | --- | --- |
+| Starting game builds and runners | `steelgum/build.rs`, `steelgum/job.rs` | `build_command`, `playtest_command`, `job::spawn`, `job::wait`, `JobControl` | Spawn Cargo or a runner with a bare `Command`. |
+| Playtest routes, runs and history | `steelgum/playtest.rs` (with `playtest/history.rs`, `playtest/observed_route.rs`) | `playtest::routes`, `validate_route`, `run`, `run_and_record`, `history::write_run`, `history::read_runs` | Run a route or write its history elsewhere. |
+| Runner capture interface and shot lists | `steelgum/capture.rs` | `capture::plan`, `CaptureInterface` | Build a shot list by hand. |
+| Offscreen capture in Bevy runners | `crates/steelgum-bevy/src/capture.rs` | `OffscreenPlugin`, `OffscreenTarget` | Render a runner capture into a private image target. |
+| Game captures for `steelgum_play` | `gpui/game_capture.rs` | `game_capture::play` | Drive a runner's capture mode from another tool. |
+| Isolated renders and asset inspection | `gpui/studio.rs` (with `studio/render.rs`, `studio/inspect.rs`) | `studio::render`, `studio::run_job`, `studio::inspect::run_cli` | Start another offscreen render app. |
+| Editor window capture | `gpui/window_capture.rs` | `NativeWindow::of`, `NativeWindow::capture_png` | Read the editor window back elsewhere. |
+| Game telemetry packets | `steelgum/telemetry.rs` | `Packet`, `SceneEvent` | Define another game-to-editor message format. |
+| Game verification | `steelgum/verify_game.rs` | `verify_game::verify`, `select_steps` | Sequence the verification steps in a front end. |
+
+## Agent and tool surfaces
+
+| Concern | Owner | Use | Never elsewhere |
+| --- | --- | --- | --- |
+| MCP protocol, tool list and dispatch | `gpui/live_bridge/mcp.rs` | `tools` lists and `call_tool` routes every tool | Answer JSON-RPC or list tools elsewhere. |
+| MCP project tools | `gpui/live_bridge/project_tools.rs` (with `authoring_tools.rs`, `editor_tools.rs`) | Each group's `definitions` and `call` or `parse` | Register a tool outside a tool group, or give a tool its own copy of an engine operation. |
+| MCP worker restarts and engine switching | `gpui/mcp_supervisor.rs` | `mcp_supervisor::run` | Restart or replace the MCP worker elsewhere. |
+| Agent queries to the open editor window | `gpui/live_bridge.rs` (`Query`), `gpui/editor/bridge.rs` | `live_bridge::Query` | Reach into editor state from the MCP server. |
+| Agent activity log | `gpui/agent_activity.rs` | `agent_activity::record`, `read_log`, `log_path` | Write tool-call history elsewhere. |
+| Review flags | `gpui/review_flags.rs` | `review_flags::record`, `list`, `resolve` | Store flags in the project. |
+| Editor commands | `gpui/editor/workspace/commands.rs`, `gpui/editor/workspace/commands/table.rs` (`COMMANDS`) | Toolbar buttons, shortcuts, the command palette and `steelgum_run_command` all run commands from the table | Bind an editor action to a button or key without a command. |
+| `steelgum` command line | `gpui/main.rs` (flag dispatch and `--help`) | One module per flag: `references_cli::run`, `studio::inspect::run_cli`, `updates::handle_cli`, `live_bridge::run_cli`, `editor::agent::run`, `mcp_supervisor::run` | Parse a flag outside `main.rs` and its command module. |
+| `cargo dev` | `tools/steelgum-dev/src/main.rs` | `--build-only`, `--playtest`, `verify-game` | Add a development entry point elsewhere. |
+
+## Desktop application and machine state
+
+| Concern | Owner | Use | Never elsewhere |
+| --- | --- | --- | --- |
+| Desktop app settings | `gpui/settings.rs` | `Settings::path`, `Settings::load` | Read or write `settings.json` elsewhere. |
+| Per-user state folder | `steelgum/state.rs` | `steelgum::state::directory` | Read `XDG_STATE_HOME`, `LOCALAPPDATA` or `STEELGUM_STATE_DIR` elsewhere. |
+| Recent projects | `gpui/editor/recent.rs` | `recent_projects`, `Project::reopen`, `Project::remember`, `forget_active_project` | Track recent projects elsewhere. |
+| Update discovery, installer handoff and the update log | `crates/steelgum-update` | `check_for_updates`, `Installation`, `log_message`, `update_log_path`, `open_update_log`, `open_release_notes` | Contact the release site or write the update log elsewhere. |
+| Editor colours, spacing, radii and type sizes | `gpui/ui/tokens.rs` | `crate::ui::tokens::*` | Write a colour literal in editor code. `scripts/hygiene.py` enforces this. |
+| Editor icons | `gpui/ui/icon.rs` | `ui::Icon` | Call `svg()` elsewhere. `scripts/hygiene.py` enforces this. |
+
+## Split ownership (to fix)
+
+Each of these concerns has more than one owner today. New code uses the
+first owner listed. The fix moves every caller to one owner and deletes the
+other copies.
+
+- **Stale-checked atomic writes of authored files.**
+  `steelgum/file_edit.rs` (`replace_unchanged`) serves scenes, documents,
+  manifest edits and ID renames. `steelgum/materials/edit.rs`
+  (`write_unchanged`) repeats the temporary file, stale check and persist.
+  Creating a new authored file without overwriting is also written four
+  times: `steelgum/scene_create.rs`, `steelgum/documents/files.rs`,
+  `steelgum/materials/edit.rs` and `gpui/editor/assets.rs`.
+- **Edits of `materials.json`.** `steelgum/documents.rs` (`documents::edit`,
+  through the registered material kind) and `steelgum/materials/edit.rs`
+  (`save_material`) both validate and write the library.
+- **Atomic writes of local tool state.** Each module has its own temporary
+  file and persist: `gpui/settings.rs`, `gpui/editor/recent.rs`,
+  `gpui/review_flags.rs`, `gpui/agent_activity.rs`,
+  `gpui/agent_activity/images.rs`, `gpui/live_bridge.rs` (`write_bytes`)
+  and `steelgum/input/player.rs`.
+- **Per-user folders.** `steelgum/state.rs` (`directory`) and
+  `crates/steelgum-update/src/lib.rs` (`app_config_directory`, used by
+  `gpui/settings.rs`) each resolve platform environment variables on their
+  own.
+- **Watching project files for changes.** `steelgum/reload.rs`
+  (`ProjectWatcher`) serves games. `gpui/editor/live_refresh.rs`
+  (`SourceStamp`) keeps its own modification-time stamps for the editor.
+- **Update prompts.** `gpui/updates.rs` and
+  `apps/door-game-bevy/src/updates.rs` each implement the offer, release
+  notes, failed-install warning and failure logging around
+  `steelgum-update`.
+- **Bevy runner scene meshes and capture.** `crates/steelgum-bevy` owns
+  scene rendering (`scene.rs`) and offscreen capture (`capture.rs`).
+  `apps/door-game-bevy/src/main.rs` (`setup_scene`) builds its own box
+  meshes and `apps/door-game-bevy/src/capture.rs` renders its own capture
+  target.
+- **Lowercase file and view names.** `steelgum/capture.rs`
+  (`valid_file_stem`) and `gpui/studio/request.rs` (view names) each check
+  "lowercase letters, digits and hyphens".
+- **Diagnostic logging.** Only update messages have an owner
+  (`steelgum_update::log_message`). Other diagnostics go to `eprintln!` from
+  about twenty modules, including `steelgum/job.rs`,
+  `steelgum/verify_game.rs`, `gpui/mcp_supervisor/process.rs` and
+  `gpui/viewport/bevy.rs`, with no shared format or destination.

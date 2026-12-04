@@ -12,6 +12,7 @@
   ],
   "data_documents": [
     {"id": "door-sounds", "label": "Door game sounds", "path": "examples/door-game/sounds.json", "kind": "steelgum.sound-bank"},
-    {"id": "door-camera", "label": "Door game camera", "path": "examples/door-game/camera.json", "kind": "steelgum.camera-profile"}
+    {"id": "door-camera", "label": "Door game camera", "path": "examples/door-game/camera.json", "kind": "steelgum.camera-profile"},
+    {"id": "door-player", "label": "Door game player", "path": "examples/door-game/character.json", "kind": "steelgum.character-profile"}
   ]
 }

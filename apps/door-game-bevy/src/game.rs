@@ -3,25 +3,26 @@
 //! actions, with its state published for captures, playtests and the HUD.
 //!
 //! The plate, the door and the lever are scene data that the runner's scene
-//! logic runs: the game marks its player as the logic's `Subject` and
-//! collides with the scene where the logic has moved it. The camera is the
-//! project's camera profile, an overview of the room and a first-person
-//! view, which the runner drives from the player marked `CameraSubject`.
+//! logic runs, and the player is a `Character` the runner moves by the
+//! `door-player` character profile through the scene where the logic has
+//! moved it. The camera is the project's camera profile, an overview of
+//! the room and a first-person view, which the runner drives from the
+//! player marked `CameraSubject`. The game keeps only the goal.
 
 use std::sync::Arc;
 
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use door_game::{DEMO_SCENE, DoorGame, GOAL_ID, PLAYER_ID, STEP};
+use door_game::{CHARACTER_PROFILE_ID, DEMO_SCENE, DoorGame, GOAL_ID, PLAYER_ID, STEP};
 use steelgum::Scene;
 use steelgum::declaration::StateKey;
 use steelgum::input::ActionId;
 use steelgum_bevy::audio::{PlaySound, SoundId};
 use steelgum_bevy::input::InputActions;
 use steelgum_bevy::runner::{
-    CameraRegion, CameraSubject, GameEvents, GamePlugin, GameSetup, GameState, RunMode, RunOptions,
-    RunnerApp, SceneLogic, Session, ShotStage, Subject,
+    CameraRegion, CameraSubject, Character, CharacterMotion, CharacterSystems, GameEvents,
+    GamePlugin, GameSetup, GameState, RunMode, RunOptions, RunnerApp, SceneLogic, Session,
 };
 use steelgum_bevy::scene::{DisplayedScene, SceneAssets, SurfaceMaterials, scene_mesh};
 
@@ -48,13 +49,10 @@ pub struct DoorGamePlugin;
 #[derive(Resource)]
 struct Game(DoorGame);
 
-/// The input actions the door game reads, resolved once.
+/// The input actions the door game reads, resolved once. The runner reads
+/// the movement actions the character profile names.
 #[derive(Resource)]
 struct Actions {
-    forward: ActionId,
-    back: ActionId,
-    left: ActionId,
-    right: ActionId,
     restart: ActionId,
     quit: ActionId,
 }
@@ -65,12 +63,15 @@ struct PlayerMesh;
 impl GamePlugin for DoorGamePlugin {
     fn setup(&self, game: &mut GameSetup) -> Result<(), String> {
         let input = door_game::input().map_err(|error| ErrorChain(&error).to_string())?;
+        let profile =
+            door_game::character_profile().map_err(|error| ErrorChain(&error).to_string())?;
         game.version("steelgum", env!("CARGO_PKG_VERSION"))
             .title(TITLE)
             .window_size(1100, 760)
             .fixed_step(STEP)
             .default_input(input)
             .default_camera(include_str!("../../../examples/door-game/camera.json"))
+            .default_character_profile(CHARACTER_PROFILE_ID, profile)
             .command(
                 "--check-updates",
                 None,
@@ -120,9 +121,11 @@ impl GamePlugin for DoorGamePlugin {
         app.insert_resource(Game(game))
             .insert_resource(actions)
             .add_systems(Startup, setup_scene)
-            .add_systems(FixedUpdate, (step_game, report_goal).chain())
+            .add_systems(
+                FixedUpdate,
+                (track_goal, report_goal).chain().after(CharacterSystems),
+            )
             .add_systems(Update, (handle_controls, show_guidance).chain())
-            .stage_shots(place_player)
             .publish_state(publish);
         if session.mode() == RunMode::Play && !is_bundled_player() {
             let failed = app.world().resource::<RunOptions>().is_set(UPDATE_FAILED);
@@ -146,10 +149,6 @@ impl Actions {
                 .map_err(|error| format!("Input action {id:?}: {}", ErrorChain(&error)))
         };
         Ok(Self {
-            forward: find("move-forward")?,
-            back: find("move-back")?,
-            left: find("move-left")?,
-            right: find("move-right")?,
             restart: find("restart")?,
             quit: find("quit")?,
         })
@@ -188,40 +187,24 @@ fn setup_scene(
     for object in game.0.scene().objects() {
         let mut entity = commands.spawn(scene_mesh(object, &mut assets, false));
         if object.id == PLAYER_ID {
-            let [x, y, z] = game.0.subject().half_extents;
             entity.insert((
                 PlayerMesh,
-                Subject {
-                    half_extents: Vec3::new(x, y, z),
-                },
+                Character::new(CHARACTER_PROFILE_ID),
                 // The eye sits on top of the player's box, and a
                 // first-person view hides the box it looks out of.
-                CameraSubject { eye_height: y },
+                CameraSubject {
+                    eye_height: object.size[1] / 2.,
+                },
                 CameraRegion("body".to_owned()),
             ));
         }
     }
 }
 
-/// One fixed step of the door game's rules, moving in world X and Z. The
-/// player's transform moves in the same tick, so the scene logic that runs
-/// after it sees where the player is now.
-fn step_game(
-    input: Res<InputActions>,
-    actions: Res<Actions>,
-    logic: Res<SceneLogic>,
-    mut game: ResMut<Game>,
-    mut players: Query<&mut Transform, With<PlayerMesh>>,
-) {
-    game.0.step(
-        [
-            input.axis(actions.left, actions.right),
-            input.axis(actions.forward, actions.back),
-        ],
-        logic.logic(),
-    );
-    for mut transform in &mut players {
-        transform.translation = Vec3::from_array(game.0.status().player);
+/// Check the goal where the runner has moved the player this tick.
+fn track_goal(mut game: ResMut<Game>, players: Query<&Transform, With<PlayerMesh>>) {
+    for transform in &players {
+        game.0.observe(transform.translation.to_array());
     }
 }
 
@@ -261,21 +244,6 @@ fn report_goal(
     *reported = won;
 }
 
-fn place_player(
-    stage: Res<ShotStage>,
-    mut game: ResMut<Game>,
-    mut players: Query<&mut Transform, With<PlayerMesh>>,
-) {
-    if stage.placing() {
-        game.0.place_player(stage.shot.position);
-        let [yaw, pitch] = stage.view_degrees();
-        for mut transform in &mut players {
-            transform.translation = Vec3::from_array(game.0.status().player);
-            transform.rotation = steelgum::camera::view_rotation(yaw, pitch);
-        }
-    }
-}
-
 fn publish(game: Res<Game>, mut state: ResMut<GameState>) {
     let status = game.0.status();
     state.set(PLAYER_POSITION, &status.player);
@@ -288,11 +256,15 @@ fn handle_controls(
     session: Res<Session>,
     mut game: ResMut<Game>,
     mut logic: ResMut<SceneLogic>,
+    mut players: Query<&mut CharacterMotion, With<PlayerMesh>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if input.just_pressed(actions.restart) {
         game.0.restart();
         logic.restart();
+        for mut motion in &mut players {
+            motion.restart();
+        }
     }
     if session.mode() == RunMode::Play && input.just_pressed(actions.quit) {
         exit.write(AppExit::Success);

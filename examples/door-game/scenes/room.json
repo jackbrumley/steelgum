@@ -12,7 +12,7 @@
     "fog": {"color": [48, 62, 78], "start": 14, "end": 40}
   },
   "objects": [
-    {"id": "floor", "center": [0, -0.15, 0], "size": [6, 0.3, 10], "color": [96, 106, 113], "solid": false},
+    {"id": "floor", "center": [0, -0.15, 0], "size": [6, 0.3, 10], "color": [96, 106, 113], "solid": true},
     {"id": "west-wall", "center": [-3, 0.22, 0], "size": [0.3, 0.44, 9.7], "color": [47, 59, 70], "solid": true},
     {"id": "east-wall", "center": [3, 0.22, 0], "size": [0.3, 0.44, 9.7], "color": [47, 59, 70], "solid": true},
     {"id": "start-wall", "center": [0, 0.22, 5], "size": [6.3, 0.44, 0.3], "color": [47, 59, 70], "solid": true},

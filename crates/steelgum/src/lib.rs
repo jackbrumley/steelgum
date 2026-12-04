@@ -4,6 +4,7 @@ pub mod animation;
 pub mod assets;
 pub mod audio;
 pub mod build;
+pub mod camera;
 pub mod capture;
 pub mod check_exit;
 pub mod compatibility;

@@ -1,0 +1,117 @@
+//! Render-to-texture lenses: a second camera drawn into an image that a
+//! surface shows, such as a magnified optic, a mirror or a screen showing a
+//! security camera.
+
+use glam::{Quat, Vec3};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::rig::FovMode;
+
+/// One lens.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Lens {
+    /// A stable ID, unique in the profile.
+    #[schemars(length(min = 1, max = 64))]
+    pub id: String,
+    /// Where the lens looks from.
+    pub view: LensView,
+    /// The field of view before magnification, in degrees.
+    #[schemars(range(min = 1, max = 170))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub fov_degrees: f32,
+    /// How many times the lens enlarges: 1 for a mirror or a screen, 4 for
+    /// a 4× optic. It narrows the field of view to match.
+    #[schemars(range(min = 1, max = 100))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub magnification: f32,
+    /// The near clipping plane, in metres.
+    #[schemars(range(min = 0.001, max = 10))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub near_clip: f32,
+    /// The image the lens draws into, as width and height in pixels.
+    pub target_size: [u32; 2],
+    /// Which surface shows the image.
+    pub display: LensDisplay,
+    /// When the lens draws.
+    pub shown: LensShown,
+}
+
+/// Where a lens looks from.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LensView {
+    /// From the active camera, along its view, as an optic in front of the eye.
+    ActiveCamera,
+    /// From a scene object's centre, along its facing (its local -Z), such as
+    /// a security camera or a mirror.
+    Object {
+        #[schemars(length(min = 1, max = 128))]
+        object: String,
+    },
+}
+
+/// Which surface shows a lens's image.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LensDisplay {
+    /// A square picture in the middle of the screen, `screen_fraction` of
+    /// the screen's shorter side across, as a scope's eyepiece.
+    Overlay {
+        #[schemars(range(min = 0.05, max = 1))]
+        #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+        screen_fraction: f32,
+    },
+    /// A scene object's faces, such as a screen or a mirror's glass.
+    Object {
+        #[schemars(length(min = 1, max = 128))]
+        object: String,
+    },
+}
+
+/// When a lens draws.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LensShown {
+    Always,
+    /// Only while the camera is in one view mode, such as an optic in `zoom`.
+    FovMode {
+        mode: FovMode,
+    },
+}
+
+/// The smallest and largest side of a lens image, in pixels.
+pub const TARGET_SIDE: std::ops::RangeInclusive<u32> = 16..=4096;
+
+impl Lens {
+    /// The lens's vertical field of view after magnification, in degrees:
+    /// magnifying N times shrinks the tangent of half the angle N times.
+    pub fn magnified_fov_degrees(&self) -> f32 {
+        let half = (self.fov_degrees.to_radians() / 2.).tan() / self.magnification;
+        (2. * half.atan()).to_degrees()
+    }
+
+    /// Whether the lens draws while the camera is in `mode`.
+    pub fn shown_in(&self, mode: FovMode) -> bool {
+        match self.shown {
+            LensShown::Always => true,
+            LensShown::FovMode { mode: shown } => shown == mode,
+        }
+    }
+
+    /// The image's width over its height.
+    pub fn aspect_ratio(&self) -> f32 {
+        let [width, height] = self.target_size;
+        width as f32 / height as f32
+    }
+
+    /// Where the lens camera is this frame: from the active camera, or from
+    /// its object's centre and rotation.
+    pub fn pose(&self, camera: (Vec3, Quat), object: Option<(Vec3, Quat)>) -> Option<(Vec3, Quat)> {
+        match self.view {
+            LensView::ActiveCamera => Some(camera),
+            LensView::Object { .. } => object,
+        }
+    }
+}

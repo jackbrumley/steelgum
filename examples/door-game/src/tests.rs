@@ -2,23 +2,59 @@ use steelgum::logic::{Logic, MoverPhase};
 
 use super::*;
 
-/// The game and its scene logic, stepped as the runner steps them.
+/// The game, its player's motor and its scene logic, stepped as the runner
+/// steps them.
 struct Play {
     game: DoorGame,
     logic: Logic,
+    colliders: SceneColliders,
+    profile: CharacterProfile,
+    motor: CharacterMotor,
 }
 
 impl Play {
     fn new() -> Self {
         let game = DoorGame::demo_scene().expect("valid demo scene");
         let logic = Logic::new(game.scene()).expect("valid scene logic");
-        Self { game, logic }
+        let colliders = SceneColliders::solids(game.scene());
+        let profile = character_profile().expect("the shipped profile");
+        let [x, y, z] = game.status().player;
+        let motor = CharacterMotor::new(&profile, [x, y - 0.3, z], 0.);
+        Self {
+            game,
+            logic,
+            colliders,
+            profile,
+            motor,
+        }
     }
 
-    fn step(&mut self, input: [f32; 2], interacted: &[String]) {
-        self.game.step(input, &self.logic);
+    /// Put the player's feet at world X and Z.
+    fn place(&mut self, [x, z]: [f32; 2]) {
+        self.motor.place([x, 0., z], 0., 0.);
+        self.game.observe(self.motor.body(&self.profile).center());
+    }
+
+    /// One tick with input along world X and Z.
+    fn step(&mut self, [x, z]: [f32; 2], interacted: &[String]) {
+        self.colliders
+            .follow(&self.logic)
+            .expect("the door follows");
+        let intent = Intent {
+            movement: [x, -z],
+            look_scale: 1.,
+            ..Intent::default()
+        };
+        let world = CharacterQueries {
+            colliders: &self.colliders,
+            filter: ColliderFilter::All,
+        };
+        self.motor
+            .step(&self.profile, &intent, &world, STEP.as_secs_f32());
+        self.game.observe(self.motor.body(&self.profile).center());
+        let subject = player_subject(&self.profile, &self.motor);
         self.logic
-            .step(STEP.as_secs_f32(), Some(&self.game.subject()), interacted);
+            .step(STEP.as_secs_f32(), Some(&subject), interacted);
     }
 
     fn door(&self) -> MoverPhase {
@@ -55,7 +91,7 @@ fn the_plate_opens_the_door_and_it_closes_three_seconds_after_leaving() {
 fn the_closed_door_blocks_the_player_and_the_open_one_lets_them_through() {
     let mut play = Play::new();
     // Beside the plate, so the door stays shut.
-    play.game.place_player([-1.2, 2.]);
+    play.place([-1.2, 2.]);
     for _ in 0..80 {
         play.step([0.0, -1.0], &[]);
     }
@@ -70,7 +106,7 @@ fn the_closed_door_blocks_the_player_and_the_open_one_lets_them_through() {
 #[test]
 fn the_lever_opens_the_door_without_the_plate() {
     let mut play = Play::new();
-    play.game.place_player([1.12, 1.0]);
+    play.place([1.12, 1.0]);
     play.step([0.0, 0.0], &["lever".to_owned()]);
     assert_eq!(play.door(), MoverPhase::Opening);
     assert!(play.logic.occupied_triggers().is_empty());
@@ -80,6 +116,16 @@ fn the_lever_opens_the_door_without_the_plate() {
 fn the_shipped_input_actions_are_valid() {
     let input = input().expect("input.json parses");
     steelgum::input::InputMap::new(input).expect("input.json is a valid input map");
+}
+
+#[test]
+fn the_shipped_profile_uses_only_the_shipped_input_actions() {
+    let profile = character_profile().expect("character.json is a valid profile");
+    let map = steelgum::input::InputMap::new(input().expect("input.json parses"))
+        .expect("a valid input map");
+    for (pointer, action) in profile.actions() {
+        assert!(map.action(action).is_ok(), "{pointer}: {action}");
+    }
 }
 
 #[test]

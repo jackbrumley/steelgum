@@ -111,6 +111,10 @@ fn project_without_assets() -> tempfile::TempDir {
         "examples/door-game/sounds.json",
     );
     copy(
+        "examples/door-game/character.json",
+        "examples/door-game/character.json",
+    );
+    copy(
         "schemas/steelgum.surface-materials/example.json",
         "materials.json",
     );
@@ -221,4 +225,12 @@ fn a_scene_whose_interactable_names_an_unknown_action_is_refused() {
         Err(error) => error,
     };
     assert!(error.contains("/objects/9/interactable/action"), "{error}");
+}
+
+#[test]
+fn the_runner_moves_the_player_by_its_character_profile() {
+    let report = play("playtests/door-character.json");
+    assert!(report.goal_reached);
+    assert_eq!(report.state["character.motion"], "grounded");
+    assert_eq!(report.state["character.stamina"], serde_json::Value::Null);
 }

@@ -11,6 +11,7 @@
      "interaction_prompt": {"anchor": "bottom-left"}}
   ],
   "data_documents": [
-    {"id": "door-sounds", "label": "Door game sounds", "path": "examples/door-game/sounds.json", "kind": "steelgum.sound-bank"}
+    {"id": "door-sounds", "label": "Door game sounds", "path": "examples/door-game/sounds.json", "kind": "steelgum.sound-bank"},
+    {"id": "door-player", "label": "Door game player", "path": "examples/door-game/character.json", "kind": "steelgum.character-profile"}
   ]
 }

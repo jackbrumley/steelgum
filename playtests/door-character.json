@@ -1,0 +1,24 @@
+{
+  "scene": "examples/door-game/scenes/room.json",
+  "steps": [
+    {
+      "ticks": 10,
+      "actions": ["move-forward"],
+      "expect": [
+        {"state": "character.motion", "equals": "grounded", "label": "The player walks on the floor"},
+        {"state": "character.grounded", "equals": true, "label": "The player stands on the ground"},
+        {"state": "character.stance", "equals": "stand", "label": "The player stands"},
+        {"state": "character.tier", "equals": "walk", "label": "The player walks"},
+        {"state": "character.speed", "at_least": 2.79, "at_most": 2.81, "label": "At the profile's walking speed"}
+      ]
+    },
+    {
+      "ticks": 50,
+      "actions": ["move-left"],
+      "expect": [
+        {"state": "player.position", "near": [-2.55, 0.3, 3.14], "within": 0.03, "label": "The west wall stops the player"},
+        {"state": "character.speed", "at_most": 0.01, "label": "Pressed against the wall, the player stands still"}
+      ]
+    }
+  ]
+}

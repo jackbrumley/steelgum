@@ -21,7 +21,7 @@ bevy = { version = "=0.20.1", default-features = false, features = [
 ] }
 door-game = { path = "../../examples/door-game" }
 steelgum = { path = "../../crates/steelgum" }
-steelgum-bevy = { path = "../../crates/steelgum-bevy", default-features = false, features = ["runner", "audio"] }
+steelgum-bevy = { path = "../../crates/steelgum-bevy", default-features = false, features = ["runner", "audio", "character"] }
 steelgum-update = { path = "../../crates/steelgum-update" }
 serde_json = "1"
 rfd = "0.17"

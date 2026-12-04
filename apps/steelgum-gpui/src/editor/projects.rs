@@ -448,6 +448,7 @@ impl ReviewWindow {
             .then(|| first_selection(&project.review))
             .flatten();
         self.project = project;
+        self.last_project_error = None;
         self.projects.closed = closed;
         self.scenes = Default::default();
         self.play_from_start = true;

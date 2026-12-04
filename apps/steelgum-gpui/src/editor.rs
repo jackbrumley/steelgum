@@ -32,7 +32,7 @@ mod workspace;
 
 pub(crate) use bridge::scene_sha256;
 use live_refresh::SourceStamp;
-pub(crate) use recent::state_directory;
+pub(crate) use recent::{ProjectLoadError, state_directory};
 use review_request::ReviewDraft;
 pub(crate) use runner::{capture_directory, tail};
 pub(crate) use scenes::discover as discover_scenes;
@@ -184,6 +184,8 @@ pub(crate) struct ReviewWindow {
     palette: workspace::CommandPalette,
     refresh_requested: bool,
     live_issue: Option<String>,
+    /// The last project, when it could not be reopened at startup.
+    pub(crate) last_project_error: Option<ProjectLoadError>,
     viewport: Viewport,
     project_controls: workspace::ProjectControls,
     viewport_focus: FocusHandle,
@@ -256,6 +258,7 @@ impl ReviewWindow {
             palette: workspace::CommandPalette::new(cx),
             refresh_requested: false,
             live_issue: None,
+            last_project_error: None,
             viewport,
             project_controls: Default::default(),
             viewport_focus: cx.focus_handle(),

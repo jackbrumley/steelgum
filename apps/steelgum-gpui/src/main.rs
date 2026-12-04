@@ -120,7 +120,7 @@ fn main() -> Result<()> {
     if update_failed {
         arguments.clear();
     }
-    let (project, notice) = project(&arguments)?;
+    let (project, notice, last_project_error) = project(&arguments)?;
     let (settings, settings_notice) = settings::Settings::load(&settings::Settings::path()?)?;
     let start_closed = project.source.is_none();
     let startup_error = Rc::new(RefCell::new(None));
@@ -142,6 +142,7 @@ fn main() -> Result<()> {
                 let mut workspace = editor::ReviewWindow::new(project, cx);
                 workspace.settings = settings;
                 workspace.set_startup_notice(settings_notice.or(notice));
+                workspace.last_project_error = last_project_error;
                 if start_closed {
                     workspace.start_closed();
                 }
@@ -168,18 +169,32 @@ pub(crate) fn packaged_player() -> Option<PathBuf> {
     player.is_file().then_some(player)
 }
 
-fn project(arguments: &[OsString]) -> Result<(editor::Project, Option<String>)> {
+/// The project to open, a notice to show, and the last project if it failed to reopen.
+type Startup = (
+    editor::Project,
+    Option<String>,
+    Option<editor::ProjectLoadError>,
+);
+
+fn project(arguments: &[OsString]) -> Result<Startup> {
     let explicit = match arguments {
-        [] => match editor::Project::reopen() {
-            Ok(Some(project)) => return Ok((project, None)),
-            Ok(None) => return Ok((editor::Project::demo(demo()?), None)),
-            Err(error) => {
-                return Ok((
+        [] => {
+            return Ok(match editor::Project::reopen() {
+                Ok(reopened) => {
+                    let notice = reopened.notice();
+                    let project = match reopened.project {
+                        Some(project) => project,
+                        None => editor::Project::demo(demo()?),
+                    };
+                    (project, notice, reopened.failure)
+                }
+                Err(error) => (
                     editor::Project::demo(demo()?),
                     Some(format!("Could not reopen the last project: {error:#}")),
-                ));
-            }
-        },
+                    None,
+                ),
+            });
+        }
         [root] => editor::Project::discover(PathBuf::from(root))?,
         [root, path] => editor::Project::open(PathBuf::from(root), PathBuf::from(path))?,
         _ => bail!("Usage: steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]"),
@@ -188,7 +203,7 @@ fn project(arguments: &[OsString]) -> Result<(editor::Project, Option<String>)> 
         .remember()
         .err()
         .map(|error| format!("Could not remember this project: {error:#}"));
-    Ok((explicit, notice))
+    Ok((explicit, notice, None))
 }
 
 fn demo() -> Result<SceneReview> {

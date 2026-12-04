@@ -107,6 +107,7 @@ impl ReviewWindow {
             "notice": self.status,
             "scene_error": self.live_issue,
             "animation": self.animation_visible().then(|| self.animation.agent_state()),
+            "last_project_error": self.last_project_error,
         })
     }
 

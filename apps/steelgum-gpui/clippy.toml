@@ -1,0 +1,9 @@
+# Kept identical in every Cargo workspace: clippy.toml, apps/door-game-bevy/clippy.toml,
+# apps/steelgum-gpui/clippy.toml and crates/steelgum-bevy/clippy.toml.
+
+# Ratchet: lower this as long functions are split; never raise it. Target 100.
+too-many-lines-threshold = 370
+
+allow-dbg-in-tests = true
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

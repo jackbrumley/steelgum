@@ -13,7 +13,7 @@ use raw_window_handle::{
 struct WindowHandles(Win32WindowHandle);
 
 impl HasWindowHandle for WindowHandles {
-    #[allow(unsafe_code, reason = "Reborrow the HWND from GPUI's renderer factory")]
+    #[expect(unsafe_code, reason = "Reborrow the HWND from GPUI's renderer factory")]
     fn window_handle(&self) -> std::result::Result<WindowHandle<'_>, HandleError> {
         // SAFETY: GPUI holds the HWND throughout the window renderer's lifetime. This
         // wrapper is only created inside that window's renderer factory and passed to wgpu.

@@ -8,9 +8,6 @@ publish = false
 [workspace]
 resolver = "3"
 
-[lints.rust]
-unsafe_code = "deny"
-
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
@@ -60,3 +57,31 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[workspace.lints.rust]
+# Kept identical in every Cargo workspace: Cargo.toml, apps/door-game-bevy/Cargo.toml,
+# apps/steelgum-gpui/Cargo.toml and crates/steelgum-bevy/Cargo.toml.
+# deny, not forbid: src/windows.rs reborrows GPUI's HWND under a reasoned
+# #[expect(unsafe_code)]. Every other workspace forbids unsafe code.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+# Kept identical in every Cargo workspace: Cargo.toml, apps/door-game-bevy/Cargo.toml,
+# apps/steelgum-gpui/Cargo.toml and crates/steelgum-bevy/Cargo.toml.
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+undocumented_unsafe_blocks = "deny"
+mem_forget = "deny"
+exit = "deny"
+rc_buffer = "deny"
+implicit_clone = "deny"
+rest_pat_in_fully_bound_structs = "deny"
+lossy_float_literal = "deny"
+too_many_lines = "deny"
+cognitive_complexity = "deny"
+
+[lints]
+workspace = true

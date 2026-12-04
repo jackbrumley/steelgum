@@ -51,6 +51,21 @@ fn the_door_room_route_passes_in_the_real_game() {
 }
 
 #[test]
+fn analog_holds_walk_at_part_speed_in_the_real_game() {
+    let report = runner()
+        .playtest(&root().join("playtests/door-room-analog.json"), None)
+        .expect("the route plays");
+    let failed: Vec<_> = report
+        .assertions
+        .iter()
+        .filter(|assertion| !assertion.passed)
+        .map(|assertion| &assertion.detail)
+        .collect();
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(report.ticks, 90);
+}
+
+#[test]
 fn a_wrong_expectation_fails_with_what_the_game_published() {
     let folder = tempfile::tempdir().expect("temporary folder");
     let route = folder.path().join("route.json");

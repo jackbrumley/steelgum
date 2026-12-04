@@ -25,6 +25,7 @@ so search this page for it.
 | `unwrap-ledger` | Ledgered. `.unwrap()` and `.expect(` outside test code. | Return the error, or report it to the user. |
 | `kind-history` | A folder in `schemas/` that is not named `steelgum.NAME`, skips a snapshot version, lacks a before or after fixture for a migration step or `example.json`, or holds any other file. See [Data formats](data-formats.md#kind-history). | Add the missing snapshot or fixture. The Rust test `kinds::history_tests` checks their contents. |
 | `user-folder-owner` | Rust outside `crates/steelgum-user-folders/src/lib.rs`, test code included, that names a per-user folder variable as a string literal (`"HOME"`, `"USERPROFILE"`, the XDG folder variables `"XDG_*_HOME"`, `"XDG_*_DIR"` and `"XDG_*_DIRS"`, `"APPDATA"`, `"LOCALAPPDATA"`, `"STEELGUM_STATE_DIR"`), or calls `dirs::`, `dirs_next::`, `dirs_sys::` or `home_dir(`. | Call `steelgum_user_folders::state`, `config`, `home` or `local_app_data`. |
+| `error-source-repeated` | A thiserror `#[error(...)]` message that prints the field the error returns from `source()`: one marked `#[source]` or `#[from]`, or one named `source`, inline (`{source}`, `{0}`) or as a format argument (`.source`). Anything that prints the error chain, such as `ErrorChain`, would show that cause twice. | Describe this level only, for example `could not read {path}`, and keep the cause as the source. Show errors with `steelgum::error_chain::ErrorChain`, which prints every cause once. |
 | `hygiene-ledger` | A ledger count above a file's findings, or a raised count that kept the old reason. | See [The ledger](#the-ledger). |
 
 Rust rules read code with comments and string contents blanked, so a pattern
@@ -42,6 +43,15 @@ the same function: a `String` or `&mut String` parameter or annotation, a
 `String::new`, `String::with_capacity`, `String::from` or `format!` value, a
 rebinding of one, or the result of a function in the same file declared to
 return `String`. Any other target counts.
+
+An error's `Display` message describes its own level, and its cause is
+reached through `source()`, as in the Rust API guidelines. Every place that
+shows an error to a person or an agent (CLI output, MCP results, editor status
+lines and logs) formats it with
+[`ErrorChain`](../crates/steelgum/src/error_chain.rs), which prints the
+message and each cause once, joined by `: `. `error-source-repeated` reads the
+`#[error]` format string from the source text, and the field attributes and
+names from the code, so it applies to test code too.
 
 `backward-compatibility-forbidden` exempts versioned migrations of shipped
 project data, which [Agent guidelines](../AGENTS.md) allows: the bodies of a

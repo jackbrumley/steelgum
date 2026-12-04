@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 import hygiene_comments
+import hygiene_errors
 import hygiene_ledger
 import hygiene_output
 import hygiene_repo
@@ -30,6 +31,7 @@ RUST_RULES = (
     hygiene_rust.unwraps,
     hygiene_rust.user_folder_owner,
     hygiene_output.diagnostic_output,
+    hygiene_errors.repeated_sources,
 )
 
 

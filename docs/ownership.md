@@ -110,6 +110,7 @@ checks. That page plans the rest.
 | Editor paths to the state and config folders | `gpui/user_dirs.rs` | `user_dirs::state`, `user_dirs::config`; test builds get a private temporary pair | Call `steelgum_user_folders` from other editor code. A test enforces this. |
 | Recent projects | `gpui/editor/recent.rs` | `recent_projects`, `Project::reopen` (with the fallback to the next recent project), `Project::remember`, `forget_active_project` | Track recent projects elsewhere. |
 | Update discovery, installer handoff and the update log | `crates/steelgum-update` | `check_for_updates`, `Installation`, `log_message`, `update_log_path`, `open_update_log`, `open_release_notes` | Contact the release site or write the update log elsewhere. |
+| Update prompts: when to check, the offer, release notes, the failed-install warning, their text and failure logging | `crates/steelgum-update/src/prompt.rs` (`UpdateFlow`, a state machine) | `UpdateFlow::start`, `request_check`, `check_finished`, `choose`, `install_finished`, `prompt::run_check`; each app renders `Step::Prompt` and runs `Step::Check` and `Step::Install` (`gpui/updates.rs`, `apps/door-game-bevy/src/updates.rs`) | Decide an update step, write prompt text or log an update failure in an app. |
 | Asset Studio: browsing, the look being viewed, clip playback, overlays, the marked joint, clearance and thumbnails | `gpui/editor/asset_studio.rs` (with `actions.rs`, `catalog.rs`, `dress.rs`, `playback.rs`, `thumbnails.rs`, `agent_link.rs`, `sidebar.rs`, `view.rs`) | The `panel.asset_studio` and `studio.*` commands | Add a second asset viewer or animation player, or keep a copy of the studio's look, clip or playhead state. |
 | The live studio subject: a look posed on the CPU per frame, with its ground, overlays and clearance colours | `gpui/studio/live.rs` (with `live/orbit.rs` for the camera maths, `live/clip.rs`) | `LiveSubject::load`, `LiveSubject::frame`, `OrbitCamera` | Pose, skin or decorate a live frame elsewhere; strips and the live view share `Plan::decorate`. |
 | Live views on the editor's GPU device: the render thread, the shared Bevy host and its painters | `gpui/viewport/bevy/worker.rs` (`Worker`, `Painter`), `gpui/viewport/bevy/host.rs` (`Host`); painters `viewport/bevy.rs` (scenes) and `viewport/bevy/studio.rs` (the Asset Studio) | `Viewport`, `StudioViewport` | Start another Bevy app on GPUI's device or another render thread for a live view. |
@@ -138,10 +139,6 @@ other copies.
 - **Watching project files for changes.** `steelgum/reload.rs`
   (`ProjectWatcher`) serves games. `gpui/editor/live_refresh.rs`
   (`SourceStamp`) keeps its own modification-time stamps for the editor.
-- **Update prompts.** `gpui/updates.rs` and
-  `apps/door-game-bevy/src/updates.rs` each implement the offer, release
-  notes, failed-install warning and failure logging around
-  `steelgum-update`.
 - **Lowercase file and view names.** `steelgum/capture.rs`
   (`valid_file_stem`) and `gpui/studio/request.rs` (view names) each check
   "lowercase letters, digits and hyphens".

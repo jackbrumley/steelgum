@@ -14,6 +14,18 @@ pub struct Installation {
     mode: LinuxInstallMode,
 }
 
+#[cfg(test)]
+impl Installation {
+    /// An installation that is never handed to an installer.
+    pub(crate) fn for_tests() -> Self {
+        Self {
+            executable: PathBuf::from("steelgum"),
+            #[cfg(target_os = "linux")]
+            mode: LinuxInstallMode::System,
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[derive(Debug, PartialEq, Eq)]
 enum LinuxInstallMode {

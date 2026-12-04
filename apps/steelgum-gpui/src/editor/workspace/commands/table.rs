@@ -117,7 +117,7 @@ pub(super) static COMMANDS: &[Command] = &[
         "Check for Updates",
         always,
         |_, _, window, cx| {
-            crate::updates::check(require_window(window)?, cx, true);
+            crate::updates::check(require_window(window)?, cx);
             Ok(())
         },
     )

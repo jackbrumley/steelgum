@@ -1,6 +1,7 @@
 //! Update discovery and installer handoff for the Steelgum desktop application.
 
 mod install;
+pub mod prompt;
 
 use std::{env, fs, io, path::PathBuf, time::Duration};
 
@@ -31,6 +32,8 @@ pub enum UpdateError {
     Io { context: String, source: io::Error },
     #[error("the updater exited before Steelgum could hand off ({0})")]
     WorkerExited(std::process::ExitStatus),
+    #[error("the {0} thread stopped without a result")]
+    ThreadStopped(&'static str),
     #[error("the installer worker did not confirm startup; see the update log")]
     WorkerTimeout,
     #[error("this platform has no Steelgum installer")]

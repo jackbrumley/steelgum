@@ -39,6 +39,8 @@ Keep project data in the project, separate from application settings and logs.
    **Settings → Updates** run a manual check. A native dialog
    shows the result, and the Updates page shows the last check time.
    The app offers release notes and asks before installing any update.
+   `steelgum_update::prompt::UpdateFlow` owns these steps and their text
+   for every app. Each app only renders the prompts.
 3. Use the same installer for a fresh install and an update. Verify each
    package against its SHA-256 release-asset digest before modifying the
    installation. Preserve the installation variant, settings and projects.

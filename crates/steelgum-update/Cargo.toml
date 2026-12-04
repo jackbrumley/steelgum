@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde.workspace = true
 steelgum-user-folders = { path = "../steelgum-user-folders" }
 thiserror.workspace = true

@@ -2248,7 +2248,6 @@ name = "door-game-bevy"
 version = "0.1.1"
 dependencies = [
  "bevy",
- "chrono",
  "door-game",
  "rfd",
  "serde_json",
@@ -4804,6 +4803,7 @@ name = "steelgum-update"
 version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
+ "chrono",
  "open",
  "semver",
  "serde",

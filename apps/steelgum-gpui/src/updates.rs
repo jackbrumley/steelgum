@@ -1,44 +1,51 @@
+//! The editor's update prompts. `steelgum_update::prompt::UpdateFlow` decides
+//! every step; this module renders its prompts with GPUI and runs its checks
+//! and installs on the background executor.
+
 use std::ffi::OsString;
 
 use anyhow::{Context as _, Result, bail};
-use gpui::{
-    App, AsyncWindowContext, Context, Div, Global, PromptButton, PromptLevel, Window, div,
-    prelude::*,
+use gpui::{App, AsyncWindowContext, Context, Div, Global, PromptButton, Window, div, prelude::*};
+use steelgum_update::prompt::{
+    CheckTrigger, Choice, Prompt, PromptLevel, Step, UpdateFlow, run_check,
 };
-use steelgum_update::{Installation, UpdateCheck};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Default)]
-struct UpdateActivity {
-    busy: bool,
-    last_checked: Option<String>,
+/// The app's one update flow.
+struct Updates(UpdateFlow);
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self(UpdateFlow::new(VERSION))
+    }
 }
 
-impl Global for UpdateActivity {}
+impl Global for Updates {}
 
 pub(crate) fn settings_panel<T: 'static>(cx: &mut Context<T>) -> Div {
     use crate::ui::tokens::SPACE_2;
     use crate::ui::{action, note};
 
-    let activity = cx.default_global::<UpdateActivity>();
+    let flow = &cx.default_global::<Updates>().0;
+    let last_checked = match flow.last_checked() {
+        Some(time) => format!("Last checked: {time}"),
+        None => "Last checked: Never".to_owned(),
+    };
+    let status = flow.status();
+    let busy = flow.is_busy();
     div()
         .flex()
         .flex_col()
         .items_start()
         .gap(SPACE_2)
         .child(note(format!("Current version {VERSION}")))
-        .child(note(format!(
-            "Last checked: {}",
-            activity.last_checked.as_deref().unwrap_or("Never")
-        )))
-        .when(activity.busy, |panel| {
-            panel.child(note("Checking for updates…"))
-        })
-        .when(!activity.busy, |panel| {
+        .child(note(last_checked))
+        .when_some(status, |panel, status| panel.child(note(status)))
+        .when(!busy, |panel| {
             panel.child(
                 action("check-for-updates", "Check for Updates", false)
-                    .on_click(cx.listener(|_, _, window, cx| check(window, cx, true))),
+                    .on_click(cx.listener(|_, _, window, cx| check(window, cx))),
             )
         })
 }
@@ -80,210 +87,101 @@ fn no_arguments(arguments: &[OsString]) -> Result<()> {
 }
 
 pub(crate) fn startup(window: &mut Window, cx: &mut App, update_failed: bool) {
-    if update_failed {
-        window
-            .spawn(cx, async move |cx| warn_failed_install(cx).await)
-            .detach();
-    } else {
-        check(window, cx, false);
-    }
+    let step = cx.default_global::<Updates>().0.start(update_failed);
+    drive(window, cx, step);
 }
 
-pub(crate) fn check(window: &mut Window, cx: &mut App, manual: bool) {
-    let updates = cx.default_global::<UpdateActivity>();
-    if updates.busy {
+/// Checks for updates because the person asked.
+pub(crate) fn check(window: &mut Window, cx: &mut App) {
+    let step = cx
+        .default_global::<Updates>()
+        .0
+        .request_check(CheckTrigger::Manual);
+    drive(window, cx, step);
+}
+
+fn drive(window: &mut Window, cx: &mut App, step: Step) {
+    window.refresh();
+    if matches!(step, Step::Done) {
         return;
     }
-    updates.busy = true;
-    window.refresh();
-
     window
-        .spawn(cx, async move |cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let installation = steelgum_update::installed_app()?;
-                    if !manual && installation.is_none() {
-                        return Ok(None);
-                    }
-                    let check = steelgum_update::check_for_updates(VERSION)?;
-                    Ok::<_, steelgum_update::UpdateError>(Some((installation, check)))
-                })
-                .await;
-            if !matches!(result, Ok(None)) {
-                let _ = cx.update(|window, cx| {
-                    cx.default_global::<UpdateActivity>().last_checked = Some(check_time());
-                    window.refresh();
-                });
-            }
-            match result {
-                Ok(Some((installed, check))) if check.update_available => {
-                    offer_update(cx, installed, check).await;
-                }
-                Ok(Some((_, check))) if manual => {
-                    let description = if check.latest_version.is_some() {
-                        format!("You are already on the latest version ({VERSION}).")
-                    } else {
-                        format!("No stable Steelgum release has been published. Current build: {VERSION}.")
-                    };
-                    let _ = cx
-                        .prompt(
-                            PromptLevel::Info,
-                            "Steelgum Updates",
-                            Some(&format!("{description}{}", checked_now())),
-                            &[PromptButton::ok("Close")],
-                        )
-                        .await;
-                }
-                Err(error) => {
-                    record_failure(&error.to_string());
-                    if manual {
-                        show_error(cx, &error.to_string()).await;
-                    }
-                }
-                _ => {}
-            }
-            let _ = cx.update(|window, cx| {
-                cx.default_global::<UpdateActivity>().busy = false;
-                window.refresh();
-            });
-        })
+        .spawn(cx, async move |cx| run(cx, step).await)
         .detach();
 }
 
-async fn offer_update(
-    cx: &mut AsyncWindowContext,
-    installation: Option<Installation>,
-    check: UpdateCheck,
-) {
-    let Some(latest) = check.latest_version.as_ref() else {
-        return;
-    };
-    let description = format!(
-        "Steelgum {} → {latest}{}",
-        check.current_version,
-        checked_now()
-    );
-    let notes = PromptButton::new("View Release Notes");
-    let later = PromptButton::cancel("Later");
-    let Some(installation) = installation else {
-        if cx
-            .prompt(
-                PromptLevel::Info,
-                "Steelgum Update Available",
-                Some(&description),
-                &[notes, later],
-            )
-            .await
-            == Ok(0)
-        {
-            view_release_notes(cx, &check).await;
-        }
-        return;
-    };
-    let choice = cx
-        .prompt(
-            PromptLevel::Info,
-            "Steelgum Update Available",
-            Some(&description),
-            &[PromptButton::ok("Update Now"), notes, later],
-        )
-        .await;
-    match choice {
-        Ok(0) => {
-            let latest = latest.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move { steelgum_update::begin_install(&installation, &latest) })
-                .await;
-            match result {
-                Ok(()) => {
-                    let _ = cx.update(|_, cx| cx.quit());
-                }
-                Err(error) => {
-                    record_failure(&error.to_string());
-                    if cx
-                        .prompt(
-                            PromptLevel::Critical,
-                            "Steelgum could not start the updater",
-                            Some(&error.to_string()),
-                            &[
-                                PromptButton::new("Open Download Page"),
-                                PromptButton::cancel("Close"),
-                            ],
-                        )
-                        .await
-                        == Ok(0)
-                    {
-                        view_release_notes(cx, &check).await;
-                    }
-                }
+/// Runs the flow's steps until it waits for the next request.
+async fn run(cx: &mut AsyncWindowContext, mut step: Step) {
+    loop {
+        step = match step {
+            Step::Done => return,
+            Step::Check(trigger) => {
+                let outcome = cx
+                    .background_executor()
+                    .spawn(async move { run_check(trigger, VERSION) })
+                    .await;
+                advance(cx, |flow| flow.check_finished(outcome))
             }
-        }
-        Ok(1) => view_release_notes(cx, &check).await,
-        _ => {}
+            Step::Prompt(prompt) => {
+                let choice = ask(cx, &prompt).await;
+                advance(cx, |flow| flow.choose(choice))
+            }
+            Step::Install {
+                installation,
+                version,
+            } => {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { steelgum_update::begin_install(&installation, &version) })
+                    .await;
+                advance(cx, |flow| flow.install_finished(result))
+            }
+            Step::Quit => {
+                // The window may already be closing; the app quits either way.
+                let _ = cx.update(|_, cx| cx.quit());
+                return;
+            }
+        };
     }
 }
 
-async fn warn_failed_install(cx: &mut AsyncWindowContext) {
-    let log = match steelgum_update::update_log_path() {
-        Ok(path) => path,
-        Err(error) => {
-            show_error(cx, &error.to_string()).await;
-            return;
-        }
+/// Passes an event to the flow and redraws the window.
+fn advance(cx: &mut AsyncWindowContext, event: impl FnOnce(&mut UpdateFlow) -> Step) -> Step {
+    let result = cx.update(|window, cx| {
+        let step = event(&mut cx.default_global::<Updates>().0);
+        window.refresh();
+        step
+    });
+    match result {
+        Ok(step) => step,
+        // The window has closed, so there is nowhere to show the next step.
+        Err(_) => Step::Done,
+    }
+}
+
+async fn ask(cx: &mut AsyncWindowContext, prompt: &Prompt) -> Choice {
+    let level = match prompt.level {
+        PromptLevel::Info => gpui::PromptLevel::Info,
+        PromptLevel::Warning => gpui::PromptLevel::Warning,
+        PromptLevel::Critical => gpui::PromptLevel::Critical,
     };
-    let description = format!(
-        "Steelgum could not install the update, so this version is still installed.\n\nUpdate log: {}",
-        log.display()
-    );
-    if cx
-        .prompt(
-            PromptLevel::Warning,
-            "Steelgum Update Failed",
-            Some(&description),
-            &[
-                PromptButton::new("Open Update Log"),
-                PromptButton::cancel("Close"),
-            ],
-        )
+    let buttons: Vec<PromptButton> = prompt
+        .buttons
+        .iter()
+        .map(|button| match button.choice {
+            Choice::UpdateNow => PromptButton::ok(button.label),
+            Choice::Dismiss => PromptButton::cancel(button.label),
+            Choice::ViewReleaseNotes | Choice::OpenDownloadPage | Choice::OpenUpdateLog => {
+                PromptButton::new(button.label)
+            }
+        })
+        .collect();
+    match cx
+        .prompt(level, prompt.title, Some(&prompt.description), &buttons)
         .await
-        == Ok(0)
-        && let Err(error) = steelgum_update::open_update_log()
     {
-        show_error(cx, &error.to_string()).await;
-    }
-}
-
-async fn view_release_notes(cx: &mut AsyncWindowContext, check: &UpdateCheck) {
-    if let Err(error) = steelgum_update::open_release_notes(check) {
-        show_error(cx, &error.to_string()).await;
-    }
-}
-
-async fn show_error(cx: &mut AsyncWindowContext, description: &str) {
-    let _ = cx
-        .prompt(
-            PromptLevel::Critical,
-            "Steelgum Updates",
-            Some(description),
-            &[PromptButton::cancel("Close")],
-        )
-        .await;
-}
-
-fn checked_now() -> String {
-    format!("\n\nLast checked {}", check_time())
-}
-
-fn check_time() -> String {
-    chrono::Local::now()
-        .format("%Y-%m-%d %H:%M:%S %Z")
-        .to_string()
-}
-
-fn record_failure(message: &str) {
-    if let Err(error) = steelgum_update::log_message(message) {
-        eprintln!("{message}\n{error}");
+        Ok(index) => prompt.choice(index),
+        // The prompt closed with its window.
+        Err(_) => Choice::Dismiss,
     }
 }

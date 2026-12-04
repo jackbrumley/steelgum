@@ -115,10 +115,7 @@ impl GamePlugin for DoorGamePlugin {
             .publish_state(publish);
         if session.mode() == RunMode::Play && !is_bundled_player() {
             let failed = app.world().resource::<RunOptions>().is_set(UPDATE_FAILED);
-            if failed {
-                updates::warn_failed_install();
-            }
-            app.insert_non_send(updates::Updates::new(!failed))
+            app.insert_non_send(updates::Updates::new(failed))
                 .add_systems(Startup, updates::startup)
                 .add_systems(Update, updates::poll);
         }

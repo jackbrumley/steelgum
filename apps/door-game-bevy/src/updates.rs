@@ -1,94 +1,90 @@
-use std::{sync::mpsc, thread, time::SystemTime};
+//! The game window's update prompts. `steelgum_update::prompt::UpdateFlow`
+//! decides every step; this module shows its prompts as native dialogs and
+//! runs its checks and installs on their own threads.
+
+use std::{sync::mpsc, thread};
 
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
-use steelgum_update::{Installation, UpdateCheck, UpdateError};
+use steelgum_update::UpdateError;
+use steelgum_update::prompt::{
+    CheckOutcome, CheckTrigger, Choice, Prompt, PromptLevel, Step, UpdateFlow, run_check,
+};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const CHECK_THREAD: &str = "update-check";
+const INSTALL_THREAD: &str = "update-install";
 
-type CheckResult = Result<UpdateCheck, UpdateError>;
-type InstallResult = Result<(), UpdateError>;
-
-#[derive(Default)]
 pub(crate) struct Updates {
-    installed: Option<Installation>,
-    checking: Option<mpsc::Receiver<CheckResult>>,
-    installing: Option<mpsc::Receiver<InstallResult>>,
-    last_checked: Option<SystemTime>,
-    manual: bool,
-    auto_check: bool,
+    flow: UpdateFlow,
+    update_failed: bool,
+    work: Option<Work>,
+}
+
+/// The thread the flow is waiting for. Dialogs block the frame, so only
+/// checks and installs run elsewhere.
+enum Work {
+    Checking(mpsc::Receiver<CheckOutcome>),
+    Installing(mpsc::Receiver<Result<(), UpdateError>>),
 }
 
 impl Updates {
-    pub(crate) fn new(auto_check: bool) -> Self {
+    pub(crate) fn new(update_failed: bool) -> Self {
         Self {
-            installed: find_installation(),
-            auto_check,
-            ..default()
+            flow: UpdateFlow::new(VERSION),
+            update_failed,
+            work: None,
         }
     }
 
     pub(crate) fn window_status(&self) -> &'static str {
-        if self.installing.is_some() {
-            "Starting update. Steelgum will restart shortly."
-        } else if self.checking.is_some() && self.manual {
-            "Checking for updates…"
-        } else {
-            "F6 Updates"
+        match self.flow.status() {
+            Some(status) => status,
+            None => "F6 Updates",
         }
     }
 
-    fn start_check(&mut self) {
-        if self.checking.is_some() || self.installing.is_some() {
-            return;
-        }
-
-        let (sender, receiver) = mpsc::channel();
-        match thread::Builder::new()
-            .name("update-check".into())
-            .spawn(move || {
-                let result = steelgum_update::check_for_updates(VERSION);
-                if let Err(error) = &result {
-                    report(&error.to_string());
+    /// Runs the flow's steps until it waits for a thread or the next request.
+    fn run(&mut self, mut step: Step, exit: &mut MessageWriter<AppExit>) {
+        loop {
+            step = match step {
+                Step::Done => return,
+                Step::Check(trigger) => {
+                    match spawn(CHECK_THREAD, move || run_check(trigger, VERSION)) {
+                        Ok(receiver) => {
+                            self.work = Some(Work::Checking(receiver));
+                            return;
+                        }
+                        Err(error) => self.flow.check_finished(CheckOutcome::Failed(error)),
+                    }
                 }
-                // Closing the window drops the receiver.
-                let _ = sender.send(result);
-            }) {
-            Ok(_) => self.checking = Some(receiver),
-            Err(error) => show_error(&format!("Could not start the update check. {error}")),
-        }
-    }
-
-    fn start_install(&mut self, check: &UpdateCheck) {
-        let (Some(installed), Some(version)) =
-            (self.installed.take(), check.latest_version.clone())
-        else {
-            show_error("Install a packaged copy of Steelgum to use self-update.");
-            return;
-        };
-
-        let (sender, receiver) = mpsc::channel();
-        match thread::Builder::new()
-            .name("update-install".into())
-            .spawn(move || {
-                let result = steelgum_update::begin_install(&installed, &version);
-                // Closing the window drops the receiver.
-                let _ = sender.send(result);
-            }) {
-            Ok(_) => self.installing = Some(receiver),
-            Err(error) => {
-                self.installed = find_installation();
-                show_error(&format!("Could not start the updater. {error}"));
-            }
+                Step::Prompt(prompt) => self.flow.choose(show(&prompt)),
+                Step::Install {
+                    installation,
+                    version,
+                } => match spawn(INSTALL_THREAD, move || {
+                    steelgum_update::begin_install(&installation, &version)
+                }) {
+                    Ok(receiver) => {
+                        self.work = Some(Work::Installing(receiver));
+                        return;
+                    }
+                    Err(error) => self.flow.install_finished(Err(error)),
+                },
+                Step::Quit => {
+                    exit.write(AppExit::Success);
+                    return;
+                }
+            };
         }
     }
 }
 
-pub(crate) fn startup(mut updates: NonSendMut<Updates>) {
-    if updates.auto_check && updates.installed.is_some() {
-        updates.start_check();
-    }
+pub(crate) fn startup(mut updates: NonSendMut<Updates>, mut exit: MessageWriter<AppExit>) {
+    let update_failed = updates.update_failed;
+    let step = updates.flow.start(update_failed);
+    updates.run(step, &mut exit);
 }
 
 pub(crate) fn poll(
@@ -96,172 +92,88 @@ pub(crate) fn poll(
     mut updates: NonSendMut<Updates>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if keys.just_pressed(KeyCode::F6) && updates.installing.is_none() {
-        updates.manual = true;
-        updates.start_check();
+    let updates = &mut *updates;
+    if keys.just_pressed(KeyCode::F6) {
+        let step = updates.flow.request_check(CheckTrigger::Manual);
+        updates.run(step, &mut exit);
     }
-
-    if let Some(result) = receive(&mut updates.installing) {
-        match result {
-            Ok(Ok(())) => {
-                exit.write(AppExit::Success);
-            }
-            Ok(Err(error)) => {
-                updates.installed = find_installation();
-                show_error(&error.to_string());
-            }
-            Err(error) => {
-                updates.installed = find_installation();
-                show_error(error);
-            }
-        }
-    }
-
-    if let Some(result) = receive(&mut updates.checking) {
-        updates.last_checked = Some(SystemTime::now());
-        let manual = std::mem::take(&mut updates.manual);
-        match result {
-            Ok(Ok(check)) if check.update_available => offer_update(&mut updates, &check),
-            Ok(Ok(check)) if manual => {
-                let description = if check.latest_version.is_some() {
-                    format!("You are already on the latest version ({VERSION}).")
-                } else {
-                    format!(
-                        "No stable Steelgum release has been published. Current build: {VERSION}."
-                    )
-                };
-                MessageDialog::new()
-                    .set_title("Steelgum Updates")
-                    .set_description(format!("{description}{}", last_checked(&updates)))
-                    .show();
-            }
-            Ok(Err(error)) if manual => show_error(&error.to_string()),
-            Err(error) => {
-                report(error);
-                if manual {
-                    show_error(error);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-fn receive<T>(receiver: &mut Option<mpsc::Receiver<T>>) -> Option<Result<T, &'static str>> {
-    let value = match receiver.as_ref()?.try_recv() {
-        Ok(value) => Ok(value),
-        Err(mpsc::TryRecvError::Empty) => return None,
-        Err(mpsc::TryRecvError::Disconnected) => Err("The Steelgum updater stopped unexpectedly."),
+    let step = match &updates.work {
+        None => return,
+        Some(Work::Checking(receiver)) => match receive(receiver, CHECK_THREAD) {
+            None => return,
+            Some(Ok(outcome)) => updates.flow.check_finished(outcome),
+            Some(Err(error)) => updates.flow.check_finished(CheckOutcome::Failed(error)),
+        },
+        Some(Work::Installing(receiver)) => match receive(receiver, INSTALL_THREAD) {
+            None => return,
+            Some(Ok(result)) => updates.flow.install_finished(result),
+            Some(Err(error)) => updates.flow.install_finished(Err(error)),
+        },
     };
-    *receiver = None;
-    Some(value)
+    updates.work = None;
+    updates.run(step, &mut exit);
 }
 
-fn find_installation() -> Option<Installation> {
-    match steelgum_update::installed_app() {
-        Ok(installation) => installation,
-        Err(error) => {
-            report(&error.to_string());
-            None
-        }
+fn spawn<T: Send + 'static>(
+    name: &'static str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<mpsc::Receiver<T>, UpdateError> {
+    let (sender, receiver) = mpsc::channel();
+    thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            // Closing the window drops the receiver, and nobody needs the result.
+            let _ = sender.send(work());
+        })
+        .map_err(|source| UpdateError::Io {
+            context: format!("could not start the {name} thread"),
+            source,
+        })?;
+    Ok(receiver)
+}
+
+/// The thread's result once it has one. A thread that ended without one is
+/// an error.
+fn receive<T>(receiver: &mpsc::Receiver<T>, name: &'static str) -> Option<Result<T, UpdateError>> {
+    match receiver.try_recv() {
+        Ok(value) => Some(Ok(value)),
+        Err(mpsc::TryRecvError::Empty) => None,
+        Err(mpsc::TryRecvError::Disconnected) => Some(Err(UpdateError::ThreadStopped(name))),
     }
 }
 
-fn last_checked(updates: &Updates) -> String {
-    updates.last_checked.map_or_else(String::new, |time| {
-        let local = chrono::DateTime::<chrono::Local>::from(time);
-        format!("\n\nLast checked {}", local.format("%Y-%m-%d %H:%M:%S %Z"))
-    })
-}
-
-fn is_choice(result: MessageDialogResult, standard: MessageDialogResult, label: &str) -> bool {
-    result == standard || matches!(result, MessageDialogResult::Custom(button) if button == label)
-}
-
-fn offer_update(updates: &mut Updates, check: &UpdateCheck) {
-    let Some(latest) = &check.latest_version else {
-        return;
+/// Shows the prompt as a blocking native dialog and returns the choice.
+fn show(prompt: &Prompt) -> Choice {
+    let level = match prompt.level {
+        PromptLevel::Info => MessageLevel::Info,
+        PromptLevel::Warning => MessageLevel::Warning,
+        PromptLevel::Critical => MessageLevel::Error,
     };
-    let mut dialog = MessageDialog::new()
-        .set_title("Steelgum Update Available")
-        .set_description(format!(
-            "Steelgum {} → {latest}{}",
-            check.current_version,
-            last_checked(updates)
-        ));
-    if updates.installed.is_some() {
-        dialog = dialog.set_buttons(MessageButtons::YesNoCancelCustom(
-            "Update Now".into(),
-            "View Release Notes".into(),
-            "Later".into(),
-        ));
-        match dialog.show() {
-            MessageDialogResult::Yes => updates.start_install(check),
-            MessageDialogResult::Custom(button) if button == "Update Now" => {
-                updates.start_install(check)
-            }
-            MessageDialogResult::No => release_notes(check),
-            MessageDialogResult::Custom(button) if button == "View Release Notes" => {
-                release_notes(check)
-            }
-            _ => {}
+    let labels: Vec<String> = prompt
+        .buttons
+        .iter()
+        .map(|button| button.label.to_owned())
+        .collect();
+    // UpdateFlow prompts have one to three buttons; its tests check this.
+    let buttons = match labels.as_slice() {
+        [first, second, third] => {
+            MessageButtons::YesNoCancelCustom(first.clone(), second.clone(), third.clone())
         }
-    } else {
-        let result = dialog
-            .set_buttons(MessageButtons::OkCancelCustom(
-                "View Release Notes".into(),
-                "Close".into(),
-            ))
-            .show();
-        if is_choice(result, MessageDialogResult::Ok, "View Release Notes") {
-            release_notes(check);
-        }
-    }
-}
-
-fn release_notes(check: &UpdateCheck) {
-    if let Err(error) = steelgum_update::open_release_notes(check) {
-        show_error(&error.to_string());
-    }
-}
-
-pub(crate) fn warn_failed_install() {
-    let description = match steelgum_update::update_log_path() {
-        Ok(path) => format!(
-            "Steelgum could not install the update, so this version is still installed.\n\nUpdate log: {}",
-            path.display()
-        ),
-        Err(error) => {
-            show_error(&format!("Steelgum could not install the update. {error}"));
-            return;
-        }
+        [first, second] => MessageButtons::OkCancelCustom(first.clone(), second.clone()),
+        [only] => MessageButtons::OkCustom(only.clone()),
+        _ => MessageButtons::Ok,
     };
     let result = MessageDialog::new()
-        .set_level(MessageLevel::Warning)
-        .set_title("Steelgum Update Failed")
-        .set_description(description)
-        .set_buttons(MessageButtons::OkCancelCustom(
-            "Open Update Log".into(),
-            "Close".into(),
-        ))
+        .set_level(level)
+        .set_title(prompt.title)
+        .set_description(prompt.description.clone())
+        .set_buttons(buttons)
         .show();
-    if is_choice(result, MessageDialogResult::Ok, "Open Update Log")
-        && let Err(error) = steelgum_update::open_update_log()
-    {
-        show_error(&error.to_string());
-    }
-}
-
-fn show_error(description: &str) {
-    MessageDialog::new()
-        .set_level(MessageLevel::Error)
-        .set_title("Steelgum Updates")
-        .set_description(description)
-        .show();
-}
-
-fn report(message: &str) {
-    if let Err(error) = steelgum_update::log_message(message) {
-        eprintln!("{message}\n{error}");
+    match result {
+        MessageDialogResult::Ok | MessageDialogResult::Yes => prompt.choice(0),
+        MessageDialogResult::No => prompt.choice(1),
+        MessageDialogResult::Custom(label) => prompt.choice_labelled(&label),
+        // The last button always dismisses, as Escape and closing do.
+        MessageDialogResult::Cancel => Choice::Dismiss,
     }
 }

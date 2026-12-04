@@ -25,6 +25,9 @@ pub(in crate::editor) struct ModelEntry {
     pub(in crate::editor) animations: Vec<(String, f32)>,
     /// Joints resting near the ground, suggested for contacts and trails.
     pub(in crate::editor) ground_joints: Vec<String>,
+    /// The skin's joint names, sorted. Two models with the same names share
+    /// a skeleton, so a clip made for one plays on the other.
+    pub(in crate::editor) joints: Vec<String>,
     /// Why the model could not be read.
     pub(in crate::editor) error: Option<String>,
 }
@@ -131,23 +134,40 @@ impl Catalog {
     }
 
     /// Every clip that can play on `asset`: its own animations, then the
-    /// project's clip files, which any skeleton with their joints plays.
+    /// animations of other models on the same skeleton, then the clip files
+    /// whose skeleton model has the same joints. A model without a skin
+    /// plays none.
     pub(in crate::editor) fn clips_for(&self, asset: &Path) -> Vec<ClipChoice> {
-        let own = self.model(asset).into_iter().flat_map(|entry| {
-            entry
+        let Some(entry) = self.model(asset).filter(|entry| entry.skinned) else {
+            return Vec::new();
+        };
+        let animations = |model: &ModelEntry| {
+            let path = model.path.clone();
+            model
                 .animations
                 .iter()
-                .map(|(name, _)| ClipChoice::Animation {
-                    asset: asset.to_owned(),
+                .map(move |(name, _)| ClipChoice::Animation {
+                    asset: path.clone(),
                     name: name.clone(),
                 })
-        });
-        own.chain(
+                .collect::<Vec<_>>()
+        };
+        let mut clips = animations(entry);
+        for other in self.skinned() {
+            if other.path != entry.path && same_skeleton(other, entry) {
+                clips.extend(animations(other));
+            }
+        }
+        clips.extend(
             self.clips
                 .iter()
+                .filter(|clip| {
+                    self.model(&clip.skeleton)
+                        .is_some_and(|skeleton| same_skeleton(skeleton, entry))
+                })
                 .map(|clip| ClipChoice::File(clip.path.clone())),
-        )
-        .collect()
+        );
+        clips
     }
 
     /// The duration of a clip, from its file or its GLB animation.
@@ -168,12 +188,23 @@ impl Catalog {
     }
 }
 
+/// Whether a clip made for `one` plays on `other`: both are skinned and
+/// read, with the same joint names.
+fn same_skeleton(one: &ModelEntry, other: &ModelEntry) -> bool {
+    one.skinned
+        && other.skinned
+        && one.error.is_none()
+        && other.error.is_none()
+        && one.joints == other.joints
+}
+
 fn model_entry(root: &Path, path: PathBuf) -> ModelEntry {
     let mut entry = ModelEntry {
         path,
         skinned: false,
         animations: Vec::new(),
         ground_joints: Vec::new(),
+        joints: Vec::new(),
         error: None,
     };
     let model = match Model::load(&root.join(&entry.path)) {
@@ -190,23 +221,34 @@ fn model_entry(root: &Path, path: PathBuf) -> ModelEntry {
         .collect();
     entry.skinned = !model.skins.is_empty();
     if entry.skinned {
-        match suggested_joints(&model) {
-            Ok(joints) => entry.ground_joints = joints,
+        match skin_joints(&model) {
+            Ok((joints, ground)) => {
+                entry.joints = joints;
+                entry.ground_joints = ground;
+            }
             Err(error) => entry.error = Some(error.to_string()),
         }
     }
     entry
 }
 
-fn suggested_joints(model: &Model) -> Result<Vec<String>> {
+/// The skin's joint names, sorted, and the joints resting near the ground.
+fn skin_joints(model: &Model) -> Result<(Vec<String>, Vec<String>)> {
     let skeleton = model.skeleton()?;
+    let mut names: Vec<String> = skeleton
+        .joints()
+        .iter()
+        .map(|joint| joint.name.clone())
+        .collect();
+    names.sort();
     let rest = skeleton.world(&skeleton.rest_pose());
     let ground =
         ground_height(&skin(model, &skeleton, &rest)?).context("The model has no vertices")?;
-    Ok(ground_joints(&skeleton, &rest, ground)
+    let ground = ground_joints(&skeleton, &rest, ground)
         .into_iter()
         .map(|index| skeleton.joints()[index].name.clone())
-        .collect())
+        .collect();
+    Ok((names, ground))
 }
 
 fn walk(root: &Path, folder: &Path, files: &mut Vec<PathBuf>) -> Result<()> {

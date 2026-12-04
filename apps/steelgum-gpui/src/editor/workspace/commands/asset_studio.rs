@@ -23,6 +23,16 @@ fn has_subject(view: &ReviewWindow) -> Option<&'static str> {
     })
 }
 
+/// A clip is chosen, so playback has something to play.
+fn has_clip(view: &ReviewWindow) -> Option<&'static str> {
+    has_subject(view).or_else(|| {
+        view.studio.clip.is_none().then_some(
+            "No clip is chosen: this asset is in its rest pose. Choose a .clip.json or \
+             another GLB's animation under Clips first",
+        )
+    })
+}
+
 fn studio_open(view: &ReviewWindow) -> Option<&'static str> {
     project_open(view)
         .or_else(|| (!view.asset_studio_visible()).then_some("The Asset Studio is not open"))
@@ -236,14 +246,14 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "studio.toggle_play",
         "Asset Studio: Play or Pause",
-        has_subject,
+        has_clip,
         |view, _, _, cx| {
             let playing = !view.studio.playing();
             view.set_studio_playing(playing, cx);
             Ok(())
         },
     ),
-    Command::new("studio.play", "Asset Studio: Play", has_subject, |view, _, _, cx| {
+    Command::new("studio.play", "Asset Studio: Play", has_clip, |view, _, _, cx| {
         view.set_studio_playing(true, cx);
         Ok(())
     }),

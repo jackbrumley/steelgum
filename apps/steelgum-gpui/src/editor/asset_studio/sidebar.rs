@@ -186,9 +186,17 @@ impl ReviewWindow {
             }
             rows = rows.child(sidebar_heading("Clips"));
             let clips = catalog.clips_for(&look.base);
+            let animated = catalog
+                .model(&look.base)
+                .is_some_and(|model| !model.animations.is_empty());
+            if !animated {
+                rows = rows.child(sidebar_note(
+                    "This asset has no animations; choose a .clip.json or another GLB's animation.",
+                ));
+            }
             if clips.is_empty() {
                 rows = rows.child(sidebar_note(
-                    "No clips: add a .clip.json or a GLB animation.",
+                    "No clip in the project shares this skeleton. Add a .clip.json or a GLB with animations on the same joints.",
                 ));
             }
             rows = rows.child(self.studio_command_row(

@@ -56,6 +56,23 @@ and depend on `steelgum::animation`. Items 15 to 17 came out of the first
 code audit: they cover the content scripts, the scene API foundations and
 generated meshes that no earlier item owned.
 
+Items 4 and 5 are built in Steelgum; Groundsector switches next (see
+[Switching Groundsector to items 4 and 5](#switching-groundsector-to-items-4-and-5)).
+Item 4 is the scene `environment` block (sun from a time of day, latitude,
+date and heading, or a fixed direction; ambient light; a flat or gradient
+sky; linear fog) and point and spot lights on scene objects, in scene
+version 6. `steelgum::environment::resolve` decides a scene's lighting for
+the runner and the editor viewport alike, and the runner owns
+`--time-of-day`. Surface material decoding was already engine-owned: the
+runner loads and checks `materials.json` (`runner/surfaces.rs`), and
+Groundsector's `src/surfaces.rs` is no longer compiled. Item 5 is the
+`steelgum.sound-bank` document kind (`steelgum::audio`), validated for
+missing files, format, readable length and `max_seconds`, and the
+`steelgum_bevy::audio` runtime that plays a game's `PlaySound` events,
+silent in captures, headless runs and playtests and reloaded live. See
+[Scene environment and lights](architecture.md#scene-environment-and-lights)
+and [Sound banks](architecture.md#sound-banks).
+
 Item 15 has its first piece. `steelgum_model::rebuild_skeleton`, through
 `steelgum_rebuild_skeleton` and `steelgum --rebuild-skeleton`, rebuilds a flat skinned
 GLB's joint hierarchy from a reference skeleton and keeps its bind pose, so
@@ -152,11 +169,11 @@ game in `apps/door-game-bevy` is the worked example. To switch a game:
    `python3 scripts/game_audit.py GAME_PATH --update-baseline`, and check
    that its playtests pass and its `steelgum_play` captures are unchanged.
 
-What the runner does not do yet: silence audio during capture (a game with
-audio keeps setting its own volume until a runner audio option lands),
-feed mouse motion into the input look turn, check a scripted route's
-actions and commands when it is edited rather than played, and run
-declared game tools.
+What the runner does not do yet: feed mouse motion into the input look
+turn, check a scripted route's actions and commands when it is edited
+rather than played, and run declared game tools. With the `audio` feature
+the runner plays sound banks and silences captures, headless runs and
+playtests itself, so a game no longer sets its own volume.
 
 ## Switching to interactions and scene logic
 
@@ -224,6 +241,52 @@ interactions (item 6), an editor preview of the prompt widget, nested
 fields such as `requires` in the generated Properties form (agents set them
 through `steelgum_edit_object`), and other trigger sources such as timers,
 shots or game events (item 4's missions and sequences).
+## Switching Groundsector to items 4 and 5
+
+Steelgum lands each port first; Groundsector then switches and deletes its
+own code in one change set. For items 4 and 5:
+
+1. Depend on `steelgum-bevy` with the `runner` and `audio` features, and
+   add `libasound2-dev` to its Linux CI as Steelgum's does.
+2. Delete `src/environment.rs` and its `EnvironmentClock` and
+   `SceneSun`: the runner lights the scene in the game's `DisplayedScene`
+   from `steelgum::environment::resolve`, and adds the sun, sky and fog to
+   every 3D camera. Keep inserting an up-to-date `DisplayedScene` on each
+   room change; the runner restarts the clock when its path changes. Pause
+   the clock with the menu through `ResMut<EnvironmentClock>` and
+   `set_state(ClockState::Paused)`.
+3. Delete the game's `--time-of-day` option and `time_of_day()` in
+   `game.rs`; the runner owns `--time-of-day HOUR`.
+4. Delete `LEGACY_LIGHTING` and the `SceneLighting::from(RenderEnvironment)`
+   call in `main.rs`; `SceneLighting` now takes a resolved
+   `steelgum::environment::Lighting`, and `DayCycle::lighting` became
+   `DayCycle::apply`, which only `resolve` calls. The manifest's
+   `day_cycle` keeps working through `resolve`.
+5. Replace the `lamp` flag and `field_bay.rs`'s `light_lamps` and
+   `LampFinish` with a `light` on each lamp object (a `spot` aimed down, or
+   a `point`), set through `steelgum_edit_scene`. The runner and the editor
+   draw it, and its box glows in the light's colour. Remove the `lamp`
+   object property declaration once no object uses it.
+6. Delete `src/surfaces.rs`: it is not in the module tree, and the runner
+   loads and checks `materials.json`.
+7. Write the sound banks: one `steelgum.sound-bank` document per area (the
+   training lane, the field bay, each catalogue weapon's shot, suppressed
+   shot, reload, dry fire and cycle, each throwable's throw), listed in
+   `steelgum.json` `data_documents`. The reload and cycle timing checks in
+   `src/ordnance/files.rs` become each event's `max_seconds`, set from the
+   weapon's reload and cycle ticks, until item 12 moves the catalogue into
+   an engine kind that can check them itself.
+8. Delete `src/training_view/weapon_audio.rs`, `field_audio.rs` and the
+   WAV checks in `src/ordnance/files.rs` (`wav_seconds` and the `seconds`
+   checks). Emit `PlaySound::global(ID)` or `PlaySound::at(ID, position)`
+   from the training events instead, with each ID a `SoundId` constant.
+   Per-weapon event IDs such as `weapon.m4a1.shot` keep the catalogue
+   lookup in data.
+9. Delete the `GlobalVolume::SILENT` insertion for captures in `game.rs`
+   and `main.rs`: the runner silences every run that is not play.
+10. Update the ledger with `python3 scripts/game_audit.py GAME_PATH
+    --update-baseline` and check the playtests and `steelgum_play`
+    captures, which now show the engine's sky and fog.
 
 ## Game code audit
 
@@ -382,8 +445,9 @@ destruction 8; audio 3.
 9. Destruction in engine physics, with data profiles.
 10. Comparison of a playtest with an earlier run. Assertions on declared
     state are built in the runner kit's scripted routes.
-11. Audio banks.
-12. Terrain, scatter and lights as scene objects.
+11. Audio banks. Built: `steelgum.sound-bank` and `steelgum_bevy::audio`.
+    Still needed: auditioning an event in the editor.
+12. Terrain and scatter. Lights as scene objects are built.
 13. Vehicles.
 
 Three foundations serve every item above, so they come first:

@@ -61,7 +61,13 @@ checks. That page plans the rest.
 | Gameplay bindings to scene objects | `steelgum/gameplay_bindings.rs` | `validate_gameplay_bindings` | Look up a role's object without these checks. |
 | Authored menus and HUD | `steelgum/project_screen.rs`, `steelgum/pause_menu.rs` | `ScreenDefinition`, `PauseMenuConfig`, `InteractionPrompt`, `prompt_text` | Define screen data in a game or the editor, or format an interaction prompt elsewhere. |
 | Render settings | `steelgum/rendering.rs` | `ProjectRendering`, `SceneRendering`, `RenderEnvironment` | Keep render settings in a renderer. |
-| Day cycle | `steelgum/day_cycle.rs` | `DayCycle` | Interpolate lighting elsewhere. |
+| Scene environment: the `environment` block, sun position from the time of day, and which lighting a scene is drawn with | `steelgum/environment.rs` (with `environment/sun.rs`) | `Environment`, `Environment::validate`, `sun_direction`, `resolve`, `follows_clock`, `parse_hour`, `Lighting` | Pick between a scene's environment, the project's lighting and a day cycle, or compute a sun direction, in a game, runner or the editor. |
+| Day cycle | `steelgum/day_cycle.rs` | `DayCycle` (applied only by `environment::resolve`) | Interpolate lighting elsewhere. |
+| Lights on scene objects | `steelgum/scene_lights.rs` (model and validation), `crates/steelgum-bevy/src/scene/lights.rs` (Bevy lights) | `Light`, `Light::validate`, `scene_light`, `SceneLight` | Spawn a Bevy light for an authored object in a game or the editor without `scene_light`. |
+| Scene lighting in Bevy: clear colour, ambient, sun, sky box and fog | `crates/steelgum-bevy/src/scene/environment.rs` | `SceneLighting::from(Lighting)`, `sky_box`, `dress_camera`, `dress_camera_in` | Build a sun, sky or fog from authored lighting in a runner or the editor. |
+| Environment and object lights in a running game | `crates/steelgum-bevy/src/runner/environment.rs` | `EnvironmentClock`, `ClockState`, `EnvironmentSun`; `--time-of-day` | Spawn a sun, run a lighting clock or read `--time-of-day` in a game. |
+| Sound banks: the kind, WAV checks, clip choice | `steelgum/audio.rs` (with `audio/wav.rs`) | `SoundBank`, `load_banks`, `load_bank`, `read_clip`, `check_unique_events`, `SoundPicker`, `wav::inspect` | Read a WAV header, check a clip's length or pick a clip in a game. |
+| Sound playback in a running game, and when it is audible | `crates/steelgum-bevy/src/audio.rs`, `runner/app.rs` (`audibility`) | `SoundPlugin`, `PlaySound`, `SoundId`, `PlayedSound`, `Audibility` | Load an audio file, spawn an `AudioPlayer` for a sound event or set `GlobalVolume` in a game. |
 | Input actions and player rebinding | `steelgum/input.rs`, `steelgum/input/player.rs` | `InputConfig`, `InputMap`, `InputMap::apply_player_bindings`, `PlayerBindings::save` | Check key codes in game systems. |
 | Action values, analog holds, axes and the look turn | `steelgum/input/state.rs` | `ActionState::value`, `axis`, `hold`, `end_holds`, `turn`, `look_degrees`, `valid_strength`; Bevy games through `InputActions` | Scale movement by a strength, or turn a view for a script, outside the input actions. |
 | Input in Bevy runners | `crates/steelgum-bevy/src/input.rs` | `InputActionsPlugin`, `InputActions` | Read Bevy keyboard or mouse state for an authored action. |
@@ -141,3 +147,10 @@ other copies.
   (`code_paths`) counts them for the game audit, and
   `steelgum/references/code.rs` (`code_files`) walks the same set for ID
   string literals. Each names the other; change both together.
+- **Time-of-day lighting.** A scene's `environment` sun can follow a
+  time of day (`steelgum/environment.rs`), and the manifest's
+  `rendering.scenes` `day_cycle` (`steelgum/day_cycle.rs`) keyframes the
+  sun, sky and ambient light by hour. `environment::resolve` is the one
+  place that combines them, the cycle over the scene. The fix moves the
+  cycle's keyframes into the scene's environment and its editor panel onto
+  the scene, then deletes `day_cycle`.

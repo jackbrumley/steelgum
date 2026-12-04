@@ -651,7 +651,9 @@ schema snapshots, migration fixtures and an example in
 current version changes. [Data formats](data-formats.md) has the rules.
 The surface material library is the first kind
 (`steelgum.surface-materials`, version 1, which predates the `kind`
-field).
+field). Sound banks (`steelgum.sound-bank`, version 1, see
+[Sound banks](#sound-banks)) carry the full header from their first
+version.
 
 Games will register their own kinds later through the runner's game
 declaration: a schema under the game's ID namespace, without a Rust type.
@@ -768,7 +770,7 @@ linked scene, and adds the project's input actions, or the game's
 
 | Command | What runs |
 |---|---|
-| `GAME [--scene PATH]` | Play in a window. Live reload follows `STEELGUM_LIVE_RELOAD=1`; telemetry follows `STEELGUM_TELEMETRY=1` |
+| `GAME [--scene PATH] [--time-of-day HOUR]` | Play in a window. Live reload follows `STEELGUM_LIVE_RELOAD=1`; telemetry follows `STEELGUM_TELEMETRY=1`. `--time-of-day` fixes the scene's clock in every mode |
 | `GAME --headless` | Starts without a window or renderer, runs one tick and prints the published state |
 | `GAME --playtest ROUTE.json` | Plays a scripted route headless, one fixed tick per frame, and prints a playtest report |
 | `GAME --capture SHOTS.json --capture-dir DIR` | Shows each shot, offscreen when the list asks, and saves PNGs and `capture-results.json` |
@@ -787,6 +789,13 @@ plugins without the window backend and with no render backend, so they need
 no GPU, and the runner drives frames itself, as fast as the game's systems
 allow. Offscreen captures run unthrottled, so frame times measure the
 frames' own cost; a visible window's frame times follow the display.
+
+The runner also lights the game's `DisplayedScene` (see
+[Scene environment and lights](#scene-environment-and-lights)) and, with
+the `audio` feature, plays its sound banks (see [Sound banks](#sound-banks)).
+Only `GAME` in a window is audible: captures, headless runs and playtests
+play every sound at zero volume, so a capture never sounds over the
+person's own work.
 
 Games may add their own commands, which run instead of the game, and
 options, read from `RunOptions`. They are an escape hatch for work no engine
@@ -1065,6 +1074,140 @@ objects with their materials and shows `materials` as a row of 1 m swatch
 cubes. The editor does not yet have a material picker; assign materials
 through MCP.
 
+### Scene environment and lights
+
+Scene version 6 adds an optional `environment` block and an optional
+`light` on objects. Older scenes load unchanged; the first edit that adds
+either raises the scene to version 6 and keeps the rest of its text.
+
+```json
+{
+  "version": 6,
+  "environment": {
+    "sun": {
+      "position": {"kind": "time_of_day", "hour": 15.5, "latitude_degrees": -37.8,
+                   "day_of_year": 300, "north_degrees": 20},
+      "color": [255, 238, 214], "illuminance": 6000, "shadows": true
+    },
+    "ambient": {"color": [196, 212, 255], "brightness": 140},
+    "sky": {"kind": "gradient", "zenith": [24, 44, 78], "horizon": [70, 92, 116]},
+    "fog": {"color": [48, 62, 78], "start": 14, "end": 40}
+  },
+  "objects": [
+    {"id": "goal-lamp", "center": [0, 2.2, -3.15], "size": [0.5, 0.08, 0.5],
+     "color": [235, 245, 220], "solid": false,
+     "light": {"kind": "spot", "color": [170, 255, 200], "intensity": 4000,
+               "range": 6, "cone_degrees": 70}}
+  ]
+}
+```
+
+- The sun is `{"kind": "time_of_day", ...}` or `{"kind": "direction",
+  "from": [x, y, z]}`. A time-of-day sun stands where it would at that
+  local solar time (noon is the highest point; no equation of time), at
+  `latitude_degrees` north and on `day_of_year`. `north_degrees` is the
+  compass heading of the scene's −Z axis: 0 when −Z points north, 90 when
+  it points east. `day_length_seconds`, when set, runs the clock so a whole
+  day passes in that time. The sun fades out over its last 10° above the
+  horizon and gives no light or shadow below it. `illuminance` is in lux,
+  ambient `brightness` in candela per square metre.
+- The sky is a flat `color` or a `gradient` from `horizon` to `zenith`;
+  below the horizon it keeps the horizon colour. A gradient is drawn as a
+  generated sky box on every 3D camera.
+- Fog blends objects linearly into its colour from `start` to `end` metres.
+- A `light` is a `point` (colour, `intensity` in lumens, `range` in metres)
+  or a `spot`, which adds the full cone width `cone_degrees` and shines
+  along the object's local −Y axis, so an unrotated spot shines down and
+  `rotation` aims it. The light sits at the object's centre, and the
+  object's box glows in the light's colour as its fixture. Lights cast no
+  shadows yet.
+
+`steelgum::environment` owns the block, its validation, the sun maths and
+`resolve`, the one rule for the lighting a scene is drawn with: the scene's
+`environment`, else the project's `rendering.environment`, else Steelgum's
+default studio light, with a `day_cycle` from `rendering.scenes` applied
+over it at the clock's hour. The game runner and the editor viewport both
+draw that `Lighting` through `steelgum_bevy::scene` (`SceneLighting`,
+`sky_box`, `scene_light`), so the editor shows what the game shows.
+
+In a game on the runner, `runner/environment.rs` lights the scene in the
+game's `DisplayedScene`: the clear colour, ambient light, one sun, the sky
+and fog on every 3D camera, and one Bevy light per lit object the game's
+draw rule draws. A reloaded scene relights at once. The game never spawns
+a sun. `EnvironmentClock` restarts when the displayed scene's path changes
+and runs with game time; a game holds it with
+`set_state(ClockState::Paused)`, for instance while its pause menu is open.
+`GAME --time-of-day HOUR` fixes the clock at that hour in every run mode,
+and warns when the starting scene has neither a time-of-day sun nor a day
+cycle. Captures and playtests advance it in lockstep, so a moving sun is
+the same in every run.
+
+Edit the block with `steelgum_edit_scene` (`set_environment`, and `light` on
+`create_object` and `set_object`), or in the editor: **Environment** in the
+scene toolbar opens the scene's environment form, and **Objects → Edit
+Properties** has a **Light** section.
+
+### Sound banks
+
+A game never names a sound file. It emits a sound event by ID, and a sound
+bank says what it sounds like. A bank is a document of the registered kind
+`steelgum.sound-bank`, listed in `steelgum.json` `data_documents`:
+
+```json
+"data_documents": [
+  {"id": "door-sounds", "label": "Door game sounds",
+   "path": "examples/door-game/sounds.json", "kind": "steelgum.sound-bank"}
+]
+```
+
+```json
+{
+  "kind": "steelgum.sound-bank",
+  "version": 1,
+  "events": [
+    {"id": "door.open", "clips": ["examples/door-game/sounds/door-open.wav"],
+     "choice": "random", "volume": 0.7, "pitch": [0.9, 1.0],
+     "playback": {"kind": "spatial", "max_distance": 20}, "max_seconds": 1},
+    {"id": "goal.reached", "clips": ["examples/door-game/sounds/goal-reached.wav"],
+     "choice": "sequential", "volume": 0.5, "pitch": [1, 1],
+     "playback": {"kind": "global"}, "max_seconds": 1}
+  ]
+}
+```
+
+- Event IDs are stable IDs joined by dots, unique across every bank of the
+  project.
+- `clips` are project-relative WAV files. Each play picks one: `random`
+  never repeats the previous clip, `sequential` takes them in turn.
+- `volume` is linear gain; each play picks a playback speed between the two
+  `pitch` values (1 is the recorded pitch).
+- `playback` is `global`, heard the same everywhere, or `spatial`, heard
+  from the position the game gives and not at all by a listener farther
+  than `max_distance` metres.
+- `max_seconds` is the longest any clip may last.
+
+`steelgum::audio` owns the kind. Loading a bank checks, with a JSON Pointer
+per problem, that each event ID is valid and unique, the pitch range is in
+order, and every clip exists inside the project, is a WAV Steelgum plays
+(mono or stereo integer PCM of 8, 16, 24 or 32 bits, or 32-bit float, at 8
+to 192 kHz) and is no longer than `max_seconds`: for instance
+`/events/0/clips/1: sounds/missing.wav cannot be read`. A project whose
+banks share an event ID does not start.
+
+`steelgum_bevy::audio` (feature `audio`, which links ALSA on Linux) plays
+the events. A game writes `PlaySound::global(ID)` or
+`PlaySound::at(ID, position)` with a `SoundId` constant; `SoundPlugin`
+picks the clip and pitch from a fixed seed, so a playtest or capture plays
+the same sounds every run, and spawns a Bevy audio player marked with a
+`PlayedSound` record. An unknown ID, or a spatial event without a position,
+is logged as an error and not played. Spatial sounds are heard by the
+entity with a `SpatialListener`; when the game has none, the first 3D
+camera gets one. The runner adds the plugin when the feature is on, and an
+edited bank reloads through `on_reload::<SoundBank>`; a bank that would
+clash or fails its checks is rejected and the last valid banks keep
+playing. The editor has no audio output yet, so it cannot audition an
+event (see the editor work queue).
+
 ## Desktop UI
 
 The native editor keeps colour, spacing, typography, radii, and control sizes
@@ -1093,9 +1236,10 @@ remain in game data and rendering code.
   Groundsector's training target currently relies on fixed object IDs. Editing
   a binding in the inspector would let authors move, replace, or duplicate
   targets and see broken references before Play.
-- Preview audio files in Assets and let projects preview a sound at a scene
-  position. The training lane's WAV cues are wired in game code, so authors
-  currently have to play the game to audition timing and distance.
+- Preview audio files in Assets, and audition a sound bank event, at a
+  scene position for a spatial one. Sound banks are engine data now, but
+  the editor has no audio output, so authors play the game to hear an
+  event's clips, pitch range and distance.
 - Preview game camera presets and model mounts in the viewport. Groundsector's
   sight alignment currently takes an edit-build-play cycle because the editor
   shows authored boxes and an orbit camera. Previewing a preset would let an
@@ -1118,7 +1262,10 @@ app.add_plugins(steelgum_bevy::FpsOverlayPlugin);
 
 ## Environment and game controls
 
-A scene may declare a `day_cycle` in its entry under `rendering.scenes`.
+A scene's own lighting lives in its `environment` block (see
+[Scene environment and lights](#scene-environment-and-lights)). A scene may
+also declare a `day_cycle` in its entry under `rendering.scenes`, which
+`steelgum::environment::resolve` applies over the scene's lighting.
 The plain Rust model evaluates the game clock and interpolates lighting
 across midnight. Keyframes specify hour, sun azimuth and elevation, sky and
 sun RGB, ambient brightness, and sun illuminance. The Bevy adapter consumes

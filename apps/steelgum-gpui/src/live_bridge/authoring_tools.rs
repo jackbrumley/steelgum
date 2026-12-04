@@ -212,6 +212,8 @@ pub(crate) fn scene_ops_reply(
         "created": receipt.created,
         "changed": receipt.changed,
         "deleted": receipt.deleted,
+        "emptied_groups": receipt.emptied_groups,
+        "notes": receipt.notes(),
         "select": receipt.select,
         "objects": touched,
         "groups": groups,

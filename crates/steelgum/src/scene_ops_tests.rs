@@ -350,6 +350,39 @@ fn moves_ungroups_and_deletes_groups() {
 }
 
 #[test]
+fn a_group_left_empty_is_reported_apart_from_named_deletes() {
+    let folder = project();
+    let plan =
+        |batch| plan_scene_ops(folder.path(), Path::new("room.json"), SCENE, &ops(batch)).unwrap();
+    let emptied = plan(json!([
+        {"op": "delete_object", "id": "north-wall"},
+        {"op": "delete_object", "id": "south-wall"}
+    ]));
+    assert_eq!(emptied.deleted, ["north-wall", "south-wall", "walls"]);
+    assert_eq!(emptied.emptied_groups, ["walls"]);
+    assert_eq!(
+        emptied.notes(),
+        ["group \"walls\" was removed because it became empty"]
+    );
+    let named = plan(json!([{"op": "delete_group", "group": "walls"}]));
+    assert!(named.emptied_groups.is_empty() && named.notes().is_empty());
+    let moved_out = plan(json!([
+        {"op": "assign", "members": ["north-wall", "south-wall"], "group": null}
+    ]));
+    assert_eq!(moved_out.emptied_groups, ["walls"]);
+    // Emptied, then made again under the same ID: nothing was removed.
+    let remade = plan(json!([
+        {"op": "assign", "members": ["north-wall", "south-wall"], "group": null},
+        {"op": "create_group", "id": "walls", "name": "Walls", "members": ["north-wall"]}
+    ]));
+    assert!(
+        remade.emptied_groups.is_empty(),
+        "{:?}",
+        remade.emptied_groups
+    );
+}
+
+#[test]
 fn clears_rotation_and_behavior_only_when_asked() {
     let (text, _) = apply_text(
         SCENE,

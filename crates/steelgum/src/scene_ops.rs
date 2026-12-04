@@ -172,7 +172,11 @@ pub struct SceneOpsReceipt {
     pub after: String,
     pub created: Vec<String>,
     pub changed: Vec<String>,
+    /// Every object and group the batch removed, including `emptied_groups`.
     pub deleted: Vec<String>,
+    /// Groups removed because the batch left them with no members, rather
+    /// than by a `delete_group` or `ungroup` that named them.
+    pub emptied_groups: Vec<String>,
     /// The object or group the editor should select afterwards.
     pub select: Option<String>,
     /// What still names a deleted object or group, from the same search
@@ -180,6 +184,17 @@ pub struct SceneOpsReceipt {
     /// other documents, such as playtest routes and `steelgum.json`. A batch
     /// is written only when there are none.
     pub dangling: Dangling,
+}
+
+impl SceneOpsReceipt {
+    /// What the batch did that the caller did not name, as sentences for
+    /// a person or an agent, such as a group removed because it became empty.
+    pub fn notes(&self) -> Vec<String> {
+        self.emptied_groups
+            .iter()
+            .map(|group| format!("group {group:?} was removed because it became empty"))
+            .collect()
+    }
 }
 
 /// Apply a batch to the scene text the caller read and write it once.
@@ -237,8 +252,8 @@ pub fn plan_scene_ops(
     source: &str,
     ops: &[SceneOp],
 ) -> Result<SceneOpsReceipt, SceneEditError> {
-    let (after, select) = apply_text(source, ops)?;
-    let receipt = summarize(source, after, select)?;
+    let applied = apply_ops(source, ops)?;
+    let receipt = summarize(source, applied)?;
     validate(worktree, scene_path, &receipt)?;
     if receipt.deleted.is_empty() {
         return Ok(receipt);
@@ -257,12 +272,26 @@ pub fn plan_scene_ops(
     })
 }
 
-/// Apply a batch to scene text without touching the disk. The result may
-/// still break the scene rules, which [`plan_scene_ops`] checks.
+/// Apply a batch to scene text without touching the disk, for callers that
+/// need only the text and the selection. The result may still break the
+/// scene rules, which [`plan_scene_ops`] checks.
 pub(crate) fn apply_text(
     source: &str,
     ops: &[SceneOp],
 ) -> Result<(String, Option<String>), SceneEditError> {
+    let applied = apply_ops(source, ops)?;
+    Ok((applied.text, applied.select))
+}
+
+/// A batch applied to scene text.
+struct Applied {
+    text: String,
+    select: Option<String>,
+    /// Groups an operation removed without naming them, in the order removed.
+    emptied_groups: Vec<String>,
+}
+
+fn apply_ops(source: &str, ops: &[SceneOp]) -> Result<Applied, SceneEditError> {
     if ops.is_empty() || ops.len() > MAX_SCENE_OPS {
         return Err(SceneEditError::Batch(format!(
             "send 1 to {MAX_SCENE_OPS} operations"
@@ -270,6 +299,8 @@ pub(crate) fn apply_text(
     }
     let mut text = source.to_owned();
     let mut select = None;
+    let mut emptied_groups = Vec::new();
+    let mut before = Scene::draft(source)?;
     for (index, op) in ops.iter().enumerate() {
         let failed = |error: SceneEditError| {
             SceneEditError::Batch(format!(
@@ -281,13 +312,38 @@ pub(crate) fn apply_text(
         let (changed, id) = apply_op(&text, op.clone()).map_err(failed)?;
         // Check IDs and groups after each step, so a collision names the
         // operation that caused it. The scene rules wait for the result.
-        Scene::draft(&changed)
+        let after = Scene::draft(&changed)
             .map_err(SceneEditError::from)
             .map_err(failed)?;
+        emptied_groups.extend(emptied_by(op, &before, &after));
+        before = after;
         text = changed;
         select = Some(id);
     }
-    Ok((text, select))
+    Ok(Applied {
+        text,
+        select,
+        emptied_groups,
+    })
+}
+
+/// The groups an operation removed without naming them: a group whose
+/// last member it deleted or moved out, and in turn a parent group left
+/// with none. A `delete_group` names its group and the groups inside it,
+/// and an `ungroup` names its group.
+fn emptied_by(op: &SceneOp, before: &Scene, after: &Scene) -> Vec<String> {
+    let named = |group: &str| match op {
+        SceneOp::DeleteGroup { group: deleted } => before.is_within(group, deleted),
+        SceneOp::Ungroup { group: ungrouped } => group == ungrouped,
+        _ => false,
+    };
+    before
+        .groups()
+        .iter()
+        .map(|group| group.id.as_str())
+        .filter(|group| after.group(group).is_none() && !named(group))
+        .map(str::to_owned)
+        .collect()
 }
 
 fn op_name(op: &SceneOp) -> &'static str {
@@ -309,11 +365,12 @@ fn op_name(op: &SceneOp) -> &'static str {
 }
 
 /// Compare the scenes on either side of a batch.
-fn summarize(
-    before: &str,
-    after: String,
-    select: Option<String>,
-) -> Result<SceneOpsReceipt, SceneEditError> {
+fn summarize(before: &str, applied: Applied) -> Result<SceneOpsReceipt, SceneEditError> {
+    let Applied {
+        text: after,
+        select,
+        emptied_groups,
+    } = applied;
     let old = Scene::draft(before)?;
     let new = Scene::draft(&after)?;
     let ids = |scene: &Scene| -> BTreeSet<String> {
@@ -333,10 +390,16 @@ fn summarize(
         })
         .cloned()
         .collect();
+    let deleted: Vec<String> = old_ids.difference(&new_ids).cloned().collect();
     Ok(SceneOpsReceipt {
         before: before.to_owned(),
         created: new_ids.difference(&old_ids).cloned().collect(),
-        deleted: old_ids.difference(&new_ids).cloned().collect(),
+        // A group emptied and then made again under its ID was not removed.
+        emptied_groups: emptied_groups
+            .into_iter()
+            .filter(|group| deleted.contains(group))
+            .collect(),
+        deleted,
         changed,
         select: select.filter(|id| new_ids.contains(id)),
         after,

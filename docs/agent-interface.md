@@ -393,6 +393,14 @@ stays in `sha256` or `working_sha256`, so the same call without `dry_run`
 applies the change. A dry run never goes through the open window and is not
 logged as agent activity.
 
+A batch that takes the last member out of a group, by deleting it or
+moving it out, removes the group too, and its parent in turn if that is
+left empty. The reply's `deleted` lists every removed ID, so the reference
+checks below cover the group, and `emptied_groups` and `notes` name each
+group removed that way, such as `group "walls" was removed because it
+became empty`. A group a `delete_group` or `ungroup` names is not listed
+there.
+
 A scene delete, `delete_object` or `delete_group` in `steelgum_edit_scene`
 or the editor's Delete, must leave nothing naming what it removes. A trigger
 in the scene whose target (`activate` or `open_door_on_enter`) is deleted

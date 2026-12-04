@@ -278,7 +278,7 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "history.undo",
         "Undo Scene Edit",
-        |view| (!view.history_step_available(false)).then_some("There is no scene edit to undo"),
+        |view| view.history_step_refusal(false),
         |view, _, _, cx| {
             view.travel_scene_history(false, cx);
             Ok(())
@@ -288,7 +288,7 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "history.redo",
         "Redo Scene Edit",
-        |view| (!view.history_step_available(true)).then_some("There is no scene edit to redo"),
+        |view| view.history_step_refusal(true),
         |view, _, _, cx| {
             view.travel_scene_history(true, cx);
             Ok(())

@@ -24,6 +24,9 @@ pub(super) struct EditHistory {
 struct FileHistory {
     undo: VecDeque<Entry>,
     redo: Vec<Entry>,
+    /// Something other than this history wrote the file since its last
+    /// entry, so the entries were dropped: applying one would overwrite it.
+    overwritten: bool,
 }
 
 struct Entry {
@@ -60,6 +63,7 @@ impl EditHistory {
             history.undo.clear();
         }
         history.redo.clear();
+        history.overwritten = false;
         self.sequence += 1;
         history.undo.push_back(Entry {
             before,
@@ -91,6 +95,33 @@ impl EditHistory {
         } else {
             candidates.max_by_key(|(_, entry)| entry.sequence)
         }
+    }
+
+    /// The window read `text` from `file`. Unless it is the text the next
+    /// Undo or Redo expects, another writer changed the file, so drop the
+    /// file's entries rather than let a step overwrite that change.
+    fn reconcile(&mut self, file: &Path, text: &str) {
+        let Some(history) = self.files.get_mut(file) else {
+            return;
+        };
+        let expected = history
+            .undo
+            .back()
+            .map(|entry| entry.after.as_str())
+            .into_iter()
+            .chain(history.redo.last().map(|entry| entry.before.as_str()));
+        let mut expected = expected.peekable();
+        if expected.peek().is_some() && expected.all(|known| known != text) {
+            history.undo.clear();
+            history.redo.clear();
+            history.overwritten = true;
+        }
+    }
+
+    fn overwritten(&self, file: &Path) -> bool {
+        self.files
+            .get(file)
+            .is_some_and(|history| history.overwritten)
     }
 
     fn travelled(&mut self, file: &Path, redo: bool) {
@@ -126,6 +157,21 @@ impl ReviewWindow {
                 receipt.after,
                 format!("{verb} {}", receipt.object_id),
             );
+        }
+    }
+
+    /// Drop history the files read from disk no longer match. Called after
+    /// the window reads the active scene and the manifest again.
+    pub(in crate::editor) fn reconcile_history(&mut self) {
+        let history = &mut self.definitions.authoring.history;
+        if let Some(text) = self.project.manifest_text.as_deref() {
+            history.reconcile(Path::new(MANIFEST_FILE), text);
+        }
+        if let (Some((_, scene)), Some(text)) = (
+            self.project.source.as_ref(),
+            self.project.review.working_text(),
+        ) {
+            history.reconcile(scene, text);
         }
     }
 
@@ -172,9 +218,7 @@ impl ReviewWindow {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.history_enabled()
-            || (self.history_entry(false).is_none() && self.history_entry(true).is_none())
-        {
+        if !self.history_step_available(false) && !self.history_step_available(true) {
             return None;
         }
         Some(
@@ -188,6 +232,9 @@ impl ReviewWindow {
                     ]
                     .into_iter()
                     .filter_map(|(redo, id, label, shortcut)| {
+                        if !self.history_step_available(redo) {
+                            return None;
+                        }
                         let (_, entry) = self.history_entry(redo)?;
                         let hint = format!("{label} {} · {shortcut}", entry.description);
                         Some(
@@ -210,11 +257,32 @@ impl ReviewWindow {
 
     /// Whether Undo, or Redo with `redo`, has an entry it can apply now.
     pub(in crate::editor) fn history_step_available(&self, redo: bool) -> bool {
-        self.history_enabled() && self.history_entry(redo).is_some()
+        self.history_step_refusal(redo).is_none()
+    }
+
+    /// Why Undo, or Redo with `redo`, cannot run now.
+    pub(in crate::editor) fn history_step_refusal(&self, redo: bool) -> Option<&'static str> {
+        if self.history_entry(redo).is_none() {
+            let history = &self.definitions.authoring.history;
+            let overwritten = (!self.before)
+                .then(|| self.history_scene())
+                .flatten()
+                .into_iter()
+                .chain([Path::new(MANIFEST_FILE)])
+                .any(|file| history.overwritten(file));
+            return Some(match (overwritten, redo) {
+                (true, _) => {
+                    "The file changed on disk after the last edit here, so its Undo history was cleared"
+                }
+                (false, true) => "There is no scene edit to redo",
+                (false, false) => "There is no scene edit to undo",
+            });
+        }
+        (!self.history_enabled()).then_some("Finish the open draft or the file being saved first")
     }
 
     pub(in crate::editor) fn travel_scene_history(&mut self, redo: bool, cx: &mut Context<Self>) {
-        if !self.history_enabled() {
+        if !self.history_step_available(redo) {
             return;
         }
         let Some((root, active_scene)) = self.project.source.clone() else {
@@ -322,6 +390,26 @@ fn restore(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_writer_clears_the_files_history() {
+        let room = Path::new("room.json");
+        let mut history = EditHistory::default();
+        history.record(room, None, "a".into(), "b".into(), "move crate".into());
+        // The window reads back its own edit, then the text an Undo restores.
+        history.reconcile(room, "b");
+        assert!(history.next(Some(room), false).is_some());
+        history.travelled(room, false);
+        history.reconcile(room, "a");
+        assert!(history.next(Some(room), true).is_some());
+        // A rename written by an agent leaves text no step expects.
+        history.reconcile(room, "renamed");
+        assert!(history.next(Some(room), true).is_none());
+        assert!(history.next(Some(room), false).is_none());
+        assert!(history.overwritten(room));
+        history.record(room, None, "renamed".into(), "c".into(), "move".into());
+        assert!(!history.overwritten(room));
+    }
 
     #[test]
     fn manifest_and_active_scene_undo_and_redo_in_order() {

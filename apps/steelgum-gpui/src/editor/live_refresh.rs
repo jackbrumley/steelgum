@@ -238,6 +238,7 @@ impl ReviewWindow {
                     self.scene_event_marker = None;
                 }
                 self.project.review = Arc::new(review);
+                self.reconcile_history();
                 self.select_created_object(cx);
                 self.reveal_selected_object();
                 self.live_issue = None;

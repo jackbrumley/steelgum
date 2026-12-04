@@ -1,15 +1,11 @@
 """Tests for the game audit ledger: migration, mixed files and rule changes."""
 
 import json
-from pathlib import Path
-import sys
 import unittest
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import game_audit_ledger as ledgers  # noqa: E402
-from test_game_audit import GameFixture  # noqa: E402
+import game_audit_ledger as ledgers
+from test_game_audit import GameFixture
 
 
 def newer_rules():

@@ -1,15 +1,12 @@
 """Tests for the game audit's scan rules, one small game per rule."""
 
 from pathlib import Path
-import sys
 import tempfile
 import textwrap
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import game_audit_ledger as ledgers  # noqa: E402
-from game_audit_scan import scan  # noqa: E402
+import game_audit_ledger as ledgers
+from game_audit_scan import scan
 
 
 class ScanRulesTest(unittest.TestCase):

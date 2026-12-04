@@ -48,7 +48,8 @@ for setup and arguments.
 |---|---|---|
 | `steelgum_project` | No | Manifest, scene files and playtest routes |
 | `steelgum_scene` | No | A saved scene's objects, groups and fingerprint |
-| `steelgum_validate` | No | Scene, link and binding errors; coplanar warnings |
+| `steelgum_validate` | No | Whether the project loads with this engine: each problem in `steelgum.json`, materials, scenes, routes and registered data with its file, field and reason; coplanar warnings |
+| `steelgum_verify_game` | No | `cargo dev verify-game` through MCP: compatibility, the Steelgum path dependency, fmt, Clippy and tests, with each step's result |
 | `steelgum_edit_object` | No | Change an object's center, size, color, solid flag or typed properties; a one-operation `steelgum_edit_scene` batch |
 | `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, validated as a whole and written once; through the open window's Undo history when it shows the scene |
 | `steelgum_documents` | No | List the editable JSON documents, or read one (or one JSON Pointer inside it) with its sha256 |
@@ -119,6 +120,29 @@ the shared build and process handling in `steelgum::job`). **Build Game →
 Playtests**, `steelgum_run_playtest` and `cargo dev --playtest` all call it,
 so a route builds, runs and passes the same way from each. The MCP server
 itself still ships inside the desktop binary as `steelgum --mcp`.
+
+### Game compatibility and verification
+
+`steelgum::compatibility::check_project` reads every authored file of a game
+and returns one report. Each problem has the file, the JSON Pointer of the
+field, a kind and a message. Every Steelgum file type denies unknown fields,
+so a file written for a newer engine fails on the first one. The check finds
+the field at serde's position, removes it and parses again, so the report
+names every unknown field. A version newer than the engine reads is reported
+as `needs a newer Steelgum: scene version N, this engine supports up to M`.
+Data documents are checked against the game's schemas. Their check commands
+are game code, so the check does not run them. `steelgum_validate` returns
+this report.
+
+`steelgum::verify_game::verify` adds the Steelgum path dependency check and
+the game's `cargo fmt --check`, Clippy and tests, with `--locked` when the
+game has a `Cargo.lock`. `cargo dev verify-game GAME [--json]` and
+`steelgum_verify_game` both call it. A game's CI can replace its own fmt,
+Clippy and test steps with:
+
+```sh
+cd steelgum && cargo dev verify-game ../game --json
+```
 
 ### Isolated renders
 
@@ -291,7 +315,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Groundsector armory playtest feedback | Each interactable (armory, kit stations, benches, rover) draws its own prompt in game code | Authored interaction prompts: a HUD prompt bound to an object and an input action, previewed in the editor |
 | 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | A live tool that runs an editor command by ID and returns the window state |
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |
-| 2026-11-22 | Adding Groundsector CI against Steelgum `dev` | No single command checks a game project against the current engine, so the workflow repeats fmt, Clippy and test steps and their `--locked` handling | A `cargo dev verify-game <path>` command that runs fmt, Clippy, tests and scene validation for a game, for local use and game CI |
+| 2026-11-22 | Adding Groundsector CI against Steelgum `dev` | No single command checks a game project against the current engine, so the workflow repeats fmt, Clippy and test steps and their `--locked` handling | Done: `cargo dev verify-game <path>`, with `--json`, and `steelgum_verify_game` |
 | 2026-11-22 | Designing input actions for Groundsector | Finding every key the game reads meant grepping `KeyCode` and `MouseButton` across its source | A runner report, through MCP, of the inputs a running game reads that are not authored actions |
 | 2026-11-22 | Building Groundsector's breakable training shack | MCP can edit an existing object but cannot add objects or groups, so 63 pieces and the `shack` group went in through a generated JSON edit | Done: `steelgum_edit_scene` batches that create objects and groups, validated as a whole and written with the stale-revision check |
 | 2026-11-22 | Building Groundsector's breakable training shack | Scene objects are axis-aligned boxes with no rotation, so the pitched roof had to be stepped and the door could only stand fully open | Done: object `rotation` in scene version 4, honoured by rendering, collision and picking. The coplanar check skips rotated boxes, and structure pieces must stay unrotated |
@@ -304,7 +328,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Reviewing the soldier's body and gait through sub-agents | Each `steelgum_play` call opened a game window on the person's desktop | Done: offscreen capture in runner capture interface version 2 |
 | 2026-11-22 | Building the MCP authoring tools | Checking the new tools against Groundsector meant copying the game folder by hand, because a scene or document edit writes the files it is given | A `dry_run` flag on `steelgum_edit_scene` and `steelgum_edit_document` that returns the new text and checks without writing |
 | 2026-11-22 | Auditing Groundsector's hand-edited data | Finding what agents changed meant reading `git log -p` for each file | A tool that finds every reference to an object ID across scenes, `steelgum.json` and registered data |
-| 2026-11-22 | Building `steelgum_render` | The MCP server refused Groundsector because its `steelgum.json` used an input binding newer than the engine checkout, and nothing reports that mismatch up front | A check, through MCP and `cargo dev`, that a game's `steelgum.json` loads with the current engine, naming each unsupported field |
+| 2026-11-22 | Building `steelgum_render` | The MCP server refused Groundsector because its `steelgum.json` used an input binding newer than the engine checkout, and nothing reports that mismatch up front | Done: the compatibility report in `steelgum_validate` and `cargo dev verify-game`, naming each unknown field and newer file version |
 | 2026-11-22 | Showing Groundsector's real body in first person | `steelgum_play` shots pick a catalogue weapon but not its attachments, so a red dot or holographic sight on the real held weapon could only be checked in a unit test, and no shot can show the instant of a shot's muzzle and tracer | Done: Groundsector's declared `optic` and `muzzle` shot fields; the frame after a shot is a one-frame `fire` input step followed by a step with `shot` |
 | 2026-11-22 | Building Groundsector's layered clothing | `steelgum_render` shows one model, so dressing a body in several garment GLBs that share its skeleton, and posing them like a game export, needed a Python script (`tools/dress_preview.py`) that fits joint transforms to a posed preview. Checking that garment layers stay apart was a hand-written clearance script. A long-running MCP session also kept its old tool list and then lost its renderer when the binary was rebuilt | `steelgum_render` accepting several skinned assets bound to one skeleton plus a pose (joint transforms, or a game-exported pose), a check that reports where one mesh comes within a given distance of or crosses another, and an MCP server that picks up a rebuilt binary |
 | 2026-11-22 | Building destructible structures in `steelgum-physics` | Glue strengths and blast settings could only be tuned by printing joint loads from tests, and nothing shows which bonds a scene infers or which ones a blast breaks | A physics debug view through MCP and in the editor: inferred bonds coloured by load, anchors, supported and loose pieces, and a step-through of a scripted blast with `broken_bonds` per step |
@@ -318,6 +342,8 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Testing the new material MCP tools | The coding agent's MCP server runs the shared checkout's binary, so new tools on a branch needed a hand-written stdio client | Starting `steelgum --mcp` from a chosen worktree's build, or an MCP call that names the build to use |
 | 2026-11-22 | Checking the cost of textured scenes | Frame rate is only readable from the FPS overlay in a `steelgum_play` screenshot, and it is still settling after the player moves | Frame-time statistics per shot in the `steelgum_play` result |
 | 2026-11-22 | Assigning materials to the training lane | Choosing objects meant matching ID prefixes in a script; the editor has no material picker | A material field in **Objects → Edit Properties** and selection by query in `steelgum_assign_material` |
+| 2026-12-04 | Building `cargo dev verify-game` in an agent worktree | In a worktree under `.claude/worktrees`, Cargo joins the `dev` alias from the worktree's and the main checkout's `.cargo/config.toml`, so `cargo dev` passes its arguments twice and fails. Verification needed `cargo run --locked -p steelgum-dev --` instead | A `cargo dev` alias that works in nested worktrees, for example worktrees placed outside the main checkout |
+| 2026-12-04 | Running `cargo dev verify-game` on Groundsector from an agent worktree | Groundsector's `../steelgum` path dependencies always build the main checkout, so a worktree's engine change cannot be verified against the game without moving folders | A way to build a game against a chosen Steelgum checkout, such as a generated Cargo `[patch]` or path override that `verify-game --engine` applies |
 
 ## Editor work for agents
 

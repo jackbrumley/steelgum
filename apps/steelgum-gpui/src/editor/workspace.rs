@@ -81,11 +81,8 @@ impl ReviewWindow {
     pub(super) fn expand_tool(&mut self, tool: Option<Tool>) {
         if self.expanded_tool != tool {
             self.hovered_build_profile = None;
-            if matches!(self.expanded_tool, Some(Tool::Objects | Tool::Warnings))
-                && tool != Some(Tool::Changes)
-            {
-                self.deselect_object();
-            }
+            // Switching sections keeps the selection and the camera, so a
+            // person or agent can open another panel without losing the view.
             self.close_properties();
             self.expanded_tool = tool;
         }

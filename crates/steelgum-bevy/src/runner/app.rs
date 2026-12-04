@@ -18,7 +18,9 @@ use super::logic::SceneLogic;
 use super::session::{Project, RunMode, RunOptions, Session};
 use super::setup::GameSetup;
 use super::state::GameState;
-use super::{GamePlugin, commands, environment, events, lockstep, logic, prompt, state, surfaces};
+use super::{
+    GamePlugin, commands, environment, events, lockstep, logic, prompt, rules_only, state, surfaces,
+};
 use crate::capture::OffscreenTargetPlugin;
 use crate::input::InputActionsPlugin;
 use crate::live_reload::LiveReloadPlugin;
@@ -121,6 +123,7 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         &mut app,
         project.map(|project| project.root.as_path()),
         start,
+        session.loads_assets(),
     )?;
     #[cfg(feature = "audio")]
     {
@@ -142,16 +145,19 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         ));
     }
     logic::plugin(&mut app, scene_logic(&session)?);
-    prompt::plugin(
-        &mut app,
-        project.and_then(|project| {
-            project
-                .manifest
-                .screens
-                .iter()
-                .find_map(|screen| screen.interaction_prompt.as_ref())
-        }),
-    );
+    // A rules-only playtest builds no HUD widgets: nothing draws them.
+    if session.loads_assets() {
+        prompt::plugin(
+            &mut app,
+            project.and_then(|project| {
+                project
+                    .manifest
+                    .screens
+                    .iter()
+                    .find_map(|screen| screen.interaction_prompt.as_ref())
+            }),
+        );
+    }
     game.build(&mut app, &session)?;
     let world = app.world();
     if let Some(logic) = world.get_resource::<SceneLogic>() {
@@ -193,7 +199,7 @@ fn scene_logic(session: &Session) -> Result<Option<SceneLogic>, String> {
 pub(crate) fn audibility(mode: RunMode) -> crate::audio::Audibility {
     match mode {
         RunMode::Play => crate::audio::Audibility::Audible,
-        RunMode::Headless | RunMode::Playtest | RunMode::Capture => {
+        RunMode::Headless | RunMode::Playtest(_) | RunMode::Capture => {
             crate::audio::Audibility::Silent
         }
     }
@@ -216,6 +222,10 @@ fn add_bevy_plugins(
     } else {
         setup.window
     };
+    if !session.loads_assets() {
+        // Before the asset plugin, so the unread source replaces the default.
+        rules_only::plugin(app);
+    }
     let mut plugins = DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title,
@@ -276,11 +286,17 @@ fn add_bevy_plugins(
 mod tests {
     use super::*;
     use crate::audio::Audibility;
+    use steelgum::playtest::scripted::PlaytestMode;
 
     #[test]
     fn only_play_is_audible_and_captures_are_silent() {
         assert_eq!(audibility(RunMode::Play), Audibility::Audible);
-        for mode in [RunMode::Capture, RunMode::Headless, RunMode::Playtest] {
+        for mode in [
+            RunMode::Capture,
+            RunMode::Headless,
+            RunMode::Playtest(PlaytestMode::Rules),
+            RunMode::Playtest(PlaytestMode::Full),
+        ] {
             assert_eq!(audibility(mode), Audibility::Silent, "{mode:?}");
         }
     }

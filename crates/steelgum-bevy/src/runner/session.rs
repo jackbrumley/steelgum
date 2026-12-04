@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use bevy::prelude::Resource;
 use steelgum::error_chain::ErrorChain;
+use steelgum::playtest::scripted::PlaytestMode;
 use steelgum::project::{MANIFEST_FILE, ProjectManifest};
 
 /// The Steelgum project a game runs in: the folder with its `steelgum.json`.
@@ -67,8 +68,9 @@ pub enum RunMode {
     Play,
     /// Loaded without a window or renderer for one tick, to check it starts.
     Headless,
-    /// A scripted route, headless, one fixed tick per frame.
-    Playtest,
+    /// A scripted route, headless, one fixed tick per frame. Its mode says
+    /// whether asset files load.
+    Playtest(PlaytestMode),
     /// Listed shots, one fixed tick per frame, saved as screenshots.
     Capture,
 }
@@ -148,6 +150,14 @@ impl Session {
     /// Captures and playtests drive the game themselves: they press its
     /// input actions and never grab the person's mouse.
     pub fn scripted(&self) -> bool {
-        matches!(self.mode, RunMode::Playtest | RunMode::Capture)
+        matches!(self.mode, RunMode::Playtest(_) | RunMode::Capture)
+    }
+
+    /// Whether the game's asset files load. In a rules-only playtest they
+    /// do not: an asset handle stays loading for the whole run, so models,
+    /// textures and sounds never appear. A game can skip its own visual
+    /// setup when this is false.
+    pub fn loads_assets(&self) -> bool {
+        self.mode != RunMode::Playtest(PlaytestMode::Rules)
     }
 }

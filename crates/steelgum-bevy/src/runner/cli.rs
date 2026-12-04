@@ -3,7 +3,8 @@
 //! ```text
 //! GAME [--scene PATH] [--time-of-day HOUR] [GAME OPTIONS]  play in a window
 //! GAME [--scene PATH] --headless                       load, run one tick, print state
-//! GAME [--scene PATH] --playtest ROUTE.json            play a route headless, print a report
+//! GAME [--scene PATH] --playtest ROUTE.json [--trace-state]
+//!                                                     play a route headless, print a report
 //! GAME [--scene PATH] --capture SHOTS.json --capture-dir DIR
 //! GAME --describe | --capture-interface | --version | --help
 //! GAME GAME-COMMAND [VALUE]
@@ -21,6 +22,7 @@ use std::path::PathBuf;
 
 use steelgum::capture::INTERFACE_FLAG;
 use steelgum::declaration::DESCRIBE_FLAG;
+use steelgum::playtest::TRACE_STATE_FLAG;
 
 /// Fixes the scene's clock at an hour from 0 to below 24.
 pub(crate) const TIME_OF_DAY_FLAG: &str = "--time-of-day";
@@ -65,7 +67,11 @@ pub(crate) enum ModeArgs {
     #[default]
     Play,
     Headless,
-    Playtest(PathBuf),
+    Playtest {
+        route: PathBuf,
+        /// Add the state timeline even when the route does not ask for it.
+        trace_state: bool,
+    },
     Capture {
         shots: PathBuf,
         directory: PathBuf,
@@ -118,6 +124,7 @@ pub(crate) fn parse(
     }
     let mut run = RunArgs::default();
     let (mut headless, mut playtest, mut shots, mut directory) = (false, None, None, None);
+    let mut trace_state = false;
     let mut remaining = arguments.into_iter();
     while let Some(argument) = remaining.next() {
         let flag = text(&argument)?;
@@ -144,8 +151,9 @@ pub(crate) fn parse(
                         .map_err(|problem| format!("{flag}: {problem}"))?,
                 );
             }
+            TRACE_STATE_FLAG if !trace_state => trace_state = true,
             "--scene" | "--playtest" | "--capture" | "--capture-dir" | "--headless"
-            | TIME_OF_DAY_FLAG => {
+            | TIME_OF_DAY_FLAG | TRACE_STATE_FLAG => {
                 return Err(repeated());
             }
             _ => {
@@ -172,13 +180,16 @@ pub(crate) fn parse(
     run.mode = match (headless, playtest, shots, directory) {
         (false, None, None, None) => ModeArgs::Play,
         (true, None, None, None) => ModeArgs::Headless,
-        (false, Some(route), None, None) => ModeArgs::Playtest(route),
+        (false, Some(route), None, None) => ModeArgs::Playtest { route, trace_state },
         (false, None, Some(shots), Some(directory)) => ModeArgs::Capture { shots, directory },
         (_, _, Some(_), None) | (_, _, None, Some(_)) => {
             return Err("Use --capture and --capture-dir together".into());
         }
         _ => return Err("Choose one of --headless, --playtest or --capture".into()),
     };
+    if trace_state && !matches!(run.mode, ModeArgs::Playtest { .. }) {
+        return Err(format!("{TRACE_STATE_FLAG} needs --playtest"));
+    }
     Ok(Command::Run(run))
 }
 
@@ -187,7 +198,7 @@ pub(crate) fn usage(program: &str, commands: &[FlagSpec], options: &[FlagSpec]) 
     let mut text = format!(
         "Usage: {program} [--scene PATH] [--time-of-day HOUR] [OPTIONS]\n\
          \x20      {program} [--scene PATH] --headless\n\
-         \x20      {program} [--scene PATH] --playtest ROUTE.json\n\
+         \x20      {program} [--scene PATH] --playtest ROUTE.json [{TRACE_STATE_FLAG}]\n\
          \x20      {program} [--scene PATH] --capture SHOTS.json --capture-dir DIRECTORY\n\
          \x20      {program} {DESCRIBE_FLAG} | {INTERFACE_FLAG} | --version | --help\n"
     );
@@ -247,7 +258,17 @@ mod tests {
         assert_eq!(headless.scene, Some(PathBuf::from("scenes/a.json")));
         assert_eq!(
             run(&["--playtest", "playtests/a.json"]).mode,
-            ModeArgs::Playtest("playtests/a.json".into())
+            ModeArgs::Playtest {
+                route: "playtests/a.json".into(),
+                trace_state: false
+            }
+        );
+        assert_eq!(
+            run(&["--trace-state", "--playtest", "playtests/a.json"]).mode,
+            ModeArgs::Playtest {
+                route: "playtests/a.json".into(),
+                trace_state: true
+            }
         );
         assert_eq!(
             run(&["--capture-dir", "out", "--capture", "shots.json"]).mode,
@@ -342,6 +363,15 @@ mod tests {
             (&["--time-of-day"], "--time-of-day needs an hour"),
             (&["--update-failed", "--update-failed"], "given twice"),
             (&["--fly"], "Unknown option \"--fly\""),
+            (&["--trace-state"], "--trace-state needs --playtest"),
+            (
+                &["--headless", "--trace-state"],
+                "--trace-state needs --playtest",
+            ),
+            (
+                &["--playtest", "r.json", "--trace-state", "--trace-state"],
+                "given twice",
+            ),
         ] {
             let error = read(arguments).unwrap_err();
             assert!(error.contains(expected), "{expected:?} in {error:?}");

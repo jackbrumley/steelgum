@@ -17,7 +17,7 @@ fn runner() -> Runner {
 
 fn play(route: &str) -> Report {
     let report = runner()
-        .playtest(&root().join(route), None)
+        .playtest(&root().join(route), None, false)
         .expect("the route plays");
     let failed: Vec<_> = report
         .assertions
@@ -89,6 +89,48 @@ fn the_sound_bank_loads_and_its_clips_are_engine_tones() {
     }
 }
 
+/// A copy of the door game's project whose material library names texture
+/// files the copy does not have, as when a project is copied without assets.
+fn project_without_textures() -> tempfile::TempDir {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let copy = |from: &str, to: &str| {
+        let target = folder.path().join(to);
+        std::fs::create_dir_all(target.parent().expect("a folder")).expect("create the folder");
+        std::fs::copy(root().join(from), target).expect("copy into the project");
+    };
+    copy("steelgum.json", "steelgum.json");
+    copy(
+        "examples/door-game/scenes/room.json",
+        "examples/door-game/scenes/room.json",
+    );
+    copy("playtests/door-room.json", "playtests/door-room.json");
+    copy(
+        "schemas/steelgum.surface-materials/example.json",
+        "materials.json",
+    );
+    folder
+}
+
+#[test]
+fn rules_only_routes_play_in_a_project_copy_without_assets() {
+    let project = project_without_textures();
+    let route = project.path().join("playtests/door-room.json");
+    let report = Runner::new(project.path())
+        .plugin(DoorGamePlugin)
+        .playtest(&route, None, false)
+        .expect("a rules-only route needs no texture files");
+    assert!(report.goal_reached, "{:?}", report.assertions);
+    assert_eq!(report.ticks, 135);
+
+    let text = std::fs::read_to_string(&route).expect("read the route");
+    std::fs::write(&route, text.replacen('{', r#"{"mode": "full","#, 1)).expect("write");
+    let error = Runner::new(project.path())
+        .plugin(DoorGamePlugin)
+        .playtest(&route, None, false)
+        .expect_err("a full route loads the textures");
+    assert!(error.contains("color.png"), "{error}");
+}
+
 #[test]
 fn analog_holds_walk_at_part_speed_in_the_real_game() {
     let report = play("playtests/door-room-analog.json");
@@ -121,7 +163,9 @@ fn a_wrong_expectation_fails_with_what_the_game_published() {
                        {"event": "goal-reached"}]}"#,
     )
     .expect("write the route");
-    let report = runner().playtest(&route, None).expect("the route plays");
+    let report = runner()
+        .playtest(&route, None, false)
+        .expect("the route plays");
     assert!(!report.goal_reached);
     let door = &report.assertions[0];
     assert!(!door.passed);
@@ -144,7 +188,7 @@ fn routes_that_do_not_fit_the_game_are_refused_before_it_runs() {
             "expect": [{"state": "player.speed", "at_least": 1}]}"#,
     )
     .expect("write the route");
-    let error = runner().playtest(&route, None).expect_err("refused");
+    let error = runner().playtest(&route, None, false).expect_err("refused");
     assert!(error.contains("\"jump\" is not an input action"), "{error}");
     assert!(
         error.contains("\"player.speed\" is not a state key"),
@@ -166,7 +210,7 @@ fn a_scene_whose_interactable_names_an_unknown_action_is_refused() {
         r#"{"steps": [{"ticks": 1}], "expect": [{"state": "goal.reached", "equals": false}]}"#,
     )
     .expect("write the route");
-    let error = match runner().playtest(&route, Some(&path)) {
+    let error = match runner().playtest(&route, Some(&path), false) {
         Ok(_) => panic!("the scene was accepted"),
         Err(error) => error,
     };

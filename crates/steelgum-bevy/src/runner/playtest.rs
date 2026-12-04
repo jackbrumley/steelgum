@@ -16,10 +16,12 @@ use steelgum::input::{ActionId, Input};
 use steelgum::playtest::Report;
 use steelgum::playtest::report::Assertion;
 use steelgum::playtest::scripted::{Expectation, ScriptedRoute, transition_assertion};
+use steelgum::playtest::trace::StateTrace;
 
 use super::commands::GameCommand;
 use super::events::{FixedTick, GameEvents};
 use super::lockstep::{ScriptedInput, resolve};
+use super::rules_only::SkippedAssets;
 use super::state::GameState;
 use crate::input::InputActions;
 use steelgum::error_chain::ErrorChain;
@@ -49,6 +51,13 @@ fn update(app: &mut App) -> Result<(), String> {
     }
 }
 
+/// Whether a playtest records its state timeline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tracing {
+    Off,
+    On,
+}
+
 /// Play a route to its end and report. `scene` is the project-relative
 /// scene the route starts in.
 pub(crate) fn play(
@@ -56,11 +65,19 @@ pub(crate) fn play(
     route: &ScriptedRoute,
     scene: &Path,
     scene_sha256: &str,
+    tracing: Tracing,
 ) -> Result<Report, String> {
     let inputs = resolve_steps(app, route)?;
     let mut assertions = Vec::new();
     let mut samples = Vec::new();
-    for (step, input) in route.steps.iter().zip(inputs) {
+    let mut trace = match tracing {
+        Tracing::On => Some(StateTrace::new(tick(app), state_values(app))),
+        Tracing::Off => None,
+    };
+    for (index, (step, input)) in route.steps.iter().zip(inputs).enumerate() {
+        if let Some(trace) = &mut trace {
+            trace.begin_step(index, step);
+        }
         let mut scripted = app.world_mut().resource_mut::<ScriptedInput>();
         scripted.pressed = input.pressed;
         scripted.analog = input.analog;
@@ -72,8 +89,8 @@ pub(crate) fn play(
                 arguments: command.arguments.clone(),
             })
             .collect();
-        for index in 0..step.ticks {
-            app.world_mut().resource_mut::<ScriptedInput>().turn = step.turn_at(index);
+        for step_tick in 0..step.ticks {
+            app.world_mut().resource_mut::<ScriptedInput>().turn = step.turn_at(step_tick);
             let before = tick(app);
             let started = Instant::now();
             update(app)?;
@@ -84,11 +101,23 @@ pub(crate) fn play(
                     tick(app) - before
                 ));
             }
+            if let Some(trace) = &mut trace {
+                trace.record(tick(app), state_values(app));
+            }
         }
         let at = tick(app);
+        if let Some(trace) = &mut trace {
+            trace.end_step(at);
+        }
         assertions.extend(expect(app, &step.expect, Some(at)));
     }
     app.world_mut().resource_mut::<ScriptedInput>().clear();
+    if let Some(skipped) = app.world().get_resource::<SkippedAssets>() {
+        steelgum::log::info(format_args!(
+            "Rules-only playtest: {} asset file(s) the game asked for were not read",
+            skipped.count()
+        ));
+    }
     assertions.extend(expect(app, &route.expect, None));
     let events = app.world().resource::<GameEvents>();
     if let Some(expected) = &route.expected_transitions {
@@ -112,6 +141,8 @@ pub(crate) fn play(
         "state": state,
         "state_problems": state_problems,
         "frame_times": FrameTimes::from_samples(&samples),
+        "mode": route.mode,
+        "timeline": trace.map(StateTrace::finish),
     });
     serde_json::from_value(report)
         .map_err(|error| format!("Could not build the report: {}", ErrorChain(&error)))
@@ -162,6 +193,10 @@ fn resolve_steps(app: &App, route: &ScriptedRoute) -> Result<Vec<StepInput>, Str
         });
     }
     Ok(inputs)
+}
+
+fn state_values(app: &App) -> &serde_json::Map<String, serde_json::Value> {
+    app.world().resource::<GameState>().values()
 }
 
 fn tick(app: &App) -> u32 {

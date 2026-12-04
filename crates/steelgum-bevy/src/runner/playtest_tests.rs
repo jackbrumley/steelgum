@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use serde_json::json;
 use steelgum::declaration::{CommandKey, StateKey};
 use steelgum::input::{ActionId, InputConfig};
+use steelgum::playtest::scripted::PlaytestMode;
 
 use crate::input::InputActions;
 use crate::runner::{
@@ -112,12 +113,19 @@ fn publish(probe: Res<Probe>, mut state: ResMut<GameState>) {
 }
 
 fn play(route: &serde_json::Value) -> Result<steelgum::playtest::Report, String> {
+    play_tracing(route, false)
+}
+
+fn play_tracing(
+    route: &serde_json::Value,
+    trace_state: bool,
+) -> Result<steelgum::playtest::Report, String> {
     let folder = tempfile::tempdir().expect("temporary folder");
     let path = folder.path().join("route.json");
     std::fs::write(&path, route.to_string()).expect("write the route");
     Runner::new(env!("CARGO_MANIFEST_DIR"))
         .plugin(ProbeGame)
-        .playtest(Path::new(&path), None)
+        .playtest(Path::new(&path), None, trace_state)
 }
 
 const SCENE: &str = "examples/door-game/scenes/room.json";
@@ -179,4 +187,56 @@ fn routes_with_undeclared_commands_or_bad_arguments_are_refused() {
         "{error}"
     );
     assert!(error.contains("/steps/0/commands/1/arguments: "), "{error}");
+}
+
+#[test]
+fn the_state_timeline_names_changes_steps_and_ignored_input() {
+    let report = play_tracing(
+        &json!({
+            "scene": SCENE,
+            "steps": [
+                {"ticks": 2, "actions": ["move-right"]},
+                {"ticks": 3, "actions": ["move-right", "interact"]}
+            ],
+            "expect": [{"state": "probe.axes", "equals": [1, 0]}]
+        }),
+        true,
+    )
+    .expect("the route plays");
+    assert_eq!(report.mode, Some(PlaytestMode::Rules));
+    let timeline = report.timeline.expect("a timeline");
+    assert_eq!(timeline[0].changed["probe.axes"], json!([0., 0.]));
+    let moving = timeline
+        .iter()
+        .find(|entry| entry.step.as_ref().is_some_and(|step| step.index == 0))
+        .expect("the first step");
+    assert_eq!(moving.step.as_ref().expect("step").actions, ["move-right"]);
+    assert_eq!(moving.changed["probe.axes"], json!([1., 0.]));
+    let ignored = timeline.last().expect("the last entry");
+    assert_eq!(ignored.tick, report.ticks, "{timeline:#?}");
+    assert!(
+        ignored
+            .note
+            .as_deref()
+            .is_some_and(|note| note.contains("3 ticks changed no declared state")),
+        "{timeline:#?}"
+    );
+}
+
+#[test]
+fn a_route_asks_for_full_mode_and_a_timeline_itself() {
+    let full = play(&json!({
+        "scene": SCENE, "mode": "full", "trace_state": true,
+        "steps": [{"ticks": 1}],
+        "expect": [{"state": "probe.equipped", "equals": []}]
+    }))
+    .expect("the route plays");
+    assert_eq!(full.mode, Some(PlaytestMode::Full));
+    assert!(full.timeline.is_some());
+    let untraced = play(&json!({
+        "scene": SCENE, "steps": [{"ticks": 1}],
+        "expect": [{"state": "probe.equipped", "equals": []}]
+    }))
+    .expect("the route plays");
+    assert!(untraced.timeline.is_none());
 }

@@ -1,6 +1,7 @@
 //! The project's surface materials, checked against every scene the start
 //! scene links to, then decoded once for the renderer before the game's
-//! plugin builds, so its startup systems can draw with them.
+//! plugin builds, so its startup systems can draw with them. A run that
+//! loads no assets checks the references but decodes nothing.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -13,18 +14,25 @@ use crate::scene::SurfaceMaterials;
 use steelgum::error_chain::ErrorChain;
 
 /// Load `materials.json`, reject any scene linked from `start` that names a
-/// material it lacks, and decode the textures into the app's images. Needs
-/// the asset plugins. Without a project, scenes draw in flat colours.
+/// material it lacks, and, when `decode` is set, decode the textures into
+/// the app's images. Needs the asset plugins. Without a project, or
+/// without decoding, scenes draw in flat colours.
 pub(crate) fn plugin(
     app: &mut App,
     root: Option<&Path>,
     start: Option<&Path>,
+    decode: bool,
 ) -> Result<(), String> {
     let Some(root) = root else {
         app.init_resource::<SurfaceMaterials>();
         return Ok(());
     };
-    let library = MaterialLibrary::load(root).map_err(|error| ErrorChain(&error).to_string())?;
+    let library = if decode {
+        MaterialLibrary::load(root)
+    } else {
+        MaterialLibrary::load_definitions(root)
+    }
+    .map_err(|error| ErrorChain(&error).to_string())?;
     if let Some(start) = start {
         let linked =
             LinkedScenes::load(root, start).map_err(|error| ErrorChain(&error).to_string())?;
@@ -34,6 +42,8 @@ pub(crate) fn plugin(
         }
     }
     let surfaces = match library {
+        // A rules-only playtest draws nothing, so it decodes no texture.
+        Some(_) if !decode => SurfaceMaterials::default(),
         None => SurfaceMaterials::default(),
         Some(library) => {
             let mut images = app

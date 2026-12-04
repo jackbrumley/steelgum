@@ -42,6 +42,7 @@ mod lockstep;
 mod logic;
 mod playtest;
 mod prompt;
+mod rules_only;
 #[cfg(feature = "audio")]
 mod scene_sounds;
 mod session;
@@ -196,8 +197,8 @@ impl Runner {
     ) -> Result<AppExit, String> {
         let project = Project::find(&self.manifest_dir)?;
         let route = match &run.mode {
-            ModeArgs::Playtest(path) => {
-                Some(read_route(path, &declaration, setup, project.as_ref())?)
+            ModeArgs::Playtest { route, .. } => {
+                Some(read_route(route, &declaration, setup, project.as_ref())?)
             }
             _ => None,
         };
@@ -206,12 +207,16 @@ impl Runner {
             ModeArgs::Capture { shots, .. } => Some(read_shots(shots, &declaration, game)?),
             _ => None,
         };
-        let (mode, display) = match (&run.mode, &shots) {
+        let offscreen = shots.as_ref().is_some_and(|list| list.offscreen);
+        let (mode, display) = match (&run.mode, &route) {
             (ModeArgs::Headless, _) => (RunMode::Headless, Display::Headless),
-            (ModeArgs::Playtest(_), _) => (RunMode::Playtest, Display::Headless),
-            (ModeArgs::Capture { .. }, Some(list)) if list.offscreen => {
-                (RunMode::Capture, Display::Offscreen)
+            (ModeArgs::Playtest { .. }, Some(route)) => {
+                (RunMode::Playtest(route.mode), Display::Headless)
             }
+            (ModeArgs::Playtest { .. }, None) => {
+                return Err("The playtest route was not read".into());
+            }
+            (ModeArgs::Capture { .. }, _) if offscreen => (RunMode::Capture, Display::Offscreen),
             (ModeArgs::Capture { .. }, _) => (RunMode::Capture, Display::Window),
             (ModeArgs::Play, _) => (RunMode::Play, Display::Window),
         };
@@ -254,9 +259,9 @@ impl Runner {
                 Ok(app.run())
             }
             ModeArgs::Headless => headless(&mut app, &session),
-            ModeArgs::Playtest(_) => {
+            ModeArgs::Playtest { trace_state, .. } => {
                 let route = route.ok_or("The playtest route was not read")?;
-                let report = play_route(&mut app, &session, &route)?;
+                let report = play_route(&mut app, &session, &route, trace_state)?;
                 let json = serde_json::to_string_pretty(&report)
                     .map_err(|e| ErrorChain(&e).to_string())?;
                 println!("{json}");
@@ -393,7 +398,14 @@ fn headless(app: &mut App, session: &Session) -> Result<AppExit, String> {
     })
 }
 
-fn play_route(app: &mut App, session: &Session, route: &ScriptedRoute) -> Result<Report, String> {
+/// Play the route; `trace_state` adds the state timeline even when the
+/// route does not ask for one.
+fn play_route(
+    app: &mut App,
+    session: &Session,
+    route: &ScriptedRoute,
+    trace_state: bool,
+) -> Result<Report, String> {
     let scene = session
         .scene()
         .ok_or("A playtest needs a scene: pass --scene or name one in the route")?;
@@ -410,13 +422,25 @@ fn play_route(app: &mut App, session: &Session, route: &ScriptedRoute) -> Result
     })?;
     let sha256 = steelgum::playtest::fingerprint(&bytes);
     playtest::start(app)?;
-    playtest::play(app, route, project_path, &sha256)
+    let tracing = if trace_state || route.trace_state {
+        playtest::Tracing::On
+    } else {
+        playtest::Tracing::Off
+    };
+    playtest::play(app, route, project_path, &sha256, tracing)
 }
 
 impl Runner {
-    /// Play a route headless and return its report, as `--playtest` does.
-    /// For tests of a game's plugin.
-    pub fn playtest(self, route: &Path, scene: Option<&Path>) -> Result<Report, String> {
+    /// Play a route headless and return its report, as `--playtest` does,
+    /// in the route's mode. `trace_state` adds the state timeline, as
+    /// `--trace-state` does, even when the route does not ask for one. For
+    /// tests of a game's plugin.
+    pub fn playtest(
+        self,
+        route: &Path,
+        scene: Option<&Path>,
+        trace_state: bool,
+    ) -> Result<Report, String> {
         let (game, setup, declaration) = self.prepare()?;
         let project = Project::find(&self.manifest_dir)?;
         let route = read_route(route, &declaration, &setup, project.as_ref())?;
@@ -424,7 +448,7 @@ impl Runner {
         let session = Session {
             project,
             scene,
-            mode: RunMode::Playtest,
+            mode: RunMode::Playtest(route.mode),
         };
         let mut app = app::build(Parts {
             setup: &setup,
@@ -435,6 +459,6 @@ impl Runner {
             display: Display::Headless,
             game,
         })?;
-        play_route(&mut app, &session, &route)
+        play_route(&mut app, &session, &route, trace_state)
     }
 }

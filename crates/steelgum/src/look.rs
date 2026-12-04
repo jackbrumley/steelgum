@@ -293,6 +293,7 @@ pub fn load(root: &Path, path: &Path) -> Result<AssetLook, DocumentError> {
     let context = KindContext {
         root,
         document: path,
+        named_files: crate::kinds::NamedFiles::Check,
     };
     crate::kinds::load::<AssetLook>(value, &context).map_err(|error| DocumentError::Kind {
         path: path.to_owned(),

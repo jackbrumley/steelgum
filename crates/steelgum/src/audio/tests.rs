@@ -42,6 +42,7 @@ fn check(root: &Path, value: Value) -> Result<SoundBank, kinds::KindError> {
         &KindContext {
             root,
             document: Path::new("sounds.json"),
+            named_files: crate::kinds::NamedFiles::Check,
         },
     )
 }
@@ -119,13 +120,32 @@ fn the_project_loads_its_banks_and_refuses_shared_event_ids() {
         bank(json!(["sounds/click.wav"])).to_string(),
     )
     .expect("the bank");
-    let banks = load_banks(root).expect("the project's banks");
+    let banks = load_banks(root, crate::kinds::NamedFiles::Check).expect("the project's banks");
     assert_eq!(banks.len(), 1);
     let twice = [
         banks[0].clone(),
         (PathBuf::from("more.json"), banks[0].1.clone()),
     ];
     assert!(check_unique_events(&twice).is_err_and(|error| error.contains("door.open")));
+}
+
+#[test]
+fn skipping_named_files_checks_bank_data_without_opening_clips() {
+    let folder = project();
+    let root = folder.path();
+    std::fs::write(
+        root.join("sounds.json"),
+        bank(json!(["sounds/missing.wav"])).to_string(),
+    )
+    .expect("the bank");
+    assert!(load_banks(root, crate::kinds::NamedFiles::Check).is_err());
+    let banks = load_banks(root, crate::kinds::NamedFiles::Skip).expect("data only");
+    assert_eq!(banks[0].1.events[0].id, "door.open");
+    let mut broken = bank(json!(["sounds/missing.wav"]));
+    broken["events"][0]["pitch"] = json!([2, 1]);
+    std::fs::write(root.join("sounds.json"), broken.to_string()).expect("the bank");
+    let error = load_banks(root, crate::kinds::NamedFiles::Skip).expect_err("bad data");
+    assert!(error.contains("pitch"), "{error}");
 }
 
 #[test]

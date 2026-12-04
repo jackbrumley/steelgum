@@ -24,7 +24,7 @@ pub(super) fn check(game: &Path, locked: bool, control: &JobControl) -> (bool, S
     if declaration.sounds.is_empty() {
         return (true, "the game declares no sound events".into());
     }
-    let banks = match crate::audio::load_banks(game) {
+    let banks = match crate::audio::load_banks(game, crate::kinds::NamedFiles::Check) {
         Ok(banks) => banks,
         Err(error) => return (false, error),
     };

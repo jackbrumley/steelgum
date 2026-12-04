@@ -281,6 +281,7 @@ impl ProjectWatcher {
             &KindContext {
                 root: &self.root,
                 document: path,
+                named_files: crate::kinds::NamedFiles::Check,
             },
         )
         .map_err(|error| ErrorChain(&error).to_string())

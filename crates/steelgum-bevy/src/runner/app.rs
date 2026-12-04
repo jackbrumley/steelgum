@@ -196,15 +196,15 @@ fn scene_logic(session: &Session) -> Result<Option<SceneLogic>, String> {
 }
 
 /// Only a person playing hears the game. Captures run beside the person's
-/// own work, and headless runs and playtests have no one listening, so they
-/// play every sound at zero volume.
+/// own work, so they play every sound at zero volume. Headless runs and
+/// playtests have no one listening: they read no clips and open no output
+/// device, but still check the banks and the declared sounds.
 #[cfg(feature = "audio")]
 pub(crate) fn audibility(mode: RunMode) -> crate::audio::Audibility {
     match mode {
         RunMode::Play => crate::audio::Audibility::Audible,
-        RunMode::Headless | RunMode::Playtest(_) | RunMode::Capture => {
-            crate::audio::Audibility::Silent
-        }
+        RunMode::Capture => crate::audio::Audibility::Silent,
+        RunMode::Headless | RunMode::Playtest(_) => crate::audio::Audibility::Off,
     }
 }
 
@@ -264,6 +264,10 @@ fn add_bevy_plugins(
             ));
         }
         Display::Headless => {
+            // No one listens to a headless run, so no audio output device
+            // opens; `SoundPlugin` registers the clip store and loader.
+            #[cfg(feature = "audio")]
+            let plugins = plugins.disable::<bevy::audio::AudioPlugin>();
             app.add_plugins(
                 plugins
                     .disable::<WinitPlugin>()
@@ -292,15 +296,15 @@ mod tests {
     use steelgum::playtest::scripted::PlaytestMode;
 
     #[test]
-    fn only_play_is_audible_and_captures_are_silent() {
+    fn only_play_is_audible_captures_are_silent_and_headless_runs_are_off() {
         assert_eq!(audibility(RunMode::Play), Audibility::Audible);
+        assert_eq!(audibility(RunMode::Capture), Audibility::Silent);
         for mode in [
-            RunMode::Capture,
             RunMode::Headless,
             RunMode::Playtest(PlaytestMode::Rules),
             RunMode::Playtest(PlaytestMode::Full),
         ] {
-            assert_eq!(audibility(mode), Audibility::Silent, "{mode:?}");
+            assert_eq!(audibility(mode), Audibility::Off, "{mode:?}");
         }
     }
 }

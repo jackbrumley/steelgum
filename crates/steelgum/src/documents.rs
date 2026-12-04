@@ -371,6 +371,7 @@ pub fn schema_problems(
             &kinds::KindContext {
                 root,
                 document: &document.path,
+                named_files: crate::kinds::NamedFiles::Check,
             },
         )
     {

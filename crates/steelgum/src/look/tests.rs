@@ -59,6 +59,7 @@ fn pointers(root: &Path, value: serde_json::Value) -> Vec<String> {
     let context = KindContext {
         root,
         document: Path::new("looks/walker.json"),
+        named_files: crate::kinds::NamedFiles::Check,
     };
     match kind.load(value, &context) {
         Ok(_) => Vec::new(),

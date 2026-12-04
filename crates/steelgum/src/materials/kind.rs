@@ -16,10 +16,10 @@ impl EngineKind for MaterialLibrary {
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
 
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
-        match self
-            .validate()
-            .and_then(|()| self.check_files(context.root))
-        {
+        match self.validate().and_then(|()| match context.named_files {
+            crate::kinds::NamedFiles::Check => self.check_files(context.root),
+            crate::kinds::NamedFiles::Skip => Ok(()),
+        }) {
             Ok(()) => Vec::new(),
             Err(error) => vec![Problem {
                 pointer: self.pointer_to(&error),

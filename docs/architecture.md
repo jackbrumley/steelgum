@@ -902,7 +902,9 @@ loaded asset data. `RunMode::Playtest` carries the mode, and
 | The game's `AssetServer` loads (GLBs, images, audio clips) | Never read; handles stay loading | Loaded |
 | Embedded assets such as the default font | Loaded | Loaded |
 | Runner HUD widgets (the interaction prompt) | Not built | Built (not drawn: headless) |
-| Rendering and audio output | None | None |
+| Sound banks and declared sounds | Bank data checked; clips not opened | Bank data checked; clips not opened |
+| Sound events | Checked against the declaration and banks; nothing plays | Same |
+| Rendering and the audio output device | None | None |
 
 In rules mode the runner registers a default asset source whose reads
 never finish (`runner/rules_only.rs`), so a game's load calls still
@@ -911,6 +913,14 @@ and a project copy without its assets logs no missing-path errors. A read
 that fails would be logged as an error; these are skipped by choice, and
 the runner logs how many were skipped when the route ends. Captures and
 play always load everything.
+
+Sound follows the run rather than the route mode: headless runs and every
+playtest use `Audibility::Off`. Bevy's audio plugin is left out, so no
+output device opens, and `SoundPlugin` loads the banks with
+`NamedFiles::Skip`: their JSON is checked and the declared sounds must
+still fit a bank event, but no clip file is opened. Emitted events are
+still checked against the declaration and the banks, and spawn nothing.
+Captures play at zero volume; play is audible.
 
 #### Playtest state timeline
 

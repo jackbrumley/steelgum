@@ -17,7 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::error_chain::ErrorChain;
-use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
+use crate::kinds::{EngineKind, KindContext, Location, NamedFiles, Problem, Scope, Unheaded};
 
 pub mod wav;
 
@@ -133,7 +133,11 @@ impl EngineKind for SoundBank {
                     "pitch needs a lowest and highest speed from 0.25 to 4, lowest first".into(),
                 );
             }
-            for (clip, path) in event.clips.iter().enumerate() {
+            let clips = match context.named_files {
+                NamedFiles::Check => event.clips.as_slice(),
+                NamedFiles::Skip => &[],
+            };
+            for (clip, path) in clips.iter().enumerate() {
                 if let Err(message) = check_clip(context.root, path, event.max_seconds) {
                     problem(at(&format!("/clips/{clip}")), message);
                 }
@@ -218,8 +222,12 @@ pub fn read_clip(root: &Path, path: &Path) -> Result<(Vec<u8>, wav::WavInfo), St
 
 /// Every sound bank the project lists, loaded and checked, keyed by path.
 /// An event ID defined in two banks is an error, because a game could not
-/// tell which one it plays.
-pub fn load_banks(root: &Path) -> Result<Vec<(PathBuf, SoundBank)>, String> {
+/// tell which one it plays. With [`NamedFiles::Skip`] the clips are not
+/// opened, only the banks' data is checked.
+pub fn load_banks(
+    root: &Path,
+    named_files: NamedFiles,
+) -> Result<Vec<(PathBuf, SoundBank)>, String> {
     let mut banks = Vec::new();
     for (path, kind) in
         crate::documents::registered(root).map_err(|error| ErrorChain(&error).to_string())?
@@ -227,14 +235,14 @@ pub fn load_banks(root: &Path) -> Result<Vec<(PathBuf, SoundBank)>, String> {
         if kind != SOUND_BANK_KIND {
             continue;
         }
-        banks.push((path.clone(), load_bank(root, &path)?));
+        banks.push((path.clone(), load_bank(root, &path, named_files)?));
     }
     check_unique_events(&banks)?;
     Ok(banks)
 }
 
-/// One bank file, upgraded and checked.
-pub fn load_bank(root: &Path, path: &Path) -> Result<SoundBank, String> {
+/// One bank file, checked.
+pub fn load_bank(root: &Path, path: &Path, named_files: NamedFiles) -> Result<SoundBank, String> {
     let shown = |error: &(dyn std::error::Error + 'static)| {
         format!("{}: {}", path.display(), ErrorChain(error))
     };
@@ -246,6 +254,7 @@ pub fn load_bank(root: &Path, path: &Path) -> Result<SoundBank, String> {
         &KindContext {
             root,
             document: path,
+            named_files,
         },
     )
     .map_err(|error| shown(&error))

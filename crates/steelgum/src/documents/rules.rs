@@ -102,6 +102,7 @@ pub(super) fn check_kind(
     let context = KindContext {
         root,
         document: &document.path,
+        named_files: crate::kinds::NamedFiles::Check,
     };
     kind.load(value, &context)
         .map_err(|error| DocumentError::Kind {

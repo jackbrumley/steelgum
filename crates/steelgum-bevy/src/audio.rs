@@ -11,6 +11,11 @@
 //!
 //! Every play also spawns its [`PlayedSound`] record, so tests and tools can
 //! see what was dispatched even when nothing is audible.
+//!
+//! Headless runs and playtests use [`Audibility::Off`]: the banks' JSON and
+//! the declared sounds are still checked at start, and emitted events are
+//! still checked against the declaration and the banks, but no clip file is
+//! read, nothing is spawned and the runner opens no audio output device.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -23,6 +28,7 @@ use steelgum::audio::{
     Playback, SoundBank, SoundEvent, SoundPicker, check_unique_events, matches_pattern,
     undefined_sounds,
 };
+use steelgum::kinds::NamedFiles;
 
 #[cfg(feature = "live-reload")]
 use crate::live_reload::{LiveReloadApp, ReloadRejected, Reloaded};
@@ -116,13 +122,32 @@ pub struct PlayedSound {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Audibility {
     Audible,
-    /// Plays every event at zero volume, such as in captures and playtests.
+    /// Plays every event at zero volume, such as in captures.
     Silent,
+    /// No clips and no output device, such as in headless runs and
+    /// playtests: bank data and events are checked, nothing plays.
+    Off,
+}
+
+impl Audibility {
+    fn reads_clips(self) -> bool {
+        self != Self::Off
+    }
+
+    /// Whether bank checks open the clip files.
+    fn named_files(self) -> NamedFiles {
+        if self.reads_clips() {
+            NamedFiles::Check
+        } else {
+            NamedFiles::Skip
+        }
+    }
 }
 
 /// Every event of the project's banks, with its clips decoded once.
 #[derive(Resource)]
 pub struct SoundBanks {
+    audibility: Audibility,
     banks: Vec<(PathBuf, SoundBank)>,
     events: BTreeMap<String, LoadedEvent>,
     picker: SoundPicker,
@@ -144,7 +169,7 @@ impl SoundBanks {
         self.events.contains_key(id)
     }
 
-    /// Replace the banks and read their clips.
+    /// Replace the banks and, unless sound is off, read their clips.
     fn set(
         &mut self,
         root: &Path,
@@ -158,6 +183,7 @@ impl SoundBanks {
                 let clips = event
                     .clips
                     .iter()
+                    .filter(|_| self.audibility.reads_clips())
                     .map(|path| {
                         let (bytes, _) = steelgum::audio::read_clip(root, path)?;
                         Ok(sources.add(AudioSource {
@@ -204,19 +230,24 @@ impl SoundPlugin {
     /// problems before anything plays.
     pub fn add_to(self, app: &mut App) -> Result<(), String> {
         let banks = match &self.root {
-            Some(root) => steelgum::audio::load_banks(root)?,
+            Some(root) => steelgum::audio::load_banks(root, self.audibility.named_files())?,
             None => Vec::new(),
         };
         let undefined = undefined_sounds(&self.declared, &banks);
         if !undefined.is_empty() {
             return Err(undefined.join("; "));
         }
-        // Bevy's AudioPlugin registers clips when the app has one; a test
-        // or headless app without it still needs the store.
+        // Bevy's AudioPlugin registers clips when the app has one. A test
+        // app, or a run with sound off (which leaves that plugin out so no
+        // output device opens), still needs the store and the loader, so a
+        // game's own clip loads resolve.
         if !app.world().contains_resource::<Assets<AudioSource>>() {
-            app.init_asset::<AudioSource>();
+            app.init_asset::<AudioSource>()
+                .init_asset::<bevy::audio::Pitch>()
+                .init_asset_loader::<bevy::audio::AudioLoader>();
         }
         let mut sounds = SoundBanks {
+            audibility: self.audibility,
             banks: Vec::new(),
             events: BTreeMap::new(),
             picker: SoundPicker::new(PICKER_SEED),
@@ -225,7 +256,7 @@ impl SoundPlugin {
             let mut sources = app.world_mut().resource_mut::<Assets<AudioSource>>();
             sounds.set(root, banks, &mut sources)?;
         }
-        if self.audibility == Audibility::Silent {
+        if self.audibility != Audibility::Audible {
             app.insert_resource(GlobalVolume::from(Volume::SILENT));
         }
         app.insert_resource(sounds)
@@ -313,6 +344,11 @@ fn play(
             continue;
         }
         let pick = banks.picker.pick(event);
+        // With sound off the event is checked and picked, so later picks
+        // match an audible run, but no clip was read and nothing plays.
+        if banks.audibility == Audibility::Off {
+            continue;
+        }
         let settings = PlaybackSettings::DESPAWN
             .with_volume(Volume::Linear(event.volume))
             .with_speed(pick.pitch)

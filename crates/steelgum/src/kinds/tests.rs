@@ -78,6 +78,7 @@ fn context() -> KindContext<'static> {
     KindContext {
         root: Path::new("."),
         document: Path::new("profiles/walker.json"),
+        named_files: crate::kinds::NamedFiles::Check,
     }
 }
 
@@ -344,6 +345,7 @@ fn checks_material_rules_with_pointers() {
     let context = KindContext {
         root: folder.path(),
         document: Path::new("materials.json"),
+        named_files: crate::kinds::NamedFiles::Check,
     };
     let kind = engine_kind::<MaterialLibrary>().unwrap();
     let library = |materials| json!({"version": 1, "materials": materials});

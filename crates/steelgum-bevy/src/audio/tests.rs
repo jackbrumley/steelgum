@@ -189,6 +189,28 @@ fn a_silent_run_still_dispatches_at_zero_volume() {
 }
 
 #[test]
+fn sound_off_reads_no_clips_but_still_checks_the_banks_and_declaration() {
+    let folder = project();
+    std::fs::remove_dir_all(folder.path().join("sounds")).expect("remove the clips");
+    let mut app = app(folder.path(), Audibility::Off);
+    app.world_mut().write_message(PlaySound::global(CLICK));
+    app.update();
+    assert!(played(&mut app).is_empty());
+    assert!(app.world().resource::<Assets<AudioSource>>().is_empty());
+
+    let mut undeclared = App::new();
+    undeclared.add_plugins((MinimalPlugins, AssetPlugin::default()));
+    let error = SoundPlugin::new(
+        Some(folder.path().to_owned()),
+        Audibility::Off,
+        vec!["weapon.*.shot".to_owned()],
+    )
+    .add_to(&mut undeclared)
+    .expect_err("a declared sound no bank defines");
+    assert!(error.contains("weapon.*.shot"), "{error}");
+}
+
+#[test]
 fn a_broken_bank_stops_the_game_before_it_plays() {
     let folder = project();
     std::fs::remove_file(folder.path().join("sounds/b.wav")).expect("remove a clip");

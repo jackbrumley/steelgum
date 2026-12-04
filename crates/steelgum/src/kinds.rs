@@ -115,6 +115,20 @@ pub struct KindContext<'a> {
     pub root: &'a Path,
     /// The document's project-relative path.
     pub document: &'a Path,
+    /// Whether the check opens the files the document names.
+    pub named_files: NamedFiles,
+}
+
+/// Whether a kind's check opens the files a document names, such as a
+/// sound bank's clips or a material library's textures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NamedFiles {
+    /// Open and check them, as authoring tools, validation and play do.
+    Check,
+    /// Check the document's own data only, for runs that use none of its
+    /// files, such as rules-only playtests and headless runs. Sound banks
+    /// and surface material libraries honour it.
+    Skip,
 }
 
 impl KindContext<'_> {

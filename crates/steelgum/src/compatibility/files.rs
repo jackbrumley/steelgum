@@ -100,7 +100,7 @@ fn check_sound_events(root: &Path, report: &mut CompatibilityReport) {
     if banks.is_empty() || banks.iter().any(reported) {
         return;
     }
-    if let Err(message) = crate::audio::load_banks(root) {
+    if let Err(message) = crate::audio::load_banks(root, crate::kinds::NamedFiles::Check) {
         report.error(
             Problem::new(MANIFEST_FILE, ProblemKind::Invalid, message).at("/data_documents"),
         );

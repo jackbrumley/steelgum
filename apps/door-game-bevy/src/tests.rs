@@ -61,7 +61,8 @@ fn the_door_room_route_passes_in_the_real_game() {
 #[test]
 fn the_sound_bank_loads_and_its_clips_are_engine_tones() {
     let root = root();
-    let banks = steelgum::audio::load_banks(&root).expect("the door game's sound bank");
+    let banks = steelgum::audio::load_banks(&root, steelgum::kinds::NamedFiles::Check)
+        .expect("the door game's sound bank");
     let events: Vec<&str> = banks
         .iter()
         .flat_map(|(_, bank)| bank.events.iter().map(|event| event.id.as_str()))
@@ -90,8 +91,9 @@ fn the_sound_bank_loads_and_its_clips_are_engine_tones() {
 }
 
 /// A copy of the door game's project whose material library names texture
-/// files the copy does not have, as when a project is copied without assets.
-fn project_without_textures() -> tempfile::TempDir {
+/// files, and whose sound bank names clips, that the copy does not have, as
+/// when a project is copied without assets.
+fn project_without_assets() -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("temporary folder");
     let copy = |from: &str, to: &str| {
         let target = folder.path().join(to);
@@ -105,6 +107,10 @@ fn project_without_textures() -> tempfile::TempDir {
     );
     copy("playtests/door-room.json", "playtests/door-room.json");
     copy(
+        "examples/door-game/sounds.json",
+        "examples/door-game/sounds.json",
+    );
+    copy(
         "schemas/steelgum.surface-materials/example.json",
         "materials.json",
     );
@@ -113,12 +119,12 @@ fn project_without_textures() -> tempfile::TempDir {
 
 #[test]
 fn rules_only_routes_play_in_a_project_copy_without_assets() {
-    let project = project_without_textures();
+    let project = project_without_assets();
     let route = project.path().join("playtests/door-room.json");
     let report = Runner::new(project.path())
         .plugin(DoorGamePlugin)
         .playtest(&route, None, false)
-        .expect("a rules-only route needs no texture files");
+        .expect("a rules-only route needs no texture or clip files");
     assert!(report.goal_reached, "{:?}", report.assertions);
     assert_eq!(report.ticks, 135);
 

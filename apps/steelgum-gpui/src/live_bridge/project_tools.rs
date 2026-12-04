@@ -101,7 +101,7 @@ pub(super) fn call(
         SCENE_TOOL => parse(arguments).and_then(|args| scene(root()?, args)),
         VALIDATE_TOOL => no_arguments(&arguments).and_then(|()| validate(root()?)),
         verify_tool::VERIFY_GAME_TOOL => {
-            no_arguments(&arguments).and_then(|()| verify_tool::run(root()?))
+            parse(arguments).and_then(|args| verify_tool::run(root()?, args))
         }
         EDIT_TOOL => parse(arguments).and_then(|args| edit_object(root()?, context.state()?, args)),
         FLAGS_TOOL => parse(arguments).and_then(|args| flags(context, args)),

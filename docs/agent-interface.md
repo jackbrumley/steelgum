@@ -59,7 +59,7 @@ is the supervisor. See
 | `steelgum_project` | No | Manifest, scene files and playtest routes |
 | `steelgum_scene` | No | A saved scene's objects, groups and fingerprint |
 | `steelgum_validate` | No | Whether the project loads with this engine: each problem in `steelgum.json`, materials, scenes, routes and registered data with its file, field and reason; coplanar warnings |
-| `steelgum_verify_game` | No | `cargo dev verify-game` through MCP: compatibility, the Steelgum path dependency, fmt, Clippy and tests, with each step's result |
+| `steelgum_verify_game` | No | `cargo dev verify-game` through MCP: compatibility, the Steelgum path dependency, fmt, Clippy and tests, with each step's result. `only` and `skip` select steps; a failed Cargo step returns its first error's `location` and its `errors`; `verbose` adds the last log lines |
 | `steelgum_edit_object` | No | Change an object's center, size, color, solid flag or typed properties; a one-operation `steelgum_edit_scene` batch |
 | `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, validated as a whole and written once; through the open window's Undo history when it shows the scene |
 | `steelgum_documents` | No | List the editable JSON documents, or read one (or one JSON Pointer inside it) with its sha256 |
@@ -229,9 +229,14 @@ this report.
 
 `steelgum::verify_game::verify` adds the Steelgum path dependency check and
 the game's `cargo fmt --check`, Clippy and tests, with `--locked` when the
-game has a `Cargo.lock`. `cargo dev verify-game GAME [--json]` and
-`steelgum_verify_game` both call it. A game's CI can replace its own fmt,
-Clippy and test steps with:
+game has a `Cargo.lock`. `cargo dev verify-game GAME [--json] [--verbose]
+[--only STEP[,STEP]] [--skip STEP[,STEP]]` and `steelgum_verify_game` (with
+`only`, `skip` and `verbose` arguments) both call it, after
+`steelgum::verify_game::select_steps` checks the step names. The steps are
+`compatibility`, `steelgum-dependency`, `format`, `clippy` and `test`. A
+failed Cargo step reports its first error's `file:line` and its error lines;
+the full log is echoed and kept only with `--verbose`. A game's CI can
+replace its own fmt, Clippy and test steps with:
 
 ```sh
 cd steelgum && cargo dev verify-game ../game --json
@@ -568,6 +573,8 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-04 | Building `cargo dev verify-game` in an agent worktree | In a worktree under `.claude/worktrees`, Cargo joins the `dev` alias from the worktree's and the main checkout's `.cargo/config.toml`, so `cargo dev` passes its arguments twice and fails. Verification needed `cargo run --locked -p steelgum-dev --` instead | A `cargo dev` alias that works in nested worktrees, for example worktrees placed outside the main checkout |
 | 2026-12-04 | Running `cargo dev verify-game` on Groundsector from an agent worktree | Groundsector's `../steelgum` path dependencies always build the main checkout, so a worktree's engine change cannot be verified against the game without moving folders | A way to build a game against a chosen Steelgum checkout, such as a generated Cargo `[patch]` or path override that `verify-game --engine` applies |
 | 2026-12-04 | Building the Agents panel | The new panel could only be checked by launching the editor by hand, and no tool reports where `steelgum_play` placed the camera, so its images carry no camera pose | Panel capture done: `panel.agents` and `steelgum_capture` with a panel target. Still needed: a runner capture contract that reports each shot's camera eye, target and field of view |
+| 2026-12-04 | Reading Groundsector's `verify-game` results | Failed Cargo steps printed 60 raw log lines with no file:line, and every run repeated the slow Cargo steps when only the compatibility step mattered | Done: the first error's `file:line` in each summary, error lines only unless `--verbose`, and `--only`/`--skip` in `cargo dev verify-game` and `steelgum_verify_game` |
+| 2026-12-04 | Formatting and checking `steelgum-bevy` in an agent worktree | `steelgum-bevy` is excluded from the root workspace, so in a worktree under `.claude/worktrees` Cargo walks up to the main checkout's workspace. Cargo commands run inside `crates/steelgum-bevy`, and `cargo fmt --all` in `apps/steelgum-gpui`, fail. Formatting needed `rustfmt` on single files | Worktrees outside the main checkout, or an empty `[workspace]` table in `steelgum-bevy` so it is its own root |
 
 ## Editor work for agents
 

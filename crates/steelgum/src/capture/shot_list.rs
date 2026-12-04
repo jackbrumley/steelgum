@@ -82,12 +82,17 @@ impl ShotList {
         let Value::Object(mut list) = value else {
             return Err(request("The shot list must be an object".into()));
         };
-        let version = list.remove("version").and_then(|v| v.as_u64()).unwrap_or(0);
-        if !(1..=u64::from(SHOT_LIST_VERSION)).contains(&version) {
-            return Err(request(format!(
-                "Shot list version {version} is unsupported; this runner reads 1 to {SHOT_LIST_VERSION}"
-            )));
-        }
+        let version = match list.remove("version").as_ref().map(Value::as_u64) {
+            Some(Some(version)) if (1..=u64::from(SHOT_LIST_VERSION)).contains(&version) => {
+                version as u32
+            }
+            Some(Some(version)) => {
+                return Err(request(format!(
+                    "Shot list version {version} is unsupported; this runner reads 1 to {SHOT_LIST_VERSION}"
+                )));
+            }
+            _ => return Err(request("The shot list needs a whole-number version".into())),
+        };
         let offscreen = match list.remove("offscreen") {
             None => false,
             Some(Value::Bool(offscreen)) => offscreen,
@@ -117,11 +122,11 @@ impl ShotList {
             let Value::Object(fields) = &shot else {
                 return Err(request("Each shot must be an object".into()));
             };
-            let name = fields
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("unnamed")
-                .to_owned();
+            // Names the shot in errors; a missing name fails deserializing below.
+            let name = match fields.get("name") {
+                Some(Value::String(name)) => name.clone(),
+                _ => "without a name".to_owned(),
+            };
             let fail = |message: String| CaptureError::Shot {
                 shot: name.clone(),
                 message,
@@ -132,7 +137,7 @@ impl ShotList {
             parsed.push(shot);
         }
         let list = Self {
-            version: u32::try_from(version).unwrap_or(SHOT_LIST_VERSION),
+            version,
             offscreen,
             shots: parsed,
         };

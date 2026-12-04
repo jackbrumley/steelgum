@@ -20,14 +20,27 @@ fn expectation(value: serde_json::Value) -> Expectation {
     serde_json::from_value(value).unwrap()
 }
 
+/// Evaluate a state expectation against one published value, or none.
+fn on_state(
+    expectation: &Expectation,
+    observed: Option<&serde_json::Value>,
+    tick: Option<u32>,
+) -> Assertion {
+    let mut state = Map::new();
+    if let (Some(key), Some(value)) = (&expectation.state, observed) {
+        state.insert(key.clone(), value.clone());
+    }
+    expectation.evaluate(&state, &[], tick)
+}
+
 #[test]
 fn state_assertions_pass_and_fail_with_what_they_saw() {
     let open = expectation(json!({"state": "door.open", "equals": true}));
-    let passed = open.evaluate_state(Some(&json!(true)), None);
+    let passed = on_state(&open, Some(&json!(true)), None);
     assert!(passed.passed);
     assert_eq!(passed.id, "door.open");
     assert_eq!(passed.state.as_deref(), Some("door.open"));
-    let failed = open.evaluate_state(Some(&json!(false)), Some(45));
+    let failed = on_state(&open, Some(&json!(false)), Some(45));
     assert!(!failed.passed);
     assert_eq!(failed.id, "door.open@45");
     assert_eq!(failed.tick, Some(45));
@@ -36,7 +49,7 @@ fn state_assertions_pass_and_fail_with_what_they_saw() {
         failed.detail,
         "Expected door.open to equal true. Observed false."
     );
-    let missing = open.evaluate_state(None, None);
+    let missing = on_state(&open, None, None);
     assert!(!missing.passed);
     assert!(missing.detail.contains("nothing published"));
 }
@@ -47,22 +60,21 @@ fn numbers_compare_by_range_tolerance_and_distance() {
         json!({"state": "player.position", "near": [0.0, 0.5, -4.0], "within": 0.25,
                "label": "Reach the door", "object": "door"}),
     );
-    let close = near.evaluate_state(Some(&json!([0.1, 0.5, -3.9])), None);
+    let close = on_state(&near, Some(&json!([0.1, 0.5, -3.9])), None);
     assert!(close.passed);
     assert_eq!(close.label, "Reach the door");
     assert_eq!(close.object.as_deref(), Some("door"));
     assert!(
-        !near
-            .evaluate_state(Some(&json!([0.3, 0.5, -3.8])), None)
+        !on_state(&near, Some(&json!([0.3, 0.5, -3.8])), None)
             .passed
     );
     let range = expectation(json!({"state": "doors-opened", "at_least": 1, "at_most": 2}));
-    assert!(range.evaluate_state(Some(&json!(2)), None).passed);
-    assert!(!range.evaluate_state(Some(&json!(3)), None).passed);
+    assert!(on_state(&range, Some(&json!(2)), None).passed);
+    assert!(!on_state(&range, Some(&json!(3)), None).passed);
     // An f32 the game published equals the decimal the route wrote.
     let equals = expectation(json!({"state": "player.position", "equals": [0.1, 0.5, -4.0]}));
     let published = serde_json::to_value([0.1_f32, 0.5, -4.0]).unwrap();
-    assert!(equals.evaluate_state(Some(&published), None).passed);
+    assert!(on_state(&equals, Some(&published), None).passed);
 }
 
 #[test]
@@ -78,14 +90,14 @@ fn event_assertions_count_matching_scene_events() {
     };
     let events = [event("door-opened", "door"), event("door-opened", "gate")];
     let any = expectation(json!({"event": "door-opened", "object": "door"}));
-    let assertion = any.evaluate_events(&events, None);
+    let assertion = any.evaluate(&Map::new(), &events, None);
     assert!(assertion.passed);
     assert_eq!(assertion.id, "event-door-opened");
     assert_eq!(assertion.observed, Some(json!(1)));
     let twice = expectation(json!({"event": "door-opened", "equals": 2}));
-    assert!(twice.evaluate_events(&events, None).passed);
+    assert!(twice.evaluate(&Map::new(), &events, None).passed);
     let none = expectation(json!({"event": "goal-reached"}));
-    assert!(!none.evaluate_events(&events, None).passed);
+    assert!(!none.evaluate(&Map::new(), &events, None).passed);
 }
 
 #[test]

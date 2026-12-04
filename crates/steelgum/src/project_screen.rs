@@ -97,8 +97,10 @@ pub struct HudBinding {
 }
 
 impl HudBinding {
+    /// A HUD key is a key the game publishes as declared state, such as
+    /// `doors-opened` or `player.stamina`.
     pub fn valid_key(key: &str) -> bool {
-        key.len() <= 64 && crate::valid_id(key)
+        crate::declaration::valid_state_key(key)
     }
 }
 

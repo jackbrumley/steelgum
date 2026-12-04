@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::report::{Assertion, SceneTransition};
 use crate::declaration::GameDeclaration;
@@ -273,17 +273,35 @@ impl Expectation {
         Ok(())
     }
 
-    /// Test a state value the game published. `observed` is `None` when it
-    /// published nothing for the key.
-    pub fn evaluate_state(&self, observed: Option<&Value>, tick: Option<u32>) -> Assertion {
-        let key = self.state.clone().unwrap_or_default();
-        let (passed, expected) = match observed {
-            None => (false, self.describe_test()),
-            Some(observed) => (self.passes(observed), self.describe_test()),
-        };
+    /// Test the state the game published and the scene events it reported
+    /// so far. `tick` is the step's last tick, or `None` at the route's end.
+    pub fn evaluate(
+        &self,
+        state: &Map<String, Value>,
+        events: &[SceneEvent],
+        tick: Option<u32>,
+    ) -> Assertion {
+        match (&self.state, &self.event) {
+            (Some(key), _) => self.evaluate_state(key, state.get(key), tick),
+            (None, Some(kind)) => self.evaluate_events(kind, events, tick),
+            // `parse` refuses this shape, so a caller built the expectation by hand.
+            (None, None) => self.assertion(
+                "expectation",
+                false,
+                "The expectation names no state key or event kind.".to_owned(),
+                None,
+                tick,
+            ),
+        }
+    }
+
+    /// Test a state value. `observed` is `None` when the game published nothing for the key.
+    fn evaluate_state(&self, key: &str, observed: Option<&Value>, tick: Option<u32>) -> Assertion {
+        let passed = observed.is_some_and(|observed| self.passes(observed));
+        let expected = self.describe_test();
         let seen = observed.map_or_else(|| "nothing published".to_owned(), Value::to_string);
         self.assertion(
-            &key,
+            key,
             passed,
             format!("Expected {key} {expected}. Observed {seen}."),
             observed.cloned(),
@@ -291,9 +309,7 @@ impl Expectation {
         )
     }
 
-    /// Test the scene events reported so far.
-    pub fn evaluate_events(&self, events: &[SceneEvent], tick: Option<u32>) -> Assertion {
-        let kind = self.event.clone().unwrap_or_default();
+    fn evaluate_events(&self, kind: &str, events: &[SceneEvent], tick: Option<u32>) -> Assertion {
         let count = events
             .iter()
             .filter(|event| event.kind == kind)
@@ -371,7 +387,7 @@ impl Expectation {
         });
         let label = self.label.clone().unwrap_or_else(|| match &self.state {
             Some(key) => format!("{key} {}", self.describe_test()),
-            None => format!("{} events", self.event.as_deref().unwrap_or_default()),
+            None => format!("{default_id} {}", self.describe_test()),
         });
         Assertion {
             id,
@@ -408,13 +424,10 @@ fn is_number_array(schema: &Value) -> bool {
 /// JSON equality with numbers compared to a relative tolerance.
 fn json_equal(expected: &Value, observed: &Value) -> bool {
     match (expected, observed) {
-        (Value::Number(a), Value::Number(b)) => {
-            let (a, b) = (
-                a.as_f64().unwrap_or(f64::NAN),
-                b.as_f64().unwrap_or(f64::NAN),
-            );
-            (a - b).abs() <= NUMBER_TOLERANCE * a.abs().max(b.abs()).max(1.)
-        }
+        (Value::Number(a), Value::Number(b)) => match (a.as_f64(), b.as_f64()) {
+            (Some(a), Some(b)) => (a - b).abs() <= NUMBER_TOLERANCE * a.abs().max(b.abs()).max(1.),
+            _ => false,
+        },
         (Value::Array(a), Value::Array(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| json_equal(a, b))
         }

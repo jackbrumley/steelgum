@@ -253,7 +253,8 @@ pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>, PlaytestError> {
     })
 }
 
-pub(crate) fn fingerprint(bytes: &[u8]) -> String {
+/// The SHA-256 of a file's bytes, as reports and the editor compare scenes.
+pub fn fingerprint(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 

@@ -1,12 +1,11 @@
 use schemars::JsonSchema;
-use serde::Serialize;
 use serde_json::json;
 
 use super::*;
 
-#[derive(JsonSchema, Serialize)]
+#[derive(JsonSchema)]
 #[serde(rename_all = "snake_case")]
-#[allow(dead_code, reason = "only the derived schema is used")]
+#[expect(dead_code, reason = "only the derived schema is used")]
 enum Stance {
     Stand,
     Crouch,
@@ -14,7 +13,7 @@ enum Stance {
 }
 
 #[derive(JsonSchema)]
-#[allow(dead_code, reason = "only the derived schema is used")]
+#[expect(dead_code, reason = "only the derived schema is used")]
 struct EquipInput {
     item: String,
 }

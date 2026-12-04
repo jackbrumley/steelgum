@@ -678,15 +678,44 @@ declared state or the scene events the game reported:
 - `label`, `object` and `scene` set what the result shows and inspects;
   `id` keeps an assertion's identity stable across runs. It defaults to the
   key, or `event-KIND`, with `@TICK` for a step's test.
+- A step can also hold actions at an analog strength, turn the view and
+  issue the game's declared commands:
+
+  ```json
+  {"ticks": 30, "actions": ["sprint"],
+   "analog": {"move-forward": 0.6, "move-left": 1},
+   "turn_degrees": [90, -10],
+   "commands": [{"command": "equip", "arguments": {"primary": "rifle"}}]}
+  ```
+
+  `actions` hold at full strength. `analog` holds each action at a
+  strength above 0 and at most 1, as a stick would; an action is in one or
+  the other. An axis is a pair of opposing actions (see
+  [Input actions](input-actions.md#action-values-axes-and-look)), so a
+  movement `[x, y]` is written on its actions: Groundsector's
+  `"strafe": -1, "forward": -0.6` is `{"move-left": 1, "move-back": 0.6}`.
+  `turn_degrees` turns the view `[yaw left, pitch up]` over the whole
+  step, spread evenly over its ticks through the input look turn, which
+  the game applies as a player's look. `commands` are delivered in order
+  as `GameCommand` messages on the step's first tick; each `command` names
+  one in the declaration's `commands` and its `arguments` must fit that
+  command's schema.
 - The runner refuses a route before the game runs when an action is not in
-  the project's input section, a key is not declared, or a test does not
-  fit the key's schema, naming each one.
+  the project's input section, a key or command is not declared, a test
+  does not fit the key's schema or command arguments do not fit the
+  command's schema. Each problem names its place as a JSON Pointer, such as
+  `/steps/2/commands/0/arguments/primary: expected a string`. Editing a
+  route with `steelgum_edit_document` checks only its scene and objects;
+  these checks need the built game's declaration and run when the route
+  is played.
 
 The report's assertions carry `state`, `observed` and, for a step's test,
 `tick`. The report adds the final `state`, any `state_problems` and
 `frame_times` per tick; a headless route renders nothing, so these are the
 cost of the game's own systems. `goal_reached` is true when every
-expectation passed. `playtests/door-room.json` is the door game's route.
+expectation passed. `playtests/door-room.json` is the door game's route,
+and `playtests/door-room-analog.json` walks it at part speed with analog
+holds.
 
 ### Runner capture interface, version 2
 
@@ -993,6 +1022,8 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-04 | Checking capability coverage | Building the game with diagnostics has no headless MCP tool: coverage gap `game.build` | The planned `build` tool over `steelgum::job::CargoBuild` |
 | 2026-12-04 | Checking capability coverage | Git changes grouped like the Changes panel have no MCP tool: coverage gap `project.changes` | The planned `changes` tool |
 | 2026-12-04 | Checking capability coverage | Only the Assets panel imports an asset file: coverage gap `asset.import` | The planned `import_asset` tool over the editor's import operation |
+| 2026-12-04 | Adding analog, turn and command steps to scripted routes | `steelgum_edit_document` cannot check a scripted route's actions, commands or state keys, because the declaration comes from the built game and nothing marks a route as scripted rather than game-specific, so a bad `equip` argument surfaces only when the route plays | A declaration the editor caches from the game's last `--describe`, and a format marker on scripted routes, so route edits run `ScriptedRoute::check` before writing |
+| 2026-12-04 | Adding view turns to scripted routes | Mouse motion is not an input, so games read raw mouse motion beside the input look turn that routes drive, and a game's look sensitivity stays game code | Mouse motion and gamepad sticks as bindable inputs that feed the look turn and analog holds, with look sensitivity as a player setting |
 
 ## Editor work for agents
 

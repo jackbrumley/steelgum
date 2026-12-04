@@ -753,7 +753,10 @@ linked scene, and adds the project's input actions, or the game's
 Captures and playtests use lockstep time: every frame advances exactly
 one fixed tick, so a scripted walk covers the same ground in a capture and
 in a playtest. Scripted input presses each action's first binding without
-modifiers before input actions resolve. Headless runs use Bevy's default
+modifiers before input actions resolve. A route step's analog holds and
+view turn go into `InputActions` at the same point, and its game commands
+go out as `GameCommand` messages on its first tick, so the game reads all
+of them as it reads a player's input. Headless runs use Bevy's default
 plugins without the window backend and with no render backend, so they need
 no GPU, and the runner drives frames itself, as fast as the game's systems
 allow. Offscreen captures run unthrottled, so frame times measure the

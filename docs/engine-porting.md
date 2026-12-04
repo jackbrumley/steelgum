@@ -122,6 +122,26 @@ game in `apps/door-game-bevy` is the worked example. To switch a game:
    and actions become `actions` held for `ticks`, `expected_*` fields become
    `expect` entries on declared state or scene events, and
    `expected_transitions` keeps its form. Run each with `GAME --playtest`.
+   Groundsector's training routes map this way:
+   - `forward` and `strafe` between -1 and 1 become `analog` holds on the
+     movement actions, or `actions` at full strength: `"forward": -0.6`
+     is `"analog": {"move-back": 0.6}`. The game reads movement with
+     `InputActions::axis`, so analog holds reach it unchanged.
+   - `turn_degrees` becomes `turn_degrees: [yaw, pitch]`. The runner
+     spreads it evenly over the step's ticks, where the old replay turned
+     at the first tick, so a one-tick step turns the same and a longer step
+     turns gradually. The game adds `InputActions::look_degrees()` to its
+     view each frame, next to its mouse look.
+   - `equip` becomes a declared command, `CommandKey<LoadoutSpec>`, issued
+     as `"commands": [{"command": "equip", "arguments": {...}}]`. The game
+     handles `GameCommand` with `command.read(EQUIP)` through the same
+     rule its arsenal uses. Arguments are checked against the
+     `LoadoutSpec` schema before the route plays.
+   - `action`, `interact`, `aim`, `sprint` and `jump` become `actions` on
+     the game's input actions. A one-tick `action` is a one-tick step.
+   - `expected_*` and `minimum_*` fields need the values declared as state
+     (shots, hits, loaded rounds, loose pieces, rover travel and so on)
+     and become `expect` entries.
 7. Turn the game's capture commands into `GameSetup::command` and its run
    options into `GameSetup::option`, only for work no engine tool covers
    yet, and note the porting item that removes each.
@@ -132,8 +152,9 @@ game in `apps/door-game-bevy` is the worked example. To switch a game:
 
 What the runner does not do yet: silence audio during capture (a game with
 audio keeps setting its own volume until a runner audio option lands),
-apply a step's game-specific commands such as equipping a loadout in a
-playtest route, and run declared game tools.
+feed mouse motion into the input look turn, check a scripted route's
+actions and commands when it is edited rather than played, and run
+declared game tools.
 
 ## Game code audit
 

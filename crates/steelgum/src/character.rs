@@ -1,0 +1,125 @@
+//! Character controller: how a body walks, jumps, climbs and vaults.
+//!
+//! A character's movement is data: a document of the registered kind
+//! `steelgum.character-profile` ([`CharacterProfile`]), listed in
+//! `steelgum.json` `data_documents`. It names the body's stances (a capsule
+//! or box shape, an eye height, a speed per tier and an acceleration), the
+//! speed tiers (walk, run, sprint and so on, each draining or recovering
+//! stamina), the input actions that drive them, gravity, the step height,
+//! slope and reach, the jump, climb and vault limits, the stamina pool and
+//! its exhaustion lockout, and the look limits and sensitivity.
+//!
+//! [`CharacterMotor`] runs the rules. It is a deterministic state machine
+//! (grounded, airborne, climbing, vaulting) stepped once per tick from an
+//! [`Intent`] and the collision queries of a [`CharacterWorld`], which
+//! `steelgum-physics` implements over scene colliders. This module has no
+//! renderer or physics; the runner kit's character plugin drives a game's
+//! player with it.
+
+use std::path::{Path, PathBuf};
+
+use crate::declaration::StateKey;
+use crate::error_chain::ErrorChain;
+use crate::kinds::{KindContext, NamedFiles};
+
+mod checks;
+mod motor;
+mod profile;
+mod stamina;
+mod traversal;
+mod world;
+
+pub use motor::{CharacterMotor, Intent, MotionPhase, MotorEvent};
+pub use profile::{
+    CHARACTER_PROFILE_KIND, CharacterProfile, Climb, Controls, Jump, Look, MAX_SPEED, MAX_STANCES,
+    SpeedTier, StaminaModel, Stance, TraversalSeconds, Vault,
+};
+pub use world::{Body, BodyMove, BodyShape, CharacterWorld, MoveLimits};
+
+/// The player character's stance, as runners publish it.
+pub const STANCE_STATE: StateKey<String> =
+    StateKey::new("character.stance", "The player character's stance ID.");
+/// What the player character is doing.
+pub const MOTION_STATE: StateKey<MotionPhase> = StateKey::new(
+    "character.motion",
+    "What the player character is doing: grounded, airborne, climbing or vaulting.",
+);
+/// The speed tier the player character moves at.
+pub const TIER_STATE: StateKey<String> = StateKey::new(
+    "character.tier",
+    "The speed tier the player character moves at.",
+);
+/// How fast the player character covers ground.
+pub const SPEED_STATE: StateKey<f32> = StateKey::new(
+    "character.speed",
+    "The player character's horizontal speed over the last tick, in metres per second.",
+);
+/// The stamina left, or null without a pool.
+pub const STAMINA_STATE: StateKey<Option<f32>> = StateKey::new(
+    "character.stamina",
+    "The player character's stamina left, or null when its profile has no stamina pool.",
+);
+/// Whether the player character stands on the ground.
+pub const GROUNDED_STATE: StateKey<bool> = StateKey::new(
+    "character.grounded",
+    "Whether the player character stands on the ground.",
+);
+
+/// A character profile the project lists, by its `data_documents` ID.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListedProfile {
+    pub id: String,
+    /// The project-relative file.
+    pub path: PathBuf,
+    pub profile: CharacterProfile,
+}
+
+/// Every character profile the project lists, loaded and checked.
+pub fn load_profiles(root: &Path) -> Result<Vec<ListedProfile>, String> {
+    let listings = crate::documents::list(root).map_err(|error| ErrorChain(&error).to_string())?;
+    let mut profiles = Vec::new();
+    for listing in listings {
+        if listing.kind != CHARACTER_PROFILE_KIND {
+            continue;
+        }
+        let profile = load_profile(root, &listing.path)?;
+        profiles.push(ListedProfile {
+            id: listing.document,
+            path: listing.path,
+            profile,
+        });
+    }
+    Ok(profiles)
+}
+
+/// One profile file, checked.
+pub fn load_profile(root: &Path, path: &Path) -> Result<CharacterProfile, String> {
+    let shown = |error: &(dyn std::error::Error + 'static)| {
+        format!("{}: {}", path.display(), ErrorChain(error))
+    };
+    let file = crate::project::resolve_project_path(root, path).map_err(|error| shown(&error))?;
+    let text = std::fs::read_to_string(&file).map_err(|error| shown(&error))?;
+    parse_profile(&text, path)
+}
+
+/// A profile from JSON text, checked as a document at `path`.
+pub fn parse_profile(text: &str, path: &Path) -> Result<CharacterProfile, String> {
+    let shown = |error: &(dyn std::error::Error + 'static)| {
+        format!("{}: {}", path.display(), ErrorChain(error))
+    };
+    let value = serde_json::from_str(text).map_err(|error| shown(&error))?;
+    crate::kinds::load::<CharacterProfile>(
+        value,
+        &KindContext {
+            root: Path::new("."),
+            document: path,
+            named_files: NamedFiles::Skip,
+        },
+    )
+    .map_err(|error| shown(&error))
+}
+
+#[cfg(test)]
+mod motor_tests;
+#[cfg(test)]
+mod profile_tests;

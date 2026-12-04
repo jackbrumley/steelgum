@@ -560,6 +560,7 @@ fn register_engine_kinds(registry: &mut KindRegistry) -> Result<(), String> {
     registry.register::<crate::look::AssetLook>()?;
     registry.register::<crate::audio::SoundBank>()?;
     registry.register::<crate::camera::CameraProfile>()?;
+    registry.register::<crate::character::CharacterProfile>()?;
     Ok(())
 }
 

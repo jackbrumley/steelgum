@@ -6,6 +6,7 @@ pub mod audio;
 pub mod build;
 pub mod camera;
 pub mod capture;
+pub mod character;
 pub mod check_exit;
 pub mod compatibility;
 pub mod day_cycle;

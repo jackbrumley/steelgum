@@ -74,7 +74,7 @@ impl Surface {
     pub fn new(parts: &[PosedPart]) -> Self {
         let mut triangles = Vec::new();
         for part in parts {
-            for triangle in part.indices.chunks_exact(3) {
+            for triangle in part.indices.as_chunks::<3>().0 {
                 triangles.push([0, 1, 2].map(|corner| part.positions[triangle[corner] as usize]));
             }
         }

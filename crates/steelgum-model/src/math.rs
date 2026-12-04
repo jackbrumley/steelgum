@@ -77,7 +77,7 @@ pub fn round(value: f32) -> f64 {
 /// Area-weighted vertex normals for a triangle list.
 pub fn vertex_normals(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
     let mut normals = vec![Vec3::ZERO; positions.len()];
-    for triangle in indices.chunks_exact(3) {
+    for triangle in indices.as_chunks::<3>().0 {
         let [a, b, c] = [0, 1, 2].map(|corner| triangle[corner] as usize);
         let face = (positions[b] - positions[a]).cross(positions[c] - positions[a]);
         for vertex in [a, b, c] {

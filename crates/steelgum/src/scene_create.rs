@@ -93,11 +93,11 @@ pub fn create_scene(
             }
             let mut remapped = false;
             for object in file.scene.objects_mut() {
-                if let Some(Behavior::EnterScene { scene, .. }) = &mut object.behavior {
-                    if scene == source {
-                        *scene = relative.clone();
-                        remapped = true;
-                    }
+                if let Some(Behavior::EnterScene { scene, .. }) = &mut object.behavior
+                    && scene == source
+                {
+                    *scene = relative.clone();
+                    remapped = true;
                 }
             }
             if remapped {

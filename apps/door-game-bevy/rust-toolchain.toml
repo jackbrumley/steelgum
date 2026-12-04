@@ -1,2 +1,11 @@
+# The one Rust version for local builds, CI and releases. Keep these in step:
+# rust-toolchain.toml, apps/steelgum-gpui/rust-toolchain.toml,
+# apps/door-game-bevy/rust-toolchain.toml, crates/steelgum-bevy/rust-toolchain.toml,
+# rust-version in Cargo.toml and in the manifests of those three packages,
+# RUSTUP_TOOLCHAIN in the CI and release workflows, and the `cargo +VERSION`
+# call in scripts/release.mjs. Bump it deliberately: newer clippy releases add
+# lints, and pinning keeps a local `cargo clippy` identical to CI's.
 [toolchain]
 channel = "1.99.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

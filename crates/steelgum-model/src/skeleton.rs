@@ -157,7 +157,9 @@ impl Model {
             match channel.property {
                 Property::Translation => {
                     let values = values
-                        .chunks_exact(3)
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
                         .map(|v| base.transform_point3(Vec3::from_slice(v)))
                         .collect();
                     track.translation = Some(curve(times, values, interpolation));
@@ -165,7 +167,9 @@ impl Model {
                 Property::Rotation => {
                     let turn = Transform::from_matrix(base).rotation;
                     let values = values
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .map(|v| (turn * Quat::from_slice(v)).normalize())
                         .collect();
                     track.rotation = Some(curve(times, values, interpolation));
@@ -173,7 +177,9 @@ impl Model {
                 Property::Scale => {
                     let scale = Transform::from_matrix(base).scale;
                     let values = values
-                        .chunks_exact(3)
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
                         .map(|v| scale * Vec3::from_slice(v))
                         .collect();
                     track.scale = Some(curve(times, values, interpolation));

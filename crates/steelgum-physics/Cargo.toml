@@ -2,7 +2,7 @@
 name = "steelgum-physics"
 version.workspace = true
 edition.workspace = true
-rust-version = "1.86"
+rust-version.workspace = true
 publish = false
 description = "Collision queries over Steelgum scenes, backed by Rapier"
 

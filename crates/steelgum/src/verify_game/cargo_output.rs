@@ -193,11 +193,10 @@ fn panic_location(line: &str) -> Option<&str> {
 /// `Diff in /game/src/main.rs:12:`, or the older `Diff in /game/src/main.rs at line 12:`.
 fn diff_location(line: &str) -> Option<String> {
     let rest = line.strip_prefix("Diff in ")?.strip_suffix(':')?;
-    Some(match rest.rsplit_once(" at line ") {
+    (!rest.is_empty()).then(|| match rest.rsplit_once(" at line ") {
         Some((file, line)) => format!("{file}:{line}"),
         None => rest.to_owned(),
     })
-    .filter(|_| !rest.is_empty())
 }
 
 #[cfg(test)]

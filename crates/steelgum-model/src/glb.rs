@@ -57,7 +57,7 @@ impl Glb {
 
     /// Append `bytes` to the binary chunk, 4-byte aligned, and return their offset.
     pub(crate) fn append(&mut self, bytes: &[u8]) -> usize {
-        while self.binary.len() % 4 != 0 {
+        while !self.binary.len().is_multiple_of(4) {
             self.binary.push(0);
         }
         let offset = self.binary.len();
@@ -73,7 +73,7 @@ impl Glb {
             text.push(b' ');
         }
         let mut binary = self.binary.clone();
-        while binary.len() % 4 != 0 {
+        while !binary.len().is_multiple_of(4) {
             binary.push(0);
         }
         let chunk = |bytes: &[u8]| 8 + bytes.len();

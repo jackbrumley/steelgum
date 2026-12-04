@@ -70,7 +70,9 @@ impl PosedPart {
         let before = self.indices.len() / 3;
         let kept: Vec<u32> = self
             .indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .filter(|triangle| !triangle.iter().all(|&vertex| hidden[vertex as usize]))
             .flatten()
             .copied()

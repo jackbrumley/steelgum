@@ -59,7 +59,7 @@ fn points(label: &str, positions: &[Vec3]) -> PosedPart {
 #[test]
 fn faces_wound_outward() {
     let part = cuboid("box", Vec3::ZERO, 0.5, &[]);
-    for triangle in part.indices.chunks_exact(3) {
+    for triangle in part.indices.as_chunks::<3>().0 {
         let [a, b, c] = [0, 1, 2].map(|corner| part.positions[triangle[corner] as usize]);
         let normal = (b - a).cross(c - a);
         assert!(normal.dot((a + b + c) / 3.) > 0., "{triangle:?}");
@@ -107,7 +107,7 @@ fn a_closed_box_signs_deep_points_inside() {
 #[test]
 fn a_closed_box_wound_inside_out_keeps_its_inside() {
     let mut part = cuboid("box", Vec3::ZERO, 0.2, &[]);
-    for triangle in part.indices.chunks_exact_mut(3) {
+    for triangle in part.indices.as_chunks_mut::<3>().0 {
         triangle.swap(1, 2);
     }
     let surface = Surface::new(std::slice::from_ref(&part));

@@ -70,7 +70,12 @@ impl Buffer {
             "bufferView": self.view(offset), "componentType": 5126, "count": count, "type": kind,
         });
         if bounds {
-            let points: Vec<Vec3> = values.chunks_exact(3).map(Vec3::from_slice).collect();
+            let points: Vec<Vec3> = values
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&point| Vec3::from_array(point))
+                .collect();
             let min = points.iter().copied().fold(Vec3::INFINITY, Vec3::min);
             let max = points.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
             accessor["min"] = json!(min.to_array());
@@ -85,7 +90,7 @@ impl Buffer {
         for value in values {
             self.bytes.extend_from_slice(&value.to_le_bytes());
         }
-        while self.bytes.len() % 4 != 0 {
+        while !self.bytes.len().is_multiple_of(4) {
             self.bytes.push(0);
         }
         let view = self.view(offset);
@@ -203,11 +208,11 @@ fn glb(spec: &Spec) -> Vec<u8> {
     document["buffers"] = json!([{"byteLength": buffer.bytes.len()}]);
 
     let mut text = serde_json::to_vec(&document).expect("fixture JSON");
-    while text.len() % 4 != 0 {
+    while !text.len().is_multiple_of(4) {
         text.push(b' ');
     }
     let mut binary = buffer.bytes;
-    while binary.len() % 4 != 0 {
+    while !binary.len().is_multiple_of(4) {
         binary.push(0);
     }
     let total = 12 + 8 + text.len() + 8 + binary.len();

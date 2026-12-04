@@ -71,7 +71,7 @@ impl MeshPart {
             && self.normals.len() == count
             && self.colors.len() == count
             && !self.indices.is_empty()
-            && self.indices.len() % 3 == 0
+            && self.indices.len().is_multiple_of(3)
             && self.indices.iter().all(|&index| (index as usize) < count)
             && self
                 .positions

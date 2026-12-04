@@ -2,7 +2,7 @@
 name = "steelgum-bevy"
 version = "0.1.1"
 edition = "2024"
-rust-version = "1.97.1"
+rust-version = "1.99.1"
 publish = false
 
 # Its own workspace and lock file, like the other Bevy packages, so headless

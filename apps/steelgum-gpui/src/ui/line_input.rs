@@ -229,7 +229,7 @@ impl LineInput {
         let focused = enabled && focus.is_focused(window);
         let elapsed = self.last_input.elapsed();
         if focused && !self.blink_pending.replace(true) {
-            let pending = self.blink_pending.clone();
+            let pending = Rc::clone(&self.blink_pending);
             let delay = BLINK_INTERVAL
                 - Duration::from_millis((elapsed.as_millis() % BLINK_INTERVAL.as_millis()) as u64);
             cx.spawn(async move |entity, cx| {
@@ -242,13 +242,13 @@ impl LineInput {
         let show_caret =
             focused && (elapsed.as_millis() / BLINK_INTERVAL.as_millis()).is_multiple_of(2);
         let field_layout = Rc::new(RefCell::new(None::<Layout>));
-        let prepared = field_layout.clone();
-        let painted = field_layout.clone();
+        let prepared = Rc::clone(&field_layout);
+        let painted = Rc::clone(&field_layout);
         let text = gpui::SharedString::from(self.text.clone());
         let cursor = self.cursor;
         let selection = self.selection();
         let marked = self.composition.as_ref().map(|mark| mark.range.clone());
-        let scroll = self.scroll.clone();
+        let scroll = Rc::clone(&self.scroll);
         let entity = cx.weak_entity();
         let read_state = state.clone();
         let drag_focus = focus.clone();
@@ -287,13 +287,13 @@ impl LineInput {
                             entity.clone(),
                             read_state.clone(),
                             drag_focus.clone(),
-                            painted.clone(),
+                            Rc::clone(&painted),
                         ),
                         cx,
                     );
                     let moved = entity.clone();
                     let read_move = read_state.clone();
-                    let drag_layout = painted.clone();
+                    let drag_layout = Rc::clone(&painted);
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                         if phase != DispatchPhase::Capture || !drag_focus.is_focused(window) {
                             return;

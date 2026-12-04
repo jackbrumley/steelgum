@@ -348,7 +348,7 @@ impl AssetBrowser {
                 .gap(SPACE_1)
                 .child(
                     div().bg(SHELL).rounded(RADIUS_CONTROL).child(
-                        img(thumbnail.clone())
+                        img(Arc::clone(thumbnail))
                             .w_full()
                             .h(px(132.))
                             .object_fit(ObjectFit::Contain),

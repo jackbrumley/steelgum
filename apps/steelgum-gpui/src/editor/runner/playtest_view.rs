@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Div, Image, SharedString, div, img, prelude::*, px};
 
@@ -407,7 +408,7 @@ fn compare_runs(current: &RunResult, baseline: &history::SavedRun) -> Div {
 
 fn saved_capture(
     capture: &history::Capture,
-    preview: Option<&Result<std::sync::Arc<Image>, String>>,
+    preview: Option<&Result<Arc<Image>, String>>,
 ) -> AnyElement {
     match (capture, preview) {
         (history::Capture::Unavailable(error), _) => {
@@ -418,9 +419,9 @@ fn saved_capture(
     }
 }
 
-fn preview_image(preview: &Result<std::sync::Arc<Image>, String>) -> AnyElement {
+fn preview_image(preview: &Result<Arc<Image>, String>) -> AnyElement {
     match preview {
-        Ok(image) => img(image.clone())
+        Ok(image) => img(Arc::clone(image))
             .w_full()
             .h(px(158.))
             .object_fit(gpui::ObjectFit::Contain)

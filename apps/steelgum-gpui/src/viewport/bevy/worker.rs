@@ -102,8 +102,11 @@ impl Worker {
         let (device, queue) =
             device.ok_or_else(|| anyhow!("GPUI is not using the wgpu renderer"))?;
         let mailbox = Arc::new(Mailbox::default());
-        let (requests, worker_device, worker_queue) =
-            (mailbox.clone(), device.clone(), queue.clone());
+        let (requests, worker_device, worker_queue) = (
+            Arc::clone(&mailbox),
+            Arc::clone(&device),
+            Arc::clone(&queue),
+        );
         std::thread::Builder::new()
             .name("Steelgum viewport".into())
             .spawn(move || {
@@ -204,8 +207,8 @@ impl Worker {
     }
 
     pub fn capture(&self, frame: Arc<Frame>) -> PendingScreenshot {
-        let device = self.device.clone();
-        let queue = self.queue.clone();
+        let device = Arc::clone(&self.device);
+        let queue = Arc::clone(&self.queue);
         Box::new(move || {
             let copy = screenshot::Readback::start(&device, &queue, &frame.image.texture)?;
             drop(frame);
@@ -265,7 +268,11 @@ fn render(
         let size = request.render_size();
         let renderer = match &mut renderer {
             Some(renderer) => renderer,
-            slot @ None => slot.insert(Renderer::new(device.clone(), queue.clone(), size)?),
+            slot @ None => slot.insert(Renderer::new(
+                Arc::clone(&device),
+                Arc::clone(&queue),
+                size,
+            )?),
         };
         presentation.wait_for_room(&device)?;
         renderer.render_frame(&request.view, size, request.orbit)?;

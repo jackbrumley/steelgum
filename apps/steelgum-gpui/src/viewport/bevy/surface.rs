@@ -93,7 +93,7 @@ impl Surface {
         let navigation = self.navigation.clone();
         cx.on_blur(focus, window, move |_, _, _| navigation.cancel())
             .detach();
-        let orbit = self.orbit.clone();
+        let orbit = Rc::clone(&self.orbit);
         let navigation = self.navigation.clone();
         cx.observe_window_activation(window, move |_, window, cx| {
             if !window.is_window_active() {
@@ -259,11 +259,11 @@ impl Surface {
         settings: ViewportSettings,
         select: impl Fn(ViewportEvent) + 'static,
     ) -> AnyElement {
-        let worker = self.worker.clone();
-        let error = self.error.clone();
-        let orbit = self.orbit.clone();
+        let worker = Rc::clone(&self.worker);
+        let error = Rc::clone(&self.error);
+        let orbit = Rc::clone(&self.orbit);
         let ready = self.notifications.ready.clone();
-        let presented = self.presented.clone();
+        let presented = Rc::clone(&self.presented);
         let input_view = view.clone();
         let top_down = view.top_down;
         if top_down {
@@ -273,14 +273,14 @@ impl Surface {
         let size = Rc::new(Cell::new([1, 1]));
         self.navigation
             .configure_collision(&view, &size, settings.camera_collision);
-        let surface_size = size.clone();
-        let preview = self.preview.clone();
-        let handle_drag = self.handle_drag.clone();
+        let surface_size = Rc::clone(&size);
+        let preview = Rc::clone(&self.preview);
+        let handle_drag = Rc::clone(&self.handle_drag);
         let pending = self.pending_transform.clone();
-        let pointer = self.pointer.clone();
+        let pointer = Rc::clone(&self.pointer);
         #[cfg(all(test, target_os = "linux"))]
-        let bounds_storage = self.bounds.clone();
-        let paused = self.paused.clone();
+        let bounds_storage = Rc::clone(&self.bounds);
+        let paused = Rc::clone(&self.paused);
         let canvas = gpu_canvas(move |gpu| {
             if paused.get() || error.borrow().is_some() {
                 return;
@@ -342,13 +342,13 @@ impl Surface {
         })
         .size_full()
         .into_any_element();
-        let drag = self.drag.clone();
-        let orbit = self.orbit.clone();
-        let preview = self.preview.clone();
-        let handle_drag = self.handle_drag.clone();
+        let drag = Rc::clone(&self.drag);
+        let orbit = Rc::clone(&self.orbit);
+        let preview = Rc::clone(&self.preview);
+        let handle_drag = Rc::clone(&self.handle_drag);
         let pending = self.pending_transform.clone();
-        let pointer = self.pointer.clone();
-        let presented = self.presented.clone();
+        let pointer = Rc::clone(&self.pointer);
+        let presented = Rc::clone(&self.presented);
         let drag_navigation = self.navigation.clone();
         let interactive = surface_input(
             div().size_full().child(canvas),

@@ -361,7 +361,7 @@ pub(super) fn capture(app: &mut App) -> Result<Vec<u8>> {
         }
     };
     let slot: Arc<Mutex<Option<Image>>> = Arc::default();
-    let filled = slot.clone();
+    let filled = Arc::clone(&slot);
     app.world_mut().spawn(Screenshot::image(target)).observe(
         move |captured: On<ScreenshotCaptured>| {
             if let Ok(mut slot) = filled.lock() {

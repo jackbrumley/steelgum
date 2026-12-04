@@ -187,7 +187,7 @@ impl ReviewWindow {
             });
         let tests = &mut self.definitions.playtests;
         if tests.history.route.as_ref() == Some(&route) {
-            tests.history.fresh = Some(result.clone());
+            tests.history.fresh = Some(Arc::clone(&result));
             tests.history.selected = None;
             tests.history.preview = None;
         }
@@ -201,7 +201,7 @@ impl ReviewWindow {
             .context("The playtest state folder is unavailable");
         let finished_at = history::now();
         cx.spawn(async move |entity, cx| {
-            let recording = result.clone();
+            let recording = Arc::clone(&result);
             let (saved, preview) = cx
                 .background_executor()
                 .spawn(async move {
@@ -288,7 +288,7 @@ impl ReviewWindow {
         };
         let token = Rc::new(());
         let history = &mut self.definitions.playtests.history;
-        history.pending = Some(token.clone());
+        history.pending = Some(Rc::clone(&token));
         if history.fresh.is_none() {
             history.issue = None;
         }

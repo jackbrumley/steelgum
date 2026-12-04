@@ -207,7 +207,7 @@ impl ReviewWindow {
             }
         };
         let token = Rc::new(());
-        self.review_draft.pending_capture = Some(token.clone());
+        self.review_draft.pending_capture = Some(Rc::clone(&token));
         cx.notify();
         cx.spawn(async move |entity, cx| {
             let task = cx.background_executor().spawn(async move {

@@ -80,13 +80,13 @@ impl NavigationInput {
     ) -> impl IntoElement + use<> {
         let focus_on_click = focus.clone();
         let click_input = self.clone();
-        let click_orbit = orbit.clone();
+        let click_orbit = Rc::clone(orbit);
         let modifier_focus = focus.clone();
         let modifier_input = self.clone();
-        let modifier_orbit = orbit.clone();
+        let modifier_orbit = Rc::clone(orbit);
         let key_focus = focus.clone();
         let key_input = self.clone();
-        let key_orbit = orbit.clone();
+        let key_orbit = Rc::clone(orbit);
         let releases = self.clone();
         container
             .id("viewport-navigation")
@@ -176,7 +176,7 @@ impl NavigationInput {
     pub fn configure_collision(&self, view: &View, size: &Rc<Cell<[u32; 2]>>, enabled: bool) {
         *self.collision.borrow_mut() = (enabled && !view.top_down).then(|| CollisionView {
             view: view.clone(),
-            size: size.clone(),
+            size: Rc::clone(size),
         });
     }
 
@@ -213,7 +213,8 @@ impl NavigationInput {
         input.last_frame.get_or_insert_with(Instant::now);
         self.movement.set(input);
         if !input.frame_scheduled {
-            self.clone().schedule(orbit.clone(), focus.clone(), window);
+            self.clone()
+                .schedule(Rc::clone(orbit), focus.clone(), window);
         }
     }
 

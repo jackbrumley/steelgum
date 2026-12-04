@@ -218,7 +218,7 @@ impl ReviewWindow {
         let name = draft.name.text().to_owned();
         let object_id = draft.object_id.clone();
         let expected = draft.expected.clone();
-        let token = draft.token.clone();
+        let token = Rc::clone(&draft.token);
         draft.saving = true;
         self.definitions.writing = true;
         draft.issue = None;

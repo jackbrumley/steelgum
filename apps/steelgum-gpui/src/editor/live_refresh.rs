@@ -140,7 +140,7 @@ impl ReviewWindow {
                 };
                 let Ok((revision, manifest_text)) = this.update(cx, |window, _| {
                     (
-                        window.project.review.clone(),
+                        Arc::clone(&window.project.review),
                         window.project.manifest_text.clone(),
                     )
                 }) else {

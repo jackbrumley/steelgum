@@ -124,7 +124,7 @@ fn main() -> Result<()> {
     let (settings, settings_notice) = settings::Settings::load(&settings::Settings::path()?)?;
     let start_closed = project.source.is_none();
     let startup_error = Rc::new(RefCell::new(None));
-    let report = startup_error.clone();
+    let report = Rc::clone(&startup_error);
     gpui::application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
         let options = WindowOptions {

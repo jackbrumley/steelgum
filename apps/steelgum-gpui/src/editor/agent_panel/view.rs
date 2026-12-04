@@ -32,7 +32,7 @@ impl ReviewWindow {
                     .text_color(ERROR)
                     .into_any_element();
             }
-            Some(Ok(log)) => log.clone(),
+            Some(Ok(log)) => std::sync::Arc::clone(log),
         };
         let groups = sessions::group(&log.entries);
         sidebar_list()
@@ -281,7 +281,7 @@ impl ReviewWindow {
     pub(in crate::editor) fn agent_entry_properties(&self, cx: &mut Context<Self>) -> AnyElement {
         let opened = self.agents.opened;
         let log = match &self.agents.log {
-            Some(Ok(log)) => log.clone(),
+            Some(Ok(log)) => std::sync::Arc::clone(log),
             _ => return note("The agent activity log is not available.").into_any_element(),
         };
         let Some((entry, shown)) = opened.and_then(|(seq, image)| {

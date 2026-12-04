@@ -262,7 +262,7 @@ impl Host for ProcessHost {
         let waiter = Waiter {
             generation,
             child,
-            stopping: stopping.clone(),
+            stopping: Arc::clone(&stopping),
             events: self.events.clone(),
             output_finished,
             copy: (launched != binary).then(|| launched.clone()),

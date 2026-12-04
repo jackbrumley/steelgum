@@ -305,7 +305,7 @@ impl ReviewWindow {
             rendering.scene_index(scene)
         });
         View {
-            review: self.project.review.clone(),
+            review: Arc::clone(&self.project.review),
             project_root: self.project.source.as_ref().map(|(root, _)| root.clone()),
             rendering,
             render_scene,

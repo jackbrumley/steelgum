@@ -65,7 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let stopping = Arc::new(AtomicBool::new(false));
     ctrlc::set_handler({
-        let stopping = stopping.clone();
+        let stopping = Arc::clone(&stopping);
         move || stopping.store(true, Ordering::Relaxed)
     })?;
     watch(&root, &app, &arguments, &stopping)

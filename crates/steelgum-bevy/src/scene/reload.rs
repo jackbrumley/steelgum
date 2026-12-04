@@ -183,7 +183,7 @@ fn apply_scene(
     else {
         return;
     };
-    let old = displayed.scene.clone();
+    let old = Arc::clone(&displayed.scene);
     let changed = reload
         .scene
         .objects()
@@ -197,7 +197,7 @@ fn apply_scene(
             drawing.remove(&object.id);
         }
     }
-    displayed.scene = reload.scene.clone();
+    displayed.scene = Arc::clone(&reload.scene);
 }
 
 fn apply_materials(
@@ -212,7 +212,7 @@ fn apply_materials(
     let (Some(reload), Some(live)) = (reloads.read().last(), live) else {
         return;
     };
-    match SurfaceMaterials::load(live.root(), reload.document.clone(), &mut images) {
+    match SurfaceMaterials::load(live.root(), Arc::clone(&reload.document), &mut images) {
         Ok(loaded) => *surfaces = loaded,
         Err(error) => {
             warn!("Steelgum live reload kept the last valid materials: {error}");

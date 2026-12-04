@@ -15,6 +15,7 @@
 use serde_json::{Map, Value};
 
 use super::{MAX_DEPTH, Validator, escape, resolve};
+use crate::identity::index::{UuidStorage, kind_identity};
 use crate::references::IdKind;
 
 /// Marks an object schema whose values are records of a kind.
@@ -61,11 +62,11 @@ pub(super) fn check_keywords(
         ));
     }
     if let Some(value) = record {
-        parse_kind(value, &format!("{at}/{RECORD}"))?;
+        record_kind(value, &format!("{at}/{RECORD}"))?;
         check_record(root, schema, at)?;
     }
     if let Some(value) = reference {
-        parse_kind(value, &format!("{at}/{REFERENCE}"))?;
+        reference_kind(value, &format!("{at}/{REFERENCE}"))?;
         if !holds_strings(root, schema, 0) {
             return Err(format!(
                 "{at}: {REFERENCE} marks a value that is not a string. References are stored as strings"
@@ -81,6 +82,45 @@ fn parse_kind(value: &Value, at: &str) -> Result<IdKind, String> {
     // accepted names and this module keeps no second copy of them.
     serde_json::from_value(value.clone())
         .map_err(|error| format!("{at}: {value} is not a record kind Steelgum knows: {error}"))
+}
+
+/// The kind a record mark names. Only kinds whose records keep their UUID
+/// in an entry beside their `id` can be marked: a scene keeps its UUID at
+/// the top of its own file with its path as its label, a project file keeps
+/// it in a `.uid` sidecar, and a key has no UUID (`docs/identity.md`).
+fn record_kind(value: &Value, at: &str) -> Result<IdKind, String> {
+    let kind = parse_kind(value, at)?;
+    let identity = kind_identity(kind);
+    let kept = match identity.storage {
+        UuidStorage::Entry => return Ok(kind),
+        UuidStorage::Key => {
+            return Err(format!(
+                "{at}: a {} is a key, not a record, so it has no UUID and cannot be marked as a record",
+                identity.noun
+            ));
+        }
+        UuidStorage::File => "at the top of its own file",
+        UuidStorage::Sidecar => "in a `.uid` sidecar file beside it",
+    };
+    Err(format!(
+        "{at}: a {} keeps its UUID {kept}, not in an entry beside an `id`, so no schema marks it as a record. Mark the strings that name it with {REFERENCE}",
+        identity.noun
+    ))
+}
+
+/// The kind a reference mark names. A reference stores a UUID, so it must
+/// name a kind with one: an entry, a scene file's own UUID or a project
+/// file's sidecar UUID. A key is not a record and has no UUID.
+fn reference_kind(value: &Value, at: &str) -> Result<IdKind, String> {
+    let kind = parse_kind(value, at)?;
+    let identity = kind_identity(kind);
+    if !identity.has_uuid() {
+        return Err(format!(
+            "{at}: a {} is a key, not a record, so it has no UUID for a reference to store",
+            identity.noun
+        ));
+    }
+    Ok(kind)
 }
 
 /// A record is an object that requires its `id` label and its `uuid`.

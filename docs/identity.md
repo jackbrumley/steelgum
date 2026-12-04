@@ -357,9 +357,10 @@ reported as a `PlayerBindingIssue`, as today.
 
 Every `kinds.rs` migration step receives a `MigrationContext`. Today it
 holds the document's project-relative path, which is the scope of the
-document's labels. The project UUID and the index of the old labels join it
-with the identity module, so a registered kind upgrades with the same IDs as
-the rest of the project.
+document's labels. The project UUID and the `ProjectIndex` of the old
+labels join it so a registered kind upgrades with the same IDs as the rest
+of the project. Step P1 adds both fields: no project stores a UUID until
+then, and every `MigrationContext` caller would have to invent one.
 
 ### Deterministic IDs for existing records
 
@@ -482,6 +483,15 @@ KIND is a record kind name: `object`, `material`, `scene`, `asset`,
 `references/kinds.rs`. `check_schema` rejects, with the schema path:
 
 - a KIND that is not an `IdKind` name, listing the accepted names;
+- a record mark on a KIND whose records do not keep their UUID in an entry
+  beside their `id` (`index::kind_identity` decides). A key has no UUID. A
+  scene keeps its UUID at the top of its own file, labelled by its path. A
+  project file keeps it in a `.uid` sidecar. These are named only by
+  references;
+- a reference to a key KIND, such as `screen_action` or `game_setting`,
+  because a reference stores a UUID and a key has none. References to
+  `scene` and `asset` are accepted: they hold the scene file's own UUID or
+  the file's sidecar UUID;
 - a record schema whose `type` is not `"object"`, or that does not require
   string `id` and `uuid` fields;
 - a reference on a schema that does not hold strings;
@@ -501,10 +511,17 @@ struct SurfaceMaterial {
 }
 ```
 
+A record's `uuid` field is typed `identity::Uuid`. Its schema is a string
+with `format: "uuid"` and a length of 36, which the record check accepts.
+Loading the value through serde runs `Uuid::parse`.
+
 `Kind::identity_sites(value)` and `json_schema::identity::sites(schema,
 value)` list every record and reference in a document with its JSON
 Pointer, its role (record, reference or reference key) and its KIND. The
-project index and the migration use it instead of per-format walks.
+migration (step F6) will use them instead of per-format walks.
+`ProjectIndex` does not read kind documents through `identity_sites` yet:
+it is built only from the typed scan in `references/scan.rs`. Step F3
+connects them, when surface materials become the first marked kind.
 
 No engine kind is marked yet. Surface materials gain the marks with their
 `uuid` field in version 2 (step F3), because a record mark requires `uuid`.

@@ -184,3 +184,72 @@ fn still_rejects_other_extension_keywords() {
         "{error}"
     );
 }
+
+#[test]
+fn rejects_a_record_mark_on_a_kind_without_an_entry_uuid() {
+    // A key has no UUID at all.
+    let mut schema = level_schema();
+    schema["$defs"]["wall"]["x-steelgum-record"] = json!("game_setting");
+    let error = check_schema(&schema).unwrap_err();
+    assert!(
+        error.starts_with("/$defs/wall/x-steelgum-record: a game setting is a key, not a record"),
+        "{error}"
+    );
+
+    // A scene keeps its UUID at the top of its own file, labelled by its path.
+    let mut schema = level_schema();
+    schema["$defs"]["wall"]["x-steelgum-record"] = json!("scene");
+    let error = check_schema(&schema).unwrap_err();
+    assert!(
+        error.contains("a scene file keeps its UUID at the top of its own file"),
+        "{error}"
+    );
+
+    // A project file keeps its UUID in a sidecar.
+    let mut schema = level_schema();
+    schema["$defs"]["wall"]["x-steelgum-record"] = json!("asset");
+    let error = check_schema(&schema).unwrap_err();
+    assert!(error.contains("in a `.uid` sidecar file"), "{error}");
+}
+
+#[test]
+fn references_name_kinds_with_a_uuid_including_files() {
+    for kind in ["scene", "asset", "input_action", "screen"] {
+        let schema = json!({"type": "string", "x-steelgum-ref": kind});
+        check_schema(&schema).unwrap_or_else(|error| panic!("{kind}: {error}"));
+    }
+
+    let schema = json!({"type": "string", "x-steelgum-ref": "screen_action"});
+    let error = check_schema(&schema).unwrap_err();
+    assert!(
+        error.starts_with("/x-steelgum-ref: a screen action is a key, not a record"),
+        "{error}"
+    );
+}
+
+/// A record whose `uuid` uses the identity module's type, as kinds will
+/// declare it once their formats carry UUIDs.
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[schemars(extend("x-steelgum-record" = "material"))]
+struct TypedRecord {
+    id: String,
+    uuid: crate::identity::Uuid,
+}
+
+#[test]
+fn a_record_may_type_its_uuid_as_an_identity_uuid() {
+    let schema = schemars::schema_for!(TypedRecord).to_value();
+    assert_eq!(schema["properties"]["uuid"]["type"], "string");
+    assert_eq!(schema["properties"]["uuid"]["format"], "uuid");
+    check_schema(&schema).unwrap();
+
+    let record = json!({"id": "glass", "uuid": WALL_UUID});
+    validate(&schema, &record).unwrap();
+    assert_eq!(
+        sites(&schema, &record),
+        [site("", SiteRole::Record, IdKind::Material)]
+    );
+    let typed: TypedRecord = serde_json::from_value(record).unwrap();
+    assert_eq!(typed.id, "glass");
+    assert_eq!(typed.uuid, crate::identity::Uuid::parse(WALL_UUID).unwrap());
+}

@@ -7,6 +7,7 @@ use gpui::{Context, Image, ImageFormat};
 use steelgum::playtest::{Outcome, RunResult, history, routes};
 
 use super::{Job, ReviewWindow, RunState};
+use steelgum::error_chain::ErrorChain;
 
 #[derive(Default)]
 pub(in crate::editor) struct Playtests {
@@ -73,7 +74,7 @@ impl ReviewWindow {
                         }
                     }
                     Err(error) => {
-                        tests.issue = Some(format!("{error:#}"));
+                        tests.issue = Some(ErrorChain(&error).to_string());
                     }
                 }
                 cx.notify();
@@ -141,7 +142,9 @@ impl ReviewWindow {
                     "This project does not declare a playtest runner".to_owned(),
                 ))
             }
-            Err(error) => self.run_state = RunState::Finished(Err(format!("{error:#}"))),
+            Err(error) => {
+                self.run_state = RunState::Finished(Err(ErrorChain(error.as_ref()).to_string()))
+            }
         }
         cx.notify();
     }
@@ -207,7 +210,7 @@ impl ReviewWindow {
                 .spawn(async move {
                     let png = capture
                         .and_then(|capture| capture())
-                        .map_err(|error| format!("{error:#}"));
+                        .map_err(|error| ErrorChain(error.as_ref()).to_string());
                     let saved = directory.and_then(|directory| {
                         Ok(history::write_run(
                             &directory,
@@ -233,8 +236,10 @@ impl ReviewWindow {
                             .as_ref()
                             .is_some_and(|fresh| Arc::ptr_eq(fresh, &result))
                         {
-                            history.issue =
-                                Some(format!("Could not save the playtest · {error:#}"));
+                            history.issue = Some(format!(
+                                "Could not save the playtest · {}",
+                                ErrorChain(error.as_ref())
+                            ));
                             history.preview = preview.map(|preview| {
                                 preview
                                     .map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png)))
@@ -345,7 +350,10 @@ impl ReviewWindow {
                         }
                     }
                     Err(error) => {
-                        history.issue = Some(format!("Could not load playtest history · {error:#}"))
+                        history.issue = Some(format!(
+                            "Could not load playtest history · {}",
+                            ErrorChain(&error)
+                        ))
                     }
                 }
                 cx.notify();
@@ -377,7 +385,7 @@ impl ReviewWindow {
                         history.preview = Some(
                             preview
                                 .map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png)))
-                                .map_err(|error| format!("{error:#}")),
+                                .map_err(|error| ErrorChain(&error).to_string()),
                         );
                         cx.notify();
                     }

@@ -20,6 +20,7 @@ use steelgum::{Scene, SceneObject};
 
 use super::{SceneAssets, SceneMesh, SurfaceMaterials, scene_mesh};
 use crate::live_reload::{LiveReload, LiveReloadApp, ReloadRejected, Reloaded, SceneReloaded};
+use steelgum::error_chain::ErrorChain;
 
 type DrawFilter = Box<dyn Fn(&SceneObject) -> bool + Send + Sync>;
 
@@ -216,11 +217,12 @@ fn apply_materials(
         Ok(loaded) => *surfaces = loaded,
         Err(error) => {
             steelgum::log::warn(format_args!(
-                "Steelgum live reload kept the last valid materials: {error}"
+                "Steelgum live reload kept the last valid materials: {}",
+                ErrorChain(&error)
             ));
             rejected.write(ReloadRejected {
                 path: reload.path.clone(),
-                reason: error.to_string(),
+                reason: ErrorChain(&error).to_string(),
             });
             return;
         }

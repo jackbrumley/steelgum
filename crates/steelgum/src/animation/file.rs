@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{AnimationError, Clip, Skeleton, invalid};
+use crate::error_chain::ErrorChain;
 
 pub const CLIP_FORMAT: &str = "steelgum-clip";
 pub const CLIP_VERSION: u32 = 1;
@@ -61,7 +62,8 @@ impl ClipFile {
             )));
         }
         let bytes = std::fs::read(path).map_err(io)?;
-        Self::parse(&bytes).map_err(|error| invalid(format!("{}: {error}", path.display())))
+        Self::parse(&bytes)
+            .map_err(|error| invalid(format!("{}: {}", path.display(), ErrorChain(&error))))
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, AnimationError> {
@@ -71,8 +73,12 @@ impl ClipFile {
             format: Option<String>,
             version: Option<u32>,
         }
-        let header: Header = serde_json::from_slice(bytes)
-            .map_err(|error| invalid(format!("not a Steelgum animation clip: {error}")))?;
+        let header: Header = serde_json::from_slice(bytes).map_err(|error| {
+            invalid(format!(
+                "not a Steelgum animation clip: {}",
+                ErrorChain(&error)
+            ))
+        })?;
         if header.format.as_deref() != Some(CLIP_FORMAT) {
             return Err(invalid(format!(
                 "not a Steelgum animation clip: format must be {CLIP_FORMAT:?}"
@@ -88,9 +94,9 @@ impl ClipFile {
             None => return Err(invalid("the animation clip has no version")),
         }
         let file: Self = serde_json::from_slice(bytes)
-            .map_err(|error| invalid(format!("invalid animation clip: {error}")))?;
+            .map_err(|error| invalid(format!("invalid animation clip: {}", ErrorChain(&error))))?;
         crate::project::validate_relative(&file.skeleton)
-            .map_err(|error| invalid(format!("skeleton: {error}")))?;
+            .map_err(|error| invalid(format!("skeleton: {}", ErrorChain(&error))))?;
         Ok(file)
     }
 

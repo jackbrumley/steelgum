@@ -15,6 +15,7 @@ use gpui::{Context, Task};
 
 use super::ReviewWindow;
 use crate::agent_activity::{self, Log};
+use steelgum::error_chain::ErrorChain;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
@@ -56,7 +57,7 @@ impl ReviewWindow {
         let (state, worktree, log) = match paths {
             Ok(paths) => paths,
             Err(error) => {
-                self.agents.log = Some(Err(format!("{error:#}")));
+                self.agents.log = Some(Err(ErrorChain(error.as_ref()).to_string()));
                 return;
             }
         };
@@ -135,6 +136,7 @@ fn poll(
     if previous.as_ref() == Some(&stamp) {
         return (stamp, None);
     }
-    let read = agent_activity::read_log(state, worktree).map_err(|error| format!("{error:#}"));
+    let read = agent_activity::read_log(state, worktree)
+        .map_err(|error| ErrorChain(error.as_ref()).to_string());
     (stamp, Some(read))
 }

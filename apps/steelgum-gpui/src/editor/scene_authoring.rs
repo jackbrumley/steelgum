@@ -10,6 +10,7 @@ use crate::editor::{ReviewWindow, Tool, object_rename::object_label};
 use crate::ui::tokens::{SPACE_1, SPACE_2, TYPE_CONTROL, WEIGHT_HEADING};
 use crate::ui::{LineInput, action, note, sidebar_row};
 use crate::viewport::TransformCommit;
+use steelgum::error_chain::ErrorChain;
 
 #[path = "scene_exit_edit.rs"]
 mod exit_edit;
@@ -514,9 +515,9 @@ impl ReviewWindow {
                     }
                     Err(error) => {
                         if properties && let Some(draft) = &mut view.definitions.authoring.draft {
-                            draft.issue = Some(error.to_string());
+                            draft.issue = Some(ErrorChain(&error).to_string());
                         } else {
-                            view.status = Some(error.to_string());
+                            view.status = Some(ErrorChain(&error).to_string());
                         }
                     }
                 }

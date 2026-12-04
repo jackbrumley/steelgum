@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 
 use super::Tool;
 use crate::editor::ReviewWindow;
+use steelgum::error_chain::ErrorChain;
 
 mod asset_studio;
 mod project;
@@ -265,7 +266,7 @@ impl ReviewWindow {
             return false;
         }
         if let Err(error) = (command.run)(self, &Map::new(), Some(window), cx) {
-            self.status = Some(format!("{error:#}"));
+            self.status = Some(ErrorChain(error.as_ref()).to_string());
         }
         cx.notify();
         true

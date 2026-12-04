@@ -14,6 +14,7 @@ use gpui_wgpu::WgpuRenderer;
 
 use super::{presentation, screenshot};
 use crate::viewport::PendingScreenshot;
+use steelgum::error_chain::ErrorChain;
 
 pub(super) const GPU_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_QUEUED_CAPTURES: usize = 4;
@@ -142,7 +143,7 @@ impl<P: Painter> Worker<P> {
                 }));
                 let error = match result {
                     Ok(Ok(())) => return,
-                    Ok(Err(error)) => format!("{error:#}"),
+                    Ok(Err(error)) => ErrorChain(error.as_ref()).to_string(),
                     Err(panic) => panic
                         .downcast_ref::<String>()
                         .map(String::as_str)

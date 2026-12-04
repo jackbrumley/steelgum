@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
+use crate::error_chain::ErrorChain;
 use crate::job::{CargoBuild, Executable, JobControl, JobError, read_diagnostics, spawn, wait};
 use crate::project::{ProjectError, ProjectManifest, resolve_project_path};
 use crate::review::SceneReview;
@@ -38,19 +39,19 @@ pub enum PlaytestError {
     Job(#[from] JobError),
     #[error(transparent)]
     Links(#[from] crate::scene_links::LinkError),
-    #[error("Could not read {path}: {source}")]
+    #[error("Could not read {path}")]
     Read { path: PathBuf, source: io::Error },
-    #[error("Could not read {path}: {source}")]
+    #[error("Could not read {path}")]
     Parse {
         path: PathBuf,
         source: serde_json::Error,
     },
-    #[error("{action}: {source}")]
+    #[error("{action}")]
     Io {
         action: &'static str,
         source: io::Error,
     },
-    #[error("{action}: {source}")]
+    #[error("{action}")]
     Json {
         action: &'static str,
         source: serde_json::Error,
@@ -306,7 +307,7 @@ pub fn run(
     // has a working version but Git cannot provide the reviewed version.
     let reviewed = SceneReview::from_git(worktree, &scene).ok();
     let mut command = crate::build::playtest_command(executable.as_os_str())
-        .map_err(|error| JobError::BuildBudget(error.to_string()))?;
+        .map_err(|error| JobError::BuildBudget(ErrorChain(&*error).to_string()))?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
@@ -487,7 +488,7 @@ pub fn run_and_record(
         log: control.output(),
         history: match saved {
             Ok(path) => HistorySave::Saved(path),
-            Err(error) => HistorySave::Error(error.to_string()),
+            Err(error) => HistorySave::Error(ErrorChain(&error).to_string()),
         },
     })
 }

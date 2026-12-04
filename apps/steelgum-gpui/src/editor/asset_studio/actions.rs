@@ -14,6 +14,7 @@ use crate::editor::ReviewWindow;
 use crate::editor::workspace::Tool;
 use crate::studio::live::orbit::OrbitCamera;
 use crate::studio::live::{ClipChoice, LiveSubject};
+use steelgum::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(in crate::editor) fn studio_project_root(&self) -> Result<PathBuf> {
@@ -83,8 +84,9 @@ impl ReviewWindow {
                     .studio_project_root()
                     .is_ok_and(|current| current == root)
                 {
-                    view.studio.listing =
-                        Listing::Listed(result.map_err(|error| format!("{error:#}")));
+                    view.studio.listing = Listing::Listed(
+                        result.map_err(|error| ErrorChain(error.as_ref()).to_string()),
+                    );
                     view.render_studio_thumbnails(cx);
                 } else {
                     view.studio.listing = Listing::NotListed;
@@ -187,7 +189,7 @@ impl ReviewWindow {
         let root = match self.studio_project_root() {
             Ok(root) => root,
             Err(error) => {
-                self.studio.subject = Subject::Failed(format!("{error:#}"));
+                self.studio.subject = Subject::Failed(ErrorChain(error.as_ref()).to_string());
                 cx.notify();
                 return;
             }
@@ -230,7 +232,7 @@ impl ReviewWindow {
                         studio.subject = Subject::Ready(Arc::new(subject));
                     }
                     Err(error) => {
-                        studio.subject = Subject::Failed(format!("{error:#}"));
+                        studio.subject = Subject::Failed(ErrorChain(error.as_ref()).to_string());
                     }
                 }
                 cx.notify();
@@ -322,7 +324,7 @@ impl ReviewWindow {
                 }
                 view.studio.inspection = match result {
                     Ok(report) => Inspection::Ready(Arc::new(report)),
-                    Err(error) => Inspection::Failed(format!("{error:#}")),
+                    Err(error) => Inspection::Failed(ErrorChain(error.as_ref()).to_string()),
                 };
                 cx.notify();
             });

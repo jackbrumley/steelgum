@@ -11,6 +11,7 @@ use crate::ui::tokens::{
 use crate::ui::{Icon, LineInput, action, note, primary_button, sidebar_action, text_tooltip};
 
 use super::{ReviewWindow, Tool};
+use steelgum::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(super) fn project_menu(&self, cx: &mut Context<Self>) -> Div {
@@ -357,7 +358,7 @@ impl ReviewWindow {
                 panel.child(property("New folder", folder.clone()))
             })
             .when_some(folder.err(), |panel, error| {
-                panel.child(note(error.to_string()))
+                panel.child(note(ErrorChain(error.as_ref()).to_string()))
             })
             .when(!available, |panel| {
                 panel.child(note("The Door Game player is unavailable."))

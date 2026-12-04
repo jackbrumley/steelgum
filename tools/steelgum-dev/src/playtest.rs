@@ -8,6 +8,7 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::path::Path;
 
+use steelgum::error_chain::ErrorChain;
 use steelgum::job::JobControl;
 use steelgum::playtest::run_and_record;
 
@@ -18,11 +19,18 @@ pub(crate) fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn E
         [worktree, route, flag] if flag == "--release" => (worktree, route, true),
         _ => return Err(usage.into()),
     };
-    let worktree = Path::new(worktree)
-        .canonicalize()
-        .map_err(|error| format!("Could not open {}: {error}", Path::new(worktree).display()))?;
+    let worktree = Path::new(worktree).canonicalize().map_err(|error| {
+        format!(
+            "Could not open {}: {}",
+            Path::new(worktree).display(),
+            ErrorChain(&error)
+        )
+    })?;
     let state = steelgum_user_folders::state().map_err(|error| {
-        format!("No Steelgum state folder is available ({error}). Set STEELGUM_STATE_DIR")
+        format!(
+            "No Steelgum state folder is available ({}). Set STEELGUM_STATE_DIR",
+            ErrorChain(&error)
+        )
     })?;
     let control = JobControl::default();
     // Children run in their own process group, so Ctrl+C must stop them through the job.
@@ -31,8 +39,13 @@ pub(crate) fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn E
         move || control.cancel()
     })?;
     let route = Path::new(route);
-    let run = run_and_record(&worktree, &state, route, release, &control)
-        .map_err(|error| format!("Playtest {} could not run: {error}", route.display()))?;
+    let run = run_and_record(&worktree, &state, route, release, &control).map_err(|error| {
+        format!(
+            "Playtest {} could not run: {}",
+            route.display(),
+            ErrorChain(&error)
+        )
+    })?;
     println!("{}", serde_json::to_string_pretty(&run)?);
     Ok(run.passed)
 }

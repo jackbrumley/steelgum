@@ -13,6 +13,7 @@ use steelgum::playtest::Outcome;
 use steelgum::project::{BundledRunner, resolve_project_path};
 
 use super::{Project, ReviewWindow, Tool};
+use steelgum::error_chain::ErrorChain;
 
 mod agent_playtest;
 mod playtests;
@@ -363,7 +364,7 @@ impl ReviewWindow {
                 } else {
                     self.show_tool(Tool::Build);
                 }
-                self.run_state = RunState::Finished(Err(format!("{error:#}")));
+                self.run_state = RunState::Finished(Err(ErrorChain(error.as_ref()).to_string()));
                 cx.notify();
             }
         }
@@ -481,7 +482,7 @@ impl ReviewWindow {
                             .execute(job, release, example, control)
                             .map(Completion::Basic)
                     }
-                    .map_err(|error| format!("{error:#}"))
+                    .map_err(|error| ErrorChain(error.as_ref()).to_string())
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {

@@ -9,6 +9,7 @@ use steelgum_model::motion::{ground_height, ground_joints};
 use steelgum_model::skinning::skin;
 
 use crate::studio::live::ClipChoice;
+use steelgum::error_chain::ErrorChain;
 
 /// Folders that never hold game assets.
 const SKIPPED: [&str; 3] = ["target", "node_modules", "dist"];
@@ -102,7 +103,9 @@ impl Catalog {
                         duration: file.clip.duration,
                         path,
                     }),
-                    Err(error) => catalog.broken_clips.push((path, error.to_string())),
+                    Err(error) => catalog
+                        .broken_clips
+                        .push((path, ErrorChain(&error).to_string())),
                 }
             } else if name.ends_with(".glb") || name.ends_with(".gltf") {
                 catalog.models.push(model_entry(root, path));
@@ -210,7 +213,7 @@ fn model_entry(root: &Path, path: PathBuf) -> ModelEntry {
     let model = match Model::load(&root.join(&entry.path)) {
         Ok(model) => model,
         Err(error) => {
-            entry.error = Some(error.to_string());
+            entry.error = Some(ErrorChain(&error).to_string());
             return entry;
         }
     };
@@ -226,7 +229,7 @@ fn model_entry(root: &Path, path: PathBuf) -> ModelEntry {
                 entry.joints = joints;
                 entry.ground_joints = ground;
             }
-            Err(error) => entry.error = Some(error.to_string()),
+            Err(error) => entry.error = Some(ErrorChain(error.as_ref()).to_string()),
         }
     }
     entry

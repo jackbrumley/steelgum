@@ -13,6 +13,7 @@ use steelgum::animation::{Clip, Curve, Interpolation, Joint, Skeleton, Transform
 
 use crate::load::{self, Model, Property};
 use crate::{ModelError, Result};
+use steelgum::error_chain::ErrorChain;
 
 /// Cubic spline curves are resampled to linear keys at this rate.
 const CUBIC_SAMPLES_PER_SECOND: f32 = 60.;
@@ -75,7 +76,7 @@ impl Model {
                 }
             })
             .collect();
-        Skeleton::new(list).map_err(|error| ModelError::invalid(error.to_string()))
+        Skeleton::new(list).map_err(|error| ModelError::invalid(ErrorChain(&error).to_string()))
     }
 
     /// Joint nodes in depth-first order from the scene roots.
@@ -195,7 +196,7 @@ impl Model {
             attachments: Vec::new(),
         };
         clip.validate(skeleton)
-            .map_err(|error| ModelError::invalid(error.to_string()))?;
+            .map_err(|error| ModelError::invalid(ErrorChain(&error).to_string()))?;
         Ok(clip)
     }
 }

@@ -88,36 +88,36 @@ pub struct CargoRunner {
 
 #[derive(Debug, Error)]
 pub enum ProjectError {
-    #[error("could not read {path}: {source}")]
+    #[error("could not read {path}")]
     Read {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("could not parse {path}: {source}")]
+    #[error("could not parse {path}")]
     Parse {
         path: PathBuf,
         source: serde_json::Error,
     },
     #[error("invalid {path}: {reason}")]
     Invalid { path: PathBuf, reason: &'static str },
-    #[error("invalid input actions in {path}: {source}")]
+    #[error("invalid input actions in {path}")]
     Input {
         path: PathBuf,
         source: crate::input::InputMapError,
     },
-    #[error("invalid object properties in {path}: {source}")]
+    #[error("invalid object properties in {path}")]
     ObjectProperties {
         path: PathBuf,
         source: crate::object_properties::PropertyError,
     },
     #[error("invalid {path}: {reason}")]
     Declaration { path: PathBuf, reason: String },
-    #[error("could not save {path}: {source}")]
+    #[error("could not save {path}")]
     Write {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("could not use the starting scene: {0}")]
+    #[error("could not use the starting scene")]
     StartingScene(#[from] crate::review::ReviewError),
     #[error("steelgum.json changed on disk. Reload the project before editing or using history.")]
     Stale,

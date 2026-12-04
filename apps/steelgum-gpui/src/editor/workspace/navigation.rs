@@ -12,6 +12,7 @@ use gpui::{
     AnyElement, Context, DispatchPhase, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Window, canvas, div, prelude::*, px,
 };
+use steelgum::error_chain::ErrorChain;
 
 const MIN_WIDTH: f32 = 152.;
 const MAX_NAVIGATION_WIDTH: f32 = 540.;
@@ -319,7 +320,10 @@ impl ReviewWindow {
 
     fn persist_sidebar_width(&mut self, side: Sidebar, cx: &mut Context<Self>) {
         if let Err(error) = write_sidebar_width(side.file(), self.stored_width(side)) {
-            self.status = Some(format!("Could not save the sidebar width: {error:#}"));
+            self.status = Some(format!(
+                "Could not save the sidebar width: {}",
+                ErrorChain(error.as_ref())
+            ));
         }
         cx.notify();
     }

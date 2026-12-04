@@ -152,7 +152,7 @@ struct SceneDocument {
 
 #[derive(Debug, Error)]
 pub enum SceneError {
-    #[error("could not parse scene JSON: {0}")]
+    #[error("could not parse scene JSON")]
     Json(#[from] serde_json::Error),
     #[error("unsupported scene version {0}, expected 1 to {SCENE_VERSION}")]
     UnsupportedVersion(u32),

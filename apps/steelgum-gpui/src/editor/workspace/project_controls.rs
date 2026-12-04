@@ -18,6 +18,7 @@ use crate::ui::{
     LineInput, action, note,
     tokens::{ACCENT, BORDER, SPACE_1, SPACE_2},
 };
+use steelgum::error_chain::ErrorChain;
 
 type SceneLocation = (PathBuf, PathBuf);
 
@@ -396,7 +397,7 @@ impl ReviewWindow {
                 self.record_manifest_edit(receipt, "edit day cycle");
                 self.refresh(cx);
             }
-            Err(error) => self.status = Some(error.to_string()),
+            Err(error) => self.status = Some(ErrorChain(error.as_ref()).to_string()),
         }
         cx.notify();
     }
@@ -523,7 +524,7 @@ impl ReviewWindow {
                 self.record_manifest_edit(receipt, "edit game setting");
                 self.refresh(cx);
             }
-            Err(error) => self.status = Some(error.to_string()),
+            Err(error) => self.status = Some(ErrorChain(error.as_ref()).to_string()),
         }
         cx.notify();
     }

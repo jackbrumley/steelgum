@@ -10,6 +10,7 @@
 use serde::Deserialize;
 use thiserror::Error;
 
+use crate::error_chain::ErrorChain;
 use crate::json_text::{Node, array_index, pointer_tokens};
 
 /// One patch operation.
@@ -122,7 +123,11 @@ fn apply_one(document: &mut Node, op: &PatchOp) -> Result<(), String> {
         }
         PatchOp::Test { path, value } => {
             let found = resolve_mut(document, path)?;
-            if found.to_value().map_err(|error| error.to_string())? != *value {
+            if found
+                .to_value()
+                .map_err(|error| ErrorChain(&error).to_string())?
+                != *value
+            {
                 return Err(format!(
                     "{path} is {}, not the tested value",
                     found.to_json()

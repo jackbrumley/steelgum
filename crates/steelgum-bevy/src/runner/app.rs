@@ -21,6 +21,7 @@ use crate::capture::OffscreenTargetPlugin;
 use crate::input::InputActionsPlugin;
 use crate::live_reload::LiveReloadPlugin;
 use crate::scene::SceneReloadPlugin;
+use steelgum::error_chain::ErrorChain;
 
 /// Where frames go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,13 +47,14 @@ pub(crate) fn input_map(
         return Ok(None);
     };
     let first = config.contexts.first().map(|context| context.id.clone());
-    let map = InputMap::new(config).map_err(|error| format!("Input actions: {error}"))?;
+    let map =
+        InputMap::new(config).map_err(|error| format!("Input actions: {}", ErrorChain(&error)))?;
     let Some(context) = setup.input_context.clone().or(first) else {
         return Err("Input actions: the input section declares no contexts".into());
     };
     let context = map
         .context(&context)
-        .map_err(|error| format!("Input context {context:?}: {error}"))?;
+        .map_err(|error| format!("Input context {context:?}: {}", ErrorChain(&error)))?;
     Ok(Some((map, context)))
 }
 

@@ -14,11 +14,11 @@ use crate::{
 pub enum LinkError {
     #[error(transparent)]
     Path(#[from] ProjectError),
-    #[error("could not read scene {path}: {source}")]
+    #[error("could not read scene {path}")]
     Read { path: PathBuf, source: io::Error },
-    #[error("invalid scene {path}: {source}")]
+    #[error("invalid scene {path}")]
     Parse { path: PathBuf, source: SceneError },
-    #[error("exit {exit:?} in {source_scene} points to {destination}: {cause}")]
+    #[error("exit {exit:?} in {source_scene} points to {destination}")]
     Destination {
         source_scene: PathBuf,
         exit: String,
@@ -170,7 +170,11 @@ mod tests {
         let error = LinkedScenes::load(root.path(), Path::new("a.json"))
             .err()
             .unwrap();
-        assert!(error.to_string().contains("missing"));
+        assert!(
+            crate::error_chain::ErrorChain(&error)
+                .to_string()
+                .contains("missing")
+        );
         Ok(())
     }
 }

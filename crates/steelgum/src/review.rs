@@ -47,7 +47,7 @@ pub enum ReviewError {
     NotWorktreeRoot(PathBuf),
     #[error("scene path resolves outside the worktree: {0}")]
     OutsideWorktree(PathBuf),
-    #[error("could not run Git in {path}: {source}")]
+    #[error("could not run Git in {path}")]
     RunGit { path: PathBuf, source: io::Error },
     #[error("Git could not read {revision} in {path}: {message}")]
     Git {
@@ -55,11 +55,11 @@ pub enum ReviewError {
         path: PathBuf,
         message: String,
     },
-    #[error("could not read {path}: {source}")]
+    #[error("could not read {path}")]
     Read { path: PathBuf, source: io::Error },
     #[error("scene at Git revision {0} is not valid UTF-8")]
     InvalidGitText(String),
-    #[error("{revision} scene {path} is invalid: {source}")]
+    #[error("{revision} scene {path} is invalid")]
     Scene {
         revision: &'static str,
         path: PathBuf,

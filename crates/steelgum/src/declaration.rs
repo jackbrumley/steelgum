@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::capture::{CaptureInterface, SHOT_LIST_VERSION, engine_shot_field};
+use crate::error_chain::ErrorChain;
 use crate::identity::valid_label;
 use crate::json_schema::{Problem, check_schema, validate};
 use crate::object_properties::{PropertyDefinition, validate_definitions};
@@ -181,7 +182,7 @@ impl GameDeclaration {
             problems: vec![problem(pointer, message)],
         };
         let value: Value = serde_json::from_str(text.trim())
-            .map_err(|error| fail("", format!("not valid JSON: {error}")))?;
+            .map_err(|error| fail("", format!("not valid JSON: {}", ErrorChain(&error))))?;
         match value.get("version").and_then(Value::as_u64) {
             Some(version) if version == u64::from(DECLARATION_VERSION) => {}
             Some(version) if version > u64::from(DECLARATION_VERSION) => {
@@ -199,8 +200,8 @@ impl GameDeclaration {
                 ));
             }
         }
-        let declaration: Self =
-            serde_json::from_value(value).map_err(|error| fail("", error.to_string()))?;
+        let declaration: Self = serde_json::from_value(value)
+            .map_err(|error| fail("", ErrorChain(&error).to_string()))?;
         let problems = declaration.problems();
         if problems.is_empty() {
             Ok(declaration)
@@ -246,7 +247,7 @@ impl GameDeclaration {
             ));
         }
         if let Err(error) = validate_definitions(&self.shot_fields) {
-            problems.push(problem("/shot_fields", error.to_string()));
+            problems.push(problem("/shot_fields", ErrorChain(&error).to_string()));
         }
         for (index, field) in self.shot_fields.iter().enumerate() {
             if engine_shot_field(&field.id) {

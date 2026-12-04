@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use anyhow::{Result, anyhow};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use steelgum::error_chain::ErrorChain;
 
 pub(super) const SERVER_TOOL: &str = "steelgum_server";
 /// The `_meta` key under which a worker's initialize reply reports its build.
@@ -282,7 +283,10 @@ impl Relay {
             None => {}
         }
         if let Err(failure) = host.to_worker(&held.raw) {
-            host.log(&format!("Could not write to the MCP worker: {failure:#}"));
+            host.log(&format!(
+                "Could not write to the MCP worker: {}",
+                ErrorChain(failure.as_ref())
+            ));
         }
         Ok(())
     }
@@ -321,9 +325,9 @@ impl Relay {
             Ok(generation) => generation,
             Err(failure) => {
                 let failure = failure.context("Could not start a Steelgum MCP worker");
-                host.log(&format!("{failure:#}"));
+                host.log(&ErrorChain(failure.as_ref()).to_string());
                 if self.worker.is_none() {
-                    self.down_reason = format!("{failure:#}");
+                    self.down_reason = ErrorChain(failure.as_ref()).to_string();
                 }
                 return match reply_to {
                     Some(id) => self.tool_reply(host, id, Err(failure)),
@@ -353,7 +357,10 @@ impl Relay {
         });
         request["id"] = id;
         if let Err(failure) = host.to_worker(&encode(&request)) {
-            host.log(&format!("Could not replay initialize: {failure:#}"));
+            host.log(&format!(
+                "Could not replay initialize: {}",
+                ErrorChain(failure.as_ref())
+            ));
         }
         Ok(())
     }
@@ -370,14 +377,17 @@ impl Relay {
                     "The new Steelgum MCP worker refused the session's initialize request: {}",
                     reply["error"]
                 );
-                host.log(&format!("{failure:#}"));
+                host.log(&ErrorChain(failure.as_ref()).to_string());
                 Err(failure)
             }
         };
         if let Some(raw) = self.initialized.clone()
             && let Err(failure) = host.to_worker(&raw)
         {
-            host.log(&format!("Could not replay initialized: {failure:#}"));
+            host.log(&format!(
+                "Could not replay initialized: {}",
+                ErrorChain(failure.as_ref())
+            ));
         }
         if let Some(id) = replay.reply_to {
             let result = accepted.map(|()| self.report(host));
@@ -457,7 +467,7 @@ impl Relay {
                 result
             }
             Err(failure) => json!({
-                "content": [{"type": "text", "text": format!("{failure:#}")}],
+                "content": [{"type": "text", "text": ErrorChain(failure.as_ref()).to_string()}],
                 "isError": true
             }),
         };

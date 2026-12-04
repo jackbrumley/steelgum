@@ -79,12 +79,12 @@ pub enum DocumentError {
     Exists { path: PathBuf },
     #[error("{path} does not exist. Omit expected_sha256 to create it")]
     Missing { path: PathBuf },
-    #[error("could not access {path}: {source}")]
+    #[error("could not access {path}")]
     Io {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("{path} is not valid JSON: {source}")]
+    #[error("{path} is not valid JSON")]
     Json {
         path: PathBuf,
         source: serde_json::Error,
@@ -95,10 +95,14 @@ pub enum DocumentError {
     Invalid(String),
     #[error("{path} does not match its schema:\n{problems}")]
     Schema { path: PathBuf, problems: String },
-    /// The message already holds the kind's problems, so `error` is not
-    /// named `source`: a source would print them a second time in a chain.
-    #[error("{path} is {error}")]
-    Kind { path: PathBuf, error: KindError },
+    /// The kind's problems are the source, so an error chain such as
+    /// `ErrorChain` prints them once.
+    #[error("{path} failed its document kind's checks")]
+    Kind {
+        path: PathBuf,
+        #[source]
+        error: KindError,
+    },
     #[error("the game's check rejected {path}:\n{output}")]
     Check { path: PathBuf, output: String },
     #[error(transparent)]

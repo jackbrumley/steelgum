@@ -13,12 +13,13 @@ use bevy::{
     prelude::*,
     render::render_resource::TextureFormat,
 };
+use steelgum::error_chain::ErrorChain;
 
 const ANISOTROPY: u16 = 8;
 
 /// Read an 8-bit PNG as a repeating, mipmapped texture. Colour maps are sRGB; data maps are linear.
 pub(super) fn load_texture(path: &Path, srgb: bool) -> Result<Image, String> {
-    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    let bytes = std::fs::read(path).map_err(|error| ErrorChain(&error).to_string())?;
     let mut sampler = ImageSamplerDescriptor::linear();
     sampler.set_address_mode(ImageAddressMode::Repeat);
     sampler.set_anisotropic_filter(ANISOTROPY);
@@ -30,7 +31,7 @@ pub(super) fn load_texture(path: &Path, srgb: bool) -> Result<Image, String> {
         ImageSampler::Descriptor(sampler),
         RenderAssetUsages::RENDER_WORLD,
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| ErrorChain(&error).to_string())?;
     add_mipmaps(&mut image)?;
     Ok(image)
 }

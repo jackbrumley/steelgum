@@ -12,6 +12,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, ensure};
 
 use super::{Entry, Image, NewImage};
+use steelgum::error_chain::ErrorChain;
 
 /// The largest image the log copies.
 const MAX_SINGLE_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
@@ -30,7 +31,11 @@ pub(super) fn copy(directory: &Path, seq: u64, images: Vec<NewImage>) -> (Vec<Im
                 bytes,
                 camera: image.camera,
             }),
-            Err(error) => errors.push(format!("{}: {error:#}", image.source.display())),
+            Err(error) => errors.push(format!(
+                "{}: {}",
+                image.source.display(),
+                ErrorChain(error.as_ref())
+            )),
         }
     }
     (copied, errors)

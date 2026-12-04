@@ -12,6 +12,7 @@ use thiserror::Error;
 use crate::object_properties::PropertyValue;
 use crate::{Behavior, Scene, SceneError, SceneObject, valid_name};
 
+use crate::error_chain::ErrorChain;
 pub use crate::scene_groups::GroupEdit;
 
 #[derive(Debug, Error)]
@@ -28,7 +29,7 @@ pub enum SceneEditError {
     GroupCycle(String),
     #[error("the scene changed on disk. Refresh the scene and try again")]
     Stale,
-    #[error("could not access the scene at {path}: {source}")]
+    #[error("could not access the scene at {path}")]
     Access { path: PathBuf, source: io::Error },
     #[error("No space for a box near the viewport centre.")]
     NoSpace,
@@ -143,7 +144,7 @@ pub fn apply_scene_edit(
         let (changed, id) = edit_text(source, command)?;
         if let Some(object_id) = &checked_properties {
             let definitions = crate::project::ProjectManifest::discover(worktree)
-                .map_err(|error| SceneEditError::Manifest(error.to_string()))?
+                .map_err(|error| SceneEditError::Manifest(ErrorChain(&error).to_string()))?
                 .map(|manifest| manifest.object_properties)
                 .unwrap_or_default();
             let scene = Scene::from_json(&changed)?;

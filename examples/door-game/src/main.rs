@@ -1,10 +1,21 @@
-use std::{env, error::Error, io};
+use std::{env, error::Error, io, process::ExitCode};
 
 use door_game::DoorGame;
+use steelgum::error_chain::ErrorChain;
 
 const USAGE: &str = "Usage: door-game --demo [scene.json] | --inspect [scene.json] | --version";
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            steelgum::log::error(ErrorChain(&*error));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
     let command = args.next();
     let command = command

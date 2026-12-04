@@ -7,6 +7,7 @@
 
 use anyhow::{Result, bail, ensure};
 use image::RgbaImage;
+use steelgum::error_chain::ErrorChain;
 
 /// A rectangle in device pixels, from the window's top-left corner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,7 +37,10 @@ impl NativeWindow {
 
             let handle = HasWindowHandle::window_handle(window)
                 .map_err(|error| {
-                    anyhow::anyhow!("The editor window has no native handle: {error}")
+                    anyhow::anyhow!(
+                        "The editor window has no native handle: {}",
+                        ErrorChain(&error)
+                    )
                 })?
                 .as_raw();
             let window = match handle {

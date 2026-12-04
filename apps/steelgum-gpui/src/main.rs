@@ -26,6 +26,7 @@ use std::rc::Rc;
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, AppContext, Bounds, BoundsExt, WindowBounds, WindowOptions, px, size};
 use steelgum::Scene;
+use steelgum::error_chain::ErrorChain;
 use steelgum::review::SceneReview;
 
 const DEMO: &str = include_str!("../../../examples/door-game/scenes/room.json");
@@ -35,7 +36,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            steelgum::log::error(format_args!("{error:#}"));
+            steelgum::log::error(ErrorChain(error.as_ref()));
             ExitCode::FAILURE
         }
     }
@@ -120,7 +121,10 @@ fn project(arguments: &[OsString]) -> Result<Startup> {
                 }
                 Err(error) => (
                     editor::Project::demo(demo()?),
-                    Some(format!("Could not reopen the last project: {error:#}")),
+                    Some(format!(
+                        "Could not reopen the last project: {}",
+                        ErrorChain(error.as_ref())
+                    )),
                     None,
                 ),
             });
@@ -129,10 +133,12 @@ fn project(arguments: &[OsString]) -> Result<Startup> {
         [root, path] => editor::Project::open(PathBuf::from(root), PathBuf::from(path))?,
         _ => bail!("Usage: {}", cli::OPEN_USAGE),
     };
-    let notice = explicit
-        .remember()
-        .err()
-        .map(|error| format!("Could not remember this project: {error:#}"));
+    let notice = explicit.remember().err().map(|error| {
+        format!(
+            "Could not remember this project: {}",
+            ErrorChain(error.as_ref())
+        )
+    });
     Ok((explicit, notice, None))
 }
 

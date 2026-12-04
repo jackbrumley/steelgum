@@ -22,6 +22,7 @@ use super::events::{FixedTick, GameEvents};
 use super::lockstep::{ScriptedInput, resolve};
 use super::state::GameState;
 use crate::input::InputActions;
+use steelgum::error_chain::ErrorChain;
 
 /// Frames the runner gives the game to start before the route's first tick.
 const START_FRAMES: u32 = 1;
@@ -112,7 +113,8 @@ pub(crate) fn play(
         "state_problems": state_problems,
         "frame_times": FrameTimes::from_samples(&samples),
     });
-    serde_json::from_value(report).map_err(|error| format!("Could not build the report: {error}"))
+    serde_json::from_value(report)
+        .map_err(|error| format!("Could not build the report: {}", ErrorChain(&error)))
 }
 
 /// One route step's input, resolved against the game's input map.

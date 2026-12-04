@@ -36,7 +36,7 @@ pub use file::{CLIP_EXTENSION, CLIP_FORMAT, CLIP_VERSION, ClipFile};
 /// An animation, skeleton or clip file that breaks the rules.
 #[derive(Debug, thiserror::Error)]
 pub enum AnimationError {
-    #[error("Could not read {path}: {source}")]
+    #[error("Could not read {path}")]
     Io {
         path: String,
         source: std::io::Error,

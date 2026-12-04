@@ -15,6 +15,7 @@ use super::recent::{RecentProject, forget_active_project, recent_projects};
 use super::{
     LoadedProject, Project, ReviewWindow, RunState, SourceStamp, Tool, first_selection, starter,
 };
+use steelgum::error_chain::ErrorChain;
 
 pub(super) struct ProjectControls {
     pub(super) closed: bool,
@@ -115,7 +116,10 @@ impl ProjectControls {
                 self.recent_issue = None;
             }
             Err(error) => {
-                self.recent_issue = Some(format!("Could not load recent projects: {error:#}"))
+                self.recent_issue = Some(format!(
+                    "Could not load recent projects: {}",
+                    ErrorChain(error.as_ref())
+                ))
             }
         }
     }
@@ -268,7 +272,7 @@ impl ReviewWindow {
                     }
                     Err(error) => {
                         if let Some(draft) = &mut view.projects.settings {
-                            draft.issue = Some(error.to_string());
+                            draft.issue = Some(ErrorChain(&error).to_string());
                         }
                     }
                 }
@@ -385,12 +389,17 @@ impl ReviewWindow {
                     Ok(review) => {
                         self.install_project(Project::demo(review), closed, cx);
                         if let Err(error) = forget_active_project() {
-                            self.status =
-                                Some(format!("Could not clear the active project: {error:#}"));
+                            self.status = Some(format!(
+                                "Could not clear the active project: {}",
+                                ErrorChain(error.as_ref())
+                            ));
                         }
                     }
                     Err(error) => {
-                        self.status = Some(format!("Could not open the bundled example: {error:#}"))
+                        self.status = Some(format!(
+                            "Could not open the bundled example: {}",
+                            ErrorChain(error.as_ref())
+                        ))
                     }
                 }
                 cx.notify();
@@ -426,7 +435,10 @@ impl ReviewWindow {
             let selected = match picker {
                 Some(picker) => match picker.await {
                     Ok(result) => result.map(|paths| paths.and_then(|mut paths| paths.pop())),
-                    Err(error) => Err(anyhow!("Could not open the folder picker: {error}")),
+                    Err(error) => Err(anyhow!(
+                        "Could not open the folder picker: {}",
+                        ErrorChain(&error)
+                    )),
                 },
                 None => Ok(None),
             };
@@ -457,7 +469,7 @@ impl ReviewWindow {
                         view.remember_project();
                     }
                     Ok(None) => {}
-                    Err(error) => view.status = Some(format!("{error:#}")),
+                    Err(error) => view.status = Some(ErrorChain(error.as_ref()).to_string()),
                 }
                 cx.notify();
             });
@@ -467,7 +479,10 @@ impl ReviewWindow {
 
     pub(super) fn remember_project(&mut self) {
         if let Err(error) = self.project.remember() {
-            self.status = Some(format!("Could not remember this project: {error:#}"));
+            self.status = Some(format!(
+                "Could not remember this project: {}",
+                ErrorChain(error.as_ref())
+            ));
         }
         self.projects.read_recent();
     }

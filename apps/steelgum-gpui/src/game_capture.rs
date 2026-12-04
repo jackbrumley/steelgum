@@ -26,6 +26,7 @@ use steelgum::playtest::project_runner;
 use steelgum::project::resolve_project_path;
 
 use crate::editor::{capture_directory, tail};
+use steelgum::error_chain::ErrorChain;
 
 mod source;
 mod strip;
@@ -86,7 +87,7 @@ pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value
     let list = directory.join("shots.json");
     std::fs::write(&list, serde_json::to_vec_pretty(&plan.list)?)?;
     let mut command = steelgum::build::playtest_command(executable.as_os_str())
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        .map_err(|error| anyhow::anyhow!("{}", ErrorChain(&*error)))?;
     command.current_dir(&worktree);
     if let Some(scene) = &args.scene {
         command

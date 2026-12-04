@@ -12,6 +12,7 @@ use crate::ui::{
     action, note, sidebar_children, sidebar_group, sidebar_item, sidebar_list, sidebar_note,
     sidebar_row, sidebar_subsection,
 };
+use steelgum::error_chain::ErrorChain;
 
 #[path = "project_diff.rs"]
 mod diff;
@@ -109,7 +110,7 @@ impl ReviewWindow {
                                 changes.issue = None;
                             }
                             Err(error) => {
-                                changes.issue = Some(error.to_string());
+                                changes.issue = Some(ErrorChain(error.as_ref()).to_string());
                             }
                         }
                         let visible = view.expanded_tool == Some(Tool::Changes)
@@ -201,7 +202,8 @@ impl ReviewWindow {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    file_diff(&root, &path, previous.as_deref()).map_err(|error| error.to_string())
+                    file_diff(&root, &path, previous.as_deref())
+                        .map_err(|error| ErrorChain(error.as_ref()).to_string())
                 })
                 .await;
             let _ = entity.update(cx, |view, cx| {

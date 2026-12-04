@@ -11,6 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::error_chain::ErrorChain;
 use crate::frame_times::FrameTimes;
 
 /// The results file in the capture directory.
@@ -45,10 +46,11 @@ impl CaptureResults {
     /// Read the results a runner wrote into `directory`.
     pub fn read(directory: &Path) -> Result<Self, String> {
         let path = directory.join(RESULTS_FILE);
-        let text = std::fs::read_to_string(&path)
-            .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+        let text = std::fs::read_to_string(&path).map_err(|error| {
+            format!("Could not read {}: {}", path.display(), ErrorChain(&error))
+        })?;
         let results: Self = serde_json::from_str(&text)
-            .map_err(|error| format!("Invalid {}: {error}", path.display()))?;
+            .map_err(|error| format!("Invalid {}: {}", path.display(), ErrorChain(&error)))?;
         if results.version != RESULTS_VERSION {
             return Err(format!(
                 "{} has version {}; this Steelgum reads version {RESULTS_VERSION}",

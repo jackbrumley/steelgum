@@ -20,6 +20,7 @@ use crate::ui::tokens::{
     TYPE_CAPTION, WEIGHT_HEADING,
 };
 use crate::ui::{action, note, sidebar_heading, sidebar_item, sidebar_list, text_tooltip};
+use steelgum::error_chain::ErrorChain;
 
 const SPEED_IDS: [&str; 5] = [
     "studio-speed-0-1",
@@ -61,7 +62,7 @@ pub(super) fn run(
         _ => Map::new(),
     };
     if let Err(error) = view.run_command(id, &arguments, Some(window), cx) {
-        view.status = Some(format!("{error:#}"));
+        view.status = Some(ErrorChain(error.as_ref()).to_string());
     }
     cx.notify();
 }

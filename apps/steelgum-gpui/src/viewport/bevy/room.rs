@@ -5,6 +5,7 @@ use steelgum_bevy::scene::{SceneAssets, SceneMesh, SurfaceMaterials, scene_mesh}
 
 use super::{Cube, View, models};
 use crate::viewport::frame::FrameInput;
+use steelgum::error_chain::ErrorChain;
 
 pub(super) fn rebuild(world: &mut World, view: &View, frame: &FrameInput<'_>) {
     let previous = world
@@ -57,7 +58,10 @@ fn sync(world: &mut World, view: &View) {
             SurfaceMaterials::load(root, library, &mut world.resource_mut::<Assets<Image>>())
                 .unwrap_or_else(|error| {
                     // Objects with materials draw magenta until the texture is fixed.
-                    steelgum::log::warn(format_args!("Could not load surface materials: {error}"));
+                    steelgum::log::warn(format_args!(
+                        "Could not load surface materials: {}",
+                        ErrorChain(&error)
+                    ));
                     SurfaceMaterials::default()
                 })
         }

@@ -7,6 +7,7 @@ use crate::file_edit;
 use crate::project::{ProjectError, resolve_project_path};
 
 use super::{LIBRARY_VERSION, MATERIALS_FILE, MaterialError, MaterialLibrary, SurfaceMaterial};
+use crate::error_chain::ErrorChain;
 
 /// The library text on either side of an edit.
 #[derive(Debug)]
@@ -101,7 +102,7 @@ fn write_library(root: &Path, expected: Option<&str>, text: &str) -> Result<(), 
                     }
                     other => failed(io::Error::new(
                         io::ErrorKind::InvalidInput,
-                        other.to_string(),
+                        ErrorChain(&other).to_string(),
                     )),
                 },
             )?;

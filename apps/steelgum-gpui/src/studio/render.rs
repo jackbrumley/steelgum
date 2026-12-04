@@ -29,6 +29,7 @@ use steelgum_bevy::scene::{SceneAssets, SurfaceMaterials, scene_mesh, static_mod
 
 use super::camera::{Bounds, Pose, Projection};
 use super::request::{Job, Piece};
+use steelgum::error_chain::ErrorChain;
 
 const LOAD_TIMEOUT: Duration = Duration::from_secs(90);
 const CAPTURE_FRAMES: usize = 600;
@@ -276,7 +277,7 @@ fn wait_for_assets(app: &mut App, scenes: &[Handle<WorldAsset>]) -> Result<()> {
                     let path = server
                         .get_path(scene)
                         .map_or_else(|| "a glTF asset".to_owned(), |path| path.to_string());
-                    bail!("Could not load {path}: {error}");
+                    bail!("Could not load {path}: {}", ErrorChain(&error));
                 }
                 _ => pending = true,
             }
@@ -414,7 +415,7 @@ fn encode(image: &Image) -> Result<Vec<u8>> {
     let mut png = Vec::new();
     PngEncoder::new(&mut png)
         .write_image(&pixels, width, height, ExtendedColorType::Rgba8)
-        .map_err(|error| anyhow!("Could not encode the render: {error}"))?;
+        .map_err(|error| anyhow!("Could not encode the render: {}", ErrorChain(&error)))?;
     Ok(png)
 }
 

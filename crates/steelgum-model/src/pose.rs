@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use steelgum::animation::{Pose, Skeleton};
 
 use crate::{ModelError, Result};
+use steelgum::error_chain::ErrorChain;
 
 /// One joint's override in local space, relative to its parent joint.
 /// Give a rotation as a quaternion or as Euler angles, not both.
@@ -68,7 +69,7 @@ pub fn apply_overrides(
     for (name, change) in overrides {
         let joint = skeleton
             .require(name)
-            .map_err(|error| ModelError::invalid(error.to_string()))?;
+            .map_err(|error| ModelError::invalid(ErrorChain(&error).to_string()))?;
         let rotation = change.rotation(name)?;
         let translation = change.translation.map(Vec3::from_array);
         if translation.is_some_and(|translation| !translation.is_finite()) {

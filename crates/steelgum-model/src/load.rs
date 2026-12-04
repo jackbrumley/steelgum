@@ -6,6 +6,7 @@ use base64::Engine as _;
 use glam::{Mat4, Quat, Vec3};
 
 use crate::{ModelError, Result};
+use steelgum::error_chain::ErrorChain;
 
 /// Larger files are almost certainly not a game model, and reading them would stall a tool call.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -315,7 +316,8 @@ fn buffers(gltf: &gltf::Gltf, folder: &Path) -> Result<Vec<Vec<u8>>> {
                             .decode(encoded)
                             .map_err(|error| {
                                 ModelError::invalid(format!(
-                                    "a data URI buffer is invalid: {error}"
+                                    "a data URI buffer is invalid: {}",
+                                    ErrorChain(&error)
                                 ))
                             })?
                     }
@@ -351,8 +353,9 @@ where
     let primitives = mesh
         .primitives()
         .map(|primitive| {
-            read_primitive(&primitive, data.clone())
-                .map_err(|error| ModelError::invalid(format!("mesh {name}: {error}")))
+            read_primitive(&primitive, data.clone()).map_err(|error| {
+                ModelError::invalid(format!("mesh {name}: {}", ErrorChain(&error)))
+            })
         })
         .collect::<Result<_>>()?;
     let target_names = mesh

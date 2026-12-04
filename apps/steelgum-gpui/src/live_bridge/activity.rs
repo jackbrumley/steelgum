@@ -16,6 +16,7 @@ use super::project_tools::{
 use crate::agent_activity::{
     Camera, Client, NewEntry, NewImage, Session, StudioAsset, StudioClip, StudioSubject,
 };
+use steelgum::error_chain::ErrorChain;
 
 pub(super) const STATUS_TOOL: &str = "steelgum_status";
 pub(super) const OBJECTS_TOOL: &str = "steelgum_list_objects";
@@ -55,7 +56,8 @@ fn client_directory(client: Option<u32>) -> Option<PathBuf> {
         match std::fs::read_link(&link) {
             Ok(folder) => return Some(folder),
             Err(error) => steelgum::log::warn(format_args!(
-                "Could not read the MCP client's folder from {link}: {error}"
+                "Could not read the MCP client's folder from {link}: {}",
+                ErrorChain(&error)
             )),
         }
     }
@@ -63,7 +65,8 @@ fn client_directory(client: Option<u32>) -> Option<PathBuf> {
         Ok(folder) => Some(folder),
         Err(error) => {
             steelgum::log::warn(format_args!(
-                "Could not read the MCP server's starting folder: {error}"
+                "Could not read the MCP server's starting folder: {}",
+                ErrorChain(&error)
             ));
             None
         }
@@ -115,7 +118,7 @@ pub(super) fn describe(name: &str, arguments: &Value, result: &Result<Value>) ->
     let value = match result {
         Ok(value) => value,
         Err(error) => {
-            let message = format!("{error:#}");
+            let message = ErrorChain(error.as_ref()).to_string();
             let first = message.lines().next().unwrap_or_default();
             return NewEntry {
                 tool: name.to_owned(),

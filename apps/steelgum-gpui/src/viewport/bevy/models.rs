@@ -6,6 +6,7 @@ use steelgum::{SceneObject, project::resolve_project_path, rendering::model::Sta
 use steelgum_bevy::scene::{ModelPart, SceneMesh, static_model_parts};
 
 use super::View;
+use steelgum::error_chain::ErrorChain;
 
 #[derive(Component, Clone, Copy)]
 pub(super) struct Anchor(Vec3);
@@ -32,8 +33,9 @@ pub(super) fn load<'a>(world: &mut World, view: &'a View, unlit: bool) -> Models
         let parts = models.assets.entry(asset).or_insert_with(|| {
             load_asset(world, root, asset, unlit).unwrap_or_else(|error| {
                 steelgum::log::warn(format_args!(
-                    "Could not load preview model {}: {error:#}",
-                    asset.display()
+                    "Could not load preview model {}: {}",
+                    asset.display(),
+                    ErrorChain(error.as_ref())
                 ));
                 Vec::new()
             })

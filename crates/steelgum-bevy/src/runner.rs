@@ -28,6 +28,7 @@ use bevy::prelude::*;
 use serde_json::json;
 use steelgum::capture::{Shot, ShotList};
 use steelgum::declaration::GameDeclaration;
+use steelgum::error_chain::ErrorChain;
 use steelgum::playtest::Report;
 use steelgum::playtest::scripted::ScriptedRoute;
 
@@ -134,7 +135,9 @@ impl Runner {
         if !problems.is_empty() {
             return Err(problems.join("; "));
         }
-        let declaration = setup.declaration().map_err(|error| error.to_string())?;
+        let declaration = setup
+            .declaration()
+            .map_err(|error| ErrorChain(&error).to_string())?;
         Ok((game, setup, Arc::new(declaration)))
     }
 
@@ -144,7 +147,7 @@ impl Runner {
         let print = |value: serde_json::Value| {
             serde_json::to_string_pretty(&value)
                 .map(|json| println!("{json}"))
-                .map_err(|error| error.to_string())
+                .map_err(|error| ErrorChain(&error).to_string())
         };
         match command {
             Command::Help => {
@@ -222,11 +225,19 @@ impl Runner {
             ModeArgs::Capture { directory, .. } => {
                 let list = shots.ok_or("The shot list was not read")?;
                 std::fs::create_dir_all(&directory).map_err(|error| {
-                    format!("Could not create {}: {error}", directory.display())
+                    format!(
+                        "Could not create {}: {}",
+                        directory.display(),
+                        ErrorChain(&error)
+                    )
                 })?;
-                let directory = directory
-                    .canonicalize()
-                    .map_err(|error| format!("Could not open {}: {error}", directory.display()))?;
+                let directory = directory.canonicalize().map_err(|error| {
+                    format!(
+                        "Could not open {}: {}",
+                        directory.display(),
+                        ErrorChain(&error)
+                    )
+                })?;
                 capture::plugin(&mut app, capture::CaptureRun::new(list, directory));
                 Ok(app.run())
             }
@@ -234,7 +245,8 @@ impl Runner {
             ModeArgs::Playtest(_) => {
                 let route = route.ok_or("The playtest route was not read")?;
                 let report = play_route(&mut app, &session, &route)?;
-                let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+                let json = serde_json::to_string_pretty(&report)
+                    .map_err(|e| ErrorChain(&e).to_string())?;
                 println!("{json}");
                 eprintln!("{}", playtest::describe(&report));
                 Ok(if report.goal_reached {
@@ -249,7 +261,7 @@ impl Runner {
 
 fn read_text(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path)
-        .map_err(|error| format!("Could not read {}: {error}", path.display()))
+        .map_err(|error| format!("Could not read {}: {}", path.display(), ErrorChain(&error)))
 }
 
 fn read_route(
@@ -281,8 +293,14 @@ fn read_shots(
     declaration: &GameDeclaration,
     game: &dyn GamePlugin,
 ) -> Result<ShotList, String> {
-    let list = ShotList::parse(&read_text(path)?, &declaration.capture_interface())
-        .map_err(|error| format!("Invalid shot list {}: {error}", path.display()))?;
+    let list =
+        ShotList::parse(&read_text(path)?, &declaration.capture_interface()).map_err(|error| {
+            format!(
+                "Invalid shot list {}: {}",
+                path.display(),
+                ErrorChain(&error)
+            )
+        })?;
     for shot in &list.shots {
         game.check_shot(shot)
             .map_err(|error| format!("Shot {:?}: {error}", shot.name))?;
@@ -322,7 +340,8 @@ fn headless(app: &mut App, session: &Session) -> Result<AppExit, String> {
         "state": state,
         "state_problems": problems,
     });
-    let json = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
+    let json =
+        serde_json::to_string_pretty(&report).map_err(|error| ErrorChain(&error).to_string())?;
     println!("{json}");
     Ok(if problems.is_empty() {
         AppExit::Success
@@ -339,8 +358,13 @@ fn play_route(app: &mut App, session: &Session, route: &ScriptedRoute) -> Result
         .project_path
         .as_deref()
         .ok_or("A playtest's scene must be inside the project, so its report can name it")?;
-    let bytes = std::fs::read(&scene.file)
-        .map_err(|error| format!("Could not read {}: {error}", scene.file.display()))?;
+    let bytes = std::fs::read(&scene.file).map_err(|error| {
+        format!(
+            "Could not read {}: {}",
+            scene.file.display(),
+            ErrorChain(&error)
+        )
+    })?;
     let sha256 = steelgum::playtest::fingerprint(&bytes);
     playtest::start(app)?;
     playtest::play(app, route, project_path, &sha256)

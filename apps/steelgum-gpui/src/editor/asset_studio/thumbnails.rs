@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use crate::editor::ReviewWindow;
+use steelgum::error_chain::ErrorChain;
 
 const CACHE: &str = "asset-thumbnails-v1";
 const SIZE: [u32; 2] = [160, 160];
@@ -121,7 +122,7 @@ impl ReviewWindow {
                     .await;
                 let shown = match result {
                     Ok(path) => Thumbnail::Ready(path),
-                    Err(error) => Thumbnail::Failed(format!("{error:#}")),
+                    Err(error) => Thumbnail::Failed(ErrorChain(error.as_ref()).to_string()),
                 };
                 let applied = this.update(cx, |view, cx| {
                     view.studio.thumbnails.by_model.insert(model, shown);

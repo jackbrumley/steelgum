@@ -95,14 +95,14 @@ impl GameplayBinding {
 
 #[derive(Debug, Error)]
 pub enum GameplayBindingError {
-    #[error("gameplay binding {role:?} could not load {scene}: {cause}")]
+    #[error("gameplay binding {role:?} could not load {scene}")]
     Scene {
         role: String,
         scene: PathBuf,
         #[source]
         cause: Box<LinkError>,
     },
-    #[error("gameplay binding {role:?} in {scene} references {object:?}: {cause}")]
+    #[error("gameplay binding {role:?} in {scene} references {object:?}")]
     Object {
         role: String,
         scene: PathBuf,

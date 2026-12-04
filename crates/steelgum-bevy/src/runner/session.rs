@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy::prelude::Resource;
+use steelgum::error_chain::ErrorChain;
 use steelgum::project::{MANIFEST_FILE, ProjectManifest};
 
 /// The Steelgum project a game runs in: the folder with its `steelgum.json`.
@@ -22,18 +23,23 @@ impl Project {
     /// game is run with `cargo run` from elsewhere. `None` when neither
     /// does, such as an installed game started on its own.
     pub fn find(manifest_dir: &Path) -> Result<Option<Self>, String> {
-        let working = std::env::current_dir()
-            .map_err(|error| format!("Could not read the working folder: {error}"))?;
+        let working = std::env::current_dir().map_err(|error| {
+            format!("Could not read the working folder: {}", ErrorChain(&error))
+        })?;
         let candidates = std::iter::once(working.as_path()).chain(manifest_dir.ancestors());
         for folder in candidates {
             if !folder.join(MANIFEST_FILE).is_file() {
                 continue;
             }
-            let root = folder
-                .canonicalize()
-                .map_err(|error| format!("Could not open {}: {error}", folder.display()))?;
+            let root = folder.canonicalize().map_err(|error| {
+                format!(
+                    "Could not open {}: {}",
+                    folder.display(),
+                    ErrorChain(&error)
+                )
+            })?;
             let manifest = ProjectManifest::discover(&root)
-                .map_err(|error| error.to_string())?
+                .map_err(|error| ErrorChain(&error).to_string())?
                 .ok_or_else(|| format!("{} disappeared while loading", root.display()))?;
             return Ok(Some(Self {
                 root,
@@ -80,9 +86,9 @@ pub struct ScenePath {
 impl ScenePath {
     /// A scene named on the command line, relative to the working folder.
     pub(crate) fn given(path: &Path, project: Option<&Project>) -> Result<Self, String> {
-        let file = path
-            .canonicalize()
-            .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+        let file = path.canonicalize().map_err(|error| {
+            format!("Could not open {}: {}", path.display(), ErrorChain(&error))
+        })?;
         let project_path = project
             .and_then(|project| file.strip_prefix(&project.root).ok())
             .map(Path::to_owned);
@@ -92,7 +98,7 @@ impl ScenePath {
     /// A project-relative scene, as a route or the manifest names it.
     pub(crate) fn in_project(path: &Path, project: &Project) -> Result<Self, String> {
         let file = steelgum::project::resolve_project_path(&project.root, path)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| ErrorChain(&error).to_string())?;
         Ok(Self {
             file,
             project_path: Some(path.to_owned()),

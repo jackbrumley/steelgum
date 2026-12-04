@@ -19,6 +19,7 @@ use steelgum_bevy::runner::{
 use steelgum_bevy::scene::{DisplayedScene, SceneAssets, SurfaceMaterials, scene_mesh};
 
 use crate::updates;
+use steelgum::error_chain::ErrorChain;
 
 const TITLE: &str = "Steelgum | Door Game";
 const UPDATE_FAILED: &str = "--update-failed";
@@ -64,7 +65,7 @@ struct DoorMesh {
 
 impl GamePlugin for DoorGamePlugin {
     fn setup(&self, game: &mut GameSetup) -> Result<(), String> {
-        let input = door_game::input().map_err(|error| error.to_string())?;
+        let input = door_game::input().map_err(|error| ErrorChain(&error).to_string())?;
         game.version("steelgum", env!("CARGO_PKG_VERSION"))
             .title(TITLE)
             .window_size(1100, 760)
@@ -93,17 +94,23 @@ impl GamePlugin for DoorGamePlugin {
     fn build(&self, app: &mut App, session: &Session) -> Result<(), String> {
         let game = match session.scene() {
             Some(scene) => {
-                let text = std::fs::read_to_string(&scene.file)
-                    .map_err(|error| format!("Could not read {}: {error}", scene.file.display()))?;
+                let text = std::fs::read_to_string(&scene.file).map_err(|error| {
+                    format!(
+                        "Could not read {}: {}",
+                        scene.file.display(),
+                        ErrorChain(&error)
+                    )
+                })?;
                 if let Some(path) = &scene.project_path {
-                    let drawn = Scene::from_json(&text).map_err(|error| error.to_string())?;
+                    let drawn =
+                        Scene::from_json(&text).map_err(|error| ErrorChain(&error).to_string())?;
                     app.insert_resource(DisplayedScene::new(path.clone(), Arc::new(drawn)));
                 }
                 DoorGame::load_scene(&scene.file)
             }
             None => DoorGame::demo_scene(),
         }
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| ErrorChain(&error).to_string())?;
         let actions = Actions::resolve(app)?;
         app.insert_resource(Game(game))
             .insert_resource(actions)
@@ -132,7 +139,7 @@ impl Actions {
         let map = actions.map();
         let find = |id: &str| {
             map.action(id)
-                .map_err(|error| format!("Input action {id:?}: {error}"))
+                .map_err(|error| format!("Input action {id:?}: {}", ErrorChain(&error)))
         };
         Ok(Self {
             forward: find("move-forward")?,
@@ -147,9 +154,9 @@ impl Actions {
 
 fn check_for_updates() -> Result<(), String> {
     let check = steelgum_update::check_for_updates(env!("CARGO_PKG_VERSION"))
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| ErrorChain(&error).to_string())?;
     let json = serde_json::to_string_pretty(&check)
-        .map_err(|error| format!("could not format update status: {error}"))?;
+        .map_err(|error| format!("could not format update status: {}", ErrorChain(&error)))?;
     println!("{json}");
     Ok(())
 }

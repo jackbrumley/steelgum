@@ -18,6 +18,7 @@ use super::{
     CodeReference, IdKind, Index, Reference, ReferenceError, ReferenceReport, Scenes, Search,
     Searched, path_list, scan, token,
 };
+use crate::error_chain::ErrorChain;
 use crate::file_edit::{self, ReplaceError, Replacement};
 use crate::json_patch::{self, PatchOp};
 use crate::json_text::{Node, Numbers, rewrite};
@@ -372,7 +373,7 @@ fn rewrite_file(
     to: &str,
 ) -> Result<String, ReferenceError> {
     let fail = |message: String| invalid(format!("{}: {message}", file.display()));
-    let mut node = Node::parse(before).map_err(|error| fail(error.to_string()))?;
+    let mut node = Node::parse(before).map_err(|error| fail(ErrorChain(&error).to_string()))?;
     let ops = references
         .iter()
         .map(|reference| {
@@ -391,8 +392,8 @@ fn rewrite_file(
             })
         })
         .collect::<Result<Vec<_>, ReferenceError>>()?;
-    json_patch::apply(&mut node, &ops).map_err(|error| fail(error.to_string()))?;
-    rewrite(before, &node, Numbers::Exact).map_err(|error| fail(error.to_string()))
+    json_patch::apply(&mut node, &ops).map_err(|error| fail(ErrorChain(&error).to_string()))?;
+    rewrite(before, &node, Numbers::Exact).map_err(|error| fail(ErrorChain(&error).to_string()))
 }
 
 /// Every renamed file must still load, and nothing the search covers may
@@ -450,7 +451,7 @@ fn write(root: &Path, changes: &[FileChange]) -> Result<(), ReferenceError> {
         ReplaceError::Stale(path) => ReferenceError::Stale(path),
         ReplaceError::Write { path, source } => ReferenceError::Write { path, source },
         error @ (ReplaceError::Read { .. } | ReplaceError::Unrestored { .. }) => {
-            invalid(error.to_string())
+            invalid(ErrorChain(&error).to_string())
         }
     })
 }

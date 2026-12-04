@@ -34,12 +34,12 @@ impl Default for PlayerBindings {
 
 #[derive(Debug, Error)]
 pub enum PlayerBindingsError {
-    #[error("could not read player bindings {path}: {source}")]
+    #[error("could not read player bindings {path}")]
     Read {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("could not parse player bindings {path}: {source}")]
+    #[error("could not parse player bindings {path}")]
     Parse {
         path: PathBuf,
         source: serde_json::Error,
@@ -48,7 +48,7 @@ pub enum PlayerBindingsError {
         "player bindings {path} have unsupported version {version}, expected {PLAYER_BINDINGS_VERSION}"
     )]
     UnsupportedVersion { path: PathBuf, version: u32 },
-    #[error("could not save player bindings {path}: {source}")]
+    #[error("could not save player bindings {path}")]
     Write {
         path: PathBuf,
         source: std::io::Error,

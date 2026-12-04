@@ -11,6 +11,7 @@ use crate::ui::tokens::{DIFF_ADDED, ERROR, SPACE_1, SPACE_2};
 use crate::ui::{
     sidebar_command, sidebar_heading, sidebar_list, sidebar_note, sidebar_row, text_tooltip,
 };
+use steelgum::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(in crate::editor) fn playtest_controls(
@@ -285,7 +286,7 @@ impl ReviewWindow {
                 )
                 .tab_stop(enabled);
                 let observed =
-                    ObservedRoute::from_run(result).map_err(|error| format!("{error:#}"));
+                    ObservedRoute::from_run(result).map_err(|error| ErrorChain(&error).to_string());
                 pane.child(if enabled {
                     button.on_click(cx.listener(move |view, _, _, cx| {
                         view.save_observed_route(observed.clone(), cx);

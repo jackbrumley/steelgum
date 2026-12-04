@@ -7,6 +7,7 @@ use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, Window, div, prelude:
 use steelgum::{pause_menu::PauseMenuConfig, project::save_pause_menu};
 
 use super::{ReviewWindow, Tool};
+use steelgum::error_chain::ErrorChain;
 
 const FIELDS: [(&str, bool); 7] = [
     ("Title", false),
@@ -363,7 +364,7 @@ impl ReviewWindow {
                     Err(error) => {
                         if let Some(draft) = view.pause_menu.draft.as_mut() {
                             draft.saving = false;
-                            draft.issue = Some(error.to_string());
+                            draft.issue = Some(ErrorChain(&error).to_string());
                         }
                         view.refresh_requested = true;
                     }

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
+use crate::error_chain::ErrorChain;
 use crate::identity;
 use crate::object_properties::{
     PropertyDefinition, PropertyValue, describe, expected_value, validate_definitions,
@@ -82,7 +83,7 @@ pub struct CaptureInterface {
 
 #[derive(Debug, Error)]
 pub enum CaptureError {
-    #[error("the runner's capture interface is not valid JSON: {0}")]
+    #[error("the runner's capture interface is not valid JSON")]
     Json(#[from] serde_json::Error),
     #[error("the runner's capture interface {0}")]
     Interface(String),
@@ -116,7 +117,7 @@ impl CaptureInterface {
             ));
         }
         validate_definitions(&interface.shot_fields)
-            .map_err(|error| CaptureError::Interface(error.to_string()))?;
+            .map_err(|error| CaptureError::Interface(ErrorChain(&error).to_string()))?;
         if let Some(field) = interface
             .shot_fields
             .iter()

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{CompatibilityReport, Problem, ProblemKind, check_version, field_problems, read_json};
+use crate::error_chain::ErrorChain;
 use crate::gameplay_bindings::validate_gameplay_bindings;
 use crate::materials::{MaterialError, MaterialLibrary, check_references};
 use crate::project::{MANIFEST_FILE, ProjectManifest, validate_relative};
@@ -47,7 +48,11 @@ pub(super) fn check(
             && let Err(error) =
                 crate::object_properties::validate_scene(&manifest.object_properties, &scene)
         {
-            report.error(Problem::new(path, ProblemKind::Invalid, error.to_string()));
+            report.error(Problem::new(
+                path,
+                ProblemKind::Invalid,
+                ErrorChain(&error).to_string(),
+            ));
         }
         for [a, b] in scene.rendered_coplanar_overlaps(hidden) {
             report.warnings.push(Problem {
@@ -81,7 +86,11 @@ fn load(root: &Path, path: &Path, report: &mut CompatibilityReport) -> Option<Sc
     match Scene::from_json(&text) {
         Ok(scene) => Some(scene),
         Err(error) => {
-            report.error(Problem::new(path, ProblemKind::Invalid, error.to_string()));
+            report.error(Problem::new(
+                path,
+                ProblemKind::Invalid,
+                ErrorChain(&error).to_string(),
+            ));
             None
         }
     }
@@ -105,7 +114,9 @@ fn material_references(
             .unwrap_or_default(),
         _ => String::new(),
     };
-    report.error(Problem::new(path, ProblemKind::Reference, error.to_string()).at(field));
+    report.error(
+        Problem::new(path, ProblemKind::Reference, ErrorChain(&error).to_string()).at(field),
+    );
 }
 
 fn links_and_bindings(root: &Path, manifest: &ProjectManifest, report: &mut CompatibilityReport) {
@@ -115,15 +126,19 @@ fn links_and_bindings(root: &Path, manifest: &ProjectManifest, report: &mut Comp
                 validate_gameplay_bindings(root, &manifest.gameplay_bindings, &linked)
             {
                 report.error(
-                    Problem::new(MANIFEST_FILE, ProblemKind::Reference, error.to_string())
-                        .at("/gameplay_bindings"),
+                    Problem::new(
+                        MANIFEST_FILE,
+                        ProblemKind::Reference,
+                        ErrorChain(&error).to_string(),
+                    )
+                    .at("/gameplay_bindings"),
                 );
             }
         }
         Err(error) => report.error(Problem::new(
             &manifest.scene,
             ProblemKind::Reference,
-            error.to_string(),
+            ErrorChain(&error).to_string(),
         )),
     }
 }
@@ -148,7 +163,7 @@ fn scene_paths(root: &Path, start: Option<&Path>) -> Result<Vec<PathBuf>, Proble
         Problem::new(
             folder,
             ProblemKind::Unreadable,
-            format!("could not list the folder: {error}"),
+            format!("could not list the folder: {}", ErrorChain(&error)),
         )
     };
     let resolved_root = root

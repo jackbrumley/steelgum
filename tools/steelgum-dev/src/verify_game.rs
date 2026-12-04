@@ -7,6 +7,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use steelgum::error_chain::ErrorChain;
 use steelgum::job::JobControl;
 use steelgum::verify_game::{
     GameVerification, Options as VerifyOptions, Progress, STEPS, StepResult, select_steps, verify,
@@ -90,7 +91,13 @@ pub fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn std::err
             }
         },
     )
-    .map_err(|error| format!("could not open {}: {error}", options.game.display()))?;
+    .map_err(|error| {
+        format!(
+            "could not open {}: {}",
+            options.game.display(),
+            ErrorChain(&error)
+        )
+    })?;
     if json {
         println!("{}", serde_json::to_string_pretty(&verification)?);
     } else {

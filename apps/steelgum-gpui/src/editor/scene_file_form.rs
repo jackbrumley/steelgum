@@ -6,6 +6,7 @@ use steelgum::scene_create::{SceneSeed, create_scene, scene_path};
 use super::super::{ReviewWindow, Tool};
 use crate::ui::tokens::{ERROR, SPACE_2};
 use crate::ui::{LineInput, action, note, primary_button};
+use steelgum::error_chain::ErrorChain;
 
 pub(super) struct SceneFileDraft {
     name: LineInput,
@@ -168,7 +169,7 @@ impl ReviewWindow {
         };
         let name = draft.name.text().to_owned();
         if let Err(error) = scene_path(&name) {
-            draft.issue = Some(error.to_string());
+            draft.issue = Some(ErrorChain(&error).to_string());
             cx.notify();
             return;
         }
@@ -202,9 +203,9 @@ impl ReviewWindow {
                     }
                     Err(error) => {
                         if let Some(draft) = &mut view.scenes.file_draft {
-                            draft.issue = Some(error.to_string());
+                            draft.issue = Some(ErrorChain(&error).to_string());
                         } else {
-                            view.status = Some(error.to_string());
+                            view.status = Some(ErrorChain(&error).to_string());
                         }
                     }
                 }

@@ -23,9 +23,9 @@ const DEMO_STEPS: usize = 200;
 pub enum GameError {
     #[error(transparent)]
     Scene(#[from] SceneError),
-    #[error("could not read scene {path}: {source}")]
+    #[error("could not read scene {path}")]
     ReadScene { path: PathBuf, source: io::Error },
-    #[error("invalid scene {path}: {source}")]
+    #[error("invalid scene {path}")]
     InvalidScene { path: PathBuf, source: SceneError },
     #[error("the door game scene is missing object {0:?}")]
     MissingObject(&'static str),

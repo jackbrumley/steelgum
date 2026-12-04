@@ -4,6 +4,7 @@ use gpui::Context;
 use steelgum::playtest::ObservedRoute;
 
 use super::ReviewWindow;
+use steelgum::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(super) fn save_observed_route(
@@ -49,7 +50,7 @@ impl ReviewWindow {
                     saved
                         .as_ref()
                         .cloned()
-                        .map_err(|error| format!("{error:#}")),
+                        .map_err(|error| ErrorChain(error).to_string()),
                 );
                 if let Ok(route) = saved {
                     if !tests.routes.contains(&route) {

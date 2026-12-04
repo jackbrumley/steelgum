@@ -16,6 +16,7 @@ use steelgum::project::HudValue;
 use steelgum::telemetry::{MAX_SCENE_EVENTS, PREFIX, Packet, SceneEvent};
 
 use super::state::{GameState, RunnerSystems};
+use steelgum::error_chain::ErrorChain;
 
 /// The environment variable the editor sets to read telemetry.
 pub const TELEMETRY_VARIABLE: &str = "STEELGUM_TELEMETRY";
@@ -128,8 +129,9 @@ impl GameEvents {
                 Ok(bytes) => Some(steelgum::playtest::fingerprint(&bytes)),
                 Err(error) => {
                     steelgum::log::warn(format_args!(
-                        "Steelgum runner: could not read {} for its fingerprint: {error}",
-                        scene.display()
+                        "Steelgum runner: could not read {} for its fingerprint: {}",
+                        scene.display(),
+                        ErrorChain(&error)
                     ));
                     None
                 }
@@ -198,7 +200,8 @@ fn emit(packet: &Packet) {
     match serde_json::to_string(packet) {
         Ok(json) => eprintln!("{PREFIX}{json}"),
         Err(error) => steelgum::log::error(format_args!(
-            "Steelgum runner: could not write telemetry: {error}"
+            "Steelgum runner: could not write telemetry: {}",
+            ErrorChain(&error)
         )),
     }
 }

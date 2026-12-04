@@ -22,6 +22,7 @@ use super::lockstep::{FrameClock, PressInput, ScriptedInput, resolve};
 use super::state::{GameState, RunnerSystems};
 use crate::capture::OffscreenTarget;
 use crate::input::{InputActions, InputActionsSystems};
+use steelgum::error_chain::ErrorChain;
 
 /// Frames to wait for every screenshot file before giving up.
 const SAVE_TIMEOUT_FRAMES: u32 = 600;
@@ -264,8 +265,10 @@ fn finish(mut run: ResMut<CaptureRun>, mut exit: MessageWriter<AppExit>) {
     };
     let path = run.directory.join(RESULTS_FILE);
     let written = serde_json::to_vec_pretty(&results)
-        .map_err(|error| error.to_string())
-        .and_then(|json| std::fs::write(&path, json).map_err(|error| error.to_string()));
+        .map_err(|error| ErrorChain(&error).to_string())
+        .and_then(|json| {
+            std::fs::write(&path, json).map_err(|error| ErrorChain(&error).to_string())
+        });
     if let Err(error) = written {
         steelgum::log::error(format_args!(
             "Steelgum runner: could not write {}: {error}",

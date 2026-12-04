@@ -15,6 +15,7 @@
 use serde_json::{Map, Value};
 
 use super::{MAX_DEPTH, Validator, escape, resolve};
+use crate::error_chain::ErrorChain;
 use crate::identity::index::{UuidStorage, kind_identity};
 use crate::references::IdKind;
 
@@ -80,8 +81,12 @@ pub(super) fn check_keywords(
 fn parse_kind(value: &Value, at: &str) -> Result<IdKind, String> {
     // The kind names are `IdKind`'s serde names, so serde's error lists the
     // accepted names and this module keeps no second copy of them.
-    serde_json::from_value(value.clone())
-        .map_err(|error| format!("{at}: {value} is not a record kind Steelgum knows: {error}"))
+    serde_json::from_value(value.clone()).map_err(|error| {
+        format!(
+            "{at}: {value} is not a record kind Steelgum knows: {}",
+            ErrorChain(&error)
+        )
+    })
 }
 
 /// The kind a record mark names. Only kinds whose records keep their UUID

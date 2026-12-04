@@ -111,9 +111,9 @@ pub(crate) enum ReplaceError {
     Project(#[from] ProjectError),
     #[error("{0} changed since it was read")]
     Stale(PathBuf),
-    #[error("could not read {path}: {source}")]
+    #[error("could not read {path}")]
     Read { path: PathBuf, source: io::Error },
-    #[error("could not write {path}: {source}")]
+    #[error("could not write {path}")]
     Write { path: PathBuf, source: io::Error },
     #[error("{failure}. These files were changed and could not be put back: {}", list(.unrestored))]
     Unrestored {

@@ -7,6 +7,7 @@ use crate::settings::{
 };
 use crate::ui::tokens::{SPACE_1, SPACE_2, SPACE_3};
 use crate::ui::{action, note, sidebar_item, sidebar_scroll_list};
+use steelgum::error_chain::ErrorChain;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::editor) enum SettingsPage {
@@ -84,7 +85,7 @@ impl ReviewWindow {
             SettingsPage::General => {
                 let path = match Settings::path() {
                     Ok(path) => path.display().to_string(),
-                    Err(error) => format!("{error:#}"),
+                    Err(error) => ErrorChain(error.as_ref()).to_string(),
                 };
                 div()
                     .flex()
@@ -266,7 +267,10 @@ impl ReviewWindow {
                 action("open-update-log", "Open Update Log", false).on_click(cx.listener(
                     |view, _, _, cx| {
                         if let Err(error) = steelgum_update::open_update_log() {
-                            view.status = Some(format!("Could not open the update log: {error}"));
+                            view.status = Some(format!(
+                                "Could not open the update log: {}",
+                                ErrorChain(&error)
+                            ));
                             cx.notify();
                         }
                     },
@@ -290,7 +294,7 @@ impl ReviewWindow {
             Ok(()) => {
                 self.settings = next;
             }
-            Err(error) => self.status = Some(format!("{error:#}")),
+            Err(error) => self.status = Some(ErrorChain(error.as_ref()).to_string()),
         }
         cx.notify();
     }

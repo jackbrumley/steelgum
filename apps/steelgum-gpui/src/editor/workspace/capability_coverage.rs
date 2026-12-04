@@ -16,6 +16,7 @@ use serde_json::Value;
 
 use super::commands;
 use crate::{cli, live_bridge, mcp_supervisor};
+use steelgum::error_chain::ErrorChain;
 
 mod naming;
 mod table;
@@ -72,15 +73,21 @@ impl Registries {
 fn cargo_dev_commands() -> BTreeSet<String> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/steelgum-dev/src");
     let mut commands = BTreeSet::new();
-    let entries = std::fs::read_dir(&folder)
-        .unwrap_or_else(|error| panic!("Could not read {}: {error}", folder.display()));
+    let entries = std::fs::read_dir(&folder).unwrap_or_else(|error| {
+        panic!(
+            "Could not read {}: {}",
+            folder.display(),
+            ErrorChain(&error)
+        )
+    });
     for entry in entries {
         let path = entry.expect("a readable folder entry").path();
         if path.extension().is_none_or(|extension| extension != "rs") {
             continue;
         }
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("Could not read {}: {error}", path.display()));
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+            panic!("Could not read {}: {}", path.display(), ErrorChain(&error))
+        });
         for line in text.lines() {
             if line.trim_start().starts_with("//") {
                 continue;
@@ -347,7 +354,7 @@ fn heading_level(line: &str) -> Option<usize> {
 fn agent_interface() -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/agent-interface.md");
     std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("Could not read {}: {error}", path.display()))
+        .unwrap_or_else(|error| panic!("Could not read {}: {}", path.display(), ErrorChain(&error)))
 }
 
 #[test]

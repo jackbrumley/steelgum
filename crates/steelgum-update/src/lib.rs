@@ -20,15 +20,15 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 pub enum UpdateError {
     #[error("invalid stable version {0:?}")]
     Version(String),
-    #[error("could not check GitHub Releases: {0}")]
+    #[error("could not check GitHub Releases")]
     Request(#[source] Box<ureq::Error>),
-    #[error("could not read GitHub's release response: {0}")]
+    #[error("could not read GitHub's release response")]
     Response(#[source] Box<ureq::Error>),
     #[error("could not resolve {0} for this user")]
     MissingPath(&'static str),
     #[error(transparent)]
     Folder(#[from] steelgum_user_folders::FolderError),
-    #[error("{context}: {source}")]
+    #[error("{context}")]
     Io { context: String, source: io::Error },
     #[error("the updater exited before Steelgum could hand off ({0})")]
     WorkerExited(std::process::ExitStatus),
@@ -38,7 +38,7 @@ pub enum UpdateError {
     WorkerTimeout,
     #[error("this platform has no Steelgum installer")]
     UnsupportedPlatform,
-    #[error("could not open {target}: {source}")]
+    #[error("could not open {target}")]
     Open { target: String, source: io::Error },
 }
 

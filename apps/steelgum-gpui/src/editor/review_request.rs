@@ -13,6 +13,7 @@ use steelgum::SceneObject;
 use super::object_rename::object_label;
 
 use super::{Project, ReviewWindow, label};
+use steelgum::error_chain::ErrorChain;
 
 #[derive(Default)]
 pub(super) struct ReviewDraft {
@@ -201,7 +202,7 @@ impl ReviewWindow {
         let capture = match capture {
             Ok(capture) => capture,
             Err(error) => {
-                self.review_draft.copy_error = Some(error.to_string());
+                self.review_draft.copy_error = Some(ErrorChain(error.as_ref()).to_string());
                 cx.notify();
                 return;
             }
@@ -248,7 +249,7 @@ impl ReviewWindow {
                         view.review_draft.copied = true;
                         view.review_draft.copy_error = saved.err();
                     }
-                    Err(error) => draft.copy_error = Some(error.to_string()),
+                    Err(error) => draft.copy_error = Some(ErrorChain(error.as_ref()).to_string()),
                 }
                 cx.notify();
             });
@@ -287,9 +288,12 @@ impl ReviewWindow {
                     },
                 )
             });
-        saved
-            .map(drop)
-            .map_err(|error| format!("Copied, but the flag was not saved for agents: {error:#}"))
+        saved.map(drop).map_err(|error| {
+            format!(
+                "Copied, but the flag was not saved for agents: {}",
+                ErrorChain(error.as_ref())
+            )
+        })
     }
 }
 

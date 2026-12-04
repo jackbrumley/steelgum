@@ -13,6 +13,7 @@ use super::project_tools::{self, ProjectContext};
 use super::{MAX_REQUEST_BYTES, Query, Revision, query_live};
 use crate::agent_activity;
 use crate::settings::Settings;
+use steelgum::error_chain::ErrorChain;
 
 const LATEST_PROTOCOL: &str = "2025-11-25";
 const STRUCTURED_PROTOCOL: &str = "2025-06-18";
@@ -29,7 +30,7 @@ pub(super) fn run(project: Option<PathBuf>) -> Result<()> {
         Session {
             protocol: None,
             project: ProjectContext::new(project),
-            settings: Settings::path().map_err(|error| format!("{error:#}")),
+            settings: Settings::path().map_err(|error| ErrorChain(error.as_ref()).to_string()),
             activity: activity::server_session(),
         },
     )
@@ -225,7 +226,7 @@ impl Session {
                 "Some images were not copied into the activity log: {}",
                 image_errors.join("; ")
             ),
-            Err(failure) => format!("{failure:#}"),
+            Err(failure) => ErrorChain(failure.as_ref()).to_string(),
         };
         match result {
             Ok(mut value) => {
@@ -259,7 +260,7 @@ fn finish(result: Result<Value>, include_image: bool, protocol: Option<&str>) ->
     match result {
         Ok(data) => tool_result(data, include_image, protocol),
         Err(failure) => json!({
-            "content": [{"type": "text", "text": format!("{failure:#}")}],
+            "content": [{"type": "text", "text": ErrorChain(failure.as_ref()).to_string()}],
             "isError": true
         }),
     }

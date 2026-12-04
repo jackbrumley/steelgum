@@ -9,6 +9,7 @@ use steelgum::{
 };
 
 use super::{ReviewWindow, Tool, label};
+use steelgum::error_chain::ErrorChain;
 
 pub(super) struct RenameDraft {
     object_id: String,
@@ -260,9 +261,9 @@ impl ReviewWindow {
                         Err(error) => {
                             if let Some(draft) = view.rename.as_mut().filter(|_| still_editing) {
                                 draft.saving = false;
-                                draft.issue = Some(error.to_string());
+                                draft.issue = Some(ErrorChain(&error).to_string());
                             } else {
-                                view.status = Some(error.to_string());
+                                view.status = Some(ErrorChain(&error).to_string());
                             }
                             cx.notify();
                         }

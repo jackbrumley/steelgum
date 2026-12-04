@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::files::ProjectFiles;
 use super::{IdKind, Problem, RefKind, Reference, token};
+use crate::error_chain::ErrorChain;
 use crate::materials::{MATERIALS_FILE, MaterialLibrary};
 use crate::playtest::RouteInfo;
 use crate::project::{MANIFEST_FILE, ProjectManifest};
@@ -26,7 +27,10 @@ pub(super) fn scan(files: &ProjectFiles) -> (Vec<Reference>, Vec<Problem>) {
     for (path, text) in &files.scenes {
         match Scene::from_json(text) {
             Ok(scene) => scene_references(&scene, &mut Collector::new(path, &mut found)),
-            Err(error) => problems.push(problem(path, format!("invalid scene: {error}"))),
+            Err(error) => problems.push(problem(
+                path,
+                format!("invalid scene: {}", ErrorChain(&error)),
+            )),
         }
     }
     if let Some(text) = &files.materials {
@@ -40,7 +44,10 @@ pub(super) fn scan(files: &ProjectFiles) -> (Vec<Reference>, Vec<Problem>) {
         let route = match serde_json::from_str::<RouteInfo>(text) {
             Ok(route) => route,
             Err(error) => {
-                problems.push(problem(path, format!("invalid playtest route: {error}")));
+                problems.push(problem(
+                    path,
+                    format!("invalid playtest route: {}", ErrorChain(&error)),
+                ));
                 continue;
             }
         };
@@ -432,9 +439,16 @@ fn route_scenes(
     path: &Path,
     route: &RouteInfo,
 ) -> Result<Vec<PathBuf>, String> {
-    let seeds = route.seeds(path).map_err(|error| error.to_string())?;
+    let seeds = route
+        .seeds(path)
+        .map_err(|error| ErrorChain(&error).to_string())?;
     let reachable = LinkedScenes::reachable_with(&seeds, |scene| files.linked_scene(scene))
-        .map_err(|error| format!("could not follow the scenes it reaches: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "could not follow the scenes it reaches: {}",
+                ErrorChain(&error)
+            )
+        })?;
     Ok(reachable
         .iter()
         .map(|(scene, _)| scene.to_owned())

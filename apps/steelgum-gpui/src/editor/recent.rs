@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use super::Project;
+use steelgum::error_chain::ErrorChain;
 
 const RECENT_LIMIT: usize = 8;
 pub(super) const DEFAULT_SIDEBAR_WIDTH: f32 = 182.;
@@ -117,7 +118,7 @@ impl ProjectHistory {
                 Ok(loaded) => return (Some(loaded), failures),
                 Err(error) => failures.push(ProjectLoadError {
                     path: entry.worktree.clone(),
-                    message: format!("{error:#}"),
+                    message: ErrorChain(error.as_ref()).to_string(),
                 }),
             }
         }
@@ -206,7 +207,10 @@ pub(super) fn read_sidebar_width(file: &str, default: f32) -> (f32, Option<Strin
         ),
         Err(error) => (
             default,
-            Some(format!("Could not read the saved sidebar width: {error:#}")),
+            Some(format!(
+                "Could not read the saved sidebar width: {}",
+                ErrorChain(error.as_ref())
+            )),
         ),
     }
 }

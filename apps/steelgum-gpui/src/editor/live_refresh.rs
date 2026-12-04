@@ -9,6 +9,7 @@ use steelgum::project::{MANIFEST_FILE, ProjectManifest};
 use steelgum::review::SceneReview;
 
 use super::{Project, ReviewDraft, ReviewWindow, Tool, read_manifest, read_materials};
+use steelgum::error_chain::ErrorChain;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(750);
 
@@ -34,7 +35,7 @@ impl SourceStamp {
     pub(super) fn read_with_manifest(repo: &Path, scene: &Path, manifest: FileStamp) -> Self {
         let scene = file_stamp(&repo.join(scene));
         let materials = file_stamp(&repo.join(MATERIALS_FILE));
-        let head = SceneReview::worktree_head(repo).map_err(|error| error.to_string());
+        let head = SceneReview::worktree_head(repo).map_err(|error| ErrorChain(&error).to_string());
         Self {
             scene,
             manifest,
@@ -59,9 +60,12 @@ pub(super) struct ProjectRefresh {
 
 impl ProjectRefresh {
     pub(super) fn read(repo: &Path, scene: &Path) -> Result<Self, String> {
-        let (manifest, manifest_text) = read_manifest(repo).map_err(|error| error.to_string())?;
-        let materials = read_materials(repo).map_err(|error| format!("{error:#}"))?;
-        let review = SceneReview::from_git(repo, scene).map_err(|error| error.to_string())?;
+        let (manifest, manifest_text) =
+            read_manifest(repo).map_err(|error| ErrorChain(error.as_ref()).to_string())?;
+        let materials =
+            read_materials(repo).map_err(|error| ErrorChain(error.as_ref()).to_string())?;
+        let review =
+            SceneReview::from_git(repo, scene).map_err(|error| ErrorChain(&error).to_string())?;
         Ok(Self {
             manifest,
             manifest_text,

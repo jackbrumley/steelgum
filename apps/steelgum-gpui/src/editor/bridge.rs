@@ -15,6 +15,7 @@ use crate::live_bridge::{
 use crate::viewport::PendingScreenshot;
 
 use super::{Job, ReviewWindow, RunState};
+use steelgum::error_chain::ErrorChain;
 
 enum Reply {
     Json(Value),
@@ -52,7 +53,8 @@ impl ReviewWindow {
         match result {
             Ok(session) => self.serve_agent_bridge(session, cx),
             Err(error) => steelgum::log::error(format_args!(
-                "Could not start the Steelgum live agent bridge: {error:#}"
+                "Could not start the Steelgum live agent bridge: {}",
+                ErrorChain(error.as_ref())
             )),
         }
     }
@@ -71,7 +73,8 @@ impl ReviewWindow {
                     Ok(requests) => requests,
                     Err(error) => {
                         steelgum::log::error(format_args!(
-                            "Could not read Steelgum live requests: {error:#}"
+                            "Could not read Steelgum live requests: {}",
+                            ErrorChain(error.as_ref())
                         ));
                         break;
                     }
@@ -122,12 +125,15 @@ impl ReviewWindow {
                     };
                     let answered = background
                         .spawn(async move {
-                            incoming.respond(result.map_err(|error| format!("{error:#}")))
+                            incoming.respond(
+                                result.map_err(|error| ErrorChain(error.as_ref()).to_string()),
+                            )
                         })
                         .await;
                     if let Err(error) = answered {
                         steelgum::log::error(format_args!(
-                            "Could not answer a Steelgum live request: {error:#}"
+                            "Could not answer a Steelgum live request: {}",
+                            ErrorChain(error.as_ref())
                         ));
                     }
                 }

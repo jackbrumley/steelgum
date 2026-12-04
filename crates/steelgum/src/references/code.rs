@@ -13,6 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::error_chain::ErrorChain;
 use serde::Serialize;
 
 /// Folders never searched, as in the game audit's `SKIPPED_DIRECTORIES`.
@@ -47,13 +48,18 @@ pub(super) fn code_files(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut found = Vec::new();
     let mut pending = vec![PathBuf::new()];
     while let Some(folder) = pending.pop() {
-        let entries = std::fs::read_dir(root.join(&folder))
-            .map_err(|error| format!("could not list {}: {error}", folder.display()))?;
+        let entries = std::fs::read_dir(root.join(&folder)).map_err(|error| {
+            format!(
+                "could not list {}: {}",
+                folder.display(),
+                ErrorChain(&error)
+            )
+        })?;
         for entry in entries {
-            let entry = entry.map_err(|error| format!("could not list: {error}"))?;
+            let entry = entry.map_err(|error| format!("could not list: {}", ErrorChain(&error)))?;
             let kind = entry
                 .file_type()
-                .map_err(|error| format!("could not list: {error}"))?;
+                .map_err(|error| format!("could not list: {}", ErrorChain(&error)))?;
             let name = entry.file_name();
             let path = folder.join(&name);
             // Like `os.walk`, a symbolic link to a folder is not followed.

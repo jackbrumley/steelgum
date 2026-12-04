@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::*;
+use crate::error_chain::ErrorChain;
 use crate::kinds::{EngineKind, KindContext, Migration, Problem, Scope, UPGRADE_COMMAND, Unheaded};
 
 /// Shipped as version 1 with the sun's strength in `sun`, and no `kind`.
@@ -62,15 +63,17 @@ fn edit_error(folder: &Path, kinds: &KindRegistry, text: &str) -> String {
     std::fs::write(folder.join("lighting.json"), text).unwrap();
     let patch: Vec<PatchOp> =
         serde_json::from_value(json!([{"op": "replace", "path": "/sky/0", "value": 12}])).unwrap();
-    plan_in(
-        kinds,
-        folder,
-        "lighting.json",
-        Some(&fingerprint(text)),
-        None,
-        &patch,
+    ErrorChain(
+        &plan_in(
+            kinds,
+            folder,
+            "lighting.json",
+            Some(&fingerprint(text)),
+            None,
+            &patch,
+        )
+        .unwrap_err(),
     )
-    .unwrap_err()
     .to_string()
 }
 

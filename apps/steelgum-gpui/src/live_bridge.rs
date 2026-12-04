@@ -21,6 +21,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use gpui::Task;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
+use steelgum::error_chain::ErrorChain;
 use tempfile::{NamedTempFile, TempDir};
 
 /// Large enough for a batch of a few hundred scene operations.
@@ -228,7 +229,10 @@ pub(crate) fn take_requests(session: &Path) -> Result<Vec<Incoming>> {
                     directory,
                     query: Query::Status,
                 }
-                .respond(Err(format!("Invalid live editor request: {error}")))?;
+                .respond(Err(format!(
+                    "Invalid live editor request: {}",
+                    ErrorChain(error.as_ref())
+                )))?;
             }
         }
         if requests.len() == 16 {

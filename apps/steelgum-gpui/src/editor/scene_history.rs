@@ -10,6 +10,7 @@ use steelgum::scene_edit::{SceneEditReceipt, restore_scene};
 use crate::editor::live_refresh::{ProjectRefresh, SourceStamp};
 use crate::editor::{ReviewWindow, Tool};
 use crate::ui::{action, tokens::SPACE_1};
+use steelgum::error_chain::ErrorChain;
 
 const HISTORY_LIMIT: usize = 32;
 
@@ -307,13 +308,14 @@ fn restore(
     if file == Path::new(MANIFEST_FILE) {
         let manifest_stamp = SourceStamp::read_manifest(root);
         let restored = restore_project_manifest(root, &expected, &replacement)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| ErrorChain(&error).to_string())?;
         let stamp = (followed_start && restored.starting_scene.is_some()).then(|| {
             SourceStamp::read_with_manifest(root, &restored.manifest.scene, manifest_stamp)
         });
         Ok(Restored::Manifest(Box::new(restored), stamp, replacement))
     } else {
-        restore_scene(root, file, &expected, &replacement).map_err(|error| error.to_string())?;
+        restore_scene(root, file, &expected, &replacement)
+            .map_err(|error| ErrorChain(&error).to_string())?;
         Ok(Restored::Scene(Box::new(ProjectRefresh::read(root, file))))
     }
 }

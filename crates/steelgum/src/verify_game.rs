@@ -18,6 +18,7 @@ use std::time::Instant;
 use serde::Serialize;
 
 use crate::compatibility::{CompatibilityReport, check_project};
+use crate::error_chain::ErrorChain;
 use crate::job::{JobControl, spawn, take_pipe, wait};
 
 mod cargo_output;
@@ -278,19 +279,24 @@ fn run_cargo(
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child =
-            spawn(&mut command).map_err(|error| format!("could not start Cargo: {error}"))?;
-        let stdout = take_pipe(child.stdout.take(), "Cargo stdout").map_err(|e| e.to_string())?;
-        let stderr = take_pipe(child.stderr.take(), "Cargo stderr").map_err(|e| e.to_string())?;
+        let mut child = spawn(&mut command)
+            .map_err(|error| format!("could not start Cargo: {}", ErrorChain(&error)))?;
+        let stdout = take_pipe(child.stdout.take(), "Cargo stdout")
+            .map_err(|e| ErrorChain(&e).to_string())?;
+        let stderr = take_pipe(child.stderr.take(), "Cargo stderr")
+            .map_err(|e| ErrorChain(&e).to_string())?;
         std::thread::scope(|scope| {
             let out = scope.spawn(|| echo(stdout, options.verbose, control, &collected));
             let err = scope.spawn(|| echo(stderr, options.verbose, control, &collected));
-            let status = wait(&mut child, control).map_err(|error| error.to_string())?;
+            let status =
+                wait(&mut child, control).map_err(|error| ErrorChain(&error).to_string())?;
             for reader in [out, err] {
                 reader
                     .join()
                     .map_err(|_| "the Cargo output reader stopped".to_owned())?
-                    .map_err(|error| format!("could not read Cargo output: {error}"))?;
+                    .map_err(|error| {
+                        format!("could not read Cargo output: {}", ErrorChain(&error))
+                    })?;
             }
             Ok(status)
         })

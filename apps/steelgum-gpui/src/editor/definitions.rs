@@ -10,6 +10,7 @@ use steelgum::{
 
 use super::workspace::matches_entry;
 use super::{ReviewWindow, Tool};
+use steelgum::error_chain::ErrorChain;
 
 #[path = "project_changes.rs"]
 mod project_changes;
@@ -220,7 +221,7 @@ impl ReviewWindow {
                         }
                         view.refresh(cx);
                     }
-                    Err(error) => view.status = Some(error.to_string()),
+                    Err(error) => view.status = Some(ErrorChain(&error).to_string()),
                 }
                 cx.notify();
             });
@@ -302,7 +303,11 @@ impl ReviewWindow {
                 .map_err(anyhow::Error::from)
             });
         if let Err(error) = result {
-            self.status = Some(format!("Could not open {}: {error}", path.display()));
+            self.status = Some(format!(
+                "Could not open {}: {}",
+                path.display(),
+                ErrorChain(error.as_ref())
+            ));
             cx.notify();
         }
     }

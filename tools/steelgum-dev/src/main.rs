@@ -3,13 +3,14 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 use std::thread;
 use std::time::{Duration, SystemTime};
+use steelgum::error_chain::ErrorChain;
 
 mod playtest;
 
@@ -20,7 +21,17 @@ const USAGE: &str = "Usage: cargo dev [--build-only | WORKTREE [SCENE_PATH_RELAT
 
 type Snapshot = BTreeMap<PathBuf, (SystemTime, u64)>;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(error) => {
+            steelgum::log::error(ErrorChain(&*error));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut verify_arguments = std::env::args_os().skip(1);
     if verify_arguments
         .next()
@@ -28,23 +39,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let usage = format!("{USAGE}\n{}", verify_game::USAGE);
         if !verify_game::run(&verify_arguments.collect::<Vec<_>>(), &usage)? {
-            std::process::exit(1);
+            return Ok(ExitCode::FAILURE);
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     let mut arguments = std::env::args_os().skip(1).collect::<Vec<_>>();
     if arguments.first().is_some_and(|flag| flag == "--playtest") {
         if !playtest::run(&arguments[1..], USAGE)? {
-            std::process::exit(1);
+            return Ok(ExitCode::FAILURE);
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     let build_only = match arguments.as_mut_slice() {
         [] => false,
         [flag] if flag == "--build-only" => true,
         [flag] if flag == "--help" || flag == "-h" => {
             println!("{USAGE}");
-            return Ok(());
+            return Ok(ExitCode::SUCCESS);
         }
         [worktree] | [worktree, _] => {
             *worktree = std::path::absolute(Path::new(worktree))?.into_os_string();
@@ -61,14 +72,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Steelgum desktop build failed".into());
         }
         println!("Steelgum desktop binary built and linked.");
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     let stopping = Arc::new(AtomicBool::new(false));
     ctrlc::set_handler({
         let stopping = Arc::clone(&stopping);
         move || stopping.store(true, Ordering::Relaxed)
     })?;
-    watch(&root, &app, &arguments, &stopping)
+    watch(&root, &app, &arguments, &stopping)?;
+    Ok(ExitCode::SUCCESS)
 }
 
 fn watch(
@@ -221,7 +233,7 @@ impl RunningApp {
 impl Drop for RunningApp {
     fn drop(&mut self) {
         if let Err(error) = self.stop() {
-            eprintln!("Could not stop Steelgum: {error}");
+            eprintln!("Could not stop Steelgum: {}", ErrorChain(&error));
         }
     }
 }

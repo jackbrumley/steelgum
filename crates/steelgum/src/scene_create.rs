@@ -20,7 +20,7 @@ pub enum CreateSceneError {
     Stale,
     #[error("The scenes folder must be a directory inside the project.")]
     InvalidDirectory,
-    #[error("Could not create the scene at {path}: {source}")]
+    #[error("Could not create the scene at {path}")]
     Access { path: PathBuf, source: io::Error },
     #[error(transparent)]
     Source(#[from] scene_links::LinkError),

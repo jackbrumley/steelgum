@@ -13,6 +13,7 @@ use steelgum::rendering::model::MeshPart;
 
 use crate::load::{Material, Model};
 use crate::{ModelError, Result};
+use steelgum::error_chain::ErrorChain;
 
 /// One posed primitive, ready to draw or measure.
 #[derive(Clone, Debug)]
@@ -118,7 +119,9 @@ fn pose_parts(model: &Model, posed: Option<(&Skeleton, &[Mat4])>) -> Result<Vec<
                     ModelError::invalid(format!("{} is skinned but has no skeleton", mesh.name))
                 })?;
                 let matrices = skinning_matrices(skeleton, world, &names, &skin.inverse_bind)
-                    .map_err(|error| ModelError::invalid(format!("{}: {error}", mesh.name)))?;
+                    .map_err(|error| {
+                        ModelError::invalid(format!("{}: {}", mesh.name, ErrorChain(&error)))
+                    })?;
                 (matrices, names)
             }
             None => rigid(model, &rest, &file_joints, index, posed),

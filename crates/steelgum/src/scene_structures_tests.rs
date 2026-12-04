@@ -21,7 +21,7 @@ fn shack(structure: &str) -> String {
 }
 
 fn error(structure: &str) -> String {
-    Scene::from_json(&shack(structure)).unwrap_err().to_string()
+    crate::error_chain::ErrorChain(&Scene::from_json(&shack(structure)).unwrap_err()).to_string()
 }
 
 #[test]

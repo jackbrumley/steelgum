@@ -50,12 +50,12 @@ pub use math::Aabb;
 /// A model that could not be read, or a request it cannot satisfy.
 #[derive(Debug, thiserror::Error)]
 pub enum ModelError {
-    #[error("Could not read {path}: {source}")]
+    #[error("Could not read {path}")]
     Io {
         path: String,
         source: std::io::Error,
     },
-    #[error("{path} is not a valid glTF file: {source}")]
+    #[error("{path} is not a valid glTF file")]
     Gltf { path: String, source: gltf::Error },
     #[error("{0}")]
     Invalid(String),

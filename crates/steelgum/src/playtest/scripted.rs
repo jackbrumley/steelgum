@@ -29,6 +29,7 @@ use serde_json::{Map, Value, json};
 
 use super::report::{Assertion, SceneTransition};
 use crate::declaration::GameDeclaration;
+use crate::error_chain::ErrorChain;
 use crate::json_schema::{Problem, validate};
 use crate::telemetry::SceneEvent;
 
@@ -109,7 +110,8 @@ impl ScriptedRoute {
     /// Read a route and check its shape. [`Self::check`] then checks it
     /// against the game. The error lists every problem, one per line.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let route: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        let route: Self =
+            serde_json::from_str(text).map_err(|error| ErrorChain(&error).to_string())?;
         let problems = route.shape_problems();
         if problems.is_empty() {
             Ok(route)

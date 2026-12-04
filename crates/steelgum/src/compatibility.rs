@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::error_chain::ErrorChain;
 use crate::materials::{LIBRARY_VERSION, MATERIALS_FILE, MaterialLibrary};
 use crate::project::{MANIFEST_FILE, PROJECT_VERSION, ProjectManifest};
 
@@ -177,8 +178,10 @@ fn read_json(
     report: &mut CompatibilityReport,
 ) -> Option<(String, Value)> {
     let read = crate::project::resolve_project_path(root, file)
-        .map_err(|error| error.to_string())
-        .and_then(|path| std::fs::read_to_string(path).map_err(|error| error.to_string()));
+        .map_err(|error| ErrorChain(&error).to_string())
+        .and_then(|path| {
+            std::fs::read_to_string(path).map_err(|error| ErrorChain(&error).to_string())
+        });
     let text = match read {
         Ok(text) => text,
         Err(error) => {
@@ -277,7 +280,11 @@ fn check_manifest(
     match ProjectManifest::parse(&root.join(file), text.as_bytes()) {
         Ok(manifest) => (Some(manifest), start),
         Err(error) => {
-            report.error(Problem::new(file, ProblemKind::Invalid, error.to_string()));
+            report.error(Problem::new(
+                file,
+                ProblemKind::Invalid,
+                ErrorChain(&error).to_string(),
+            ));
             (None, start)
         }
     }
@@ -304,7 +311,11 @@ fn check_materials(
     match MaterialLibrary::load(root) {
         Ok(library) => Some(library),
         Err(error) => {
-            report.error(Problem::new(file, ProblemKind::Invalid, error.to_string()));
+            report.error(Problem::new(
+                file,
+                ProblemKind::Invalid,
+                ErrorChain(&error).to_string(),
+            ));
             None
         }
     }

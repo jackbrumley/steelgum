@@ -13,6 +13,7 @@ use crate::ui::tokens::{
     TOOLBAR_HEIGHT, TYPE_CONTROL,
 };
 use crate::ui::{LineInput, note};
+use steelgum::error_chain::ErrorChain;
 
 const PALETTE_ID: &str = "workspace.command_palette";
 const VISIBLE_ROWS: usize = 12;
@@ -88,7 +89,7 @@ impl ReviewWindow {
     fn run_palette_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.close_command_palette(window, cx);
         if let Err(error) = self.run_command(id, &Map::new(), Some(window), cx) {
-            self.status = Some(format!("{error:#}"));
+            self.status = Some(ErrorChain(error.as_ref()).to_string());
         }
         cx.notify();
     }

@@ -156,7 +156,7 @@ pub enum ReferenceError {
     Unreadable(String),
     #[error("{0} changed since it was read. Run the rename again")]
     Stale(PathBuf),
-    #[error("could not write {path}: {source}")]
+    #[error("could not write {path}")]
     Write {
         path: PathBuf,
         source: std::io::Error,

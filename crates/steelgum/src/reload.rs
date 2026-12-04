@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::Scene;
+use crate::error_chain::ErrorChain;
 use crate::kinds::{self, KindContext};
 use crate::materials::{MaterialLibrary, check_references};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
@@ -139,7 +140,7 @@ impl ProjectWatcher {
         let listed = match crate::documents::registered(&self.root) {
             Ok(listed) => listed,
             Err(error) => {
-                let reason = error.to_string();
+                let reason = ErrorChain(&error).to_string();
                 if self.manifest_error.as_ref() != Some(&reason) {
                     self.manifest_error = Some(reason.clone());
                     reloads.push(Reload::Rejected {
@@ -168,7 +169,7 @@ impl ProjectWatcher {
         match std::fs::read(self.root.join(path)) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(format!("could not read the file: {error}")),
+            Err(error) => Err(format!("could not read the file: {}", ErrorChain(&error))),
         }
     }
 
@@ -179,7 +180,12 @@ impl ProjectWatcher {
         };
         let text = match String::from_utf8(bytes) {
             Ok(text) => text,
-            Err(error) => return rejected(format!("the file is not UTF-8 text: {error}")),
+            Err(error) => {
+                return rejected(format!(
+                    "the file is not UTF-8 text: {}",
+                    ErrorChain(&error)
+                ));
+            }
         };
         match source {
             Source::Document(kind) => match self.load_document(path, kind, &text) {
@@ -204,7 +210,7 @@ impl ProjectWatcher {
         let kind = kinds::engine()
             .get(kind)
             .ok_or_else(|| format!("unknown document kind {kind:?}"))?;
-        let value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        let value = serde_json::from_str(text).map_err(|error| ErrorChain(&error).to_string())?;
         kind.load(
             value,
             &KindContext {
@@ -212,20 +218,22 @@ impl ProjectWatcher {
                 document: path,
             },
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| ErrorChain(&error).to_string())
     }
 
     /// A scene the renderer and game rules can use: it parses, names only
     /// materials the library defines, and its typed properties are declared.
     fn load_scene(&self, text: &str) -> Result<Scene, String> {
-        let scene = Scene::from_json(text).map_err(|error| error.to_string())?;
-        let library = MaterialLibrary::load(&self.root).map_err(|error| error.to_string())?;
-        check_references(library.as_ref(), &scene).map_err(|error| error.to_string())?;
+        let scene = Scene::from_json(text).map_err(|error| ErrorChain(&error).to_string())?;
+        let library =
+            MaterialLibrary::load(&self.root).map_err(|error| ErrorChain(&error).to_string())?;
+        check_references(library.as_ref(), &scene)
+            .map_err(|error| ErrorChain(&error).to_string())?;
         if let Some(manifest) =
-            ProjectManifest::discover(&self.root).map_err(|error| error.to_string())?
+            ProjectManifest::discover(&self.root).map_err(|error| ErrorChain(&error).to_string())?
         {
             crate::object_properties::validate_scene(&manifest.object_properties, &scene)
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| ErrorChain(&error).to_string())?;
         }
         Ok(scene)
     }

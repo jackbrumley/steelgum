@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::files::read_text;
 use super::{DataDocument, Document, DocumentError, DocumentKind, FILE_PLACEHOLDER};
+use crate::error_chain::ErrorChain;
 use crate::kinds::{self, KindContext, KindRegistry, Location};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 
@@ -121,7 +122,11 @@ pub(super) fn check_engine_rules(
         }
         DocumentKind::Playtest => crate::playtest::validate_route(root, &document.path, text)
             .map_err(|error| {
-                DocumentError::Invalid(format!("{}: {error}", document.path.display()))
+                DocumentError::Invalid(format!(
+                    "{}: {}",
+                    document.path.display(),
+                    ErrorChain(&error)
+                ))
             }),
         DocumentKind::Registered(_) | DocumentKind::Data(_) => Ok(()),
     }

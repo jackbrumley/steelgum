@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
+use steelgum::error_chain::ErrorChain;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -199,7 +200,7 @@ impl Settings {
                     "Steelgum restored default settings and backed up invalid settings to {}",
                     backup.display()
                 );
-                steelgum::log::warn(format_args!("{message}: {error}"));
+                steelgum::log::warn(format_args!("{message}: {}", ErrorChain(&error)));
                 Ok((Self::default(), Some(message)))
             }
         }

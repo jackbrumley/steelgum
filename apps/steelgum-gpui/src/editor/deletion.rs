@@ -12,6 +12,7 @@ use steelgum::{
 use super::assets::remove_asset;
 
 use super::{ReviewWindow, Tool, object_rename::object_label};
+use steelgum::error_chain::ErrorChain;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum DeleteTarget {
@@ -204,7 +205,7 @@ impl ReviewWindow {
                             DeleteTarget::Asset(_, _) => view.refresh_assets(cx),
                         }
                     }
-                    Err(error) => view.status = Some(format!("{error:#}")),
+                    Err(error) => view.status = Some(ErrorChain(error.as_ref()).to_string()),
                 }
                 cx.notify();
             });

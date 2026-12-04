@@ -1,13 +1,14 @@
 use gpui::Context;
 
 use super::ReviewWindow;
+use steelgum::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(super) fn export_atom_preview(&mut self, cx: &mut Context<Self>) {
         let snapshot = match self.viewport.external_snapshot(&self.viewport_view()) {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                self.status = Some(error.to_string());
+                self.status = Some(ErrorChain(error.as_ref()).to_string());
                 cx.notify();
                 return;
             }
@@ -34,7 +35,8 @@ impl ReviewWindow {
                 Err(error) => Err(error.into()),
             };
             let _ = owner.update(cx, |view, cx| {
-                view.status = Some(result.unwrap_or_else(|error| format!("{error:#}")));
+                view.status =
+                    Some(result.unwrap_or_else(|error| ErrorChain(error.as_ref()).to_string()));
                 cx.notify();
             });
         })

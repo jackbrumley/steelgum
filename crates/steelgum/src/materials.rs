@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use crate::error_chain::ErrorChain;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -111,9 +112,9 @@ pub enum UvProjection {
 
 #[derive(Debug, Error)]
 pub enum MaterialError {
-    #[error("could not read {path}: {source}")]
+    #[error("could not read {path}")]
     Read { path: PathBuf, source: io::Error },
-    #[error("could not parse {path}: {source}")]
+    #[error("could not parse {path}")]
     Parse {
         path: PathBuf,
         source: serde_json::Error,
@@ -146,7 +147,7 @@ pub enum MaterialError {
     Undefined(String),
     #[error("{MATERIALS_FILE} changed on disk. Read it again before editing")]
     Stale,
-    #[error("could not save {path}: {source}")]
+    #[error("could not save {path}")]
     Write { path: PathBuf, source: io::Error },
 }
 
@@ -243,8 +244,8 @@ impl MaterialLibrary {
                     reason,
                 };
                 let resolved = resolve_project_path(root, path).map_err(|error| match error {
-                    ProjectError::Read { source, .. } => invalid(source.to_string()),
-                    other => invalid(other.to_string()),
+                    ProjectError::Read { source, .. } => invalid(ErrorChain(&source).to_string()),
+                    other => invalid(ErrorChain(&other).to_string()),
                 })?;
                 png_size(&resolved).map_err(invalid)?;
             }
@@ -309,7 +310,7 @@ pub fn check_references(
 /// Read a PNG's dimensions from its header and check the limits Steelgum renders.
 pub fn png_size(path: &Path) -> Result<[u32; 2], String> {
     let length = std::fs::metadata(path)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| ErrorChain(&error).to_string())?
         .len();
     if length > MAX_TEXTURE_BYTES {
         return Err(format!(
@@ -319,7 +320,7 @@ pub fn png_size(path: &Path) -> Result<[u32; 2], String> {
     let mut header = Vec::with_capacity(26);
     File::open(path)
         .and_then(|file| file.take(26).read_to_end(&mut header))
-        .map_err(|error| format!("could not read a PNG header: {error}"))?;
+        .map_err(|error| format!("could not read a PNG header: {}", ErrorChain(&error)))?;
     if header.len() < 26 || header[..8] != *b"\x89PNG\r\n\x1a\n" || header[12..16] != *b"IHDR" {
         return Err("not a PNG file".into());
     }

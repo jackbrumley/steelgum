@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::{CaptureError, CaptureInterface, SHOT_LIST_VERSION, check_shot, valid_file_stem};
+use crate::error_chain::ErrorChain;
 
 /// Frames before the first shot, while models, textures and shaders load.
 pub const WARM_UP_FRAMES: u32 = 240;
@@ -132,7 +133,8 @@ impl ShotList {
                 message,
             };
             check_shot(&rules, fields).map_err(fail)?;
-            let shot: Shot = serde_json::from_value(shot).map_err(|e| fail(e.to_string()))?;
+            let shot: Shot =
+                serde_json::from_value(shot).map_err(|e| fail(ErrorChain(&e).to_string()))?;
             shot.check().map_err(|message| fail(message.into()))?;
             parsed.push(shot);
         }

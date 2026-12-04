@@ -8,6 +8,7 @@ use steelgum::{
 
 use super::{Draft, ReviewWindow, object_label};
 use crate::ui::{action, note, sidebar_row, tokens::SPACE_1};
+use steelgum::error_chain::ErrorChain;
 
 #[derive(Default)]
 pub(super) struct ExitDraft {
@@ -243,7 +244,7 @@ impl ReviewWindow {
                         );
                     }
                     Ok(arrivals) => exit.arrivals = arrivals,
-                    Err(error) => exit.issue = Some(error.to_string()),
+                    Err(error) => exit.issue = Some(ErrorChain(&error).to_string()),
                 }
                 cx.notify();
             });

@@ -4,6 +4,7 @@ use std::path::Path;
 
 use super::{CompatibilityReport, Problem, ProblemKind, field_problems, read_json};
 use crate::documents::{self, DocumentError};
+use crate::error_chain::ErrorChain;
 use crate::playtest::{self, PlaytestError};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 
@@ -22,7 +23,7 @@ pub(super) fn check_documents(
             report.error(Problem::new(
                 MANIFEST_FILE,
                 ProblemKind::Invalid,
-                error.to_string(),
+                ErrorChain(&error).to_string(),
             ));
             return;
         }
@@ -56,9 +57,17 @@ pub(super) fn check_documents(
                 }
             }
             Err(DocumentError::Json { path, source }) => {
-                report.error(Problem::new(path, ProblemKind::Syntax, source.to_string()));
+                report.error(Problem::new(
+                    path,
+                    ProblemKind::Syntax,
+                    ErrorChain(&source).to_string(),
+                ));
             }
-            Err(error) => report.error(Problem::new(path, ProblemKind::Invalid, error.to_string())),
+            Err(error) => report.error(Problem::new(
+                path,
+                ProblemKind::Invalid,
+                ErrorChain(&error).to_string(),
+            )),
         }
     }
 }
@@ -70,7 +79,7 @@ fn check_routes(root: &Path, report: &mut CompatibilityReport) {
             report.error(Problem::new(
                 playtest::ROUTE_DIRECTORY,
                 ProblemKind::Unreadable,
-                error.to_string(),
+                ErrorChain(&error).to_string(),
             ));
             return;
         }
@@ -93,7 +102,7 @@ fn check_routes(root: &Path, report: &mut CompatibilityReport) {
                 PlaytestError::Links(_) => ProblemKind::Reference,
                 _ => ProblemKind::Invalid,
             };
-            report.error(Problem::new(&route, kind, error.to_string()));
+            report.error(Problem::new(&route, kind, ErrorChain(&error).to_string()));
         }
     }
 }

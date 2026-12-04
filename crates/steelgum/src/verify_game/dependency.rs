@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::error_chain::ErrorChain;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -31,7 +32,7 @@ impl EngineCheckout {
                 .current_dir(&root)
                 .args(args)
                 .output()
-                .map_err(|error| format!("could not run git: {error}"))?;
+                .map_err(|error| format!("could not run git: {}", ErrorChain(&error)))?;
             if !output.status.success() {
                 return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
             }
@@ -167,7 +168,7 @@ fn path_dependencies(game: &Path) -> Result<Vec<(String, PathBuf)>, String> {
         .env_remove("RUSTUP_TOOLCHAIN")
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .output()
-        .map_err(|error| format!("could not run cargo metadata: {error}"))?;
+        .map_err(|error| format!("could not run cargo metadata: {}", ErrorChain(&error)))?;
     if !output.status.success() {
         return Err(format!(
             "cargo metadata failed: {}",
@@ -175,7 +176,7 @@ fn path_dependencies(game: &Path) -> Result<Vec<(String, PathBuf)>, String> {
         ));
     }
     let metadata: Value = serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("could not read cargo metadata: {error}"))?;
+        .map_err(|error| format!("could not read cargo metadata: {}", ErrorChain(&error)))?;
     Ok(steelgum_paths(&metadata))
 }
 

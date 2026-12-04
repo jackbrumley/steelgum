@@ -6,6 +6,7 @@ use std::path::Path;
 
 use super::files::ProjectFiles;
 use super::{Problem, RefKind, Reference, token};
+use crate::error_chain::ErrorChain;
 use crate::json_text::Node;
 
 /// String values and object keys equal to `id`, and the data documents that
@@ -23,7 +24,7 @@ pub(super) fn matches(
             Ok(node) => walk(path, String::new(), &node, id, &mut found),
             Err(error) => problems.push(Problem {
                 file: path.clone(),
-                message: format!("invalid JSON: {error}"),
+                message: format!("invalid JSON: {}", ErrorChain(&error)),
             }),
         }
     }

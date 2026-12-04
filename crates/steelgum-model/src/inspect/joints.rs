@@ -9,6 +9,7 @@ use steelgum::animation::Skeleton;
 use crate::load::Model;
 use crate::math::{round, rounded};
 use crate::{ModelError, Result};
+use steelgum::error_chain::ErrorChain;
 
 /// A flat rig's estimated tail must lie within this angle of the joint's bind +Y axis.
 const TAIL_CONE_DEGREES: f32 = 20.;
@@ -98,7 +99,7 @@ pub fn report(
         Some(name) => {
             let root = skeleton
                 .require(name)
-                .map_err(|error| ModelError::invalid(error.to_string()))?;
+                .map_err(|error| ModelError::invalid(ErrorChain(&error).to_string()))?;
             // Parents come first, so one pass finds every descendant.
             let mut inside = vec![false; joints.len()];
             inside[root] = true;

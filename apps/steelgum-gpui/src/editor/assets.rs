@@ -18,6 +18,7 @@ use steelgum::project::{ProjectManifest, resolve_project_path};
 
 use super::workspace::matches_entry;
 use super::{Project, ReviewWindow, Tool};
+use steelgum::error_chain::ErrorChain;
 
 #[derive(Default)]
 pub(super) struct AssetBrowser {
@@ -87,7 +88,8 @@ impl ReviewWindow {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    AssetListing::read(&repo, &directory).map_err(|error| format!("{error:#}"))
+                    AssetListing::read(&repo, &directory)
+                        .map_err(|error| ErrorChain(error.as_ref()).to_string())
                 })
                 .await;
             let _ = entity.update(cx, |view, cx| {
@@ -131,7 +133,8 @@ impl ReviewWindow {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    Preview::read(&directory, &path).map_err(|error| format!("{error:#}"))
+                    Preview::read(&directory, &path)
+                        .map_err(|error| ErrorChain(error.as_ref()).to_string())
                 })
                 .await;
             let _ = entity.update(cx, |view, cx| {
@@ -321,7 +324,7 @@ impl ReviewWindow {
                         }
                     }
                     Ok(None) => {}
-                    Err(error) => view.assets.error = Some(format!("{error:#}")),
+                    Err(error) => view.assets.error = Some(ErrorChain(error.as_ref()).to_string()),
                 }
                 cx.notify();
             });

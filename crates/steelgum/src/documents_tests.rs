@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::error_chain::ErrorChain;
 
 const MANIFEST: &str = r#"{
   "version": 1,
@@ -142,12 +143,10 @@ fn the_manifest_edit_must_parse_and_keep_input_bindings_unique() {
     let folder = project();
     let root = folder.path();
     let sha = read(root, "steelgum.json").unwrap().sha256;
-    let conflict = edit(root, "steelgum.json", Some(&sha), None, &ops(json!([
+    let conflict = ErrorChain(&edit(root, "steelgum.json", Some(&sha), None, &ops(json!([
         {"op": "add", "path": "/input/actions/-",
          "value": {"id": "shoot", "label": "Shoot", "context": "gameplay", "bindings": ["MouseLeft"]}}
-    ])))
-    .unwrap_err()
-    .to_string();
+    ]))).unwrap_err()).to_string();
     assert!(
         conflict.contains("triggers both \"fire\" and \"shoot\""),
         "{conflict}"
@@ -335,10 +334,8 @@ fn edits_a_registered_kind_with_its_schema_and_rules() {
     let mut rough = paint.clone();
     rough["roughness"] = json!(3);
     let failure = edit(root, "materials.json", None, None, &add(rough)).unwrap_err();
-    // The message holds the problems once, and no source repeats them in
-    // an error chain such as the MCP reply's `{:#}`.
-    assert!(std::error::Error::source(&failure).is_none());
-    let error = failure.to_string();
+    // The problems live in the source, so a chain prints them once.
+    let error = ErrorChain(&failure).to_string();
     let problem = "/materials/0/roughness: 3 is above the maximum 1";
     assert!(error.contains(problem), "{error}");
     assert_eq!(error.matches("not a valid").count(), 1, "{error}");
@@ -370,9 +367,10 @@ fn edits_a_registered_kind_with_its_schema_and_rules() {
         }]
     );
     let duplicate = ops(json!([{"op": "copy", "from": "/materials/0", "path": "/materials/-"}]));
-    let error = edit(root, "materials.json", Some(&read.sha256), None, &duplicate)
-        .unwrap_err()
-        .to_string();
+    let error = ErrorChain(
+        &edit(root, "materials.json", Some(&read.sha256), None, &duplicate).unwrap_err(),
+    )
+    .to_string();
     assert!(
         error.contains("/materials/1/id: material ID \"paint\""),
         "{error}"

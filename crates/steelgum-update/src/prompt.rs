@@ -7,6 +7,8 @@
 
 use std::mem;
 
+use steelgum::error_chain::ErrorChain;
+
 use crate::{
     Installation, UpdateCheck, UpdateError, VersionLabel, check_for_updates, installed_app,
     log_message, open_release_notes, open_update_log, update_log_path,
@@ -259,9 +261,9 @@ impl UpdateFlow {
             }
             CheckOutcome::Failed(error) => {
                 self.last_checked = Some(local_time());
-                record(&error.to_string());
+                record(&ErrorChain(&error).to_string());
                 if manual {
-                    self.notice(PromptLevel::Critical, error.to_string())
+                    self.notice(PromptLevel::Critical, ErrorChain(&error).to_string())
                 } else {
                     Step::Done
                 }
@@ -293,12 +295,14 @@ impl UpdateFlow {
             | (Question::InstallFailed { check }, Choice::OpenDownloadPage) => {
                 match open_release_notes(&check) {
                     Ok(()) => Step::Done,
-                    Err(error) => self.notice(PromptLevel::Critical, error.to_string()),
+                    Err(error) => {
+                        self.notice(PromptLevel::Critical, ErrorChain(&error).to_string())
+                    }
                 }
             }
             (Question::FailedInstallWarning, Choice::OpenUpdateLog) => match open_update_log() {
                 Ok(()) => Step::Done,
-                Err(error) => self.notice(PromptLevel::Critical, error.to_string()),
+                Err(error) => self.notice(PromptLevel::Critical, ErrorChain(&error).to_string()),
             },
             (question, choice) => {
                 record(&format!(
@@ -319,7 +323,7 @@ impl UpdateFlow {
                 Step::Quit
             }
             Err(error) => {
-                let description = error.to_string();
+                let description = ErrorChain(&error).to_string();
                 record(&description);
                 self.ask(
                     Question::InstallFailed { check },
@@ -356,7 +360,10 @@ impl UpdateFlow {
             ),
             Err(error) => self.notice(
                 PromptLevel::Critical,
-                format!("Steelgum could not install the update. {error}"),
+                format!(
+                    "Steelgum could not install the update. {}",
+                    ErrorChain(&error)
+                ),
             ),
         }
     }
@@ -439,7 +446,8 @@ fn local_time() -> String {
 fn record(message: &str) {
     if let Err(error) = log_message(message) {
         steelgum::log::error(format_args!(
-            "{message} (the update log could not record it: {error})"
+            "{message} (the update log could not record it: {})",
+            ErrorChain(&error)
         ));
     }
 }

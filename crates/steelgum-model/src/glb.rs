@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::{ModelError, Result};
+use steelgum::error_chain::ErrorChain;
 
 const MAGIC: &[u8; 4] = b"glTF";
 const JSON: &[u8; 4] = b"JSON";
@@ -42,7 +43,10 @@ impl Glb {
                 .ok_or_else(|| ModelError::invalid("a GLB chunk runs past the end of the file"))?;
             if kind == JSON {
                 document = Some(serde_json::from_slice(body).map_err(|error| {
-                    ModelError::invalid(format!("the GLB's JSON chunk is invalid: {error}"))
+                    ModelError::invalid(format!(
+                        "the GLB's JSON chunk is invalid: {}",
+                        ErrorChain(&error)
+                    ))
                 })?);
             } else if kind == BIN {
                 binary = body.to_vec();
@@ -67,7 +71,10 @@ impl Glb {
 
     pub(crate) fn to_bytes(&self) -> Result<Vec<u8>> {
         let mut text = serde_json::to_vec(&self.document).map_err(|error| {
-            ModelError::invalid(format!("could not write the GLB JSON: {error}"))
+            ModelError::invalid(format!(
+                "could not write the GLB JSON: {}",
+                ErrorChain(&error)
+            ))
         })?;
         while text.len() % 4 != 0 {
             text.push(b' ');

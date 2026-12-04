@@ -10,6 +10,7 @@ use gpui::{AnyElement, Context, Corners, div, gpu_canvas, prelude::*};
 use gpui_interop::{
     SurfaceButton, SurfaceEvent, SurfaceInput, SurfacePoint, SurfaceScroll, surface_input,
 };
+use steelgum::error_chain::ErrorChain;
 
 use super::studio::{StudioFrame, StudioRequest, StudioWorker};
 use super::surface::{Notifications, physical_size};
@@ -124,8 +125,11 @@ impl StudioSurface {
                 slot @ None => match StudioWorker::start(gpu, ready.clone()) {
                     Ok(worker) => slot.insert(worker),
                     Err(failure) => {
-                        let message = format!("The Asset Studio view could not start: {failure:#}");
-                        eprintln!("{message}");
+                        let message = format!(
+                            "The Asset Studio view could not start: {}",
+                            ErrorChain(failure.as_ref())
+                        );
+                        steelgum::log::error(&message);
                         *error.borrow_mut() = Some(message);
                         let _ = ready.try_send(());
                         return;

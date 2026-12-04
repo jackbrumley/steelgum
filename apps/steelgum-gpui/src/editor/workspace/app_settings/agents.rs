@@ -9,6 +9,7 @@ use super::{ReviewWindow, Tool};
 use crate::settings::{AgentSettings, Settings};
 use crate::ui::tokens::{SPACE_1, SPACE_2};
 use crate::ui::{action, note};
+use steelgum::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(super) fn agent_settings(&self, cx: &mut Context<Self>) -> Div {
@@ -71,7 +72,8 @@ impl ReviewWindow {
                             }
                             Err(error) => {
                                 view.status = Some(format!(
-                                    "Could not build the MCP configuration: {error:#}"
+                                    "Could not build the MCP configuration: {}",
+                                    ErrorChain(error.as_ref())
                                 ));
                             }
                         }
@@ -97,7 +99,7 @@ impl ReviewWindow {
             });
         let flags = match loaded {
             Ok(loaded) => loaded,
-            Err(error) => return div().child(note(format!("{error:#}"))),
+            Err(error) => return div().child(note(ErrorChain(error.as_ref()).to_string())),
         };
         let mut panel = div()
             .flex()
@@ -131,7 +133,7 @@ impl ReviewWindow {
         };
         match Settings::path().and_then(|path| next.save(&path)) {
             Ok(()) => self.settings = next,
-            Err(error) => self.status = Some(format!("{error:#}")),
+            Err(error) => self.status = Some(ErrorChain(error.as_ref()).to_string()),
         }
         cx.notify();
     }

@@ -8,6 +8,7 @@ use steelgum::Scene;
 use steelgum::project::{BundledRunner, MANIFEST_FILE, ProjectManifest};
 
 use super::LoadedProject;
+use steelgum::error_chain::ErrorChain;
 
 const SCENE: &str = "scenes/room.json";
 
@@ -93,8 +94,10 @@ pub(super) fn create(parent: PathBuf, name: &str) -> Result<LoadedProject> {
             for entry in moved {
                 if let Err(rollback) = fs::rename(destination.join(entry), root.join(entry)) {
                     bail!(
-                        "Could not finish {}: {error}. Could not roll back {entry}: {rollback}",
-                        destination.display()
+                        "Could not finish {}: {}. Could not roll back {entry}: {}",
+                        destination.display(),
+                        ErrorChain(&error),
+                        ErrorChain(&rollback)
                     );
                 }
             }

@@ -17,6 +17,7 @@ use steelgum::scene_links::read_scene;
 use super::authoring_tools;
 use crate::editor::{discover_scenes, scene_sha256};
 use crate::review_flags;
+use steelgum::error_chain::ErrorChain;
 
 #[cfg(test)]
 mod animation_tests;
@@ -53,18 +54,23 @@ impl ProjectContext {
     pub(crate) fn new(project: Option<PathBuf>) -> Self {
         let root = project
             .map_or_else(std::env::current_dir, Ok)
-            .map_err(|error| format!("Could not read the MCP server's folder: {error}"))
+            .map_err(|error| {
+                format!(
+                    "Could not read the MCP server's folder: {}",
+                    ErrorChain(&error)
+                )
+            })
             .and_then(|folder| {
-                let root = folder
-                    .canonicalize()
-                    .map_err(|error| format!("Could not open {}: {error}", folder.display()))?;
+                let root = folder.canonicalize().map_err(|error| {
+                    format!("Could not open {}: {}", folder.display(), ErrorChain(&error))
+                })?;
                 match ProjectManifest::discover(&root) {
                     Ok(Some(_)) => Ok(root),
                     Ok(None) => Err(format!(
                         "{} has no steelgum.json. Start the MCP server in a game folder or pass --project PATH.",
                         root.display()
                     )),
-                    Err(error) => Err(format!("{}: {error}", root.display())),
+                    Err(error) => Err(format!("{}: {}", root.display(), ErrorChain(&error))),
                 }
             });
         Self {

@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::error_chain::ErrorChain;
 use thiserror::Error;
 
 const OUTPUT_LINES: usize = 100;
@@ -25,7 +26,7 @@ pub enum JobError {
     StartCargo(io::Error),
     #[error("could not prepare the build: {0}")]
     BuildBudget(String),
-    #[error("{action}: {source}")]
+    #[error("{action}")]
     Io {
         action: &'static str,
         source: io::Error,
@@ -157,7 +158,7 @@ impl CargoBuild {
             .as_deref()
             .map_or(OsStr::new("cargo"), Path::as_os_str);
         let mut command = crate::build::build_command(cargo)
-            .map_err(|error| JobError::BuildBudget(error.to_string()))?;
+            .map_err(|error| JobError::BuildBudget(ErrorChain(&*error).to_string()))?;
         command
             .current_dir(
                 self.manifest

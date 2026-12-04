@@ -41,6 +41,7 @@ use serde_json::{Value, json};
 pub mod header;
 pub mod history;
 
+use crate::error_chain::ErrorChain;
 pub use crate::json_schema::Problem;
 pub use crate::json_schema::identity::{IdentitySite, SiteRole};
 pub use header::{FileHeader, HeaderError, Scope, UPGRADE_COMMAND, Unheaded};
@@ -402,7 +403,7 @@ impl KindRegistry {
         }
         if let Location::Fixed(path) = T::LOCATION {
             crate::project::validate_relative(Path::new(path))
-                .map_err(|error| format!("kind {id:?} path {path:?}: {error}"))?;
+                .map_err(|error| format!("kind {id:?} path {path:?}: {}", ErrorChain(&error)))?;
             if self.fixed(Path::new(path)).is_some() {
                 return Err(format!("two kinds claim {path}"));
             }
@@ -452,7 +453,7 @@ impl KindRegistry {
                 Ok(document) => document.check(context),
                 Err(error) => vec![Problem {
                     pointer: String::new(),
-                    message: error.to_string(),
+                    message: ErrorChain(&error).to_string(),
                 }],
             }),
         });
@@ -569,7 +570,7 @@ pub fn engine_kind<T: EngineKind>() -> &'static Kind {
 pub fn load<T: EngineKind>(value: Value, context: &KindContext<'_>) -> Result<T, KindError> {
     let kind = engine_kind::<T>();
     let value = kind.load(value, context)?;
-    serde_json::from_value(value).map_err(|error| kind.problem("", error.to_string()))
+    serde_json::from_value(value).map_err(|error| kind.problem("", ErrorChain(&error).to_string()))
 }
 
 #[cfg(test)]

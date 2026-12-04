@@ -18,6 +18,7 @@ use steelgum::input::{ActionId, Input, InputMap, Wheel};
 
 use super::commands::GameCommand;
 use crate::input::{InputActions, InputActionsSystems, key_code, mouse_button};
+use steelgum::error_chain::ErrorChain;
 
 /// Advance one fixed step per frame and press scripted input.
 pub(crate) fn plugin(app: &mut App, step: Duration) {
@@ -67,7 +68,7 @@ pub(crate) fn resolve(map: &InputMap, actions: &[String]) -> Result<Vec<Input>, 
         .map(|id| {
             let action = map
                 .action(id)
-                .map_err(|error| format!("Input action {id:?}: {error}"))?;
+                .map_err(|error| format!("Input action {id:?}: {}", ErrorChain(&error)))?;
             map.bindings(action)
                 .iter()
                 .find(|binding| binding.modifiers.is_empty())

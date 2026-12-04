@@ -7,6 +7,7 @@ use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use super::{AnimationError, Pose, PosedAttachment, Skeleton, Transform, invalid};
+use crate::error_chain::ErrorChain;
 
 /// How a curve moves between keyframes.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -265,7 +266,7 @@ impl Clip {
                 )));
             }
             crate::project::validate_relative(&attachment.asset)
-                .map_err(|error| invalid(format!("{what}: {error}")))?;
+                .map_err(|error| invalid(format!("{what}: {}", ErrorChain(&error))))?;
             attachment.transform.check(&what)?;
             latest = latest.max(attachment.transform.last_time());
         }

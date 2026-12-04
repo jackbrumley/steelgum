@@ -11,6 +11,7 @@ use crate::ui::{
     sidebar_command, sidebar_create_row, sidebar_item, sidebar_list, sidebar_note,
     sidebar_scroll_list,
 };
+use steelgum::error_chain::ErrorChain;
 
 #[path = "scene_file_form.rs"]
 mod form;
@@ -111,7 +112,7 @@ impl ReviewWindow {
                             view.scenes.include(active.clone());
                         }
                     }
-                    Err(error) => view.scenes.issue = Some(format!("{error:#}")),
+                    Err(error) => view.scenes.issue = Some(ErrorChain(error.as_ref()).to_string()),
                 }
                 cx.notify();
             });
@@ -279,7 +280,12 @@ impl ReviewWindow {
                         view.reveal_scene_destination(&path, destination, cx);
                         view.apply_scene_start_camera();
                     }
-                    Err(error) => view.status = Some(format!("Could not open scene: {error:#}")),
+                    Err(error) => {
+                        view.status = Some(format!(
+                            "Could not open scene: {}",
+                            ErrorChain(error.as_ref())
+                        ))
+                    }
                 }
                 cx.notify();
             });

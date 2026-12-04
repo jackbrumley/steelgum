@@ -11,6 +11,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Deserializer};
 
+use crate::error_chain::ErrorChain;
 use crate::object_properties::PropertyValue;
 use crate::references::{Dangling, dangling_references};
 use crate::scene_edit::{SceneEditError, edit_scene};
@@ -236,11 +237,19 @@ pub fn apply_text(
     let mut select = None;
     for (index, op) in ops.iter().enumerate() {
         let (changed, id) = apply_op(&text, op.clone()).map_err(|error| {
-            SceneEditError::Batch(format!("operation {index} ({}): {error}", op_name(op)))
+            SceneEditError::Batch(format!(
+                "operation {index} ({}): {}",
+                op_name(op),
+                ErrorChain(&error)
+            ))
         })?;
         // Check each step, so an error names the operation that caused it.
         Scene::from_json(&changed).map_err(|error| {
-            SceneEditError::Batch(format!("operation {index} ({}): {error}", op_name(op)))
+            SceneEditError::Batch(format!(
+                "operation {index} ({}): {}",
+                op_name(op),
+                ErrorChain(&error)
+            ))
         })?;
         text = changed;
         select = Some(id);
@@ -319,7 +328,7 @@ fn validate(
     });
     if has_properties {
         let definitions = crate::project::ProjectManifest::discover(worktree)
-            .map_err(|error| SceneEditError::Manifest(error.to_string()))?
+            .map_err(|error| SceneEditError::Manifest(ErrorChain(&error).to_string()))?
             .map(|manifest| manifest.object_properties)
             .unwrap_or_default();
         for id in touched() {

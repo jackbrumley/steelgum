@@ -3,6 +3,7 @@
 use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
 
 use super::{LIBRARY_VERSION, MATERIALS_FILE, MaterialError, MaterialLibrary};
+use crate::error_chain::ErrorChain;
 
 impl EngineKind for MaterialLibrary {
     const ID: &'static str = "steelgum.surface-materials";
@@ -22,7 +23,7 @@ impl EngineKind for MaterialLibrary {
             Ok(()) => Vec::new(),
             Err(error) => vec![Problem {
                 pointer: self.pointer_to(&error),
-                message: error.to_string(),
+                message: ErrorChain(&error).to_string(),
             }],
         }
     }

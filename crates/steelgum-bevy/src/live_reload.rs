@@ -21,6 +21,7 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 use serde_json::Value;
 use steelgum::Scene;
+use steelgum::error_chain::ErrorChain;
 use steelgum::kinds::EngineKind;
 use steelgum::reload::{ProjectWatcher, Reload};
 
@@ -86,8 +87,9 @@ impl Plugin for LiveReloadPlugin {
             }
             // The game still runs from the data it loaded; the log says why edits will not appear.
             Err(error) => steelgum::log::error(format_args!(
-                "Steelgum live reload is off: could not read {}: {error}",
-                self.root.display()
+                "Steelgum live reload is off: could not read {}: {}",
+                self.root.display(),
+                ErrorChain(&error)
             )),
         }
     }
@@ -268,7 +270,11 @@ fn dispatch<T: EngineKind + Send + Sync + 'static>(
                 });
             }
             Err(error) => {
-                let reason = format!("the checked document does not fit {}: {error}", T::ID);
+                let reason = format!(
+                    "the checked document does not fit {}: {}",
+                    T::ID,
+                    ErrorChain(&error)
+                );
                 steelgum::log::error(format_args!(
                     "Steelgum live reload: {}: {reason}",
                     changed.path.display()

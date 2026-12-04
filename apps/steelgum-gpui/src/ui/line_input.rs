@@ -11,6 +11,7 @@ use gpui::{
 
 use super::field::{field_frame, focus_text_field};
 use super::tokens::{FOCUS, SELECTED, TYPE_CONTROL};
+use steelgum::error_chain::ErrorChain;
 
 mod native;
 mod words;
@@ -403,7 +404,10 @@ fn paint(
                 window,
                 cx,
             ) {
-                steelgum::log::error(format_args!("Could not draw an input field: {error}"));
+                steelgum::log::error(format_args!(
+                    "Could not draw an input field: {}",
+                    ErrorChain(error.as_ref())
+                ));
             }
             if show_caret {
                 window.paint_quad(fill(

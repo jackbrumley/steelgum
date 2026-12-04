@@ -17,6 +17,7 @@ use super::watch::{Fingerprint, Watch};
 use super::{CLIENT_PID_ENV, Options, WORKER_ENV, worktree_binary};
 use crate::live_bridge::{ACCESS_OFF, MAX_REQUEST_BYTES};
 use crate::settings::Settings;
+use steelgum::error_chain::ErrorChain;
 
 /// How often the supervisor checks the watched binary.
 const WATCH_INTERVAL: Duration = Duration::from_millis(500);
@@ -120,7 +121,8 @@ fn read_client(events: &Sender<Event>) {
             Ok(_) => Event::Client(trim_line(line)),
             Err(error) => {
                 steelgum::log::error(format_args!(
-                    "steelgum mcp: could not read from the MCP client: {error}"
+                    "steelgum mcp: could not read from the MCP client: {}",
+                    ErrorChain(&error)
                 ));
                 Event::ClientClosed
             }
@@ -337,7 +339,8 @@ fn read_worker(generation: u64, stdout: impl Read, events: &Sender<Event>, done:
             Ok(line) => trim_line(line),
             Err(error) => {
                 steelgum::log::error(format_args!(
-                    "steelgum mcp: could not read from MCP worker {generation}: {error}"
+                    "steelgum mcp: could not read from MCP worker {generation}: {}",
+                    ErrorChain(&error)
                 ));
                 break;
             }
@@ -369,7 +372,7 @@ impl Waiter {
             match self.child.try_wait() {
                 Ok(Some(status)) => break status.to_string(),
                 Ok(None) => {}
-                Err(error) => break format!("could not wait for it: {error}"),
+                Err(error) => break format!("could not wait for it: {}", ErrorChain(&error)),
             }
             if self.stopping.load(Ordering::Relaxed) {
                 let since = *stop_requested.get_or_insert_with(Instant::now);
@@ -377,8 +380,9 @@ impl Waiter {
                     && let Err(error) = self.child.kill()
                 {
                     steelgum::log::error(format_args!(
-                        "steelgum mcp: could not stop MCP worker {}: {error}",
-                        self.generation
+                        "steelgum mcp: could not stop MCP worker {}: {}",
+                        self.generation,
+                        ErrorChain(&error)
                     ));
                 }
             }
@@ -391,8 +395,9 @@ impl Waiter {
             && let Err(error) = std::fs::remove_file(copy)
         {
             steelgum::log::warn(format_args!(
-                "steelgum mcp: could not remove {}: {error}",
-                copy.display()
+                "steelgum mcp: could not remove {}: {}",
+                copy.display(),
+                ErrorChain(&error)
             ));
         }
         // Sending fails only after the supervisor has stopped listening.

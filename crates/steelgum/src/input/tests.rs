@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use super::*;
+use crate::error_chain::ErrorChain;
 use crate::project::{ProjectError, ProjectManifest, save_input_bindings};
 
 const INPUT: &str = r#"{
@@ -175,7 +176,7 @@ fn manifest_reports_input_errors_with_the_file() {
     .expect_err("conflict");
     assert!(matches!(error, ProjectError::Input { .. }));
     assert_eq!(
-        error.to_string(),
+        ErrorChain(&error).to_string(),
         r#"invalid input actions in steelgum.json: binding Space triggers both "fire" and "jump", whose contexts can be live together"#
     );
 }
@@ -423,8 +424,7 @@ fn editing_default_bindings_checks_revision_and_conflicts() {
     assert!(matches!(conflict, Err(ProjectError::Input { .. })));
     let unknown = save_input_bindings(root, "dance", &[], &[binding("KeyK")]);
     assert!(
-        unknown
-            .expect_err("unknown")
+        ErrorChain(&unknown.expect_err("unknown"))
             .to_string()
             .contains("\"dance\"")
     );

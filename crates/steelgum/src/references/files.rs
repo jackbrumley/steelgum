@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::{CodeReference, IdKind, Problem, RefKind, Reference, ReferenceError, code};
+use crate::error_chain::ErrorChain;
 use crate::playtest::RouteInfo;
 use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path, validate_relative};
 use crate::scene_links::{LinkError, SceneFile};
@@ -81,7 +82,7 @@ impl ProjectFiles {
                 Ok(text) => {
                     self.code.insert(path, text);
                 }
-                Err(error) => self.problem(path, format!("could not read: {error}")),
+                Err(error) => self.problem(path, format!("could not read: {}", ErrorChain(&error))),
             }
         }
     }
@@ -108,7 +109,10 @@ impl ProjectFiles {
         let routes = match crate::playtest::routes(root) {
             Ok(routes) => routes,
             Err(error) => {
-                return self.problem(crate::playtest::ROUTE_DIRECTORY, error.to_string());
+                return self.problem(
+                    crate::playtest::ROUTE_DIRECTORY,
+                    ErrorChain(&error).to_string(),
+                );
             }
         };
         for route in routes {
@@ -231,7 +235,7 @@ impl ProjectFiles {
                 let other_json = serde_json::from_str::<serde_json::Value>(&text)
                     .is_ok_and(|value| value.get("objects").is_none());
                 if named || !other_json {
-                    self.problem(path, format!("invalid scene: {error}"));
+                    self.problem(path, format!("invalid scene: {}", ErrorChain(&error)));
                 }
             }
         }
@@ -331,8 +335,10 @@ impl ProjectFiles {
 }
 
 fn read(root: &Path, path: &Path) -> Result<String, String> {
-    let resolved = resolve_project_path(root, path).map_err(|error| error.to_string())?;
-    std::fs::read_to_string(&resolved).map_err(|error| format!("could not read: {error}"))
+    let resolved =
+        resolve_project_path(root, path).map_err(|error| ErrorChain(&error).to_string())?;
+    std::fs::read_to_string(&resolved)
+        .map_err(|error| format!("could not read: {}", ErrorChain(&error)))
 }
 
 /// JSON files directly inside a registered data folder. A missing folder holds none.
@@ -340,11 +346,11 @@ fn json_files(root: &Path, folder: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = match std::fs::read_dir(root.join(folder)) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(format!("could not list: {error}")),
+        Err(error) => return Err(format!("could not list: {}", ErrorChain(&error))),
     };
     let mut files = Vec::new();
     for entry in entries {
-        let entry = entry.map_err(|error| format!("could not list: {error}"))?;
+        let entry = entry.map_err(|error| format!("could not list: {}", ErrorChain(&error)))?;
         let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
         if is_file && entry.path().extension().is_some_and(|ext| ext == "json") {
             files.push(folder.join(entry.file_name()));
@@ -362,13 +368,13 @@ fn scene_candidates(root: &Path, folder: &Path) -> Result<Vec<PathBuf>, String> 
         let entries = match std::fs::read_dir(root.join(&folder)) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(format!("could not list: {error}")),
+            Err(error) => return Err(format!("could not list: {}", ErrorChain(&error))),
         };
         for entry in entries {
-            let entry = entry.map_err(|error| format!("could not list: {error}"))?;
+            let entry = entry.map_err(|error| format!("could not list: {}", ErrorChain(&error)))?;
             let kind = entry
                 .file_type()
-                .map_err(|error| format!("could not list: {error}"))?;
+                .map_err(|error| format!("could not list: {}", ErrorChain(&error)))?;
             let path = folder.join(entry.file_name());
             if kind.is_dir() && !folder.as_os_str().is_empty() {
                 pending.push(path);

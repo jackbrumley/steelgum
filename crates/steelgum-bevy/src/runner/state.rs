@@ -11,6 +11,7 @@ use steelgum::declaration::{GameDeclaration, StateKey};
 
 use super::capture::ShotStage;
 use crate::input::InputActionsSystems;
+use steelgum::error_chain::ErrorChain;
 
 /// Where game systems run in the runner's frame.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -55,7 +56,10 @@ impl GameState {
             Ok(value) => {
                 self.values.insert(name.to_owned(), value);
             }
-            Err(error) => self.problem(format!("/{name}: could not be written as JSON: {error}")),
+            Err(error) => self.problem(format!(
+                "/{name}: could not be written as JSON: {}",
+                ErrorChain(&error)
+            )),
         }
     }
 

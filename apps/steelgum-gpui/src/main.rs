@@ -49,6 +49,12 @@ fn main() -> Result<()> {
     }
     if arguments
         .first()
+        .is_some_and(|argument| argument == studio::rerig::CLI_FLAG)
+    {
+        return studio::rerig::run_cli(&arguments[1..]);
+    }
+    if arguments
+        .first()
         .is_some_and(|argument| argument == "--mcp")
     {
         return mcp_supervisor::run(&arguments[1..]);
@@ -78,6 +84,9 @@ fn main() -> Result<()> {
             );
             println!("       steelgum --version | --check-updates | --update");
             println!("       steelgum --inspect-asset MODEL.glb [--joints-only] [--joint NAME]");
+            println!(
+                "       steelgum --rerig-asset ASSET.glb --skeleton REFERENCE.glb (--output OUT.glb [--overwrite] | --dry-run)"
+            );
             println!("       steelgum [--scene PATH] [--capture PATH]");
             return Ok(());
         }

@@ -13,7 +13,7 @@ use crate::{ModelError, Result};
 /// A flat rig's estimated tail must lie within this angle of the joint's bind +Y axis.
 const TAIL_CONE_DEGREES: f32 = 20.;
 
-pub const FLAT_RIG_WARNING: &str = "no hierarchy: local-space clips will not retarget. Every joint is a root, so a clip's joint rotations do not carry to the joints below. Re-rig the asset onto a hierarchical skeleton";
+pub const FLAT_RIG_WARNING: &str = "no hierarchy: local-space clips will not retarget. Every joint is a root, so a clip's joint rotations do not carry to the joints below. Re-rig the asset onto a hierarchical skeleton with steelgum_rerig_asset";
 const ESTIMATED_TAILS: &str = "Tails and lengths are estimated: each joint's tail is the nearest joint ahead along its bind +Y axis, within 20 degrees. Joints with none, such as fingertips, have no tail";
 
 #[derive(Debug, Serialize)]

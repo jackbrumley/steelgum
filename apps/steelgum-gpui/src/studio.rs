@@ -26,6 +26,7 @@ mod posed_request;
 #[cfg(any(target_os = "linux", windows))]
 mod render;
 mod request;
+pub(crate) mod rerig;
 mod schema;
 mod subject;
 

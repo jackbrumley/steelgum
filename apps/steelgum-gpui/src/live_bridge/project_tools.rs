@@ -37,6 +37,7 @@ pub(super) const RUN_PLAYTEST_TOOL: &str = "steelgum_run_playtest";
 pub(super) const PLAY_TOOL: &str = "steelgum_play";
 pub(super) const RENDER_TOOL: &str = crate::studio::TOOL;
 pub(super) const INSPECT_ASSET_TOOL: &str = crate::studio::inspect::TOOL;
+pub(super) const RERIG_ASSET_TOOL: &str = crate::studio::rerig::TOOL;
 
 /// The project folder and local state that headless tools act on.
 pub(crate) struct ProjectContext {
@@ -124,6 +125,7 @@ pub(super) fn call(
             root().and_then(|root| crate::studio::render(root, context.state()?, arguments))
         }
         INSPECT_ASSET_TOOL => root().and_then(|root| crate::studio::inspect::call(root, arguments)),
+        RERIG_ASSET_TOOL => root().and_then(|root| crate::studio::rerig::call(root, arguments)),
         _ if material_tools::handles(name) => material_tools::call(name, arguments, root())?,
         _ if reference_tools::handles(name) => reference_tools::call(name, arguments, root())?,
         _ => authoring_tools::call(
@@ -140,6 +142,7 @@ pub(super) fn change_summary(name: &str, value: &Value) -> Option<String> {
     authoring_tools::summary(name, value)
         .or_else(|| material_tools::summary(name, value))
         .or_else(|| reference_tools::summary(name, value))
+        .or_else(|| crate::studio::rerig::summary(name, value))
 }
 
 #[derive(Deserialize)]
@@ -396,6 +399,7 @@ fn base_definitions() -> Vec<Value> {
         play_schema::definition(PLAY_TOOL),
         crate::studio::definition(),
         crate::studio::inspect::definition(),
+        crate::studio::rerig::definition(),
         json!({
             "name": RESOLVE_FLAG_TOOL,
             "description": "Mark a review flag as handled, with a short note saying what changed.",

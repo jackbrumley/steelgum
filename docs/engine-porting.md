@@ -43,6 +43,13 @@ and depend on `steelgum::animation`. Items 15 to 17 came out of the first
 code audit: they cover the content scripts, the scene API foundations and
 generated meshes that no earlier item owned.
 
+Item 15 has its first piece. `steelgum_model::rerig`, through
+`steelgum_rerig_asset` and `steelgum --rerig-asset`, rebuilds a flat skinned
+GLB's joint hierarchy from a reference skeleton and keeps its bind pose, so
+local-space clips drive Groundsector's rig and garment exports without a
+script. Import settings as documents, model conversion and the DCC runner
+remain.
+
 The game-only rules (about 1,500 lines: training drills, cue sequences,
 scoring, spawner profiles) become scenario and mission data once Steelgum
 owns objectives, triggers and timed sequences. Tuning constants in the game,
@@ -207,7 +214,8 @@ destruction 8; audio 3.
    in the editor.
 7. Asset import and a DCC runner (porting item 15): GLB, audio and CC0
    materials, Blender generation and retargeting driven through MCP, model
-   placement as scene objects, and prefabs or instancing.
+   placement as scene objects, and prefabs or instancing. Re-rigging a flat
+   skinned GLB onto a reference skeleton is done.
 8. Projectile profiles, material resistance and effect presets.
 9. Destruction in engine physics, with data profiles.
 10. Playtest assertions on declared state, and comparison with an earlier

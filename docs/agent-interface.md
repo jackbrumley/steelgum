@@ -67,7 +67,8 @@ is the supervisor. See
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. `cargo dev --playtest` runs the same operation from a shell |
 | `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline. Version 2 runners render offscreen with no window |
 | `steelgum_render` | No | Still PNGs of one model asset, skinned assets posed on one skeleton, a few scene objects or material swatches in isolation, rendered offscreen, returned inline; optional clearance between posed assets |
-| `steelgum_inspect_asset` | No | A glTF model's meshes, materials, bounds, skeleton, skins, animation clips and morph targets. `steelgum --inspect-asset MODEL.glb` prints the same report |
+| `steelgum_inspect_asset` | No | A glTF model's meshes, materials, bounds, skeleton, skins, animation clips and morph targets, with warnings such as a flat rig. `steelgum --inspect-asset MODEL.glb` prints the same report |
+| `steelgum_rerig_asset` | No | Rebuild a skinned GLB's joint hierarchy from a reference skeleton by joint name and write a new GLB inside the project, keeping mesh, weights, materials and bind pose; `dry_run` reports the matches and bind-pose error. `steelgum --rerig-asset` runs it from a shell |
 | `steelgum_materials` | No | The surface material library, its fingerprint and which objects use each material |
 | `steelgum_edit_material` | No | Add or replace a surface material in `materials.json`, validating every texture |
 | `steelgum_assign_material` | No | Set or clear the material of objects and groups in a saved scene, in one edit |
@@ -418,6 +419,46 @@ posed geometry beside the job and reports the pose, joint views, hidden
 triangles, attachments and clearance under `posed`. Posed assets are drawn
 with their material colours and vertex colours, not textures.
 
+### Re-rigging a flat rig
+
+Some exporters write every joint of a rig as a root, in model space. The
+mesh skins correctly, and `steelgum_render` can still pose it on another
+skeleton by joint name, but a local-space clip cannot drive it on its own
+skeleton: a joint's rotation never reaches the joints below it.
+`steelgum_inspect_asset` warns "no hierarchy: local-space clips will not
+retarget" and estimates each joint's tail and length from the nearest joint
+ahead along its bind +Y axis, within 20°. Joints with none, such as
+fingertips, report no tail.
+
+`steelgum_rerig_asset` rebuilds the hierarchy from a reference skeleton GLB:
+
+```json
+{"asset": "assets/base-body/base-male.rig.glb",
+ "skeleton": "assets/base-body/base-male.glb",
+ "output": "assets/base-body/base-male.rerig.glb"}
+```
+
+- Joints match by name. Matched joints take the reference's parents and
+  rest transforms. Asset joints the reference lacks stay roots where they
+  were (`unmatched`); reference joints the asset lacks become plain nodes so
+  chains stay whole (`reference_only`). At least three joints must match.
+- The rigid motion that lays the reference's joints onto the asset's, such
+  as a half turn between a source rig and its game export, is fitted from
+  the matched joints' heads and axes and kept on a `RerigAlignment` node
+  above the root joints. A clip curve on a root joint composes with it.
+- New inverse bind matrices keep every joint's rest skinning matrix, so the
+  mesh, weights, materials and textures are unchanged. `bind_pose_error` is
+  the largest rest-pose vertex movement; nothing is written above 0.1 mm.
+  `joint_fit` reports how far the aligned reference joints sit from the
+  asset's own, which the inverse binds absorb.
+- `dry_run` reports without writing. `output` must be a `.glb` in a folder
+  that exists inside the project, and an existing file is replaced only
+  with `overwrite`. The asset must be a GLB, and its own clips must not
+  animate its joints.
+
+`steelgum --rerig-asset ASSET.glb --skeleton REFERENCE.glb --output OUT.glb`
+runs the same operation on files from a shell; `--dry-run` reports only.
+
 ### Animation clips
 
 Steelgum animation clips are `NAME.clip.json` files, format `steelgum-clip`,
@@ -583,6 +624,7 @@ entry into **Planned tools** once it is scheduled.
 | Date | Task | Missing | Tool that would help |
 |---|---|---|---|
 | 2026-11-22 | Reviewing Groundsector's engine gaps | No way to see the game's own view through MCP | Done: `steelgum_play` |
+| 2026-12-04 | Checking Groundsector's layered clothing in the rifle-aim pose | `steelgum_render` clearance measured every asset against every earlier one and signed open garments by their faces, so a helmet read 21.5 cm through the plate carrier and the shirt 20 cm through the trousers. The rig and garment GLBs are flat, so local-space clips could not drive them, and fixing that needed a script | Done: clearance against closed and open shells with `pairs`, the flat-rig warning in `steelgum_inspect_asset`, and `steelgum_rerig_asset`. Still needed: the rest of asset import (porting item 15) |
 | 2026-11-22 | Reviewing Groundsector's training lane | Gameplay meaning lives in object ID prefixes, which tools cannot validate | Typed object properties with `describe` and `apply_edits` |
 | 2026-11-22 | Building Groundsector's in-game controls screen | Capture shots cannot open a menu or screen, so the new screen could only be checked by a simulated-input test | Capture shots that name a menu screen or game overlay to show |
 | 2026-11-22 | Adding typed property fields to the Properties form | `steelgum_capture` grabs only the 3D viewport, so an agent cannot see the editor's panels to check a UI change | Done: `steelgum_capture` `target` of `window`, `toolbar`, `navigation`, `scene` or `properties` (Linux X11 for now) |

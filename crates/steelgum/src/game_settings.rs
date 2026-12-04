@@ -25,7 +25,7 @@ pub(crate) fn validate(settings: &[GameSetting]) -> Result<(), &'static str> {
     let mut ids = HashSet::new();
     if settings.len() > 64
         || settings.iter().any(|setting| {
-            !crate::valid_id(&setting.id)
+            !crate::identity::valid_label(&setting.id)
                 || !ids.insert(&setting.id)
                 || setting.label.trim().is_empty()
                 || setting

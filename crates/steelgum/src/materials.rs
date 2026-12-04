@@ -16,7 +16,7 @@ use thiserror::Error;
 #[cfg(test)]
 use crate::SceneError;
 use crate::project::{ProjectError, resolve_project_path};
-use crate::{Scene, valid_id, valid_name};
+use crate::{Scene, identity, valid_name};
 
 mod assign;
 mod edit;
@@ -48,7 +48,8 @@ pub struct MaterialLibrary {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SurfaceMaterial {
-    /// Stable ID scene objects use: lowercase letters, digits, `-` and `_`, unique in the library.
+    /// Stable ID: lowercase letters, digits, `-` and `_`, not shaped like a
+    /// UUID, and unique in the library.
     #[schemars(length(min = 1))]
     pub id: String,
     /// Display name on one line.
@@ -124,7 +125,7 @@ pub enum MaterialError {
     #[error("a material library holds at most {MAX_MATERIALS} materials")]
     TooMany,
     #[error(
-        "material ID {0:?} must be unique and contain only lowercase ASCII letters, digits, hyphens, or underscores"
+        "material ID {0:?} must be unique, contain only lowercase ASCII letters, digits, hyphens, or underscores, and not be shaped like a UUID"
     )]
     InvalidId(String),
     #[error("material {0:?} needs a display name of up to 128 characters on one line")]
@@ -224,7 +225,7 @@ impl MaterialLibrary {
         }
         let mut ids = HashSet::new();
         for material in &self.materials {
-            if !valid_id(&material.id) || !ids.insert(material.id.as_str()) {
+            if !identity::valid_label(&material.id) || !ids.insert(material.id.as_str()) {
                 return Err(MaterialError::InvalidId(material.id.clone()));
             }
             material.validate()?;

@@ -31,7 +31,9 @@ pub(crate) fn validate_declarations(
     let mut roles = HashSet::new();
     for binding in bindings {
         validate_relative(&binding.scene)?;
-        if !crate::valid_id(&binding.role) || !crate::valid_id(&binding.object) {
+        if !crate::identity::valid_label(&binding.role)
+            || !crate::identity::valid_label(&binding.object)
+        {
             return Err(invalid(
                 "gameplay binding role and object must be stable IDs",
             ));

@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Scene,
+    Scene, identity,
     project::{ProjectError, validate_relative},
-    valid_id,
 };
 
 pub mod model;
@@ -70,7 +69,7 @@ impl EditorCameraStart {
     }
 
     fn validate(&self) -> Result<(), &'static str> {
-        if !valid_id(&self.anchor) {
+        if !identity::valid_label(&self.anchor) {
             return Err("editor camera start requires a valid anchor object ID");
         }
         if !self.offset.into_iter().all(|axis| axis.is_finite())
@@ -159,7 +158,7 @@ impl ProjectRendering {
         if !self
             .editor_only_objects
             .iter()
-            .all(|id| valid_id(id) && editor_only.insert(id))
+            .all(|id| identity::valid_label(id) && editor_only.insert(id))
         {
             return Err(invalid("editor-only object IDs must be valid and unique"));
         }
@@ -193,7 +192,7 @@ impl ProjectRendering {
                     || !model
                         .objects
                         .iter()
-                        .all(|id| valid_id(id) && modeled.insert(id))
+                        .all(|id| identity::valid_label(id) && modeled.insert(id))
                     || !model
                         .anchor
                         .into_iter()
@@ -221,7 +220,9 @@ impl EnclosureGrid {
             &self.origin,
         ];
         let distinct: HashSet<_> = objects.into_iter().collect();
-        if distinct.len() != objects.len() || !objects.into_iter().all(|id| valid_id(id)) {
+        if distinct.len() != objects.len()
+            || !objects.into_iter().all(|id| identity::valid_label(id))
+        {
             return Err("enclosure grid requires seven distinct object IDs");
         }
         if !self.spacing.is_finite() || self.spacing < 0.1 {
@@ -230,7 +231,7 @@ impl EnclosureGrid {
         if self
             .distance_label_prefix
             .as_deref()
-            .is_some_and(|prefix| !valid_id(prefix))
+            .is_some_and(|prefix| !identity::valid_label(prefix))
         {
             return Err("enclosure grid label prefix must use object ID characters");
         }

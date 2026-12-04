@@ -13,10 +13,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
+use crate::identity;
 use crate::object_properties::{
     PropertyDefinition, PropertyValue, describe, expected_value, validate_definitions,
 };
-use crate::valid_id;
 
 mod results;
 mod shot_list;
@@ -132,7 +132,8 @@ impl CaptureInterface {
             ("motions", &interface.motions),
         ] {
             let unique: BTreeSet<_> = names.iter().collect();
-            if unique.len() != names.len() || !names.iter().all(|name| valid_id(name)) {
+            if unique.len() != names.len() || !names.iter().all(|name| identity::valid_label(name))
+            {
                 return invalid(format!("{list} must be unique stable IDs"));
             }
         }

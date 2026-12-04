@@ -11,6 +11,7 @@ mod file_edit;
 pub mod frame_times;
 pub mod game_settings;
 pub mod gameplay_bindings;
+pub mod identity;
 pub mod input;
 pub mod job;
 pub mod json_patch;
@@ -147,7 +148,7 @@ pub enum SceneError {
     #[error("unsupported scene version {0}, expected 1 to {SCENE_VERSION}")]
     UnsupportedVersion(u32),
     #[error(
-        "object ID {0:?} must contain only lowercase ASCII letters, digits, hyphens, or underscores"
+        "object ID {0:?} must contain only lowercase ASCII letters, digits, hyphens, or underscores, and must not be shaped like a UUID"
     )]
     InvalidId(String),
     #[error("duplicate scene object ID {0:?}")]
@@ -226,7 +227,7 @@ impl Scene {
 
         let mut ids = HashSet::new();
         for object in &scene.objects {
-            if !valid_id(&object.id) {
+            if !identity::valid_label(&object.id) {
                 return Err(SceneError::InvalidId(object.id.clone()));
             }
             if !ids.insert(&object.id) {
@@ -263,7 +264,7 @@ impl Scene {
                 if scene.version < FIRST_MATERIAL_VERSION {
                     return Err(SceneError::MaterialNeedsVersion);
                 }
-                if !valid_id(material) {
+                if !identity::valid_label(material) {
                     return Err(SceneError::InvalidMaterialId(object.id.clone()));
                 }
             }
@@ -294,7 +295,7 @@ impl Scene {
                 Some(Behavior::EnterScene { scene, arrival })
                     if object.solid
                         || project::validate_relative(scene).is_err()
-                        || !valid_id(arrival) =>
+                        || !identity::valid_label(arrival) =>
                 {
                     return Err(SceneError::InvalidSceneExit(object.id.clone()));
                 }
@@ -336,13 +337,6 @@ impl Scene {
     pub fn to_json(&self) -> Result<String, SceneError> {
         Ok(serde_json::to_string_pretty(&self.document)?)
     }
-}
-
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
-        })
 }
 
 fn valid_name(name: &str) -> bool {

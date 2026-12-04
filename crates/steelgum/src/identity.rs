@@ -1,0 +1,181 @@
+//! Record identity: UUIDs, labels and the lookup that accepts either.
+//!
+//! Every persisted record that other data can refer to gets an immutable
+//! UUID. Its readable `id` stays as a label a person or agent can rename.
+//! This module is the only place that parses, mints or derives a UUID and
+//! the only owner of the label character rule. See `docs/identity.md`.
+
+use std::fmt;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use thiserror::Error;
+
+/// The length of the canonical text form, `8-4-4-4-12` hexadecimal digits.
+const CANONICAL_LENGTH: usize = 36;
+/// Byte positions of the hyphens in the canonical text form.
+const HYPHENS: [usize; 4] = [8, 13, 18, 23];
+/// The version tools mint, time-ordered so new records sort last.
+const MINTED_VERSION: usize = 7;
+/// The version the format migration derives from labels.
+const DERIVED_VERSION: usize = 5;
+
+/// A record's identity: an RFC 9562 UUID of version 7 (minted) or version 5
+/// (derived by the migration).
+///
+/// It reads and writes only the canonical text form, 36 lowercase
+/// hexadecimal characters with hyphens at 8-4-4-4-12, so text equality is
+/// identity equality and a text search finds every use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Uuid(uuid::Uuid);
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum IdentityError {
+    #[error(
+        "{0:?} is not a canonical UUID: use 36 lowercase hexadecimal characters with hyphens at 8-4-4-4-12"
+    )]
+    NotCanonical(String),
+    #[error("{0:?} is the nil UUID, which names no record")]
+    Nil(String),
+    #[error("{0:?} is the max UUID, which names no record")]
+    Max(String),
+    #[error(
+        "{text:?} is a version {version} UUID. Records use version 7, or version 5 from the migration"
+    )]
+    UnsupportedVersion { text: String, version: usize },
+    #[error("{0:?} is not an RFC 9562 UUID: its variant bits are wrong")]
+    UnsupportedVariant(String),
+    #[error("the record to look up is empty: give a label or a UUID")]
+    EmptyLookup,
+}
+
+impl Uuid {
+    /// A new UUIDv7 for a record a tool creates.
+    pub fn mint() -> Self {
+        Self(uuid::Uuid::now_v7())
+    }
+
+    /// The UUIDv5 the format migration gives an existing record, from the
+    /// project's UUID and the name `steelgum/KIND/SCOPE/LABEL`, or
+    /// `steelgum/KIND/LABEL` for a record whose label is unique in the whole
+    /// project. The same inputs give the same UUID on every machine and
+    /// branch.
+    pub fn derive(project: Uuid, kind: &str, scope: Option<&str>, label: &str) -> Self {
+        let name = match scope {
+            Some(scope) => format!("steelgum/{kind}/{scope}/{label}"),
+            None => format!("steelgum/{kind}/{label}"),
+        };
+        Self(uuid::Uuid::new_v5(&project.0, name.as_bytes()))
+    }
+
+    /// Parse the canonical text form of a version 5 or 7 UUID. Every other
+    /// form, version, the nil UUID and the max UUID are errors.
+    pub fn parse(text: &str) -> Result<Self, IdentityError> {
+        if !is_canonical(text) {
+            return Err(IdentityError::NotCanonical(text.to_owned()));
+        }
+        let parsed = uuid::Uuid::parse_str(text)
+            .map_err(|_| IdentityError::NotCanonical(text.to_owned()))?;
+        if parsed.is_nil() {
+            return Err(IdentityError::Nil(text.to_owned()));
+        }
+        if parsed.is_max() {
+            return Err(IdentityError::Max(text.to_owned()));
+        }
+        let version = parsed.get_version_num();
+        if version != MINTED_VERSION && version != DERIVED_VERSION {
+            return Err(IdentityError::UnsupportedVersion {
+                text: text.to_owned(),
+                version,
+            });
+        }
+        if parsed.get_variant() != uuid::Variant::RFC4122 {
+            return Err(IdentityError::UnsupportedVariant(text.to_owned()));
+        }
+        Ok(Self(parsed))
+    }
+}
+
+impl fmt::Display for Uuid {
+    /// The canonical lowercase hyphenated form.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0.hyphenated(), formatter)
+    }
+}
+
+impl Serialize for Uuid {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for Uuid {
+    /// Accepts only what [`Uuid::parse`] accepts.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+/// Whether `label` is a valid record label or key: lowercase ASCII letters,
+/// digits, `-` and `_`, and not shaped like a UUID. Tool input reads a
+/// UUID-shaped string as a UUID, so a label in that shape could never be
+/// looked up.
+pub fn valid_label(label: &str) -> bool {
+    !label.is_empty()
+        && label.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
+        })
+        && !is_uuid_shaped(label)
+}
+
+/// How a tool argument names a record: by its UUID or by its label.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lookup {
+    Uuid(Uuid),
+    /// A label, or a project-relative path for a file. Its scope comes from
+    /// the argument that holds it.
+    Label(String),
+}
+
+impl Lookup {
+    /// Read a tool argument. A string shaped like a UUID, in either letter
+    /// case, must be a valid canonical UUID. Anything else is a label.
+    pub fn parse(text: &str) -> Result<Self, IdentityError> {
+        if text.is_empty() {
+            return Err(IdentityError::EmptyLookup);
+        }
+        if is_uuid_shaped(text) {
+            return Uuid::parse(text).map(Self::Uuid);
+        }
+        Ok(Self::Label(text.to_owned()))
+    }
+}
+
+impl fmt::Display for Lookup {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Uuid(uuid) => write!(formatter, "{uuid}"),
+            Self::Label(label) => write!(formatter, "{label}"),
+        }
+    }
+}
+
+/// Hyphens at 8-4-4-4-12 and hexadecimal digits elsewhere, in either case.
+fn is_uuid_shaped(text: &str) -> bool {
+    text.len() == CANONICAL_LENGTH
+        && text.bytes().enumerate().all(|(at, byte)| {
+            if HYPHENS.contains(&at) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+}
+
+/// The UUID shape with lowercase hexadecimal digits only.
+fn is_canonical(text: &str) -> bool {
+    is_uuid_shaped(text) && !text.bytes().any(|byte| byte.is_ascii_uppercase())
+}
+
+#[cfg(test)]
+mod tests;

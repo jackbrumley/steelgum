@@ -252,7 +252,8 @@ One new module owns identity: `crates/steelgum/src/identity.rs`, with
 - `identity::Uuid` is a newtype with strict serde. Model types hold it, not
   `String`.
 - `Uuid::mint()` makes a UUIDv7. `Uuid::derive(project, kind, scope,
-  label)` makes the migration's UUIDv5.
+  label)` makes the migration's UUIDv5. `scope` is `None` for a label that
+  is unique in the whole project, such as a material or a file path.
 - `valid_label` replaces the crate-private `valid_id` in `lib.rs`. The
   "Stable ID format" row in [Ownership](ownership.md) moves to this module.
 - `ProjectIndex` lists every record with its UUID, label, kind, scope, file

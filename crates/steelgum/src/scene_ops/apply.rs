@@ -10,7 +10,7 @@ use crate::scene_groups::GroupEdit;
 use crate::scene_rotation::{wrap_degrees, yaw_about};
 use crate::{
     Behavior, FIRST_MATERIAL_VERSION, FIRST_PROPERTIES_VERSION, FIRST_STRUCTURE_ROTATION_VERSION,
-    Scene, SceneDocument, SceneError, SceneObject, valid_id, valid_name,
+    Scene, SceneDocument, SceneError, SceneObject, identity, valid_name,
 };
 
 pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), SceneEditError> {
@@ -353,7 +353,7 @@ fn check_name(id: &str, name: Option<&str>) -> Result<(), SceneEditError> {
 }
 
 fn fresh_id(document: &SceneDocument, id: &str) -> Result<(), SceneEditError> {
-    if !valid_id(id) {
+    if !identity::valid_label(id) {
         return Err(SceneError::InvalidId(id.to_owned()).into());
     }
     let taken = document.objects.iter().any(|object| object.id == id)

@@ -194,7 +194,10 @@ pub(super) fn validate_screen(
     }
     let mut ids = HashSet::new();
     for button in buttons.iter() {
-        if !crate::valid_id(&button.id) || !ids.insert(&button.id) || !valid_label(&button.label) {
+        if !crate::identity::valid_label(&button.id)
+            || !ids.insert(&button.id)
+            || !valid_label(&button.label)
+        {
             return Err(
                 "button IDs must be unique and labels need 1 to 24 printable ASCII characters",
             );
@@ -217,7 +220,10 @@ pub(super) fn validate_screen(
     }
     ids.clear();
     for label in &screen.hud_labels {
-        if !crate::valid_id(&label.id) || !ids.insert(&label.id) || !valid_label(&label.text) {
+        if !crate::identity::valid_label(&label.id)
+            || !ids.insert(&label.id)
+            || !valid_label(&label.text)
+        {
             return Err(
                 "HUD label IDs must be unique and text needs 1 to 24 printable ASCII characters",
             );

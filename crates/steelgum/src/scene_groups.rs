@@ -10,7 +10,7 @@ use serde_json::value::RawValue;
 
 use crate::scene_edit::{SceneEditError, unique_id};
 use crate::{
-    Behavior, FIRST_GROUP_VERSION, Scene, SceneError, SceneGroup, SceneObject, valid_id, valid_name,
+    Behavior, FIRST_GROUP_VERSION, Scene, SceneError, SceneGroup, SceneObject, identity, valid_name,
 };
 
 /// An edit to the groups in one scene. Members are object or group IDs.
@@ -39,7 +39,7 @@ pub(crate) fn validate(
     let invalid = |id: &str| Err(SceneError::InvalidGroup(id.to_owned()));
     let mut ids = HashSet::new();
     for group in groups {
-        if !valid_id(&group.id)
+        if !identity::valid_label(&group.id)
             || objects.contains(&group.id)
             || !ids.insert(group.id.as_str())
             || !valid_name(&group.name)

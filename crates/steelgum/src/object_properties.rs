@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 
-use crate::{Scene, SceneObject, valid_id};
+use crate::{Scene, SceneObject, identity};
 
 pub const MAX_OBJECT_PROPERTIES: usize = 64;
 const MAX_LABEL_LENGTH: usize = 48;
@@ -150,7 +150,7 @@ pub fn validate_definitions(definitions: &[PropertyDefinition]) -> Result<(), Pr
     for definition in definitions {
         let id = &definition.id;
         let label = definition.label.chars().count();
-        if !valid_id(id)
+        if !identity::valid_label(id)
             || label == 0
             || label > MAX_LABEL_LENGTH
             || definition.description.chars().count() > MAX_DESCRIPTION_LENGTH
@@ -170,7 +170,7 @@ pub fn validate_definitions(definitions: &[PropertyDefinition]) -> Result<(), Pr
                 let unique: HashSet<_> = choices.iter().collect();
                 if choices.is_empty()
                     || unique.len() != choices.len()
-                    || !choices.iter().all(|choice| valid_id(choice))
+                    || !choices.iter().all(|choice| identity::valid_label(choice))
                 {
                     return Err(PropertyError::InvalidChoices(id.clone()));
                 }
@@ -259,7 +259,7 @@ pub fn validate_scene(
 pub(crate) fn well_formed(properties: &BTreeMap<String, PropertyValue>) -> bool {
     properties.len() <= MAX_OBJECT_PROPERTIES
         && properties.iter().all(|(key, value)| {
-            valid_id(key)
+            identity::valid_label(key)
                 && match value {
                     PropertyValue::Number(number) => number.is_finite(),
                     PropertyValue::Text(text) => {

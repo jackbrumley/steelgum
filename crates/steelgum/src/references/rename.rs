@@ -192,9 +192,9 @@ fn check_request(request: &RenameRequest) -> Result<(), ReferenceError> {
             )));
         }
     }
-    if !crate::valid_id(&request.to) {
+    if !crate::identity::valid_label(&request.to) {
         return Err(invalid(format!(
-            "{:?} is not a stable ID: use lowercase ASCII letters, digits, hyphens or underscores",
+            "{:?} is not a stable ID: use lowercase ASCII letters, digits, hyphens or underscores, not in the shape of a UUID",
             request.to
         )));
     }

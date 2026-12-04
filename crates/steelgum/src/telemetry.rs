@@ -28,14 +28,14 @@ impl SceneEvent {
         crate::project::validate_relative(&self.scene).is_ok()
             && self.scene.to_str().is_some()
             && self.kind.len() <= 64
-            && crate::valid_id(&self.kind)
+            && crate::identity::valid_label(&self.kind)
             && !self.label.trim().is_empty()
             && self.label.len() <= 256
             && !self.label.chars().any(char::is_control)
             && self
                 .object
                 .as_deref()
-                .is_none_or(|id| id.len() <= 128 && crate::valid_id(id))
+                .is_none_or(|id| id.len() <= 128 && crate::identity::valid_label(id))
             && self
                 .position
                 .is_none_or(|position| position.iter().all(|value| value.is_finite()))

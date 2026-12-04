@@ -14,6 +14,9 @@ serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.10"
 tempfile = "3"
 thiserror.workspace = true
+# Record identity: mints UUIDv7 and derives migration UUIDv5. Only
+# `identity.rs` may use it (see docs/identity.md).
+uuid = { version = "1.26", default-features = false, features = ["std", "v5", "v7"] }
 
 [lints]
 workspace = true

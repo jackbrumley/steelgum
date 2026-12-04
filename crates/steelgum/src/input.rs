@@ -124,7 +124,7 @@ impl InputMap {
         }
         let mut parents = Vec::with_capacity(authored.contexts.len());
         for (index, context) in authored.contexts.iter().enumerate() {
-            if !crate::valid_id(&context.id) || !valid_label(&context.label) {
+            if !crate::identity::valid_label(&context.id) || !valid_label(&context.label) {
                 return Err(InputMapError::InvalidContext(context.id.clone()));
             }
             let earlier = &authored.contexts[..index];
@@ -150,7 +150,7 @@ impl InputMap {
         let mut ids = HashSet::new();
         let mut action_contexts = Vec::with_capacity(authored.actions.len());
         for action in &authored.actions {
-            if !crate::valid_id(&action.id) || !valid_label(&action.label) {
+            if !crate::identity::valid_label(&action.id) || !valid_label(&action.label) {
                 return Err(InputMapError::InvalidAction(action.id.clone()));
             }
             if !ids.insert(action.id.as_str()) {

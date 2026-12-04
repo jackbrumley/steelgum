@@ -245,7 +245,7 @@ impl KindRegistry {
         let name = id
             .strip_prefix(ENGINE_NAMESPACE)
             .and_then(|name| name.strip_prefix('.'));
-        if !name.is_some_and(crate::valid_id) {
+        if !name.is_some_and(crate::identity::valid_label) {
             return Err(format!(
                 "kind ID {id:?} must be {ENGINE_NAMESPACE}.NAME with a lowercase NAME"
             ));

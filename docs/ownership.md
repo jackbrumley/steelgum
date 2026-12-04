@@ -23,7 +23,7 @@ else uses, and what must never happen anywhere else.
 | --- | --- | --- | --- |
 | Scene model, scene version and scene validation | `steelgum/lib.rs` | `Scene::from_json`, `Scene::to_json`, `Scene::objects`, `Scene::object`, `Scene::groups` | Parse scene JSON with serde directly, or check scene rules outside the model. |
 | Reading a scene file from a project | `steelgum/scene_links.rs` | `scene_links::read_scene` | Read and parse a scene path by hand. |
-| Stable ID format | `steelgum/lib.rs` (`valid_id`, crate-private) | The validation of the model that holds the ID | Write another character rule for an authored ID. |
+| Record UUIDs and labels: canonical form, minting, migration UUIDs and the label rule | `steelgum/identity.rs` | `identity::Uuid`, `Uuid::mint`, `Uuid::derive`, `Uuid::parse`, `identity::valid_label`, `Lookup::parse` | Call the `uuid` crate, parse or mint a UUID, or write another character rule for an authored ID or key. |
 | Finding and renaming stable IDs | `steelgum/references.rs` (`Index::report`, the one search), `steelgum/references/rename.rs` | `references::find_references`, `references::rename_id` | Search or replace IDs as text, or filter references for a rename by a rule of its own. |
 | Scenes a playtest route can reach | `steelgum/scene_links.rs`, `steelgum/playtest.rs` (`RouteInfo::seeds`) | `LinkedScenes::reachable`, `LinkedScenes::reachable_with` | Follow scene exits or a route's transitions by hand. |
 | Project manifest (`steelgum.json`) model and parsing | `steelgum/project.rs` | `ProjectManifest::discover`, `ProjectManifest::parse` | Read `steelgum.json` fields from raw JSON. |

@@ -300,7 +300,9 @@ fn resolve_in(kinds: &KindRegistry, root: &Path, name: &str) -> Result<Document,
         .file_name()
         .and_then(|file| file.to_str())
         .ok_or_else(unknown)?;
-    let stem_ok = file.strip_suffix(".json").is_some_and(crate::valid_id);
+    let stem_ok = file
+        .strip_suffix(".json")
+        .is_some_and(crate::identity::valid_label);
     if !relative(&path) || !stem_ok {
         return Err(unknown());
     }

@@ -14,7 +14,8 @@ pub fn validate_declarations(documents: &[DataDocument]) -> Result<(), String> {
     let mut ids = std::collections::HashSet::new();
     for document in documents {
         let id = &document.id;
-        if !crate::valid_id(id) || !ids.insert(id) || document.label.trim().is_empty() {
+        if !crate::identity::valid_label(id) || !ids.insert(id) || document.label.trim().is_empty()
+        {
             return Err(format!(
                 "data document {id:?} needs a unique stable ID and a label"
             ));

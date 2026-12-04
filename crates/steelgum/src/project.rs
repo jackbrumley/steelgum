@@ -182,7 +182,7 @@ impl ProjectManifest {
         }
         let mut actions = HashSet::new();
         for action in &manifest.screen_actions {
-            if !crate::valid_id(&action.id)
+            if !crate::identity::valid_label(&action.id)
                 || !actions.insert(action.id.as_str())
                 || !crate::pause_menu::valid_label(&action.label)
             {
@@ -199,7 +199,9 @@ impl ProjectManifest {
             .collect();
         let mut ids = HashSet::new();
         for screen in &manifest.screens {
-            if !crate::valid_id(&screen.id) || screen.id == "pause-menu" || !ids.insert(&screen.id)
+            if !crate::identity::valid_label(&screen.id)
+                || screen.id == "pause-menu"
+                || !ids.insert(&screen.id)
             {
                 return Err(invalid(
                     "screen IDs must be unique and pause-menu is reserved",

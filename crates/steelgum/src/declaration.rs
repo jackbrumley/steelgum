@@ -24,9 +24,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::capture::{CaptureInterface, SHOT_LIST_VERSION, engine_shot_field};
+use crate::identity::valid_label;
 use crate::json_schema::{Problem, check_schema, validate};
 use crate::object_properties::{PropertyDefinition, validate_definitions};
-use crate::valid_id;
 
 mod builder;
 
@@ -240,7 +240,7 @@ impl GameDeclaration {
             ("motions", &self.capture.motions),
         ] {
             let unique: BTreeSet<_> = names.iter().collect();
-            if unique.len() != names.len() || !names.iter().all(|name| valid_id(name)) {
+            if unique.len() != names.len() || !names.iter().all(|name| valid_label(name)) {
                 problems.push(problem(
                     format!("/capture/{list}"),
                     "must be unique stable IDs",
@@ -252,7 +252,7 @@ impl GameDeclaration {
             let mut seen = BTreeSet::new();
             let mut found = Vec::new();
             for (index, (id, label)) in entries.enumerate() {
-                if !valid_id(id) || !seen.insert(id.to_owned()) {
+                if !valid_label(id) || !seen.insert(id.to_owned()) {
                     found.push(problem(
                         format!("/{list}/{index}/id"),
                         format!("{id:?} must be a unique stable ID"),
@@ -417,7 +417,7 @@ impl GameDeclaration {
 
 /// Stable IDs joined by dots, such as `player.position` or `doors-opened`.
 pub fn valid_state_key(key: &str) -> bool {
-    key.len() <= MAX_STATE_KEY_LENGTH && key.split('.').all(valid_id)
+    key.len() <= MAX_STATE_KEY_LENGTH && key.split('.').all(valid_label)
 }
 
 #[cfg(test)]

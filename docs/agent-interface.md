@@ -132,8 +132,9 @@ line.
   one row when the supervisor restarts its worker after a rebuild.
 - `error` holds the tool's error when the call failed, and `summary` then
   starts with "Failed:".
-- `steelgum_validate` and `steelgum_verify_game` are logged like every
-  other tool, with a summary of errors, warnings or failed steps.
+- `steelgum_validate`, `steelgum_verify_game` and `steelgum_inspect_asset`
+  are logged like every other tool, with a summary of errors, warnings,
+  failed steps or the inspected asset and joint.
 - `objects` lists IDs the call changed, framed or read by ID: edited and
   created objects, assigned materials, flags, rendered objects, a framed
   capture, a `steelgum_scene` read with `id_prefix`, the ID a
@@ -143,7 +144,8 @@ line.
   `steelgum_capture`. A camera has `vertical_fov_degrees` for a perspective
   view or `orthographic_height` in metres for an orthographic one.
   `steelgum_render` and `steelgum_capture` report a camera for every image
-  and include it in their results. `steelgum_play` images have none, because
+  and include it in their results; a `focus_joint` view reports the camera
+  aimed at that joint's region. `steelgum_play` images have none, because
   the game places its own camera from the shot. A `steelgum_capture` of the
   editor window or a panel is logged under the target's name, with no
   camera.

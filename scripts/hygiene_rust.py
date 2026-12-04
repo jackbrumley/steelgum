@@ -1,0 +1,213 @@
+"""Rules over Rust code: lint bypasses, compatibility leftovers, silent
+fallbacks and panicking unwraps.
+
+Each check takes a `RustSource` and returns `Finding`s. Comments and string
+contents are already blanked from `source.code`, so a pattern in a message or
+a doc comment does not count as code.
+"""
+
+import re
+
+from hygiene_source import Finding, RustSource, item_end, line_of
+
+
+LINT_BYPASS = "lint-bypass-reason"
+BACKWARD_COMPATIBILITY = "backward-compatibility-forbidden"
+SILENT_FALLBACK = "silent-fallback"
+UNWRAP = "unwrap-ledger"
+
+LINT_ATTRIBUTE = re.compile(r"#!?\[\s*(?:cfg_attr\s*\([^\]]*?)?\b(allow|expect)\s*\(")
+RUSTFMT_SKIP = re.compile(r"#!?\[\s*rustfmt::skip\b")
+
+
+def _attribute_text(code, start):
+    """The full `#[...]` attribute starting at `start`, across lines."""
+    depth = 0
+    for index in range(start, len(code)):
+        if code[index] == "[":
+            depth += 1
+        elif code[index] == "]":
+            depth -= 1
+            if depth == 0:
+                return code[start:index + 1]
+    return code[start:]
+
+
+def lint_bypasses(source: RustSource):
+    """`#[allow]`/`#[expect]` need `reason = "..."`; `rustfmt::skip` is forbidden."""
+    for match in LINT_ATTRIBUTE.finditer(source.code):
+        attribute = _attribute_text(source.code, match.start())
+        if not re.search(r"\breason\s*=\s*\"", attribute):
+            yield Finding(LINT_BYPASS, source.path, line_of(source.code, match.start()),
+                          f"#[{match.group(1)}(...)] needs reason = \"...\" saying why the "
+                          "lint does not apply here.")
+    for match in RUSTFMT_SKIP.finditer(source.code):
+        yield Finding(LINT_BYPASS, source.path, line_of(source.code, match.start()),
+                      "rustfmt::skip is forbidden; let rustfmt format the code.")
+    for line, comment in source.comments.items():
+        if "rustfmt::skip" in comment:
+            yield Finding(LINT_BYPASS, source.path, line,
+                          "rustfmt::skip is forbidden; let rustfmt format the code.")
+
+
+# Words that mark code kept alive for an older shape of the code or data.
+COMPATIBILITY_WORDS = {"legacy", "compat", "shim", "shims", "deprecated"}
+COMPATIBILITY_COMMENT = re.compile(
+    r"\b(?:legacy|shims?|compat|deprecated)\b|\bbackwards?[- ]compatib", re.IGNORECASE)
+IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
+ITEM_NAME = re.compile(r"\b(?:fn|struct|enum|mod|const|static|type|trait|union)\s+(\w+)")
+PUB_USE_ALIAS = re.compile(r"(?<![\w)])pub\s+use\b[^;]*?\bas\s+(?!_\b)(\w+)")
+HIDDEN_PUB_USE = re.compile(r"#\[\s*doc\s*\(\s*hidden\s*\)\s*\]\s*pub\s+use\b")
+DEPRECATED_ATTRIBUTE = re.compile(r"#\[\s*deprecated\b")
+# Versioned migrations of shipped project data are supported (AGENTS.md):
+# a kind's `fn migrations()` and `fn migrate_*` bodies, and migration files.
+MIGRATION_FUNCTION = re.compile(r"\bfn\s+(?:migrations|migrate\w*)\s*[<(]")
+
+
+def identifier_segments(name):
+    """Lower-case words of a snake_case or CamelCase identifier."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
+    return [part.lower() for part in spaced.split("_") if part]
+
+
+def migration_lines(source: RustSource):
+    if "migration" in source.path.rsplit("/", 1)[-1]:
+        return set(range(1, source.code.count("\n") + 2))
+    lines = set()
+    for match in MIGRATION_FUNCTION.finditer(source.code):
+        end = item_end(source.code, match.start())
+        lines.update(range(line_of(source.code, match.start()),
+                           line_of(source.code, end) + 1))
+    return lines
+
+
+def backward_compatibility(source: RustSource):
+    """Re-export aliases, deprecations and names or comments that keep old code."""
+    exempt = migration_lines(source)
+
+    def finding(line, message):
+        if not source.is_test(line) and line not in exempt:
+            return Finding(BACKWARD_COMPATIBILITY, source.path, line, message)
+        return None
+
+    found = []
+    for pattern, message in (
+        (PUB_USE_ALIAS, "pub use ... as {0} gives an item a second public name; "
+                        "rename the item and update its callers."),
+        (HIDDEN_PUB_USE, "#[doc(hidden)] pub use keeps an old path alive; "
+                         "update the callers and remove it."),
+        (DEPRECATED_ATTRIBUTE, "#[deprecated] keeps an old API alive; "
+                               "update the callers and remove it."),
+    ):
+        for match in pattern.finditer(source.code):
+            text = message.format(*match.groups())
+            found.append(finding(line_of(source.code, match.start()), text))
+    for line, code in source.code_lines():
+        for match in IDENTIFIER.finditer(code):
+            words = identifier_segments(match.group(0))
+            hit = COMPATIBILITY_WORDS.intersection(words)
+            if hit:
+                found.append(finding(line, f"{match.group(0)} names {sorted(hit)[0]} code; "
+                                           "describe the code as it is and remove old paths."))
+        for match in ITEM_NAME.finditer(code):
+            words = identifier_segments(match.group(1))
+            if words and (words[0] == "old" or words[-1] == "old"):
+                found.append(finding(line, f"{match.group(1)} keeps an old version of an "
+                                           "item; replace the item and update its callers."))
+    for line, comment in source.comments.items():
+        if match := COMPATIBILITY_COMMENT.search(comment):
+            found.append(finding(line, f"comment mentions \"{match.group(0)}\"; describe the "
+                                       "code as it is and remove compatibility paths."))
+    # One finding per line keeps the ledger counts readable.
+    unique = {}
+    for item in found:
+        if item and item.line not in unique:
+            unique[item.line] = item
+    return sorted(unique.values(), key=lambda item: item.line)
+
+
+UNWRAP_OR_DEFAULT = re.compile(r"\.unwrap_or_default\s*\(\s*\)")
+DISCARDED_OK = re.compile(r"\.ok\s*\(\s*\)\s*;")
+IGNORED_BINDING = re.compile(r"\blet\s+_\s*=")
+IO_CALL = re.compile(
+    r"\bfs::|\bwrite(?:ln)?!\s*\(|\.write(?:_all)?\s*\(|\.flush\s*\(|\.sync_all\s*\("
+    r"|\bremove_(?:file|dir(?:_all)?)\s*\(|\bcreate_dir(?:_all)?\s*\(|\brename\s*\("
+    r"|\bcopy\s*\(|\bset_permissions\s*\(")
+# A statement that keeps the value: a binding, an assignment or a return.
+BINDS_VALUE = re.compile(r"^\s*(?:let|return|break)\b|(?<![=!<>])=(?![=>])")
+UNWRAP_OR = re.compile(r"\.unwrap_or\s*\(")
+PARSE_OR_READ = re.compile(
+    r"\b(?:parse(?:\s*::\s*<[^>]*>)?|from_str|from_slice|from_reader|from_value"
+    r"|read(?:_to_string|_to_end|_dir|_line)?|var)\s*\(")
+
+
+def _statement_start(code, index):
+    """Start of the statement or block-level expression containing `index`."""
+    return max(code.rfind(";", 0, index), code.rfind("{", 0, index),
+               code.rfind("}", 0, index)) + 1
+
+
+def _receiver(code, index):
+    """The method chain that ends at `index`, as in `text.trim().parse::<u8>()`."""
+    closers = {")": "(", "]": "[", ">": "<"}
+    depth = []
+    cursor = index
+    while cursor > 0:
+        char = code[cursor - 1]
+        # `>` closes generics only before a call or path, as in `parse::<u8>()`.
+        closes = char in ")]" or (char == ">" and code[cursor:cursor + 1] in ("(", ":"))
+        if closes:
+            depth.append(closers[char])
+        elif depth:
+            if char == depth[-1]:
+                depth.pop()
+        elif char.isspace():
+            # A chain may continue on the next line: `value\n    .method()`.
+            ahead = code[cursor:].lstrip()
+            if not ahead.startswith((".", "?")):
+                break
+        elif not (char.isalnum() or char in "_.:?&*"):
+            break
+        cursor -= 1
+    return code[cursor:index]
+
+
+def silent_fallbacks(source: RustSource):
+    """Errors and missing values that turn into defaults nobody chose."""
+    code = source.code
+    hits = []
+    for match in UNWRAP_OR_DEFAULT.finditer(code):
+        hits.append((match.start(), "unwrap_or_default() turns a failure into a default; "
+                                    "handle or report the error."))
+    for match in DISCARDED_OK.finditer(code):
+        head = code[_statement_start(code, match.start()):match.start()]
+        if BINDS_VALUE.search(head):
+            continue
+        hits.append((match.start(), ".ok(); discards an error; handle or report it."))
+    for match in IGNORED_BINDING.finditer(code):
+        end = item_end(code, match.end())
+        head = re.split(r"[|{]", code[match.end():end], maxsplit=1)[0]
+        if IO_CALL.search(head):
+            hits.append((match.start(), "let _ = discards the result of an I/O call; "
+                                        "handle or report the error."))
+    for match in UNWRAP_OR.finditer(code):
+        if PARSE_OR_READ.search(_receiver(code, match.start())):
+            hits.append((match.start(), ".unwrap_or( replaces a failed parse or read with a "
+                                        "default; report the error."))
+    for offset, message in hits:
+        line = line_of(code, offset)
+        if not source.is_test(line):
+            yield Finding(SILENT_FALLBACK, source.path, line, message)
+
+
+PANICKING_UNWRAP = re.compile(r"\.(unwrap)\s*\(\s*\)|\.(expect)\s*\(")
+
+
+def unwraps(source: RustSource):
+    """`.unwrap()` and `.expect(` outside test code."""
+    for match in PANICKING_UNWRAP.finditer(source.code):
+        line = line_of(source.code, match.start())
+        if not source.is_test(line):
+            name = match.group(1) or match.group(2)
+            yield Finding(UNWRAP, source.path, line,
+                          f".{name}() panics on failure; return or report the error.")

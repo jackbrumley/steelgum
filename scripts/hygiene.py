@@ -1,92 +1,94 @@
-"""Check repository boundaries and source size budgets."""
+"""Check the repository's mechanical rules. docs/hygiene.md lists each rule.
 
-import json
-import os
-from pathlib import Path
-import re
+    python3 scripts/hygiene.py                   check every rule
+    python3 scripts/hygiene.py --update-ledger   lower stale ledger counts
+"""
+
+import argparse
 import subprocess
 import sys
 
-
-ROOT = Path(__file__).resolve().parent.parent
-SOFT_LIMIT = 600
-HARD_LIMIT = 1_000
-SOURCE_EXTENSIONS = {".rs", ".py", ".sh", ".ps1", ".mjs"}
-
-
-def source_sizes():
-    listing = subprocess.check_output(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        cwd=ROOT,
-    )
-    for name in sorted(set(listing.split(b"\0"))):
-        path = ROOT / os.fsdecode(name)
-        if path.suffix in SOURCE_EXTENSIONS and path.is_file():
-            with path.open(encoding="utf-8") as source:
-                yield path.relative_to(ROOT).as_posix(), sum(1 for _ in source)
+import hygiene_comments
+import hygiene_ledger
+import hygiene_repo
+import hygiene_rust
+from hygiene_source import ROOT, read_rust_sources, tracked_sources
 
 
-def boundary_violations():
-    metadata = json.loads(
-        subprocess.check_output(
-            ["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=ROOT
-        )
-    )
-    packages = {package["name"]: package for package in metadata["packages"]}
-    engine = packages.get("steelgum")
-    game = packages.get("door-game")
-    if engine is None or game is None:
-        yield "The headless workspace must contain the steelgum and door-game packages."
-    elif not any(
-        dependency["name"] == "steelgum"
-        and dependency["kind"] is None
-        and dependency.get("path") is not None
-        and Path(dependency["path"]) == Path(engine["manifest_path"]).parent
-        for dependency in game["dependencies"]
-    ):
-        yield "door-game must consume the workspace's steelgum package as a dependency."
-
-    for package in packages.values():
-        names = {package["name"], *(dep["name"] for dep in package["dependencies"])}
-        for name in sorted(names):
-            if name == "bevy" or name.startswith("bevy_"):
-                yield f"{package['name']} brings {name} into the headless workspace."
+# Rules whose findings are counted against scripts/hygiene_ledger.json.
+LEDGERED_RULES = (
+    hygiene_rust.BACKWARD_COMPATIBILITY,
+    hygiene_rust.SILENT_FALLBACK,
+    hygiene_rust.UNWRAP,
+)
+RUST_RULES = (
+    hygiene_rust.lint_bypasses,
+    hygiene_rust.backward_compatibility,
+    hygiene_rust.silent_fallbacks,
+    hygiene_rust.unwraps,
+)
 
 
-def desktop_ui_violations():
-    desktop = ROOT / "apps/steelgum-gpui/src"
-    paths = [
-        *desktop.joinpath("editor").rglob("*.rs"),
-        *desktop.joinpath("ui").rglob("*.rs"),
-        desktop / "viewport.rs",
-        desktop / "viewport/bevy.rs",
-    ]
+def collect(root=ROOT):
+    """Every finding in the repository, warnings included."""
+    paths = tracked_sources(root)
+    findings = list(hygiene_repo.headless_boundary(hygiene_repo.cargo_metadata(root)))
+    rust = read_rust_sources(paths, root)
     for path in paths:
-        if path == desktop / "ui/tokens.rs":
-            continue
-        source = path.read_text(encoding="utf-8")
-        checks = [
-            (r"\brgba?\(\s*(?:0x[\da-fA-F]+|\d+)\s*\)", "Use an editor colour token"),
-        ]
-        if path != desktop / "ui/icon.rs":
-            checks.append((r"\bsvg\s*\(", "Render editor icons through ui::Icon"))
-        for pattern, help_text in checks:
-            for match in re.finditer(pattern, source):
-                line = source.count("\n", 0, match.start()) + 1
-                yield f"{path.relative_to(ROOT)}:{line}: {help_text}."
+        text = rust[path].text if path in rust else (root / path).read_text(encoding="utf-8")
+        findings.extend(hygiene_repo.file_size(path, text))
+        comments = hygiene_comments.comments_for(
+            path, text, rust[path].comments if path in rust else None)
+        findings.extend(hygiene_comments.task_markers(path, comments))
+        findings.extend(hygiene_comments.script_bypasses(path, comments))
+    for path in hygiene_repo.editor_paths(paths):
+        findings.extend(hygiene_repo.editor_ui(path, rust[path].text))
+    for source in rust.values():
+        for rule in RUST_RULES:
+            findings.extend(rule(source))
+    return findings
 
 
-def main():
-    failures = [*boundary_violations(), *desktop_ui_violations()]
-    for path, count in source_sizes():
-        if count > HARD_LIMIT:
-            failures.append(f"{path} has {count} lines (hard limit {HARD_LIMIT}).")
-        elif count > SOFT_LIMIT:
-            print(f"Plan a split for {path} ({count} lines, soft limit {SOFT_LIMIT}).")
+def load_ledger(root):
+    text = (root / hygiene_ledger.LEDGER_PATH).read_text(encoding="utf-8")
+    return hygiene_ledger.parse_ledger(text, LEDGERED_RULES)
 
-    for failure in failures:
-        print(f"Hygiene error: {failure}", file=sys.stderr)
-    if failures:
+
+def committed_ledger(root):
+    text = hygiene_ledger.committed_ledger_text(root)
+    if text is None:
+        return {}
+    return hygiene_ledger.parse_ledger(text, LEDGERED_RULES)
+
+
+def main(argv=None, root=ROOT):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--update-ledger", action="store_true",
+                        help="Lower ledger counts that the code has dropped below.")
+    args = parser.parse_args(argv)
+
+    findings = collect(root)
+    ledger = load_ledger(root)
+    check = hygiene_ledger.compare(ledger, findings, committed_ledger(root))
+    if args.update_ledger and check.lowered:
+        updated = hygiene_ledger.lowered_ledger(ledger, check.lowered)
+        (root / hygiene_ledger.LEDGER_PATH).write_text(
+            hygiene_ledger.render_ledger(updated), encoding="utf-8")
+        print(f"Lowered {hygiene_ledger.LEDGER_PATH}; review and commit it.")
+        check = hygiene_ledger.compare(updated, findings, committed_ledger(root))
+
+    warnings = [item for item in findings if item.rule == hygiene_repo.FILE_SIZE_SOFT]
+    errors = [item for item in findings
+              if item.rule not in LEDGERED_RULES and item.rule != hygiene_repo.FILE_SIZE_SOFT]
+    errors.extend(check.errors)
+    for warning in warnings:
+        print(f"Hygiene warning: {warning}")
+    for error in errors:
+        print(f"Hygiene error: {error}", file=sys.stderr)
+    if errors:
+        print(f"Hygiene failed with {len(errors)} errors. See docs/hygiene.md.",
+              file=sys.stderr)
         return 1
     print("Hygiene passed.")
     return 0

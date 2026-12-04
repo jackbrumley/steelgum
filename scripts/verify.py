@@ -43,6 +43,8 @@ def main():
         env["CARGO_NET_OFFLINE"] = "true"
 
     checks = [
+        (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
+                "-p", "test_hygiene*.py"]),
         (ROOT, [sys.executable, "scripts/hygiene.py"]),
         (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                 "-p", "test_game_audit*.py"]),
@@ -50,7 +52,7 @@ def main():
         (ROOT, ["cargo", "run", "--locked", "-p", "door-game", "--", "--demo"]),
     ]
     if not args.headless_only:
-        checks.insert(1, (ROOT, ["cargo", "dev", "--build-only"]))
+        checks.insert(2, (ROOT, ["cargo", "dev", "--build-only"]))
         checks.extend(workspace_checks(RENDERER, []))
         checks.extend(workspace_checks(DESKTOP, ["--locked"]))
         checks.extend(bevy_feature_checks())

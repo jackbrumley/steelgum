@@ -1,0 +1,65 @@
+# Hygiene
+
+`python3 scripts/hygiene.py` checks the repository's mechanical rules.
+`python3 scripts/verify.py` runs it first, together with the rules' unit tests
+(`scripts/test_hygiene_*.py`) and the format, Clippy and test checks of every
+Cargo workspace.
+
+Each finding prints as `rule-id: path:line: message`. The rule ID is stable,
+so search this page for it.
+
+## Rules
+
+| Rule ID | Catches | Fix |
+|---|---|---|
+| `file-size` | A source file (`.rs`, `.py`, `.sh`, `.ps1`, `.mjs`) of 1,000 lines or more. | Split the file by responsibility. |
+| `file-size-soft` | A warning, not a failure: a source file past 600 lines. | Plan the split before the file reaches 1,000. |
+| `headless-boundary` | The root workspace without the `steelgum` and `door-game` packages, `door-game` not depending on the workspace's `steelgum`, or any Bevy crate in the headless workspace. | Keep graphics in the Bevy workspaces. |
+| `editor-colour-token` | `rgb(...)`/`rgba(...)` colour literals in the desktop editor's `editor/`, `ui/` and viewport sources, outside `ui/tokens.rs`. | Use a colour token from `ui/tokens.rs`. |
+| `editor-icon-component` | `svg(...)` in those sources outside `ui/icon.rs`. | Render icons through `ui::Icon`. |
+| `lint-bypass-reason` | Rust `#[allow(...)]`, `#[expect(...)]`, `#![allow(...)]` and `cfg_attr` forms without `reason = "..."`; any `rustfmt::skip`; Python `# noqa`, `# type: ignore` and `# pylint: disable`; JavaScript `eslint-disable` and `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`. | Change the code so the check passes. If a Rust lint truly does not apply, add `reason = "..."` saying why. |
+| `todo-comment` | `TODO`, `FIXME`, `XXX` or `HACK` in a comment in any source language. | Do the work now, or record it in [Engine porting plan](engine-porting.md) or **Tool requests** in [Agent interface](agent-interface.md), then remove the comment. |
+| `backward-compatibility-forbidden` | Ledgered. Code kept for an older shape of the code or data: `pub use ... as Name` aliases, `#[doc(hidden)] pub use`, `#[deprecated]`, identifiers with a `legacy`, `compat`, `shim` or `deprecated` word, items named `old_*` or `*_old`, and comments saying legacy, shim, compat, deprecated or backward(s) compatibility. | Update the callers and remove the old path. Name code for what it does now. |
+| `silent-fallback` | Ledgered. Errors or missing values turned into defaults nobody chose: `.unwrap_or_default()`, a discarded `.ok();`, `let _ =` on an I/O call (`fs::`, `write!`/`writeln!`, `.write(`, `remove_*`, `create_dir*`, `rename`, `copy`, `flush`, `sync_all`, `set_permissions`), and `.unwrap_or(` on a parse, read or environment-variable result. | Return or report the error with context. Keep a fallback only where the default is the specified behaviour, and record why in the ledger. |
+| `unwrap-ledger` | Ledgered. `.unwrap()` and `.expect(` outside test code. | Return the error, or report it to the user. |
+| `hygiene-ledger` | A ledger count above a file's findings, or a raised count that kept the old reason. | See [The ledger](#the-ledger). |
+
+Rust rules read code with comments and string contents blanked, so a pattern
+inside a string does not count. Only `todo-comment`, `rustfmt::skip` and the
+comment part of `backward-compatibility-forbidden` read comments. Test code is exempt from the
+three ledgered rules: `#[cfg(test)]` and `#[test]` items, files a
+`#[cfg(test)] mod name;` declaration brings in, `tests.rs` and `*_tests.rs`
+modules, and files under `tests/` or `benches/`.
+
+`backward-compatibility-forbidden` exempts versioned migrations of shipped
+project data, which [Agent guidelines](../AGENTS.md) allows: the bodies of a
+document kind's `fn migrations()` and of `fn migrate*` functions, and files
+with `migration` in their name.
+
+A `pub use` that re-exports a child module's items as a module's public
+surface, such as `pub use report::Report;`, is a deliberate API and passes.
+Hygiene cannot tell such a facade from a re-export left behind after a move,
+so reviewers check new `pub use` lines for that.
+
+## The ledger
+
+Some rules catch code with rare legitimate uses, or debt older than the rule.
+[`scripts/hygiene_ledger.json`](../scripts/hygiene_ledger.json) records, per
+rule and file, how many findings may remain and why:
+
+```json
+"silent-fallback": {
+  "crates/steelgum/src/capture.rs": { "count": 2, "reason": "..." }
+}
+```
+
+The counts only fall.
+
+- **More findings than recorded fails**, and the output lists each one.
+  Fix the new findings. If one must stay, raise the count by hand and rewrite
+  that entry's `reason` to say why. Hygiene compares the ledger with the
+  committed one, and a raised count that keeps the old reason fails.
+- **Fewer findings than recorded also fails**, so the ledger stays exact.
+  Run `python3 scripts/hygiene.py --update-ledger` to lower the counts and
+  remove entries that reach zero, then commit the ledger with the fix. The
+  option never raises a count or adds an entry.

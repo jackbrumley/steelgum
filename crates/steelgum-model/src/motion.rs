@@ -2,10 +2,15 @@
 //! travel, when they touch the ground and how far they slide while they do.
 //!
 //! Joints are measured in world space with the clip's root motion applied,
-//! because that is where a joint meets the ground. A joint is in contact
-//! while its height above the ground is at most a threshold. Its slide is
-//! the horizontal (X and Z) distance it travels while in contact, so a
+//! because that is where a joint meets the ground. A joint's height comes
+//! from the skinned geometry it moves, such as a foot's sole, because foot
+//! joints often sit centimetres above or below it ([`lowest_on`]); a joint
+//! that moves no geometry uses its own position. A joint is in contact while
+//! that height above the ground is at most a threshold. Its slide is the
+//! horizontal (X and Z) distance the joint travels while in contact, so a
 //! planted joint that drifts shows as a number, not only in a picture.
+
+use std::collections::BTreeSet;
 
 use glam::Vec3;
 use serde::Serialize;
@@ -14,9 +19,9 @@ use steelgum::animation::{Clip, Skeleton};
 use crate::skinning::PosedPart;
 use crate::{ModelError, Result};
 
-/// Height above a joint's rest height that still counts as touching the
-/// ground, when a contact names no threshold. Joints such as ankles sit
-/// above the floor at rest, so the default allows for their rest height.
+/// Height above the ground that still counts as touching it, when a
+/// contact names no threshold. A joint measured by its own position adds
+/// this to its rest height, since joints such as ankles sit above the floor.
 pub const CONTACT_MARGIN: f32 = 0.03;
 /// Samples per second for contact and slide measurement, independent of
 /// how many frames a viewer draws.
@@ -28,6 +33,59 @@ pub fn ground_height(parts: &[PosedPart]) -> Option<f32> {
         .iter()
         .flat_map(|part| part.positions.iter().map(|point| point.y))
         .reduce(f32::min)
+}
+
+/// A joint and every joint below it, by index.
+pub fn below(skeleton: &Skeleton, joint: usize) -> Vec<usize> {
+    let joints = skeleton.joints();
+    let mut inside = vec![false; joints.len()];
+    inside[joint] = true;
+    for index in joint + 1..joints.len() {
+        inside[index] = joints[index].parent.is_some_and(|parent| inside[parent]);
+    }
+    (0..joints.len()).filter(|index| inside[*index]).collect()
+}
+
+/// The height of the lowest vertex that one of `joints` weighs most on,
+/// such as the sole of a foot, or `None` when they move no vertex.
+pub fn lowest_on(parts: &[PosedPart], joints: &BTreeSet<String>) -> Option<f32> {
+    parts
+        .iter()
+        .flat_map(|part| {
+            let owned: Vec<bool> = part
+                .joint_names
+                .iter()
+                .map(|name| joints.contains(name))
+                .collect();
+            part.positions
+                .iter()
+                .zip(&part.dominant)
+                .filter(move |(_, joint)| joint.is_some_and(|joint| owned[joint as usize]))
+                .map(|(point, _)| point.y)
+        })
+        .reduce(f32::min)
+}
+
+/// Share of the skeleton's height within which a rest-pose joint counts as near the ground.
+const NEAR_GROUND: f32 = 0.1;
+
+/// Joints that rest near the ground, such as feet, for a viewer to test for
+/// contact without knowing the skeleton's naming. From each chain of such
+/// joints only the topmost is kept, so a foot is chosen rather than its toe.
+pub fn ground_joints(skeleton: &Skeleton, rest: &[glam::Mat4], ground: f32) -> Vec<usize> {
+    let heights: Vec<f32> = rest.iter().map(|matrix| matrix.w_axis.y - ground).collect();
+    let tallest = heights.iter().copied().fold(0., f32::max);
+    let near: Vec<bool> = heights
+        .iter()
+        .map(|height| *height <= tallest * NEAR_GROUND)
+        .collect();
+    skeleton
+        .joints()
+        .iter()
+        .enumerate()
+        .filter(|(index, joint)| near[*index] && !joint.parent.is_some_and(|parent| near[parent]))
+        .map(|(index, _)| index)
+        .collect()
 }
 
 /// Times from `from` to `to` inclusive, `fps` apart. The last step may be shorter.
@@ -228,5 +286,30 @@ mod tests {
 
         let (_, head) = contacts("head", &times, &track.joints[1], ground, CONTACT_MARGIN).unwrap();
         assert!(head.intervals.is_empty() && head.slide == 0.);
+
+        // Only the hips rest near the floor.
+        let rest_world = skeleton.world(&skeleton.rest_pose());
+        assert_eq!(ground_joints(&skeleton, &rest_world, ground), [hips]);
+    }
+
+    #[test]
+    fn the_lowest_vertex_a_joint_moves_is_its_sole() {
+        let model = Model::load(&fixture("column.glb")).unwrap();
+        let skeleton = model.skeleton().unwrap();
+        let parts = rest(&model).unwrap();
+        let names = |joints: Vec<usize>| -> BTreeSet<String> {
+            joints
+                .into_iter()
+                .map(|joint| skeleton.joints()[joint].name.clone())
+                .collect()
+        };
+        let head = skeleton.require("head").unwrap();
+        let hips = skeleton.require("hips").unwrap();
+        assert_eq!(below(&skeleton, hips).len(), 3);
+        assert_eq!(below(&skeleton, head), [head]);
+        // The head weighs on the rings from 2 m up; the hips and all below them reach the floor.
+        assert_eq!(lowest_on(&parts, &names(below(&skeleton, head))), Some(2.));
+        assert_eq!(lowest_on(&parts, &names(below(&skeleton, hips))), Some(0.));
+        assert_eq!(lowest_on(&parts, &BTreeSet::new()), None);
     }
 }

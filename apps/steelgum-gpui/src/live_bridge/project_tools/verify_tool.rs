@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use steelgum::job::JobControl;
 use steelgum::verify_game::verify;
 
-pub(super) const VERIFY_GAME_TOOL: &str = "steelgum_verify_game";
+pub(in crate::live_bridge) const VERIFY_GAME_TOOL: &str = "steelgum_verify_game";
 
 /// Run every step against the project, checked by the Steelgum checkout this
 /// server was built from. Like `steelgum_run_playtest`, the call returns when

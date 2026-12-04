@@ -10,6 +10,9 @@ pub(in crate::editor) enum Tool {
     Changes,
     Ui,
     Build,
+    Agents,
+    /// One agent activity entry, opened from the Agents panel.
+    AgentEntry,
     Settings,
     Project,
     Starter,
@@ -21,6 +24,7 @@ impl Tool {
         match self {
             Self::SettingsPage(_) => Self::Settings,
             Self::SceneDraft => Self::Scenes,
+            Self::AgentEntry => Self::Agents,
             tool => tool,
         }
     }
@@ -35,6 +39,8 @@ impl Tool {
             Self::Changes => "Changes",
             Self::Ui => "UI",
             Self::Build => "Build Game",
+            Self::Agents => "Agents",
+            Self::AgentEntry => "Agent Activity",
             Self::Project => "Project Settings",
             Self::Starter => "New Project",
             Self::Settings => "Settings",
@@ -52,6 +58,8 @@ impl Tool {
             Self::Changes => "Review Git changes to scenes, assets, and code.",
             Self::Ui => "Design and preview menus and HUDs.",
             Self::Build => "Build the game, run playtests, and review output.",
+            Self::Agents => "See what coding agents are doing through Steelgum's MCP tools.",
+            Self::AgentEntry => "Inspect one agent tool call and its images.",
             Self::Project => "Edit the project's name, starting scene, and assets folder.",
             Self::Starter => "Create a project from a starter template.",
             Self::Settings | Self::SettingsPage(_) => "Adjust local Steelgum preferences.",

@@ -11,7 +11,7 @@ use gpui_interop::{
 
 use super::{
     Orbit,
-    camera::{pick_object, pick_surface},
+    camera::{pick_object, pick_surface, world_pose},
     drag::{Drag, DragMotion},
     gizmo,
     worker::{Frame, FrameRequest, Worker, visible_request},
@@ -147,6 +147,22 @@ impl Surface {
             view: view.clone(),
             viewport_size,
             orbit: Orbit::default(),
+        })
+    }
+
+    /// The world-space camera of a capture: the displayed frame, or `view`
+    /// framed on its selection as `capture_framed` renders it.
+    pub fn capture_camera(
+        &self,
+        view: &View,
+        framed: bool,
+    ) -> Option<crate::agent_activity::Camera> {
+        let presented = self.presented.borrow();
+        let request = &presented.as_ref()?.request;
+        Some(if framed {
+            world_pose(view, Orbit::default(), request.viewport_size)
+        } else {
+            world_pose(&request.view, request.orbit, request.viewport_size)
         })
     }
 

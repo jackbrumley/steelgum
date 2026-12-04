@@ -396,7 +396,7 @@ impl Relay {
             let reply = error(id, -32002, "Initialize the Steelgum MCP session first");
             return host.to_client(&encode(&reply));
         }
-        let arguments = match message["params"].get("arguments") {
+        let mut arguments = match message["params"].get("arguments") {
             None | Some(Value::Null) => Map::new(),
             Some(Value::Object(arguments)) => arguments.clone(),
             Some(_) => {
@@ -405,6 +405,11 @@ impl Relay {
             }
         };
         if let Err(failure) = host.check_access() {
+            return self.tool_reply(host, id, Err(failure));
+        }
+        // Every tool accepts `agent`. This call reports on the server rather
+        // than acting on the project, so it is not logged as agent activity.
+        if let Err(failure) = crate::agent_activity::take_agent(&mut arguments) {
             return self.tool_reply(host, id, Err(failure));
         }
         match parse_arguments(arguments) {
@@ -523,7 +528,8 @@ pub(super) fn server_tool() -> Value {
                     "type": ["string", "null"],
                     "minLength": 1,
                     "description": "Absolute path of a Steelgum engine worktree whose apps/steelgum-gpui/target/debug build should serve the tools. It is not built: run `cargo dev --build-only` there first. Not the game checkout that steelgum_play's `worktree` chooses."
-                }
+                },
+                "agent": crate::agent_activity::agent_schema()
             }
         }
     })

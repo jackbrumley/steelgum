@@ -247,6 +247,23 @@ impl Viewport {
         }
     }
 
+    /// The world-space camera of a capture, once the viewport has drawn a frame.
+    pub fn capture_camera(
+        &self,
+        view: &View,
+        framed: bool,
+    ) -> Option<crate::agent_activity::Camera> {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.surface.capture_camera(view, framed)
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            let _ = (view, framed);
+            None
+        }
+    }
+
     pub fn external_snapshot(&self, view: &View) -> anyhow::Result<external::Snapshot> {
         #[cfg(any(target_os = "linux", windows))]
         {

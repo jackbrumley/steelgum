@@ -323,3 +323,26 @@ fn top_down_pick_hits_the_plate_above_the_floor() {
     );
     assert_eq!(pick_surface(&view, orbit, size, Vec2::ZERO), None);
 }
+
+#[test]
+fn reports_the_world_pose_of_orbit_and_map_views() {
+    let view = demo_view(false);
+    let size = [800, 600];
+    let orbit = Orbit::default();
+    let pose = world_pose(&view, orbit, size);
+    let pivot = orbit.target(&view);
+    assert_eq!(pose.eye, camera_position(&view, orbit, size).to_array());
+    assert!(
+        (Vec3::from_array(pose.target) - pivot).length() < 1e-3,
+        "{:?}",
+        pose.target
+    );
+    assert!(pose.up[1] > 0.);
+    assert!((pose.vertical_fov_degrees.unwrap() - 45.).abs() < 1e-3);
+    assert_eq!(pose.orthographic_height, None);
+
+    let map = world_pose(&demo_view(true), orbit, size);
+    assert_eq!(map.vertical_fov_degrees, None);
+    assert!(map.orthographic_height.is_some_and(|height| height > 0.));
+    assert!(map.eye[1] > map.target[1]);
+}

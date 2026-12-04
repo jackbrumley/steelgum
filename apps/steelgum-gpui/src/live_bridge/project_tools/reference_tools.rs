@@ -7,8 +7,8 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use steelgum::references::{Query, RenameRequest, find_references, rename_id};
 
-pub(super) const FIND_REFERENCES_TOOL: &str = "steelgum_find_references";
-pub(super) const RENAME_ID_TOOL: &str = "steelgum_rename_id";
+pub(in crate::live_bridge) const FIND_REFERENCES_TOOL: &str = "steelgum_find_references";
+pub(in crate::live_bridge) const RENAME_ID_TOOL: &str = "steelgum_rename_id";
 
 /// What a search cannot see, so an agent does not take an empty result as proof.
 pub(crate) const SEARCH_NOTE: &str = "Game source code is not searched. Untyped matches are exact strings in game data that may or may not mean this ID.";
@@ -205,9 +205,10 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(stale.contains("defines no"), "{stale}");
-        let activity = crate::agent_activity::recent(context.state()?, context.root()?, 5)?;
-        assert_eq!(activity.len(), 1, "only the written rename is logged");
-        assert_eq!(activity[0].summary, "Renamed door to gate in 2 file(s)");
+        let logged =
+            crate::live_bridge::activity::describe(RENAME_ID_TOOL, &json!({}), &Ok(written));
+        assert_eq!(logged.summary, "Renamed door to gate in 2 file(s)");
+        assert_eq!(logged.objects, ["gate"]);
         Ok(())
     }
 }

@@ -36,7 +36,7 @@ impl ReviewWindow {
         self.expand_tool(Some(tool.section()));
         if !matches!(
             tool,
-            Tool::Build | Tool::Scenes | Tool::Settings | Tool::Warnings
+            Tool::Build | Tool::Scenes | Tool::Settings | Tool::Warnings | Tool::Agents
         ) {
             self.tool = Some(tool);
             self.closing_pane = None;
@@ -166,6 +166,7 @@ impl ReviewWindow {
             Tool::Changes,
             Tool::Ui,
             Tool::Build,
+            Tool::Agents,
             Tool::Settings,
         ]
         .into_iter()
@@ -420,7 +421,8 @@ impl ReviewWindow {
                     Tool::Starter => scroll(self.starter_settings(window, cx)),
                     Tool::SceneDraft => scroll(self.scene_file_panel(window, cx)),
                     Tool::SettingsPage(page) => scroll(self.app_settings(page, window, cx)),
-                    Tool::Build | Tool::Scenes | Tool::Settings | Tool::Warnings => {
+                    Tool::AgentEntry => scroll(self.agent_entry_properties(cx)),
+                    Tool::Build | Tool::Scenes | Tool::Settings | Tool::Warnings | Tool::Agents => {
                         unreachable!("tool lists are only in navigation")
                     }
                 })

@@ -1,7 +1,6 @@
 use serde_json::json;
 
 use super::*;
-use crate::agent_activity;
 use crate::live_bridge::project_tools::{self, ProjectContext, SCENE_TOOL};
 
 const SCENE: &str = r#"{"version":2,"objects":[
@@ -67,12 +66,6 @@ fn builds_a_shack_in_one_batch_and_logs_it() -> Result<()> {
         "{center:?}"
     );
     assert_eq!(roof["rotation"], json!([25., 0., 0.]));
-
-    let activity = agent_activity::recent(context.state()?, context.root()?, 5)?;
-    assert_eq!(
-        activity[0].summary,
-        "Edited scenes/room.json: 3 created, 0 changed, 0 deleted"
-    );
     Ok(())
 }
 

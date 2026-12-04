@@ -16,12 +16,16 @@ use steelgum::scene_links::read_scene;
 
 use super::authoring_tools;
 use crate::editor::{discover_scenes, scene_sha256};
-use crate::{agent_activity, review_flags};
+use crate::review_flags;
 
 mod material_tools;
 mod play_schema;
-mod verify_tool;
 pub(crate) mod reference_tools;
+mod verify_tool;
+
+pub(super) use material_tools::{ASSIGN_MATERIAL_TOOL, MATERIALS_TOOL};
+pub(super) use reference_tools::{FIND_REFERENCES_TOOL, RENAME_ID_TOOL};
+pub(super) use verify_tool::VERIFY_GAME_TOOL;
 
 pub(super) const PROJECT_TOOL: &str = "steelgum_project";
 pub(super) const SCENE_TOOL: &str = "steelgum_scene";
@@ -129,66 +133,13 @@ pub(super) fn call(
             || Ok(context.state()?.to_owned()),
         )?,
     })
-    .map(|result| log_activity(context, name, result))
 }
 
-/// Record a successful change for the Agent Access page.
-///
-/// A logging failure is reported beside the result, because the change itself happened.
-fn log_activity(context: &ProjectContext, name: &str, result: Result<Value>) -> Result<Value> {
-    let mut value = result?;
-    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-    let summary = match name {
-        EDIT_TOOL => format!(
-            "Edited {} in {}{}",
-            text(&value["object_id"]),
-            text(&value["scene"]),
-            if value["undo"]
-                .as_str()
-                .is_some_and(|undo| undo.contains("Undo history"))
-            {
-                " through the open window"
-            } else {
-                ""
-            }
-        ),
-        RESOLVE_FLAG_TOOL => format!(
-            "Resolved {}: {}",
-            text(&value["flag"]["id"]),
-            text(&value["flag"]["resolution"]["note"])
-        ),
-        PLAY_TOOL => format!(
-            "Captured {} game view(s)",
-            value["captures"].as_array().map_or(0, Vec::len)
-        ),
-        RENDER_TOOL => format!(
-            "Rendered {} isolated view(s)",
-            value["captures"].as_array().map_or(0, Vec::len)
-        ),
-        RUN_PLAYTEST_TOOL => format!(
-            "Playtest {} {}",
-            text(&value["result"]["route"]),
-            if value["passed"] == true {
-                "passed"
-            } else {
-                "failed"
-            }
-        ),
-        _ => match authoring_tools::summary(name, &value)
-            .or_else(|| material_tools::summary(name, &value))
-            .or_else(|| reference_tools::summary(name, &value))
-        {
-            Some(summary) => summary,
-            None => return Ok(value),
-        },
-    };
-    let recorded = context
-        .root()
-        .and_then(|root| agent_activity::record(context.state()?, root, name, summary));
-    if let Err(error) = recorded {
-        value["activity_log_error"] = json!(format!("{error:#}"));
-    }
-    Ok(value)
+/// The activity log line for a successful authoring, material or reference change.
+pub(super) fn change_summary(name: &str, value: &Value) -> Option<String> {
+    authoring_tools::summary(name, value)
+        .or_else(|| material_tools::summary(name, value))
+        .or_else(|| reference_tools::summary(name, value))
 }
 
 #[derive(Deserialize)]
@@ -542,14 +493,6 @@ mod tests {
         let set = run(&context, EDIT_TOOL, typed(json!("shield")))?;
         assert_eq!(set["after"]["properties"]["cover"], "shield");
         assert_eq!(run(&context, VALIDATE_TOOL, json!({}))?["valid"], true);
-
-        let activity = agent_activity::recent(context.state()?, context.root()?, 5)?;
-        assert_eq!(
-            activity.len(),
-            2,
-            "only the two successful edits are logged"
-        );
-        assert_eq!(activity[0].summary, "Edited wall-north in scenes/room.json");
         Ok(())
     }
 

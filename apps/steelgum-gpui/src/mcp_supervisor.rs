@@ -25,7 +25,7 @@ use relay::Engine;
 const WORKER_ENV: &str = "STEELGUM_MCP_WORKER";
 /// The process ID of the coding agent that started the supervisor, given to
 /// the worker, whose own parent is the supervisor.
-const CLIENT_PID_ENV: &str = "STEELGUM_MCP_CLIENT_PID";
+pub(crate) const CLIENT_PID_ENV: &str = "STEELGUM_MCP_CLIENT_PID";
 const USAGE: &str = "Usage: steelgum --mcp [--project PATH] [--engine-worktree PATH]";
 
 /// The Git commit this binary was built from, recorded by build.rs.

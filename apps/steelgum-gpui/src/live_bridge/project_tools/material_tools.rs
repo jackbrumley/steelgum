@@ -17,9 +17,9 @@ use steelgum::scene_links::read_scene;
 use super::manifest;
 use crate::editor::scene_sha256;
 
-pub(super) const MATERIALS_TOOL: &str = "steelgum_materials";
+pub(in crate::live_bridge) const MATERIALS_TOOL: &str = "steelgum_materials";
 pub(super) const EDIT_MATERIAL_TOOL: &str = "steelgum_edit_material";
-pub(super) const ASSIGN_MATERIAL_TOOL: &str = "steelgum_assign_material";
+pub(in crate::live_bridge) const ASSIGN_MATERIAL_TOOL: &str = "steelgum_assign_material";
 
 /// Whether `name` is one of the material tools.
 pub(super) fn handles(name: &str) -> bool {
@@ -37,8 +37,8 @@ pub(super) fn call(name: &str, arguments: Value, root: Result<&Path>) -> Option<
     })
 }
 
-/// The Agent Access activity line for a successful material change.
-pub(super) fn summary(name: &str, value: &Value) -> Option<String> {
+/// The activity log line for a successful material change.
+pub(in crate::live_bridge) fn summary(name: &str, value: &Value) -> Option<String> {
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     match name {
         EDIT_MATERIAL_TOOL => Some(format!(

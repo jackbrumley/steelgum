@@ -6,7 +6,7 @@ use gpui_interop::SurfacePoint;
 use super::{ReviewCamera, View};
 use crate::viewport::camera::Orbit;
 use crate::viewport::camera::{CameraFrame, Lens};
-pub(super) use crate::viewport::camera::{camera_position, project};
+pub(super) use crate::viewport::camera::{camera_position, project, world_pose};
 
 pub(super) fn update_camera(world: &mut World, frame: CameraFrame, size: [u32; 2]) {
     let [width, height] = size;

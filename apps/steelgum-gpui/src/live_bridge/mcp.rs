@@ -7,9 +7,11 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::activity::{self, CAPTURE_TOOL, OBJECTS_TOOL, STATUS_TOOL};
 use super::editor_tools;
 use super::project_tools::{self, ProjectContext};
 use super::{MAX_REQUEST_BYTES, Query, Revision, query_live};
+use crate::agent_activity;
 use crate::settings::Settings;
 
 const LATEST_PROTOCOL: &str = "2025-11-25";
@@ -17,9 +19,6 @@ const STRUCTURED_PROTOCOL: &str = "2025-06-18";
 const LEGACY_PROTOCOL: &str = "2025-03-26";
 const MAX_IMAGE_BYTES: usize = 1024 * 1024;
 
-const STATUS_TOOL: &str = "steelgum_status";
-const OBJECTS_TOOL: &str = "steelgum_list_objects";
-const CAPTURE_TOOL: &str = "steelgum_capture";
 pub(crate) const ACCESS_OFF: &str = "Agent access is off. Turn on MCP tools in Steelgum under Settings → Agent Access, then call the tool again.";
 
 pub(super) fn run(project: Option<PathBuf>) -> Result<()> {
@@ -31,6 +30,7 @@ pub(super) fn run(project: Option<PathBuf>) -> Result<()> {
             protocol: None,
             project: ProjectContext::new(project),
             settings: Settings::path().map_err(|error| format!("{error:#}")),
+            activity: activity::server_session(),
         },
     )
 }
@@ -79,6 +79,8 @@ struct Session {
     project: ProjectContext,
     /// The editor's settings file, read on every call so the setting applies at once.
     settings: Result<PathBuf, String>,
+    /// How this server names itself in the agent activity log.
+    activity: agent_activity::Session,
 }
 
 impl Session {
@@ -125,6 +127,7 @@ impl Session {
             _ => LATEST_PROTOCOL,
         };
         self.protocol = Some(protocol);
+        self.activity.client = activity::client_info(params);
         success(
             id,
             json!({
@@ -148,7 +151,7 @@ impl Session {
         let Some(name) = params["name"].as_str() else {
             return error(id, -32602, "tools/call requires a tool name");
         };
-        let arguments = match params.get("arguments") {
+        let mut arguments = match params.get("arguments") {
             Some(Value::Object(arguments)) => arguments.clone(),
             None => Map::new(),
             Some(_) => return error(id, -32602, "Tool arguments must be an object"),
@@ -156,24 +159,81 @@ impl Session {
         if let Err(failure) = self.check_access() {
             return success(id, finish(Err(failure), false, self.protocol));
         }
-        if let Some(result) = project_tools::call(name, arguments.clone(), &self.project) {
-            let images = matches!(name, project_tools::PLAY_TOOL | project_tools::RENDER_TOOL);
-            return success(id, finish(result, images, self.protocol));
-        }
-        if let Some(query) = editor_tools::parse(name, &arguments) {
-            return success(id, finish(query.and_then(invoke), false, self.protocol));
-        }
-        let query = match name {
-            STATUS_TOOL | OBJECTS_TOOL if !arguments.is_empty() => {
-                Err(anyhow::anyhow!("This tool takes no arguments"))
-            }
-            STATUS_TOOL => Ok(Query::Status),
-            OBJECTS_TOOL => Ok(Query::ListObjects),
-            CAPTURE_TOOL => parse_capture(arguments),
-            _ => return error(id, -32602, format!("Unknown tool {name}")),
+        let agent = match agent_activity::take_agent(&mut arguments) {
+            Ok(agent) => agent,
+            Err(failure) => return success(id, finish(Err(failure), false, self.protocol)),
         };
-        let result = query.and_then(invoke);
-        success(id, finish(result, name == CAPTURE_TOOL, self.protocol))
+        let logged_arguments = Value::Object(arguments.clone());
+        let (result, images) =
+            if let Some(result) = project_tools::call(name, arguments.clone(), &self.project) {
+                let images = matches!(name, project_tools::PLAY_TOOL | project_tools::RENDER_TOOL);
+                (result, images)
+            } else if let Some(query) = editor_tools::parse(name, &arguments) {
+                (query.and_then(&mut *invoke), false)
+            } else {
+                let query = match name {
+                    STATUS_TOOL | OBJECTS_TOOL if !arguments.is_empty() => {
+                        Err(anyhow::anyhow!("This tool takes no arguments"))
+                    }
+                    STATUS_TOOL => Ok(Query::Status),
+                    OBJECTS_TOOL => Ok(Query::ListObjects),
+                    CAPTURE_TOOL => parse_capture(arguments),
+                    _ => return error(id, -32602, format!("Unknown tool {name}")),
+                };
+                (query.and_then(&mut *invoke), name == CAPTURE_TOOL)
+            };
+        let result = self.log(name, &logged_arguments, agent, result);
+        success(id, finish(result, images, self.protocol))
+    }
+
+    /// Record a call in the worktree's activity log for the Agents panel.
+    ///
+    /// A logging failure is reported beside a successful result, because the
+    /// call itself happened.
+    fn log(
+        &self,
+        name: &str,
+        arguments: &Value,
+        agent: Option<String>,
+        result: Result<Value>,
+    ) -> Result<Value> {
+        // The live tools can name the window's worktree when the server has no project.
+        let worktree = self.project.root().map(Path::to_owned).ok().or_else(|| {
+            let value = result.as_ref().ok()?;
+            Some(PathBuf::from(value["project"]["worktree"].as_str()?))
+        });
+        let Some(worktree) = worktree else {
+            return result;
+        };
+        let session = agent_activity::Session {
+            agent,
+            ..self.activity.clone()
+        };
+        let entry = activity::describe(name, arguments, &result);
+        let recorded = self
+            .project
+            .state()
+            .and_then(|state| agent_activity::record(state, &worktree, &session, entry));
+        let problem = match recorded {
+            Ok(image_errors) if image_errors.is_empty() => return result,
+            Ok(image_errors) => format!(
+                "Some images were not copied into the activity log: {}",
+                image_errors.join("; ")
+            ),
+            Err(failure) => format!("{failure:#}"),
+        };
+        match result {
+            Ok(mut value) => {
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("activity_log_error".to_owned(), json!(problem));
+                }
+                Ok(value)
+            }
+            Err(failure) => {
+                eprintln!("Steelgum could not log a failed {name} call: {problem}");
+                Err(failure)
+            }
+        }
     }
 }
 
@@ -245,6 +305,10 @@ fn tools() -> Value {
         .expect("tool definitions form an array");
     list.extend(project_tools::definitions());
     list.extend(editor_tools::definitions());
+    for tool in list.iter_mut() {
+        tool["inputSchema"]["properties"][agent_activity::AGENT_ARGUMENT] =
+            agent_activity::agent_schema();
+    }
     tools
 }
 
@@ -342,6 +406,7 @@ mod tests {
             protocol: None,
             project: ProjectContext::new(Some(folder.to_owned())),
             settings: Ok(settings),
+            activity: activity::server_session(),
         }
     }
 
@@ -521,5 +586,83 @@ mod tests {
             assert_eq!(reply["result"]["isError"], true);
             assert_eq!(reply["result"]["content"][0]["text"], ACCESS_OFF);
         }
+    }
+
+    #[test]
+    fn logs_calls_with_the_client_and_agent_label() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().join("game");
+        std::fs::create_dir_all(root.join("scenes"))?;
+        std::fs::write(
+            root.join("steelgum.json"),
+            r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null}"#,
+        )?;
+        std::fs::write(
+            root.join("scenes/room.json"),
+            r#"{"version":1,"objects":[{"id":"crate","center":[0,0.5,0],"size":[1,1,1],"color":[1,2,3],"solid":true}]}"#,
+        )?;
+        let root = root.canonicalize()?;
+        let state = folder.path().join("state");
+        let mut session = session(folder.path(), true);
+        session.project = ProjectContext::at(&root, &state);
+        let mut invoke = |_| -> Result<Value> { panic!("no live tool is called") };
+        let mut call = |message: Value| session.handle(message, &mut invoke).unwrap();
+        call(
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "protocolVersion": LATEST_PROTOCOL,
+                "clientInfo": {"name": "claude-code", "version": "2.1.0"}
+            }}),
+        );
+        let tools = call(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
+        for tool in tools["result"]["tools"].as_array().unwrap() {
+            assert_eq!(
+                tool["inputSchema"]["properties"]["agent"]["type"], "string",
+                "{}",
+                tool["name"]
+            );
+        }
+        let scene = call(
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+                "name": project_tools::SCENE_TOOL,
+                "arguments": {"id_prefix": "cr", "agent": "gs-1a/roof-check"}
+            }}),
+        );
+        assert_eq!(scene["result"]["structuredContent"]["object_count"], 1);
+        let wrong = call(
+            json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
+                "name": project_tools::SCENE_TOOL, "arguments": {"agent": 3}
+            }}),
+        );
+        assert_eq!(wrong["result"]["isError"], true);
+        let missing = call(
+            json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
+                "name": project_tools::SCENE_TOOL, "arguments": {"scene": "scenes/none.json"}
+            }}),
+        );
+        assert_eq!(missing["result"]["isError"], true);
+
+        let log = agent_activity::read_log(&state, &root)?;
+        assert_eq!(
+            log.entries.len(),
+            2,
+            "a rejected agent argument is not a call"
+        );
+        let first = &log.entries[0];
+        assert_eq!(
+            first.summary,
+            "Read 1 object(s) matching \"cr\" in scenes/room.json"
+        );
+        assert_eq!(first.objects, ["crate"]);
+        assert_eq!(first.session.agent.as_deref(), Some("gs-1a/roof-check"));
+        assert_eq!(first.session.server_pid, std::process::id());
+        let client = first.session.client.as_ref().unwrap();
+        assert_eq!(
+            (client.name.as_str(), client.version.as_deref()),
+            ("claude-code", Some("2.1.0"))
+        );
+        let second = &log.entries[1];
+        assert_eq!(second.session.agent, None);
+        assert!(second.error.is_some() && second.summary.starts_with("Failed: "));
+        Ok(())
     }
 }

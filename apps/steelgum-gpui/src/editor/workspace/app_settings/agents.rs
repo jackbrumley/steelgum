@@ -4,12 +4,10 @@ use anyhow::{Context as _, Result};
 use gpui::{ClipboardItem, Context, Div, div, prelude::*};
 use serde_json::json;
 
-use super::ReviewWindow;
+use super::{ReviewWindow, Tool};
 use crate::settings::{AgentSettings, Settings};
 use crate::ui::tokens::{SPACE_1, SPACE_2};
 use crate::ui::{action, note};
-
-const RECENT_ACTIVITY: usize = 10;
 
 impl ReviewWindow {
     pub(super) fn agent_settings(&self, cx: &mut Context<Self>) -> Div {
@@ -57,6 +55,15 @@ impl ReviewWindow {
                 "An agent starts the server itself with steelgum --mcp and talks to it through standard input and output. It opens no network port, so only programs running on this computer as your user can reach it.",
             ))
             .child(self.agent_queue())
+            .when(!self.projects.closed, |page| {
+                page.child(
+                    action("show-agents-panel", "Show Agent Activity", false).on_click(
+                        cx.listener(|view, _, _, cx| {
+                            view.open_navigation_tool(Tool::Agents, cx);
+                        }),
+                    ),
+                )
+            })
             .child(
                 action("copy-mcp-config", "Copy MCP Configuration", false).on_click(
                     cx.listener(|view, _, _, cx| {
@@ -80,25 +87,21 @@ impl ReviewWindow {
             )
     }
 
-    /// The open project's unresolved flags and the latest agent changes.
+    /// The open project's unresolved flags. The Agents panel shows what agents did.
     fn agent_queue(&self) -> Div {
         let Some((root, _)) = &self.project.source else {
-            return div().child(note(
-                "Open a project to see its review flags and agent activity.",
-            ));
+            return div().child(note("Open a project to see its review flags."));
         };
         let loaded = crate::editor::state_directory()
             .context("No Steelgum state directory is available")
             .and_then(|state| {
                 let worktree = root.canonicalize()?;
-                let flags = crate::review_flags::list(&state, &worktree)?
+                Ok(crate::review_flags::list(&state, &worktree)?
                     .into_iter()
                     .filter(|flag| flag.resolution.is_none())
-                    .collect::<Vec<_>>();
-                let activity = crate::agent_activity::recent(&state, &worktree, RECENT_ACTIVITY)?;
-                Ok((flags, activity))
+                    .collect::<Vec<_>>())
             });
-        let (flags, activity) = match loaded {
+        let flags = match loaded {
             Ok(loaded) => loaded,
             Err(error) => return div().child(note(format!("{error:#}"))),
         };
@@ -119,15 +122,9 @@ impl ReviewWindow {
             panel = panel
                 .child(div().child(format!("{} · {} · {}", flag.id, flag.object_id, note_text)));
         }
-        panel = panel.child(note("Recent agent changes"));
-        if activity.is_empty() {
-            panel = panel.child(div().child("No agent changes yet."));
-        }
-        for entry in &activity {
-            let time = entry.at.get(11..16).unwrap_or(&entry.at);
-            panel = panel.child(div().child(format!("{time} · {}", entry.summary)));
-        }
-        panel
+        panel.child(note(
+            "The Agents panel shows each agent's recent tool calls, the objects they touched and the images they rendered.",
+        ))
     }
 
     fn save_agent_settings(&mut self, agents: AgentSettings, cx: &mut Context<Self>) {

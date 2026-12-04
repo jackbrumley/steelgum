@@ -27,7 +27,7 @@ use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 use steelgum::rendering::model::StaticModel;
 use steelgum_bevy::scene::{SceneAssets, SurfaceMaterials, scene_mesh, static_model_parts};
 
-use super::camera::{self, Bounds, Pose, Projection};
+use super::camera::{Bounds, Pose, Projection};
 use super::request::{Job, Piece};
 
 const LOAD_TIMEOUT: Duration = Duration::from_secs(90);
@@ -64,19 +64,9 @@ pub(super) fn render(job: &Job) -> Result<Rendered> {
     if job.show_bounds {
         app.insert_resource(Overlay(bounds));
     }
-    let [width, height] = job.size;
-    let aspect = width as f32 / height as f32;
     let mut shots = Vec::with_capacity(job.views.len());
     for view in &job.views {
-        // A joint-focused view frames that joint's region instead of the whole subject.
-        let (focus, fit) = match job.view_bounds.get(&view.name) {
-            Some(region) => (region.center(), region),
-            None => (
-                view.focus.or(job.focus).unwrap_or_else(|| bounds.center()),
-                &bounds,
-            ),
-        };
-        place_camera(app.world_mut(), camera::pose(view, focus, fit, aspect))?;
+        place_camera(app.world_mut(), job.camera(view, &bounds))?;
         let png = anyhow::Context::with_context(capture(&mut app), || {
             format!("Rendering view {}", view.name)
         })?;

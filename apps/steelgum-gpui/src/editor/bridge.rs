@@ -252,19 +252,22 @@ impl ReviewWindow {
         }
         let scene = view.scene().to_json()?;
         let project = self.agent_project(view.before);
-        let capture = if object_id.is_some() {
+        let framed = object_id.is_some();
+        let capture = if framed {
             self.viewport.capture_framed(&view)?
         } else {
             self.viewport.capture(&view)?
         };
+        let camera = self.viewport.capture_camera(&view, framed);
         Ok(Reply::Screenshot(
             capture,
             json!({
                 "project": project,
                 "scene_sha256": format!("{:x}", Sha256::digest(scene.as_bytes())),
                 "object_id": view.selection,
-                "framed_object": object_id.is_some(),
+                "framed_object": framed,
                 "projection": if view.top_down { "2d" } else { "3d" },
+                "camera": camera,
             }),
         ))
     }

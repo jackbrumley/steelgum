@@ -9,6 +9,7 @@ use steelgum::{materials::MaterialLibrary, project::ProjectManifest, review::Sce
 use crate::viewport::{View, Viewport};
 
 pub(crate) mod agent;
+mod agent_panel;
 mod agent_window;
 mod assets;
 mod bridge;
@@ -210,6 +211,7 @@ pub(crate) struct ReviewWindow {
     session_telemetry: runner::SessionTelemetry,
     scene_event_marker: Option<steelgum::telemetry::SceneEvent>,
     job_progress: Option<String>,
+    agents: agent_panel::AgentPanel,
 }
 
 impl ReviewWindow {
@@ -280,6 +282,7 @@ impl ReviewWindow {
             session_telemetry: Default::default(),
             scene_event_marker: None,
             job_progress: None,
+            agents: Default::default(),
         };
         window.apply_scene_start_camera();
         window.watch_project(cx);

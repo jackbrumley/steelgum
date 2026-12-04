@@ -245,7 +245,11 @@ fn does_not_restart_a_worker_that_never_answered() {
 fn answers_a_server_call_after_earlier_replies() {
     let (mut relay, mut host) = initialized();
     send(&mut relay, &mut host, call(3, "steelgum_scene", json!({})));
-    send(&mut relay, &mut host, call(4, SERVER_TOOL, json!({})));
+    send(
+        &mut relay,
+        &mut host,
+        call(4, SERVER_TOOL, json!({"agent": "gs-1a/check"})),
+    );
     assert!(host.client.is_empty());
     answer(
         &mut relay,
@@ -352,4 +356,20 @@ fn ignores_output_from_a_replaced_worker() {
     relay.worker_exited(&mut host, 1, "exit status: 0").unwrap();
     assert!(host.client.is_empty());
     assert_eq!(host.starts.len(), 2);
+}
+
+#[test]
+fn rejects_an_invalid_agent_on_a_server_call() {
+    let (mut relay, mut host) = initialized();
+    send(
+        &mut relay,
+        &mut host,
+        call(5, SERVER_TOOL, json!({"agent": 3})),
+    );
+    let reply = host.take_client();
+    assert_eq!(reply[0]["result"]["isError"], true);
+    assert_eq!(
+        super::server_tool()["inputSchema"]["properties"]["agent"]["type"],
+        "string"
+    );
 }

@@ -1,5 +1,6 @@
 //! Local request/reply transport between a running editor and a stdio agent.
 
+mod activity;
 mod authoring_tools;
 mod editor_tools;
 mod mcp;

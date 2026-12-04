@@ -150,13 +150,15 @@ impl ReviewWindow {
                                     Tool::Project
                                     | Tool::Starter
                                     | Tool::SceneDraft
+                                    | Tool::AgentEntry
                                     | Tool::SettingsPage(_) => {
                                         unreachable!("project panes are not navigation tools")
                                     }
-                                    Tool::Changes | Tool::Build => {
+                                    Tool::Changes | Tool::Build | Tool::Agents => {
                                         let body = match tool {
                                             Tool::Changes => self.changes_navigation(cx),
                                             Tool::Build => self.build(cx),
+                                            Tool::Agents => self.agents_navigation(cx),
                                             _ => unreachable!(),
                                         };
                                         sidebar_scroll_list("section-items", section_height)
@@ -370,6 +372,8 @@ impl ReviewWindow {
                 .next()
                 .map(SidebarResult::Settings),
             Tool::Build
+            | Tool::Agents
+            | Tool::AgentEntry
             | Tool::Project
             | Tool::Starter
             | Tool::SceneDraft

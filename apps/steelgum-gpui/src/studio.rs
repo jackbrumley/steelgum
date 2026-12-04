@@ -76,15 +76,21 @@ pub(crate) fn render(root: &Path, state: &Path, arguments: Value) -> Result<Valu
     let outcome: Outcome = serde_json::from_slice(
         &std::fs::read(directory.join(RESULT_FILE)).context("The renderer wrote no result")?,
     )?;
+    let bounds = outcome.bounds;
     let captures: Vec<_> = job
         .views
         .iter()
         .map(|view| {
             let path = directory.join(format!("{}.png", view.name));
-            json!({"name": view.name, "png_path": path, "saved": path.is_file()})
+            let camera = crate::agent_activity::Camera::from(job.camera(view, &bounds));
+            json!({
+                "name": view.name,
+                "png_path": path,
+                "saved": path.is_file(),
+                "camera": camera,
+            })
         })
         .collect();
-    let bounds = outcome.bounds;
     let mut result = json!({
         "captures": captures,
         "directory": directory,

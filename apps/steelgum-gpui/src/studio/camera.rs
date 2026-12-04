@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::request::{Orbit, Side, View};
+use super::request::{Job, Orbit, Side, View};
 
 /// Vertical field of view for orbit views: narrow enough to keep proportions honest.
 pub(crate) const FIELD_OF_VIEW_DEGREES: f32 = 30.;
@@ -61,8 +61,40 @@ pub(crate) struct Pose {
     pub(crate) far: f32,
 }
 
+impl Job {
+    /// The camera for one of the job's views, once the subject's bounds are known.
+    pub(crate) fn camera(&self, view: &View, bounds: &Bounds) -> Pose {
+        let [width, height] = self.size;
+        // A joint-focused view frames that joint's region instead of the whole subject.
+        let (focus, fit) = match self.view_bounds.get(&view.name) {
+            Some(region) => (region.center(), region),
+            None => (
+                view.focus.or(self.focus).unwrap_or_else(|| bounds.center()),
+                bounds,
+            ),
+        };
+        pose(view, focus, fit, width as f32 / height as f32)
+    }
+}
+
+impl From<Pose> for crate::agent_activity::Camera {
+    fn from(pose: Pose) -> Self {
+        let (vertical_fov_degrees, orthographic_height) = match pose.projection {
+            Projection::Perspective { fov_y_radians } => (Some(fov_y_radians.to_degrees()), None),
+            Projection::Orthographic { height } => (None, Some(height)),
+        };
+        Self {
+            eye: pose.eye,
+            target: pose.target,
+            up: pose.up,
+            vertical_fov_degrees,
+            orthographic_height,
+        }
+    }
+}
+
 /// Place the camera for one view. `aspect` is width over height.
-pub(crate) fn pose(view: &View, focus: [f32; 3], bounds: &Bounds, aspect: f32) -> Pose {
+fn pose(view: &View, focus: [f32; 3], bounds: &Bounds, aspect: f32) -> Pose {
     let reach = bounds.reach(focus).max(0.01);
     match (view.orbit, view.ortho) {
         (Some(orbit), _) => orbit_pose(orbit, focus, reach, aspect),
@@ -237,6 +269,54 @@ mod tests {
             panic!("an ortho view")
         };
         assert!((1.0..1.2).contains(&height), "{height}");
+    }
+
+    #[test]
+    fn reports_world_space_poses_for_the_activity_log() {
+        let center = UNIT.center();
+        let orbit =
+            crate::agent_activity::Camera::from(pose(&orbit(0., 0., Some(2.)), center, &UNIT, 1.));
+        assert_eq!(orbit.target, center);
+        assert!(close(orbit.eye, [0., 1., -2.]), "{:?}", orbit.eye);
+        assert!((orbit.vertical_fov_degrees.unwrap() - FIELD_OF_VIEW_DEGREES).abs() < 1e-4);
+        assert_eq!(orbit.orthographic_height, None);
+        let top = crate::agent_activity::Camera::from(pose(
+            &ortho(Side::Top, Some(3.)),
+            center,
+            &UNIT,
+            1.,
+        ));
+        assert_eq!(
+            (top.vertical_fov_degrees, top.orthographic_height),
+            (None, Some(3.))
+        );
+        assert_eq!(top.up, [0., 0., -1.]);
+    }
+
+    #[test]
+    fn a_joint_focused_view_aims_at_its_region() {
+        let hand = Bounds {
+            min: [0.3, 1.2, -0.1],
+            max: [0.5, 1.4, 0.1],
+        };
+        let job = Job {
+            root: "game".into(),
+            directory: "captures".into(),
+            pieces: Vec::new(),
+            materials: None,
+            views: Vec::new(),
+            focus: Some([0., 0., 0.]),
+            size: [768, 768],
+            background: [0, 0, 0],
+            show_bounds: false,
+            view_bounds: [("view".to_owned(), hand)].into(),
+        };
+        let joint = job.camera(&orbit(0., 0., None), &UNIT);
+        assert_eq!(joint.target, hand.center());
+        let mut other = orbit(0., 0., None);
+        other.name = "whole".to_owned();
+        assert_eq!(job.camera(&other, &UNIT).target, [0., 0., 0.]);
+        assert!(close(joint.eye, [0.4, 1.3, joint.eye[2]]) && joint.eye[2] < 0.);
     }
 
     #[test]

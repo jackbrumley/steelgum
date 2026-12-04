@@ -363,6 +363,31 @@ impl CameraFrame {
     }
 }
 
+/// The world-space pose of a rendered view, for the agent activity log.
+///
+/// The target is the point straight ahead at the orbit pivot's distance, so
+/// an inspection zoom aimed away from the pivot still reports where it looks.
+pub(super) fn world_pose(
+    view: &View,
+    orbit: Orbit,
+    size: [u32; 2],
+) -> crate::agent_activity::Camera {
+    let frame = CameraFrame::from_view(view, orbit, size);
+    let distance = (orbit.target(view) - frame.position).length().max(0.01);
+    let target = frame.position + frame.orientation * Vec3::NEG_Z * distance;
+    let (vertical_fov_degrees, orthographic_height) = match frame.lens {
+        Lens::Perspective { vertical_fov } => (Some(vertical_fov.to_degrees()), None),
+        Lens::Orthographic { height } => (None, Some(height)),
+    };
+    crate::agent_activity::Camera {
+        eye: frame.position.to_array(),
+        target: target.to_array(),
+        up: (frame.orientation * Vec3::Y).to_array(),
+        vertical_fov_degrees,
+        orthographic_height,
+    }
+}
+
 pub(super) fn camera_position(view: &View, orbit: Orbit, size: [u32; 2]) -> Vec3 {
     CameraFrame::from_view(view, orbit, size).position
 }

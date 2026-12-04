@@ -59,7 +59,7 @@ fn parse<T: for<'de> Deserialize<'de>>(arguments: Value) -> Result<T> {
     Ok(serde_json::from_value(arguments)?)
 }
 
-/// A one-line account of a successful change for the Agent Access page.
+/// The activity log line for a successful change.
 pub(super) fn summary(name: &str, value: &Value) -> Option<String> {
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let count = |value: &Value| value.as_array().map_or(0, Vec::len);

@@ -1,34 +1,217 @@
-//! A short per-worktree log of what agents changed through Steelgum's MCP tools.
+//! A per-worktree log of what agents did through Steelgum's MCP tools.
 //!
-//! The Agent Access settings page shows the latest entries so the person can
-//! see what agents did. The log is local tool state, kept outside the project.
+//! Each MCP server appends one entry per tool call: which server and client
+//! made it, the optional agent label, a summary, the objects the call touched
+//! or framed, and copies of the images it rendered with their camera poses.
+//! The editor's Agents panel watches the log. It is local tool state, kept in
+//! the Steelgum state directory outside the project, and never enters Git.
+//!
+//! Several MCP server processes append at once, so every write holds a file
+//! lock, rereads the log and replaces it atomically.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
-const DIRECTORY: &str = "agent-activity-v1";
-const KEEP: usize = 200;
-const MAX_LOG_BYTES: u64 = 1024 * 1024;
+mod images;
+pub(crate) mod sessions;
+#[cfg(test)]
+mod tests;
+
+const DIRECTORY: &str = "agent-activity-v2";
+/// Entries kept per worktree. Older entries and their images are removed.
+const KEEP: usize = 500;
+/// Image bytes kept per worktree. The oldest images go first.
+const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_LOG_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_AGENT_LABEL_CHARS: usize = 80;
+/// Object IDs kept per entry, so one broad call cannot crowd the log.
+const MAX_OBJECTS: usize = 64;
+const MAX_ERROR_CHARS: usize = 600;
+
+/// One MCP tool call.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Entry {
+    /// Increases by one per entry in this worktree's log.
+    pub(crate) seq: u64,
+    /// Local time in RFC 3339, to the second.
+    pub(crate) at: String,
+    pub(crate) session: Session,
+    pub(crate) tool: String,
+    pub(crate) summary: String,
+    /// The tool's error, when the call failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) error: Option<String>,
+    /// The project-relative scene the objects belong to, when the call names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scene: Option<PathBuf>,
+    /// Stable IDs of objects the call changed, framed or read by ID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) objects: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) images: Vec<Image>,
+    /// Images removed later to keep the log under its size limit.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) pruned_images: usize,
+}
+
+/// Which MCP server process, client and agent made a call.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Session {
+    pub(crate) server_pid: u32,
+    /// When the MCP server started, which tells apart servers that reuse a PID.
+    pub(crate) server_started: String,
+    /// The process that started the server, normally the coding agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) parent_pid: Option<u32>,
+    /// The `clientInfo` the client sent with `initialize`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) client: Option<Client>,
+    /// The `agent` argument of the call, which a subagent uses to name itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) agent: Option<String>,
+}
+
+impl Session {
+    /// Identifies one agent session: its client process when known, so the
+    /// session survives the MCP supervisor restarting its worker after a
+    /// rebuild, or else the server process.
+    pub(crate) fn key(&self) -> String {
+        match self.parent_pid {
+            Some(client) => format!("client-{client}"),
+            None => format!("{}@{}", self.server_pid, self.server_started),
+        }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Activity {
-    pub(crate) at: String,
-    pub(crate) tool: String,
-    pub(crate) summary: String,
+pub(crate) struct Client {
+    pub(crate) name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) version: Option<String>,
 }
 
-pub(crate) fn record(state: &Path, worktree: &Path, tool: &str, summary: String) -> Result<()> {
+/// A copy of one image a call produced, saved beside the log.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Image {
+    /// The view or shot name the tool gave the image.
+    pub(crate) name: String,
+    /// File name inside the log's image folder.
+    pub(crate) file: String,
+    pub(crate) bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) camera: Option<Camera>,
+}
+
+/// A world-space camera pose. Exactly one of the two projections is set.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Camera {
+    pub(crate) eye: [f32; 3],
+    pub(crate) target: [f32; 3],
+    pub(crate) up: [f32; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) vertical_fov_degrees: Option<f32>,
+    /// Visible height in metres of an orthographic view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) orthographic_height: Option<f32>,
+}
+
+impl Camera {
+    fn validate(&self) -> Result<()> {
+        let finite = self
+            .eye
+            .iter()
+            .chain(&self.target)
+            .chain(&self.up)
+            .chain(&self.vertical_fov_degrees)
+            .chain(&self.orthographic_height)
+            .all(|value| value.is_finite());
+        ensure!(finite, "camera values must be finite");
+        ensure!(
+            self.vertical_fov_degrees.is_some() != self.orthographic_height.is_some(),
+            "a camera needs exactly one of vertical_fov_degrees and orthographic_height"
+        );
+        Ok(())
+    }
+}
+
+/// What a tool call reports, before it gets a place in the log.
+#[derive(Debug, Default)]
+pub(crate) struct NewEntry {
+    pub(crate) tool: String,
+    pub(crate) summary: String,
+    pub(crate) error: Option<String>,
+    pub(crate) scene: Option<PathBuf>,
+    pub(crate) objects: Vec<String>,
+    pub(crate) images: Vec<NewImage>,
+}
+
+/// An image a tool saved, to copy into the log.
+#[derive(Debug)]
+pub(crate) struct NewImage {
+    pub(crate) name: String,
+    pub(crate) source: PathBuf,
+    pub(crate) camera: Option<Camera>,
+}
+
+/// A worktree's log, newest entry last.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Log {
+    pub(crate) entries: Vec<Entry>,
+    images: PathBuf,
+}
+
+impl Log {
+    pub(crate) fn image_path(&self, image: &Image) -> PathBuf {
+        self.images.join(&image.file)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Limits {
+    keep: usize,
+    image_bytes: u64,
+}
+
+const LIMITS: Limits = Limits {
+    keep: KEEP,
+    image_bytes: MAX_IMAGE_BYTES,
+};
+
+/// Append one entry to a worktree's log, copying its images beside it.
+///
+/// Returns the images that could not be copied; the entry is logged without them.
+pub(crate) fn record(
+    state: &Path,
+    worktree: &Path,
+    session: &Session,
+    entry: NewEntry,
+) -> Result<Vec<String>> {
+    record_with(state, worktree, session, entry, LIMITS)
+}
+
+fn record_with(
+    state: &Path,
+    worktree: &Path,
+    session: &Session,
+    new: NewEntry,
+    limits: Limits,
+) -> Result<Vec<String>> {
     let path = log_path(state, worktree)?;
     let directory = path.parent().context("Agent activity log has no folder")?;
-    fs::create_dir_all(directory)
-        .with_context(|| format!("Could not create {}", directory.display()))?;
-    // The MCP servers of several agents can append at the same time.
+    let image_directory = images_directory(&path);
+    fs::create_dir_all(&image_directory)
+        .with_context(|| format!("Could not create {}", image_directory.display()))?;
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -37,33 +220,54 @@ pub(crate) fn record(state: &Path, worktree: &Path, tool: &str, summary: String)
         .context("Could not open the agent activity lock")?;
     lock.lock()
         .context("Could not lock the agent activity log")?;
-    let mut entries = read(&path)?;
-    entries.push(Activity {
+    let mut entries = read_entries(&path)?;
+    let seq = entries.last().map_or(1, |entry| entry.seq + 1);
+    let (images, image_errors) = images::copy(&image_directory, seq, new.images);
+    let mut seen = std::collections::HashSet::new();
+    let objects: Vec<_> = new
+        .objects
+        .into_iter()
+        .filter(|id| seen.insert(id.clone()))
+        .take(MAX_OBJECTS)
+        .collect();
+    let entry = Entry {
+        seq,
         at: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
-        tool: tool.to_owned(),
-        summary,
-    });
-    let start = entries.len().saturating_sub(KEEP);
+        session: session.clone(),
+        tool: new.tool,
+        summary: new.summary,
+        error: new.error.map(|error| truncate(&error, MAX_ERROR_CHARS)),
+        scene: new.scene,
+        objects,
+        images,
+        pruned_images: 0,
+    };
+    entries.push(entry);
+    let start = entries.len().saturating_sub(limits.keep);
+    entries.drain(..start);
+    images::cap(&mut entries, limits.image_bytes);
     let mut file = tempfile::NamedTempFile::new_in(directory)?;
-    for entry in &entries[start..] {
+    for entry in &entries {
         serde_json::to_writer(file.as_file_mut(), entry)?;
         file.write_all(b"\n")?;
     }
     file.persist(&path)
         .map_err(|error| error.error)
         .with_context(|| format!("Could not save {}", path.display()))?;
-    Ok(())
+    images::remove_unreferenced(&image_directory, &entries)?;
+    Ok(image_errors)
 }
 
-/// The newest entries first.
-pub(crate) fn recent(state: &Path, worktree: &Path, limit: usize) -> Result<Vec<Activity>> {
-    let mut entries = read(&log_path(state, worktree)?)?;
-    entries.reverse();
-    entries.truncate(limit);
-    Ok(entries)
+/// Read a worktree's log. A missing log is empty.
+pub(crate) fn read_log(state: &Path, worktree: &Path) -> Result<Log> {
+    let path = log_path(state, worktree)?;
+    Ok(Log {
+        entries: read_entries(&path)?,
+        images: images_directory(&path),
+    })
 }
 
-fn read(path: &Path) -> Result<Vec<Activity>> {
+fn read_entries(path: &Path) -> Result<Vec<Entry>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -76,15 +280,87 @@ fn read(path: &Path) -> Result<Vec<Activity>> {
         "{} exceeds the agent activity size limit",
         path.display()
     );
-    text.lines()
-        .map(|line| {
-            serde_json::from_str(line)
-                .with_context(|| format!("Could not decode an entry in {}", path.display()))
-        })
-        .collect()
+    let mut entries: Vec<Entry> = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let entry = serde_json::from_str(line)
+            .map_err(anyhow::Error::from)
+            .and_then(|entry: Entry| {
+                validate(&entry, entries.last())?;
+                Ok(entry)
+            })
+            .with_context(|| format!("{} line {}", path.display(), index + 1))?;
+        entries.push(entry);
+    }
+    Ok(entries)
 }
 
-fn log_path(state: &Path, worktree: &Path) -> Result<PathBuf> {
+fn validate(entry: &Entry, previous: Option<&Entry>) -> Result<()> {
+    if let Some(previous) = previous {
+        ensure!(
+            entry.seq > previous.seq,
+            "entry {} follows entry {}; sequence numbers must increase",
+            entry.seq,
+            previous.seq
+        );
+    }
+    if let Some(agent) = &entry.session.agent {
+        validate_agent_label(agent)?;
+    }
+    for image in &entry.images {
+        ensure!(
+            images::valid_file_name(&image.file),
+            "image file {:?} is not a log image name",
+            image.file
+        );
+        if let Some(camera) = &image.camera {
+            camera
+                .validate()
+                .with_context(|| format!("image {:?}", image.name))?;
+        }
+    }
+    Ok(())
+}
+
+/// The schema of the `agent` argument every tool accepts.
+pub(crate) fn agent_schema() -> Value {
+    json!({
+        "type": "string",
+        "minLength": 1,
+        "maxLength": MAX_AGENT_LABEL_CHARS,
+        "description": "Optional name for the agent making this call, such as \"groundsector-1a/roof-check\". Subagents that share one Steelgum MCP server should each pass their own, so the person watching Steelgum's Agents panel can tell them apart. It does not change what the tool does."
+    })
+}
+
+/// Remove and check the `agent` argument before the tool reads its arguments.
+pub(crate) fn take_agent(arguments: &mut Map<String, Value>) -> Result<Option<String>> {
+    match arguments.remove(AGENT_ARGUMENT) {
+        None => Ok(None),
+        Some(Value::String(label)) => {
+            validate_agent_label(&label)?;
+            Ok(Some(label))
+        }
+        Some(_) => anyhow::bail!("agent must be a string"),
+    }
+}
+
+/// The tool argument a subagent uses to name itself in the activity log.
+pub(crate) const AGENT_ARGUMENT: &str = "agent";
+
+/// Check an agent label from a tool call or the log.
+pub(crate) fn validate_agent_label(label: &str) -> Result<()> {
+    let length = label.chars().count();
+    if length == 0 || length > MAX_AGENT_LABEL_CHARS {
+        bail!("agent must be 1 to {MAX_AGENT_LABEL_CHARS} characters");
+    }
+    ensure!(
+        !label.chars().any(char::is_control),
+        "agent must not contain control characters"
+    );
+    Ok(())
+}
+
+/// The log file for a worktree, which the editor watches for changes.
+pub(crate) fn log_path(state: &Path, worktree: &Path) -> Result<PathBuf> {
     ensure!(
         worktree.is_absolute(),
         "Agent activity needs an absolute worktree path"
@@ -96,39 +372,17 @@ fn log_path(state: &Path, worktree: &Path) -> Result<PathBuf> {
     Ok(state.join(DIRECTORY).join(format!("{key}.jsonl")))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+fn images_directory(log: &Path) -> PathBuf {
+    log.with_extension("images")
+}
 
-    #[test]
-    fn keeps_the_newest_entries_per_worktree() -> Result<()> {
-        let state = tempfile::tempdir()?;
-        let game = state.path().join("game");
-        let other = state.path().join("other");
-        for index in 0..KEEP + 5 {
-            record(
-                state.path(),
-                &game,
-                "steelgum_edit_object",
-                format!("edit {index}"),
-            )?;
-        }
-        record(
-            state.path(),
-            &other,
-            "steelgum_resolve_flag",
-            "flag-1".to_owned(),
-        )?;
-
-        let latest = recent(state.path(), &game, 3)?;
-        assert_eq!(latest.len(), 3);
-        assert_eq!(latest[0].summary, format!("edit {}", KEEP + 4));
-        assert_eq!(recent(state.path(), &game, usize::MAX)?.len(), KEEP);
-        assert_eq!(
-            recent(state.path(), &other, 10)?[0].tool,
-            "steelgum_resolve_flag"
-        );
-        assert!(recent(state.path(), &state.path().join("none"), 10)?.is_empty());
-        Ok(())
+fn truncate(text: &str, limit: usize) -> String {
+    match text.char_indices().nth(limit) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
     }
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }

@@ -97,8 +97,10 @@ impl GameState {
 pub trait RunnerApp {
     /// Systems that write the game's declared state with [`GameState::set`],
     /// every frame in `PostUpdate`.
-    fn publish_state<M>(&mut self, systems: impl IntoScheduleConfigs<ScheduleSystem, M>)
-    -> &mut Self;
+    fn publish_state<M>(
+        &mut self,
+        systems: impl IntoScheduleConfigs<ScheduleSystem, M>,
+    ) -> &mut Self;
 
     /// Systems that apply the current capture shot, read from
     /// [`ShotStage`]. They run only while a capture is in progress.
@@ -114,7 +116,10 @@ impl RunnerApp for App {
         self.add_systems(PostUpdate, systems.in_set(RunnerSystems::PublishState))
     }
 
-    fn stage_shots<M>(&mut self, systems: impl IntoScheduleConfigs<ScheduleSystem, M>) -> &mut Self {
+    fn stage_shots<M>(
+        &mut self,
+        systems: impl IntoScheduleConfigs<ScheduleSystem, M>,
+    ) -> &mut Self {
         let systems: ScheduleConfigs<ScheduleSystem> = systems.run_if(resource_exists::<ShotStage>);
         self.add_systems(PreUpdate, systems.in_set(RunnerSystems::StageShot))
     }

@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use gpui::{Image, Task};
-use steelgum_model::motion::ContactReport;
 use serde_json::{Value, json};
+use steelgum_model::motion::ContactReport;
 
 mod actions;
 mod catalog;

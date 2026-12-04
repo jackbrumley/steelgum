@@ -57,9 +57,14 @@ impl ShotStage {
 /// Where a capture run is.
 enum Progress {
     /// Showing shot `index`.
-    Shooting { index: usize, frame: u32 },
+    Shooting {
+        index: usize,
+        frame: u32,
+    },
     /// Every screenshot is requested; waiting for the files.
-    Saving { waited: u32 },
+    Saving {
+        waited: u32,
+    },
     Finished,
 }
 
@@ -99,7 +104,10 @@ pub(crate) fn plugin(app: &mut App, run: CaptureRun) {
                 .after(InputActionsSystems)
                 .before(RunnerSystems::StageShot),
         )
-        .add_systems(PostUpdate, (advance, finish).chain().in_set(RunnerSystems::Collect));
+        .add_systems(
+            PostUpdate,
+            (advance, finish).chain().in_set(RunnerSystems::Collect),
+        );
 }
 
 fn resolve_inputs(
@@ -181,11 +189,20 @@ fn advance(
         run.samples.push(previous);
     }
     let done = frame + 1;
-    if let Some(name) = shot.step_ending(done, first).and_then(|step| step.shot.clone()) {
+    if let Some(name) = shot
+        .step_ending(done, first)
+        .and_then(|step| step.shot.clone())
+    {
         screenshot(&mut commands, &mut run, &state, offscreen.as_deref(), &name);
     }
     let next = if done >= shot.length(first) {
-        screenshot(&mut commands, &mut run, &state, offscreen.as_deref(), &shot.name);
+        screenshot(
+            &mut commands,
+            &mut run,
+            &state,
+            offscreen.as_deref(),
+            &shot.name,
+        );
         if index + 1 < run.list.shots.len() {
             Progress::Shooting {
                 index: index + 1,
@@ -248,7 +265,10 @@ fn finish(mut run: ResMut<CaptureRun>, mut exit: MessageWriter<AppExit>) {
         .map_err(|error| error.to_string())
         .and_then(|json| std::fs::write(&path, json).map_err(|error| error.to_string()));
     if let Err(error) = written {
-        eprintln!("Steelgum runner: could not write {}: {error}", path.display());
+        eprintln!(
+            "Steelgum runner: could not write {}: {error}",
+            path.display()
+        );
         exit.write(AppExit::error());
         return;
     }

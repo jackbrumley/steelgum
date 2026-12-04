@@ -176,7 +176,9 @@ impl Runner {
     ) -> Result<AppExit, String> {
         let project = Project::find(&self.manifest_dir)?;
         let route = match &run.mode {
-            ModeArgs::Playtest(path) => Some(read_route(path, &declaration, setup, project.as_ref())?),
+            ModeArgs::Playtest(path) => {
+                Some(read_route(path, &declaration, setup, project.as_ref())?)
+            }
             _ => None,
         };
         let scene = scene(run.scene.as_deref(), route.as_ref(), project.as_ref())?;
@@ -210,8 +212,9 @@ impl Runner {
             ModeArgs::Play => Ok(app.run()),
             ModeArgs::Capture { directory, .. } => {
                 let list = shots.ok_or("The shot list was not read")?;
-                std::fs::create_dir_all(&directory)
-                    .map_err(|error| format!("Could not create {}: {error}", directory.display()))?;
+                std::fs::create_dir_all(&directory).map_err(|error| {
+                    format!("Could not create {}: {error}", directory.display())
+                })?;
                 let directory = directory
                     .canonicalize()
                     .map_err(|error| format!("Could not open {}: {error}", directory.display()))?;
@@ -236,7 +239,8 @@ impl Runner {
 }
 
 fn read_text(path: &Path) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|error| format!("Could not read {}: {error}", path.display()))
+    std::fs::read_to_string(path)
+        .map_err(|error| format!("Could not read {}: {error}", path.display()))
 }
 
 fn read_route(
@@ -249,7 +253,8 @@ fn read_route(
         .map_err(|error| format!("Invalid route {}: {error}", path.display()))?;
     let map = app::input_map(setup, project)?;
     let problems = route.check(declaration, |action| {
-        map.as_ref().is_some_and(|(map, _)| map.action(action).is_ok())
+        map.as_ref()
+            .is_some_and(|(map, _)| map.action(action).is_ok())
     });
     if !problems.is_empty() {
         return Err(format!(
@@ -261,7 +266,11 @@ fn read_route(
     Ok(route)
 }
 
-fn read_shots(path: &Path, declaration: &GameDeclaration, game: &dyn GamePlugin) -> Result<ShotList, String> {
+fn read_shots(
+    path: &Path,
+    declaration: &GameDeclaration,
+    game: &dyn GamePlugin,
+) -> Result<ShotList, String> {
     let list = ShotList::parse(&read_text(path)?, &declaration.capture_interface())
         .map_err(|error| format!("Invalid shot list {}: {error}", path.display()))?;
     for shot in &list.shots {

@@ -151,7 +151,8 @@ fn describe(executable: &Path, worktree: &Path) -> Result<Described> {
     let ask = |flag: &str| {
         let mut command = Command::new(executable);
         command.current_dir(worktree).arg(flag);
-        run(command, INTERFACE_TIMEOUT).with_context(|| format!("Could not ask the runner for {flag}"))
+        run(command, INTERFACE_TIMEOUT)
+            .with_context(|| format!("Could not ask the runner for {flag}"))
     };
     let described = ask(DESCRIBE_FLAG)?;
     if described.success {

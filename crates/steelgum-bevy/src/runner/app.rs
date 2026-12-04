@@ -90,7 +90,9 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     if let Some((map, context)) = input_map(setup, project)? {
         app.add_plugins(InputActionsPlugin::new(map, context));
     }
-    let start = session.scene().and_then(|scene| scene.project_path.as_deref());
+    let start = session
+        .scene()
+        .and_then(|scene| scene.project_path.as_deref());
     surfaces::plugin(
         &mut app,
         project.map(|project| project.root.as_path()),
@@ -100,7 +102,10 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     if let Some(project) = project
         && matches!(session.mode(), RunMode::Play | RunMode::Capture)
     {
-        app.add_plugins((LiveReloadPlugin::new(project.root.clone()), SceneReloadPlugin));
+        app.add_plugins((
+            LiveReloadPlugin::new(project.root.clone()),
+            SceneReloadPlugin,
+        ));
     }
     game.build(&mut app, &session)?;
     Ok(app)
@@ -158,14 +163,16 @@ fn add_bevy_plugins(
             ));
         }
         Display::Headless => {
-            app.add_plugins(plugins.disable::<WinitPlugin>().set(RenderPlugin {
-                render_creation: WgpuSettings {
-                    backends: None,
+            app.add_plugins(
+                plugins.disable::<WinitPlugin>().set(RenderPlugin {
+                    render_creation: WgpuSettings {
+                        backends: None,
+                        ..default()
+                    }
+                    .into(),
                     ..default()
-                }
-                .into(),
-                ..default()
-            }));
+                }),
+            );
         }
     }
     Ok(())

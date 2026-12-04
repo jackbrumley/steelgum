@@ -240,8 +240,7 @@ pub(crate) fn take_requests(session: &Path) -> Result<Vec<Incoming>> {
 const NOT_RUNNING: &str = "Open a Steelgum window before using the live tools.";
 
 fn query_live(query: Query) -> Result<Value> {
-    let state =
-        crate::user_dirs::state().context("No Steelgum state directory is available")?;
+    let state = crate::user_dirs::state().context("No Steelgum state directory is available")?;
     query_at(&state, query)
 }
 

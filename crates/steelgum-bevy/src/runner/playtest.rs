@@ -64,7 +64,9 @@ pub(crate) fn play(
             (_, true) => Vec::new(),
             (Some(map), false) => resolve(map, &step.actions)?,
             (None, false) => {
-                return Err("The route presses input actions, but the project declares none".into());
+                return Err(
+                    "The route presses input actions, but the project declares none".into(),
+                );
             }
         });
     }
@@ -87,7 +89,10 @@ pub(crate) fn play(
         let at = tick(app);
         assertions.extend(expect(app, &step.expect, Some(at)));
     }
-    app.world_mut().resource_mut::<ScriptedInput>().pressed.clear();
+    app.world_mut()
+        .resource_mut::<ScriptedInput>()
+        .pressed
+        .clear();
     assertions.extend(expect(app, &route.expect, None));
     let events = app.world().resource::<GameEvents>();
     if let Some(expected) = &route.expected_transitions {

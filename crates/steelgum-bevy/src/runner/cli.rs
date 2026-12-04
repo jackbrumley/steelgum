@@ -205,7 +205,10 @@ mod tests {
     fn read(arguments: &[&str]) -> Result<Command, String> {
         parse(
             arguments.iter().map(OsString::from),
-            &specs(&[("--export-models", Some("DIRECTORY")), ("--check-updates", None)]),
+            &specs(&[
+                ("--export-models", Some("DIRECTORY")),
+                ("--check-updates", None),
+            ]),
             &specs(&[("--time-of-day", Some("HOUR")), ("--update-failed", None)]),
         )
     }
@@ -239,7 +242,10 @@ mod tests {
     #[test]
     fn standalone_flags_and_game_commands_stand_alone() {
         assert_eq!(read(&["--describe"]), Ok(Command::Describe));
-        assert_eq!(read(&["--capture-interface"]), Ok(Command::CaptureInterface));
+        assert_eq!(
+            read(&["--capture-interface"]),
+            Ok(Command::CaptureInterface)
+        );
         assert_eq!(read(&["-h"]), Ok(Command::Help));
         assert_eq!(read(&["--version"]), Ok(Command::Version));
         assert_eq!(
@@ -287,7 +293,14 @@ mod tests {
             (&["--capture", "s.json"], "together"),
             (&["--capture-dir", "out"], "together"),
             (
-                &["--playtest", "r.json", "--capture", "s", "--capture-dir", "d"],
+                &[
+                    "--playtest",
+                    "r.json",
+                    "--capture",
+                    "s",
+                    "--capture-dir",
+                    "d",
+                ],
                 "Choose one of",
             ),
             (&["--time-of-day"], "--time-of-day needs HOUR"),

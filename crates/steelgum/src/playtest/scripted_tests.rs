@@ -64,10 +64,7 @@ fn numbers_compare_by_range_tolerance_and_distance() {
     assert!(close.passed);
     assert_eq!(close.label, "Reach the door");
     assert_eq!(close.object.as_deref(), Some("door"));
-    assert!(
-        !on_state(&near, Some(&json!([0.3, 0.5, -3.8])), None)
-            .passed
-    );
+    assert!(!on_state(&near, Some(&json!([0.3, 0.5, -3.8])), None).passed);
     let range = expectation(json!({"state": "doors-opened", "at_least": 1, "at_most": 2}));
     assert!(on_state(&range, Some(&json!(2)), None).passed);
     assert!(!on_state(&range, Some(&json!(3)), None).passed);

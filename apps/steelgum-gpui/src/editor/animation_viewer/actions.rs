@@ -76,10 +76,7 @@ impl ReviewWindow {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.animation.scanning = false;
-                if view
-                    .project_root()
-                    .is_ok_and(|current| current == root)
-                {
+                if view.project_root().is_ok_and(|current| current == root) {
                     view.animation.catalog = Some(result.map_err(|error| format!("{error:#}")));
                 }
                 cx.notify();

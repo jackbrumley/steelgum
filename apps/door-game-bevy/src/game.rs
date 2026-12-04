@@ -23,8 +23,10 @@ use crate::updates;
 const TITLE: &str = "Steelgum | Door Game";
 const UPDATE_FAILED: &str = "--update-failed";
 
-const PLAYER_POSITION: StateKey<[f32; 3]> =
-    StateKey::new("player.position", "The player's centre in world space, in metres.");
+const PLAYER_POSITION: StateKey<[f32; 3]> = StateKey::new(
+    "player.position",
+    "The player's centre in world space, in metres.",
+);
 const PLATE_PRESSED: StateKey<bool> =
     StateKey::new("plate.pressed", "The player stands on the pressure plate.");
 const DOOR_OPEN: StateKey<bool> = StateKey::new("door.open", "The door is up and can be passed.");
@@ -221,16 +223,34 @@ fn report_events(
     mut previous: Local<Status>,
 ) {
     let status = game.0.status();
-    let Some(scene) = session.scene().and_then(|scene| scene.project_path.as_deref()) else {
+    let Some(scene) = session
+        .scene()
+        .and_then(|scene| scene.project_path.as_deref())
+    else {
         // A scene outside the project has no project path for the timeline.
         *previous = status;
         return;
     };
     let objects = game.0.scene();
     let changes = [
-        (status.plate_pressed && !previous.plate_pressed, "trigger-activated", "Plate pressed", PLATE_ID),
-        (status.door_open && !previous.door_open, "door-opened", "Door opened", DOOR_ID),
-        (status.won && !previous.won, "goal-reached", "Goal reached", GOAL_ID),
+        (
+            status.plate_pressed && !previous.plate_pressed,
+            "trigger-activated",
+            "Plate pressed",
+            PLATE_ID,
+        ),
+        (
+            status.door_open && !previous.door_open,
+            "door-opened",
+            "Door opened",
+            DOOR_ID,
+        ),
+        (
+            status.won && !previous.won,
+            "goal-reached",
+            "Goal reached",
+            GOAL_ID,
+        ),
     ];
     for (_, kind, label, id) in changes.into_iter().filter(|(happened, ..)| *happened) {
         let position = objects.object(id).map(|object| object.center);

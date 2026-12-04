@@ -141,7 +141,7 @@ pub(crate) fn parse(
                     .ok_or_else(|| format!("{flag} needs an hour"))?;
                 run.time_of_day = Some(
                     steelgum::environment::parse_hour(hour)
-                        .map_err(|error| format!("{flag}: {error}"))?,
+                        .map_err(|problem| format!("{flag}: {problem}"))?,
                 );
             }
             "--scene" | "--playtest" | "--capture" | "--capture-dir" | "--headless"

@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::error_chain::ErrorChain;
 use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
 
 pub mod wav;
@@ -202,16 +203,16 @@ fn check_clip(root: &Path, path: &Path, max_seconds: f32) -> Result<(), String> 
 /// A clip's bytes and format, read from inside the project.
 pub fn read_clip(root: &Path, path: &Path) -> Result<(Vec<u8>, wav::WavInfo), String> {
     let file = crate::project::resolve_project_path(root, path)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+        .map_err(|error| format!("{}: {}", path.display(), ErrorChain(&error)))?;
     let size = std::fs::metadata(&file)
-        .map_err(|error| format!("{} cannot be read: {error}", path.display()))?
+        .map_err(|error| format!("{} cannot be read: {}", path.display(), ErrorChain(&error)))?
         .len();
     if size > MAX_CLIP_BYTES {
         return Err(format!("{} is larger than 64 MiB", path.display()));
     }
     let bytes = std::fs::read(&file)
-        .map_err(|error| format!("{} cannot be read: {error}", path.display()))?;
-    let info = wav::inspect(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+        .map_err(|error| format!("{} cannot be read: {}", path.display(), ErrorChain(&error)))?;
+    let info = wav::inspect(&bytes).map_err(|problem| format!("{}: {problem}", path.display()))?;
     Ok((bytes, info))
 }
 
@@ -220,7 +221,9 @@ pub fn read_clip(root: &Path, path: &Path) -> Result<(Vec<u8>, wav::WavInfo), St
 /// tell which one it plays.
 pub fn load_banks(root: &Path) -> Result<Vec<(PathBuf, SoundBank)>, String> {
     let mut banks = Vec::new();
-    for (path, kind) in crate::documents::registered(root).map_err(|error| error.to_string())? {
+    for (path, kind) in
+        crate::documents::registered(root).map_err(|error| ErrorChain(&error).to_string())?
+    {
         if kind != SOUND_BANK_KIND {
             continue;
         }
@@ -232,12 +235,12 @@ pub fn load_banks(root: &Path) -> Result<Vec<(PathBuf, SoundBank)>, String> {
 
 /// One bank file, upgraded and checked.
 pub fn load_bank(root: &Path, path: &Path) -> Result<SoundBank, String> {
-    let file =
-        crate::project::resolve_project_path(root, path).map_err(|error| error.to_string())?;
-    let text =
-        std::fs::read_to_string(&file).map_err(|error| format!("{}: {error}", path.display()))?;
-    let value =
-        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+    let shown = |error: &(dyn std::error::Error + 'static)| {
+        format!("{}: {}", path.display(), ErrorChain(error))
+    };
+    let file = crate::project::resolve_project_path(root, path).map_err(|error| shown(&error))?;
+    let text = std::fs::read_to_string(&file).map_err(|error| shown(&error))?;
+    let value = serde_json::from_str(&text).map_err(|error| shown(&error))?;
     crate::kinds::load::<SoundBank>(
         value,
         &KindContext {
@@ -245,7 +248,7 @@ pub fn load_bank(root: &Path, path: &Path) -> Result<SoundBank, String> {
             document: path,
         },
     )
-    .map_err(|error| format!("{}: {error}", path.display()))
+    .map_err(|error| shown(&error))
 }
 
 /// Reject an event ID that more than one bank defines.

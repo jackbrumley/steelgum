@@ -257,7 +257,7 @@ own code in one change set. For items 4 and 5:
    `set_state(ClockState::Paused)`.
 3. Delete the game's `--time-of-day` option and `time_of_day()` in
    `game.rs`; the runner owns `--time-of-day HOUR`.
-4. Delete `LEGACY_LIGHTING` and the `SceneLighting::from(RenderEnvironment)`
+4. Delete the fixed lighting constant and the `SceneLighting::from(RenderEnvironment)`
    call in `main.rs`; `SceneLighting` now takes a resolved
    `steelgum::environment::Lighting`, and `DayCycle::lighting` became
    `DayCycle::apply`, which only `resolve` calls. The manifest's

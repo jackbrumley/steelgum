@@ -279,8 +279,13 @@ fn warn_unused_time_of_day(session: &Session, hour: f32) -> Result<(), String> {
         return Ok(());
     };
     let text = read_text(&scene.file)?;
-    let loaded = steelgum::Scene::from_json(&text)
-        .map_err(|error| format!("{}: {error}", scene.file.display()))?;
+    let loaded = steelgum::Scene::from_json(&text).map_err(|error| {
+        format!(
+            "{}: {}",
+            scene.file.display(),
+            steelgum::error_chain::ErrorChain(&error)
+        )
+    })?;
     let rendering = session
         .project()
         .and_then(|project| project.manifest.rendering.as_deref());

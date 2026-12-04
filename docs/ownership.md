@@ -15,6 +15,8 @@ else uses, and what must never happen anywhere else.
 - Paths are relative to the repository root. `steelgum/` means
   `crates/steelgum/src/` and `gpui/` means `apps/steelgum-gpui/src/`.
 
+[Record identity](identity.md) plans the owner of record UUIDs and labels.
+
 ## Authored project data
 
 | Concern | Owner | Use | Never elsewhere |

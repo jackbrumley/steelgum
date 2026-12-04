@@ -361,6 +361,7 @@ impl KindRegistry {
 /// Every engine kind. A new engine system adds its type here.
 fn register_engine_kinds(registry: &mut KindRegistry) -> Result<(), String> {
     registry.register::<crate::materials::MaterialLibrary>()?;
+    registry.register::<crate::look::AssetLook>()?;
     Ok(())
 }
 

@@ -19,7 +19,7 @@ pub(super) const GPU_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_QUEUED_CAPTURES: usize = 4;
 
 /// What a painter is asked to draw.
-pub(super) trait Request: Clone + Send + 'static {
+pub(super) trait Request: Clone + Send + Sync + 'static {
     /// Pixels to render, after the quality's render scale.
     fn render_size(&self) -> [u32; 2];
     /// Whether two requests draw the same image, so the second needs no render.

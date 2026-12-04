@@ -8,7 +8,7 @@ mod arguments;
 use arguments::{index, names, number, optional_number, required, vector};
 
 use super::table::{project_open, text};
-use super::{Argument, Arguments, Command, Shortcut};
+use super::{Argument, Command, Shortcut};
 use crate::editor::ReviewWindow;
 use crate::editor::asset_studio::{DEFAULT_GAP, Display, ModelFilter, Overlay, dress};
 use crate::studio::live::ClipChoice;
@@ -489,6 +489,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::editor::workspace::commands::Arguments;
 
     fn arguments(value: Value) -> Arguments {
         value.as_object().cloned().unwrap()

@@ -360,7 +360,7 @@ fn rendered_subject(arguments: &Value) -> Option<StudioSubject> {
     let pose = &arguments["pose"];
     Some(StudioSubject {
         assets,
-        clip: clip(&pose["clip"]),
+        clip: studio_clip(&pose["clip"]),
         time: pose["time"].as_f64().map_or(0., |time| time as f32),
         in_place: pose["in_place"] == true,
     })
@@ -370,7 +370,7 @@ fn rendered_subject(arguments: &Value) -> Option<StudioSubject> {
 fn strip_subject(arguments: &Value) -> Option<StudioSubject> {
     Some(StudioSubject {
         assets: assets(&arguments["assets"])?,
-        clip: clip(&arguments["clip"]),
+        clip: studio_clip(&arguments["clip"]),
         time: arguments["times"]
             .as_array()
             .and_then(|times| times.first())
@@ -386,7 +386,7 @@ fn assets(value: &Value) -> Option<Vec<StudioAsset>> {
     (!assets.is_empty()).then_some(assets)
 }
 
-fn clip(value: &Value) -> Option<StudioClip> {
+fn studio_clip(value: &Value) -> Option<StudioClip> {
     serde_json::from_value(value.clone()).ok()
 }
 

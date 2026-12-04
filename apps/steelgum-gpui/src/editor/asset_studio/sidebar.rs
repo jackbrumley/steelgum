@@ -100,6 +100,10 @@ impl ReviewWindow {
                 .object_fit(ObjectFit::Contain)
                 .into_any_element(),
             Some(Thumbnail::Failed(error)) => div()
+                .id(SharedString::from(format!(
+                    "studio-thumbnail-error-{}",
+                    path.display()
+                )))
                 .size_full()
                 .tooltip(text_tooltip(error.clone()))
                 .into_any_element(),

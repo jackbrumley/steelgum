@@ -95,7 +95,7 @@ fn rejects_bad_ids_factors_tiles_and_paths() {
     ));
     assert!(matches!(
         replace("\"version\":1", "\"version\":2"),
-        Err(MaterialError::UnsupportedVersion(2))
+        Err(MaterialError::Version(error)) if error.problems[0].pointer == "/version"
     ));
     assert!(matches!(
         replace("\"world_box\"", "\"triplanar\""),

@@ -14,6 +14,7 @@ pub mod job;
 pub mod json_patch;
 pub mod json_schema;
 pub mod json_text;
+pub mod kinds;
 pub mod materials;
 pub mod object_properties;
 pub mod pause_menu;

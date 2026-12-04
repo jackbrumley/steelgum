@@ -7,6 +7,8 @@ publish = false
 
 [dependencies]
 glam = { version = "0.33", default-features = false, features = ["std", "serde"] }
+# Derives the JSON Schema of each registered document kind from its Rust type.
+schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
 serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.10"

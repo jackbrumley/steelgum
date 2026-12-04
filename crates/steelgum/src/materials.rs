@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -19,6 +20,7 @@ use crate::{Scene, valid_id, valid_name};
 
 mod assign;
 mod edit;
+mod kind;
 #[cfg(test)]
 mod tests;
 
@@ -34,17 +36,23 @@ pub const MAX_TEXTURE_EDGE: u32 = 8192;
 const MAX_TEXTURE_BYTES: u64 = 64 * 1024 * 1024;
 const TILE_RANGE: std::ops::RangeInclusive<f32> = 0.01..=1000.;
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+/// A project's surface materials, which scene objects name by `material`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MaterialLibrary {
     pub version: u32,
+    #[schemars(length(max = MAX_MATERIALS))]
     pub materials: Vec<SurfaceMaterial>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SurfaceMaterial {
+    /// Stable ID scene objects use: lowercase letters, digits, `-` and `_`, unique in the library.
+    #[schemars(length(min = 1))]
     pub id: String,
+    /// Display name on one line.
+    #[schemars(length(min = 1, max = crate::MAX_DISPLAY_NAME_LENGTH))]
     pub name: String,
     /// sRGB factor multiplied with the base colour texture.
     #[serde(default = "white", skip_serializing_if = "is_white")]
@@ -53,9 +61,11 @@ pub struct SurfaceMaterial {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub object_tint: bool,
     /// Perceptual roughness, multiplied with the ORM texture's green channel.
+    #[schemars(range(min = 0, max = 1))]
     pub roughness: f32,
     /// Metallic factor, multiplied with the ORM texture's blue channel.
     #[serde(default)]
+    #[schemars(range(min = 0, max = 1))]
     pub metallic: f32,
     #[serde(default, skip_serializing_if = "MaterialTextures::is_empty")]
     pub textures: MaterialTextures,
@@ -63,7 +73,7 @@ pub struct SurfaceMaterial {
 }
 
 /// Project-relative 8-bit PNG files.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MaterialTextures {
     /// Albedo in sRGB.
@@ -78,15 +88,16 @@ pub struct MaterialTextures {
 }
 
 /// How texture coordinates are laid on an object's box faces.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UvMapping {
     pub projection: UvProjection,
     /// Metres covered by one repeat of the textures, on every face.
+    #[schemars(range(min = 0.01, max = 1000))]
     pub tile_size: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum UvProjection {
     /// Each face is projected along its axis from world coordinates, so
@@ -108,6 +119,8 @@ pub enum MaterialError {
     },
     #[error("unsupported material library version {0}, expected {LIBRARY_VERSION}")]
     UnsupportedVersion(u32),
+    #[error("{MATERIALS_FILE} {0}")]
+    Version(crate::kinds::KindError),
     #[error("a material library holds at most {MAX_MATERIALS} materials")]
     TooMany,
     #[error(
@@ -186,12 +199,18 @@ impl MaterialLibrary {
         Ok(Some((library, text)))
     }
 
-    /// Parse and check the library's own rules, without touching texture files.
+    /// Parse and check the library's own rules, without touching texture
+    /// files. An older version is upgraded through the registered kind.
     pub fn parse(text: &str) -> Result<Self, MaterialError> {
-        let library: Self = serde_json::from_str(text).map_err(|source| MaterialError::Parse {
+        let parse_error = |source| MaterialError::Parse {
             path: PathBuf::from(MATERIALS_FILE),
             source,
-        })?;
+        };
+        let value = serde_json::from_str(text).map_err(parse_error)?;
+        let upgraded = crate::kinds::engine_kind::<Self>()
+            .upgrade(value)
+            .map_err(MaterialError::Version)?;
+        let library: Self = serde_json::from_value(upgraded.value).map_err(parse_error)?;
         library.validate()?;
         Ok(library)
     }

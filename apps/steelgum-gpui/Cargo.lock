@@ -7349,6 +7349,7 @@ name = "steelgum"
 version = "0.1.1"
 dependencies = [
  "glam",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",

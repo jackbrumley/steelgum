@@ -86,14 +86,20 @@ applies to engine work and to work on games such as Groundsector.
 - Fix errors at their source. Validate files and other external data at their
   boundary. Report invalid data with context and surface operation failures.
   Silent fallback, swallowed errors and fabricated defaults hide defects.
-- Give each rule or piece of state a single owner. Keep functions and modules
-  small, use descriptive names, and explain the reason for non-obvious code.
-  Remove dead code in the same change. Split by responsibility when a source
-  file passes 600 lines. The hard limit is 1,000 lines.
-- Change affected callers together. Avoid speculative abstractions, temporary
-  compatibility shims and lint bypasses. Any narrow lint exception needs a
-  specific reason beside it. A versioned migration for shipped project data is
-  a supported feature and needs a test.
+- Never fill a gap in loaded or external data with `unwrap_or_default`,
+  `unwrap_or` or a guessed value. When a fallback is architecturally
+  necessary, make it explicit in the code, log it and show it to the user:
+  an editor status or notice, CLI output, or an MCP error.
+- Keep functions and modules small, use descriptive names, and explain the
+  reason for non-obvious code. Remove dead code in the same change. Avoid
+  speculative abstractions.
+- Write names in full: `index`, not `idx`; `amount`, not `amt`. Established
+  domain terms stay short: `id`, `url`, `gpu`, `ui`.
+- Model a non-trivial flow as a state machine: an enum of its states with
+  explicit transitions. Do not track it with booleans that can disagree.
+- Every `#[allow]` or `#[expect]` gives `reason = "..."`. Prefer `#[expect]`,
+  which fails once the exception is no longer needed. Do not bypass a lint
+  any other way.
 - Keep the project model, validation and gameplay tests independent of Bevy.
   Use Steelgum's authored data and stable IDs at public boundaries. Bevy types,
   entities, schedules and assets belong in the graphical runner.
@@ -109,6 +115,40 @@ applies to engine work and to work on games such as Groundsector.
   licences. Keep renderer and platform dependencies scoped to their package.
 - Treat Windows and Linux as first-class platforms. Keep OS-specific code at
   the relevant boundary. Cover Wayland and X11 when testing Linux windowing.
+
+## Single owners
+
+- Every concern with shared state or a cross-cutting rule has exactly one
+  owning module. [Ownership register](docs/ownership.md) lists each owner,
+  the entry points everyone else uses and what must never happen elsewhere.
+- Before adding code for such a concern, find its owner in the register and
+  go through it. Do not add a second reader, writer, validator or copy of
+  its rule.
+- A new concern gets a row in the register in the same change. A concern
+  with two owners stays under **Split ownership** until one is removed.
+
+## No shims
+
+- When a signature changes, make the new parameters required. Do not add an
+  `Option<T>` that defaults, a deprecated wrapper or a second version of the
+  function.
+- Treat the compiler errors as the to-do list. Fix every caller in the same
+  change.
+- When an item moves, update its users. Do not leave a re-export module, a
+  facade, a `pub use` alias or a "legacy", "old" or "compat" path. Delete
+  the old path.
+- A versioned migration for shipped project data is not a shim. It is a
+  supported feature and needs a test.
+
+## File size
+
+- Plan a split when a source file passes 600 lines. A source file must stay
+  under 1,000 lines.
+- Never reduce a line count by squashing lines, merging statements or
+  deleting blank lines and comments.
+- Split by domain. Extract one whole, cohesive concern into its own file:
+  its state, its logic and its tests. Keep one concern per file. Do not
+  create catch-all `utils`, `helpers` or `misc` modules.
 
 ## Release variations
 
@@ -130,6 +170,10 @@ formatting, Clippy and test checks. CI checks Windows and Linux. Use
 `python3 scripts/hygiene.py` for the repository rules alone. `--headless-only`
 is useful when developing the simulation or when graphics dependencies are
 unavailable. Report any checks the environment prevented you from running.
+
+`python3 scripts/hygiene.py` enforces many of the rules in this file
+mechanically. [Hygiene checks](docs/hygiene.md) lists them. When you add a
+rule to this file, add a hygiene check for it where practical.
 
 For desktop changes, run `cargo dev --build-only` with the normal toolchain
 and system library paths before committing. The full verification script runs

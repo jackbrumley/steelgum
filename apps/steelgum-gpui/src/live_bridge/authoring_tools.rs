@@ -310,11 +310,11 @@ pub(super) fn definitions() -> Vec<Value> {
     vec![
         json!({
             "name": EDIT_SCENE_TOOL,
-            "description": "Apply a batch of scene operations all or nothing. Pass working_sha256 from steelgum_scene; a changed file is rejected. The whole result is validated before one write, and unchanged objects keep their exact text. Operations by `op`:\n\
+            "description": "Apply a batch of scene operations all or nothing. Pass working_sha256 from steelgum_scene; a changed file is rejected. Operations apply in order, each seeing the earlier ones. An operation fails on its own only when an ID it names is missing, a new ID is taken or invalid, or a group would hold itself; the error names the operation's index. The scene rules are checked once, on the whole result, before one write, so a batch may pass through an invalid scene: give a door a mover and switch its trigger to activate in one batch. Unchanged objects keep their exact text. Operations by `op`:\n\
         - create_object: id, center, size; optional name, color, solid (default true), rotation, behavior, properties, material, mover, interactable, light, group\n\
         - duplicate_object: id; optional new_id, name, offset (default: beside it along X)\n\
         - set_object: id; any of name, center, size, color, solid, rotation, behavior, properties, material, mover, interactable, light (null clears rotation, behavior, material, mover, interactable or light)\n\
-        - delete_object: id. A delete must leave nothing naming the object: a trigger in the scene that opens it is refused from the deleter's side, and references in other documents (playtest routes, steelgum.json, other scenes' exits), found by the steelgum_find_references search, are listed under dangling and refuse the write until they are removed. A dry run lists them without refusing\n\
+        - delete_object: id. A delete must leave nothing naming the object: a trigger left in the result that opens it is refused from the deleter's side, and references in other documents (playtest routes, steelgum.json, other scenes' exits), found by the steelgum_find_references search, are listed under dangling and refuse the write until they are removed. A dry run lists them without refusing\n\
         - create_group: members; optional id, name, parent, properties\n\
         - set_group: id; optional name, properties\n\
         - assign: members, group (null takes them out of their groups)\n\

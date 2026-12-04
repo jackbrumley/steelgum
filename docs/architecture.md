@@ -534,10 +534,18 @@ weight a bond carries.
 
 `steelgum::scene_ops` applies a list of operations to one scene revision:
 create, duplicate, change and delete objects, and create, assign, ungroup,
-delete, duplicate, move and rotate groups. It validates the whole result,
-including typed properties and scene exits, then writes once, and rejects
-the write if the file changed since it was read. Unchanged objects keep
-their exact text. The open window applies a batch as one undoable edit.
+delete, duplicate, move and rotate groups. The operations apply in order
+to an in-memory copy, so a later operation sees earlier ones. Each
+operation checks only what concerns itself: the objects and groups it names
+exist, a new ID is valid and free, a group would not hold itself, and its
+offsets and names are usable. Such an error names the operation's index.
+The scene rules, typed properties, materials, interaction actions, scene
+exits and the search for references to deleted objects run once, on the
+result, so a batch may pass through an invalid scene on the way: a door can
+gain a mover before its trigger becomes `activate`. A problem in the result
+names its JSON Pointer. The batch then writes once, and rejects the write if
+the file changed since it was read. Unchanged objects keep their exact
+text. The open window applies a batch as one undoable edit.
 
 ### Data documents
 

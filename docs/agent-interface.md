@@ -68,7 +68,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_validate` | No | Whether the project loads with this engine: each problem in `steelgum.json`, materials, scenes, routes and registered data with its file, field and reason; coplanar warnings |
 | `steelgum_verify_game` | No | `cargo dev verify-game` through MCP: compatibility, the Steelgum path dependency, fmt, Clippy, tests and the declared sound events against the sound banks, with each step's result. `only` and `skip` select steps; a failed Cargo step returns its first error's `location` and its `errors`; `verbose` adds the last log lines |
 | `steelgum_edit_object` | No | Change an object's center, size, color, solid flag, behavior, mover, interactable or typed properties; a one-operation `steelgum_edit_scene` batch |
-| `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, validated as a whole and written once; through the open window's Undo history when it shows the scene. `dry_run` checks it and returns the changes without writing |
+| `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, applied in order and written once. Each operation checks its own targets and new IDs; the scene and project rules check only the result, so a batch may pass through an invalid scene. Goes through the open window's Undo history when it shows the scene. `dry_run` checks it and returns the changes without writing |
 | `steelgum_documents` | No | List the editable JSON documents and the registered document kinds, read one document (or one JSON Pointer inside it) with its sha256, or describe a kind with its JSON Schema |
 | `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route, a document of a registered kind or game data, or create one; checked by the kind's schema and rules, Steelgum's rules, the game's schema and the game's check command before writing. `dry_run` returns the changed values and planned text without writing |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. Routes for games on the runner kit assert on declared state; reports include the final state and frame times. `cargo dev --playtest` runs the same operation from a shell |
@@ -396,9 +396,10 @@ logged as agent activity.
 A scene delete, `delete_object` or `delete_group` in `steelgum_edit_scene`
 or the editor's Delete, must leave nothing naming what it removes. A trigger
 in the scene whose target (`activate` or `open_door_on_enter`) is deleted
-refuses the operation from the deleter's side, for example "deleting
+refuses the batch from the deleter's side, for example "deleting
 exit-door leaves switch-pad's trigger target missing"; delete or change the
-trigger earlier in the same batch. References in other documents, such as a
+trigger in the same batch, before or after the delete. The check runs on the
+batch's result. References in other documents, such as a
 playtest route's expected objects, `steelgum.json` gameplay bindings and
 editor-only objects, or another scene's exit arrival, come from the same
 search as `steelgum_find_references`, run on the scene as the batch leaves
@@ -1013,6 +1014,7 @@ entry into **Planned tools** once it is scheduled.
 
 | Date | Task | Missing | Tool that would help |
 |---|---|---|---|
+| 2026-12-05 | Swapping a Groundsector door's `open_door_on_enter` trigger for a `mover` and an `activate` trigger | `steelgum_edit_scene` checked the scene rules after every operation, so no order of the two changes could pass and the swap took three calls | Done: `steelgum_edit_scene` checks the scene rules once, on the batch's result |
 | 2026-12-05 | Sweeping every editor menu as an agent (QA pass) | No command reaches the new-project starter, the Environment pane's day-cycle preview (Play, speed, scrub), Flag for Review without writing the clipboard, or a review flag's resolution from the window. Rename and the Properties form's fields run outside the command registry | `project.new {parent, name}`, `environment.preview {time?, playing?, speed?}`, a `review.save_flag` option that skips the clipboard, and `object.rename {object_id, name}` through the same operation as the Properties form |
 | 2026-12-05 | Checking the Asset Studio's clip list and Play button for a GLB without animations | The window state's `asset_studio` did not list the clips offered for the chosen asset, and no command scrolls the sidebar, so a window capture could not show the Clips rows below the model list | Done: `clips` and `wearables` in the `asset_studio` state. Still needed: a `workspace.scroll_sidebar` command or a `navigation` capture target that renders the whole sidebar |
 | 2026-12-04 | Building the Asset Studio | The live view cannot pick a joint by clicking the model, place an attachment with a gizmo, or show glTF textures, because it draws CPU-posed vertex colours; a look's joint names are only checked when the studio loads it | Joint picking in the live view, an attachment gizmo whose drag runs `studio.attach`, textured live parts, and a `steelgum_validate` check of look joint names |

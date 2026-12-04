@@ -11,7 +11,7 @@ pub(crate) fn definition() -> Value {
     let model = json!({"type": "string", "minLength": 1, "pattern": "\\.(glb|gltf)$"});
     json!({
         "name": TOOL,
-        "description": "Render still PNGs of one thing in isolation, on a plain background with studio lighting: no scene, HUD or motion. The subject is a model asset (a .glb or .gltf file, or a Steelgum preview model .json such as a posed body export), scene objects and groups by stable ID, drawn with their preview models or as boxes with their surface materials, or surface material swatches. Each view is an orbit camera or an orthographic side view. Returns each image inline and the subject's world bounds; render a fitted view first, then use the bounds to aim close-ups with focus and distance. Views use world axes, as steelgum_play does: orbit yaw 0 and ortho front look from -Z toward +Z, the front of a subject facing -Z; yaw 90 and ortho left look from -X. Images over 1 MiB are returned only by png_path. Skinned assets on one skeleton (assets) are posed together: each binds to the skeleton by joint name, and pose picks a clip and time (a .clip.json file or a GLB animation), a fit to a posed preview model, or the rest pose, plus optional joint overrides. Clip attachments are drawn too. A view with focus_joint frames that joint and the geometry it and the joints below it move. clearance measures each asset against the ones listed before it. Posed assets are drawn with their material colours, not textures. Runs offscreen without a window; the first render takes a few seconds while shaders compile.",
+        "description": "Render still PNGs of one thing in isolation, on a plain background with studio lighting: no scene, HUD or motion. The subject is a model asset (a .glb or .gltf file, or a Steelgum preview model .json such as a posed body export), scene objects and groups by stable ID, drawn with their preview models or as boxes with their surface materials, or surface material swatches. Each view is an orbit camera or an orthographic side view. Returns each image inline and the subject's world bounds; render a fitted view first, then use the bounds to aim close-ups with focus and distance. Views use world axes, as steelgum_play does: orbit yaw 0 and ortho front look from -Z toward +Z, the front of a subject facing -Z; yaw 90 and ortho left look from -X. Images over 1 MiB are returned only by png_path. Skinned assets on one skeleton (assets) are posed together: each binds to the skeleton by joint name, and pose picks a clip and time (a .clip.json file or a GLB animation), a fit to a posed preview model, or the rest pose, plus optional joint overrides. Clip attachments are drawn too. A view with focus_joint frames that joint and the geometry it and the joints below it move. clearance measures each asset against the first (the body) by default. Posed assets are drawn with their material colours, not textures. Runs offscreen without a window; the first render takes a few seconds while shaders compile.",
         "inputSchema": {
             "type": "object", "additionalProperties": false,
             "required": ["views"],
@@ -62,8 +62,20 @@ pub(crate) fn definition() -> Value {
                 },
                 "clearance": {
                     "type": "object", "additionalProperties": false,
-                    "description": "Measure each posed asset against every asset listed before it: the smallest signed distance (negative passes through), where it occurs, and the joints with vertices through or nearer than gap.",
-                    "properties": {"gap": {"type": "number", "minimum": 0, "maximum": 0.25, "description": format!("Metres. Default {DEFAULT_GAP}.")}}
+                    "description": "Measure posed assets' vertices against another asset's surface: the smallest distance (negative passes through), where it occurs, and the joints with vertices through or nearer than gap. Against a closed (watertight) shell the sign is a true inside test. An open shell, such as most garments, has no inside: within 3 gaps (at least 5 mm) the nearest face's side gives the sign, and farther vertices are measured unsigned and counted as unsigned, with inner_open true.",
+                    "properties": {
+                        "gap": {"type": "number", "minimum": 0, "maximum": 0.25, "description": format!("Metres. Default {DEFAULT_GAP}.")},
+                        "pairs": {
+                            "description": "Which assets to measure. \"first\" (the default) measures every asset against the first, such as each garment against the body. \"all\" measures every asset against each one before it. Or list {outer, inner} pairs by asset path.",
+                            "oneOf": [
+                                {"type": "string", "enum": ["first", "all"]},
+                                {"type": "array", "minItems": 1, "items": {
+                                    "type": "object", "additionalProperties": false, "required": ["outer", "inner"],
+                                    "properties": {"outer": {"type": "string", "minLength": 1}, "inner": {"type": "string", "minLength": 1}}
+                                }}
+                            ]
+                        }
+                    }
                 },
                 "scene": {"type": "string", "minLength": 1, "description": "Project-relative scene for objects and groups. Defaults to the starting scene."},
                 "objects": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Stable object IDs to render, with their preview models when steelgum.json binds one."},

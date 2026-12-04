@@ -269,9 +269,15 @@ fn clearance_reports_the_gap_and_where_a_mesh_passes_through() {
     assert_eq!((outside.through, outside.within_gap), (0, 12));
     assert_eq!(outside.joints[0].joint, "spine");
 
-    // Measured the other way, the column's middle spine ring sits inside the sleeve. The rings
-    // level with its open ends are beside its borders, not behind it.
-    let inside = measure(&inner, &Surface::new(&outer), 0.01);
+    // Measured the other way, the column's middle spine ring sits 5 cm inside the sleeve, an
+    // open shell. With a 1 cm gap that is beyond the sign radius, so it is measured unsigned.
+    let unsigned = measure(&inner, &Surface::new(&outer), 0.01);
+    assert!(unsigned.inner_open);
+    assert_eq!(unsigned.through, 0, "{unsigned:?}");
+    assert!(unsigned.unsigned > 0);
+    // A 2 cm gap signs within 6 cm. The rings level with the sleeve's open ends are beside its
+    // borders, not behind it.
+    let inside = measure(&inner, &Surface::new(&outer), 0.02);
     assert!(inside.min_distance.unwrap() < -0.04, "{inside:?}");
     assert_eq!(inside.through, 4);
     assert!(

@@ -25,6 +25,8 @@ mod skeleton;
 pub mod skinning;
 
 #[cfg(test)]
+mod clearance_tests;
+#[cfg(test)]
 mod clip_tests;
 #[cfg(test)]
 mod fixture;

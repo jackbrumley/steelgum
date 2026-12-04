@@ -368,7 +368,7 @@ first asset with a skin. A single `asset` with a `pose`, `clearance` or a
             {"path": "assets/jacket.glb"}],
  "pose": {"clip": {"file": "anims/wave.clip.json"}, "time": 0.4, "in_place": true,
           "joints": {"hand_r": {"euler_degrees": [0, 0, -20], "relative": true}}},
- "clearance": {"gap": 0.005},
+ "clearance": {"gap": 0.005, "pairs": "first"},
  "views": [
    {"name": "whole", "orbit": {"yaw_degrees": 180}},
    {"name": "hand", "orbit": {"yaw_degrees": 120, "pitch_degrees": 15, "distance": 0.4},
@@ -393,11 +393,24 @@ first asset with a skin. A single `asset` with a `pose`, `clearance` or a
 - A view's `focus_joint` looks at the box around the geometry that joint and
   the joints below it move, and fits it when `distance` or `frame` is left
   out. `distance` is the framing distance.
-- `clearance` measures each asset's vertices against every asset listed
-  before it: the smallest signed distance (negative passes through), where
-  it occurs, and the joints with vertices through or nearer than `gap`. The
-  sign comes from the nearest triangle's facing, so it is approximate at
-  sharp edges and open borders.
+- `clearance` measures assets' vertices against another asset's surface:
+  the smallest distance (negative passes through), where it occurs, and the
+  joints with vertices through or nearer than `gap`. `pairs` picks what is
+  measured: `"first"`, the default, measures every asset against the first
+  (the body); `"all"` measures every asset against each one listed before
+  it; or a list of `{"outer": PATH, "inner": PATH}`.
+- Clearance splits the inner asset into shells joined by shared edges and
+  reports them as `inner_shells`. A closed shell, every edge joining two
+  consistently wound triangles, has an inside: the distance is signed by the
+  nearest point's pseudo-normal, and deep points are confirmed by the
+  shell's winding number, so a fold in a posed mesh is not read as
+  penetration. A shell wound inside out counts as `inside_out` and is
+  signed the other way. An open shell, such as most garments, has no
+  inside: within `sign_radius` (3 × `gap`, at least 5 mm) the nearest face's
+  side gives the sign, and a point beside an open border counts as outside.
+  Farther vertices are measured unsigned, counted under `unsigned`, and the
+  pair reports `inner_open: true`. A garment against another garment
+  therefore reports only nearby pokes, not the far side of an open shell.
 - Clip attachments are drawn at their sampled places.
 
 The MCP server samples the pose and skins every asset on the CPU, writes the

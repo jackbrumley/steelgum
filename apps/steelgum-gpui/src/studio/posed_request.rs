@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
 use serde::Deserialize;
+use steelgum_model::clearance::Pairs;
 use steelgum_model::pose::JointOverride;
 
 use super::request::RenderArgs;
@@ -55,11 +56,68 @@ pub(crate) struct ClipSource {
     pub(crate) asset: Option<PathBuf>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClearanceArgs {
     /// Metres; vertices nearer than this count as too close. Default 5 mm.
     pub(crate) gap: Option<f32>,
+    /// Which assets to measure against which. Default `first`.
+    pub(crate) pairs: Option<PairsArg>,
+}
+
+/// `"first"`, `"all"`, or explicit pairs of asset paths.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum PairsArg {
+    Named(PairsName),
+    List(Vec<PairArg>),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PairsName {
+    First,
+    All,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PairArg {
+    pub(crate) outer: PathBuf,
+    pub(crate) inner: PathBuf,
+}
+
+/// The clearance pairs as asset indices, naming any path that is not one of the assets.
+pub(crate) fn clearance_pairs(clearance: &ClearanceArgs, assets: &[SkinnedAsset]) -> Result<Pairs> {
+    let index = |path: &Path| {
+        assets
+            .iter()
+            .position(|asset| asset.path == path)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "clearance pair names {}, which is not one of the assets",
+                    path.display()
+                )
+            })
+    };
+    Ok(match &clearance.pairs {
+        None | Some(PairsArg::Named(PairsName::First)) => Pairs::First,
+        Some(PairsArg::Named(PairsName::All)) => Pairs::All,
+        Some(PairsArg::List(pairs)) => {
+            ensure!(!pairs.is_empty(), "clearance pairs cannot be an empty list");
+            let mut indices = Vec::with_capacity(pairs.len());
+            for pair in pairs {
+                let (outer, inner) = (index(&pair.outer)?, index(&pair.inner)?);
+                ensure!(
+                    outer != inner,
+                    "clearance pair measures {} against itself",
+                    pair.outer.display()
+                );
+                indices.push((outer, inner));
+            }
+            Pairs::List(indices)
+        }
+    })
 }
 
 /// Whether the call poses skinned assets, as opposed to drawing a model as it is.
@@ -113,11 +171,14 @@ pub(crate) fn validate(args: &RenderArgs, picks_objects: bool) -> Result<()> {
     if let Some(pose) = &args.pose {
         validate_pose(pose)?;
     }
-    if let Some(gap) = args.clearance.and_then(|clearance| clearance.gap) {
-        ensure!(
-            gap.is_finite() && (0. ..=0.25).contains(&gap),
-            "clearance gap must be 0–0.25 m"
-        );
+    if let Some(clearance) = &args.clearance {
+        if let Some(gap) = clearance.gap {
+            ensure!(
+                gap.is_finite() && (0. ..=0.25).contains(&gap),
+                "clearance gap must be 0–0.25 m"
+            );
+        }
+        clearance_pairs(clearance, &assets)?;
     }
     Ok(())
 }
@@ -205,7 +266,7 @@ mod tests {
             "assets": [{"path": "a/column.glb"}, {"path": "a/sleeve.glb", "hide_joints": ["spine"]}],
             "pose": {"clip": {"file": "a/column.clip.json"}, "time": 0.5, "in_place": true,
                      "joints": {"head": {"euler_degrees": [0, 30, 0]}}},
-            "clearance": {"gap": 0.01},
+            "clearance": {"gap": 0.01, "pairs": [{"outer": "a/sleeve.glb", "inner": "a/column.glb"}]},
             "views": [{"name": "head", "orbit": {"yaw_degrees": 30}, "focus_joint": "head"}],
         }));
         assert!(is_posed(&args));
@@ -241,6 +302,16 @@ mod tests {
         assert!(
             error(json!({"assets": [{"path": "a.glb"}], "pose": {"clip": {"file": "c.json"}}}))
                 .contains("clip file")
+        );
+        assert!(
+            error(json!({"assets": [{"path": "a.glb"}, {"path": "b.glb"}],
+                "clearance": {"pairs": [{"outer": "b.glb", "inner": "c.glb"}]}}))
+            .contains("c.glb, which is not one of the assets")
+        );
+        assert!(
+            error(json!({"assets": [{"path": "a.glb"}, {"path": "b.glb"}],
+                "clearance": {"pairs": [{"outer": "b.glb", "inner": "b.glb"}]}}))
+            .contains("against itself")
         );
         let both = json!({"assets": [{"path": "a.glb"}],
             "views": [{"name": "a", "ortho": "top", "focus": [0, 0, 0], "focus_joint": "head"}]});

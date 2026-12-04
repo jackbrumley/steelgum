@@ -14,12 +14,12 @@ use serde_json::{Value, json};
 use steelgum::animation::{ClipFile, Pose, Skeleton};
 use steelgum::project::resolve_project_path;
 use steelgum::rendering::model::{MeshPart, StaticModel};
-use steelgum_model::clearance::{Surface, measure};
+use steelgum_model::clearance::{Pairs, Surface, measure};
 use steelgum_model::skinning::{PosedPart, rest, skin};
 use steelgum_model::{Aabb, Model};
 
 use super::camera::Bounds;
-use super::posed_request::{DEFAULT_GAP, PoseArgs, assets};
+use super::posed_request::{DEFAULT_GAP, PoseArgs, assets, clearance_pairs};
 use super::request::{Piece, RenderArgs};
 
 /// A joint with no geometry of its own is framed in a box this many metres across.
@@ -113,9 +113,14 @@ pub(crate) fn resolve(root: &Path, args: &RenderArgs, directory: &Path) -> Resul
             ))
         })
         .collect::<Result<BTreeMap<_, _>>>()?;
-    let clearance = args
-        .clearance
-        .map(|clearance| clearance_report(&posed, clearance.gap.unwrap_or(DEFAULT_GAP)));
+    let clearance = match &args.clearance {
+        Some(clearance) => Some(clearance_report(
+            &posed,
+            &clearance_pairs(clearance, &assets)?,
+            clearance.gap.unwrap_or(DEFAULT_GAP),
+        )),
+        None => None,
+    };
     let mut report = json!({
         "skeleton": skeleton_path,
         "joints": skeleton.joints().len(),
@@ -313,16 +318,18 @@ fn joint_region(
     })
 }
 
-/// Each asset measured against every asset listed before it: later assets are outer layers.
-fn clearance_report(posed: &[(PathBuf, Vec<PosedPart>)], gap: f32) -> Value {
-    let mut pairs = Vec::new();
-    for (outer_index, (outer, outer_parts)) in posed.iter().enumerate() {
-        for (inner, inner_parts) in &posed[..outer_index] {
-            let report = measure(outer_parts, &Surface::new(inner_parts), gap);
-            pairs.push(json!({"outer": outer, "inner": inner, "report": report}));
-        }
+/// Each outer asset's vertices measured against an inner asset's surface.
+fn clearance_report(posed: &[(PathBuf, Vec<PosedPart>)], pairs: &Pairs, gap: f32) -> Value {
+    let mut surfaces: BTreeMap<usize, Surface> = BTreeMap::new();
+    let mut reports = Vec::new();
+    for (outer, inner) in pairs.resolve(posed.len()) {
+        let surface = surfaces
+            .entry(inner)
+            .or_insert_with(|| Surface::new(&posed[inner].1));
+        let report = measure(&posed[outer].1, surface, gap);
+        reports.push(json!({"outer": posed[outer].0, "inner": posed[inner].0, "report": report}));
     }
-    json!({"gap": gap, "pairs": pairs})
+    json!({"gap": gap, "pairs": reports})
 }
 
 #[cfg(test)]

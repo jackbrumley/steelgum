@@ -336,11 +336,14 @@ impl ReviewWindow {
     }
 }
 
+/// A route's title is its file name without `.json`, dashes as spaces.
+/// `playtest::routes` lists only `.json` files, so the stem exists; a path
+/// without one is shown whole rather than as an empty title.
 fn route_title(path: &Path) -> String {
-    path.file_stem()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .replace('-', " ")
+    path.file_stem().map_or_else(
+        || path.display().to_string(),
+        |stem| stem.to_string_lossy().replace('-', " "),
+    )
 }
 
 fn run_label(entry: &history::SavedRun) -> String {
@@ -412,8 +415,8 @@ fn saved_capture(
     preview: Option<&Result<Arc<Image>, String>>,
 ) -> AnyElement {
     match (capture, preview) {
-        (history::Capture::Unavailable(error), _) => {
-            sidebar_note(format!("Capture unavailable · {error}")).into_any_element()
+        (history::Capture::Unavailable(message), _) => {
+            sidebar_note(format!("Capture unavailable · {message}")).into_any_element()
         }
         (_, Some(preview)) => preview_image(preview),
         (_, None) => sidebar_note("Loading saved capture…").into_any_element(),
@@ -428,7 +431,7 @@ fn preview_image(preview: &Result<Arc<Image>, String>) -> AnyElement {
             .object_fit(gpui::ObjectFit::Contain)
             .aria_label("Viewport capture of the tested scene")
             .into_any_element(),
-        Err(error) => sidebar_note(format!("Capture unavailable · {error}")).into_any_element(),
+        Err(message) => sidebar_note(format!("Capture unavailable · {message}")).into_any_element(),
     }
 }
 

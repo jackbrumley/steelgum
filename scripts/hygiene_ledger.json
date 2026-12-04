@@ -1,17 +1,7 @@
 {
   "version": 1,
   "rules": {
-    "error-shown-without-chain": {
-      "apps/steelgum-gpui/src/editor/runner/playtest_view.rs": {
-        "count": 2,
-        "reason": "Recorded when the rule was added on 2026-12-05: both values are already Strings (a saved capture's unavailable reason and a preview failure) but are named error. Rename them to message once the uncommitted runner refactor of this folder lands, then remove this entry."
-      }
-    },
     "silent-fallback": {
-      "apps/steelgum-gpui/src/editor/runner/playtest_view.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
       "crates/steelgum/src/scene_edit.rs": {
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."

@@ -12,7 +12,7 @@
 //! The nearest interactable whose box is within `radius` of the subject's
 //! box, inside its facing cone and whose required state holds is available.
 //! Pressing its action uses it, or holding the action for `hold_seconds`
-//! does. An object whose `behavior` is `activate` with `"on": "interact"`
+//! does, counted in whole fixed ticks. An object whose `behavior` is `activate` with `"on": "interact"`
 //! also activates its target's mover when used (see [`crate::logic`]).
 //! [`Interactions`] runs this without Bevy; the runner shows the prompt and
 //! sends the typed event.

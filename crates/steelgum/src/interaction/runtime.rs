@@ -1,6 +1,7 @@
 //! Finding the available interaction and using it, one fixed step at a time.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -37,10 +38,12 @@ pub struct Interacted {
 #[derive(Clone, Debug, PartialEq)]
 enum Use {
     Ready,
-    /// The action has been held on `object` for `seconds`.
+    /// The action has been held on `object` for `ticks` fixed ticks.
     Holding {
         object: String,
-        seconds: f32,
+        ticks: u32,
+        /// The ticks the hold needs, from [`hold_ticks`].
+        needed: u32,
     },
 }
 
@@ -76,20 +79,20 @@ impl Interactions {
 
     /// How far a hold has got, from 0 to 1, while one is in progress.
     pub fn progress(&self) -> Option<f32> {
-        let Use::Holding { seconds, .. } = &self.state else {
+        let Use::Holding { ticks, needed, .. } = &self.state else {
             return None;
         };
-        let hold = self.available.as_ref()?.hold_seconds?;
-        Some((seconds / hold).min(1.))
+        // A hold's ticks stay far below f32's exact integer range.
+        Some(*ticks as f32 / *needed as f32)
     }
 
-    /// Advance `seconds`. `pressed` tells whether an input action is held
+    /// Advance one fixed tick of length `step`. `pressed` tells whether an input action is held
     /// now; `state` reads a published state value for `requires`. Objects
     /// are measured where `logic` has them now: moved by a mover or placed
     /// by the game.
     pub fn step(
         &mut self,
-        seconds: f32,
+        step: Duration,
         subject: Option<&Subject>,
         logic: &Logic,
         pressed: impl Fn(&str) -> bool,
@@ -103,31 +106,37 @@ impl Interactions {
             .map(|interactable| interactable.action.clone())
             .filter(|action| pressed(action))
             .collect();
-        let used = self.advance(seconds, &actions);
+        let used = self.advance(step, &actions);
         self.pressed_before = actions;
         used
     }
 
-    /// Move the use along with the pressed actions, firing when it completes.
-    fn advance(&mut self, seconds: f32, pressed: &BTreeSet<String>) -> Option<Interacted> {
+    /// Move the use along one tick with the pressed actions, firing when
+    /// it completes.
+    fn advance(&mut self, step: Duration, pressed: &BTreeSet<String>) -> Option<Interacted> {
         let Some(available) = &self.available else {
             self.state = Use::Ready;
             return None;
         };
         let held = pressed.contains(&available.action);
-        let held_for = match &self.state {
-            Use::Ready if held && !self.pressed_before.contains(&available.action) => seconds,
+        let (ticks, needed) = match &self.state {
+            Use::Ready if held && !self.pressed_before.contains(&available.action) => {
+                let needed = available
+                    .hold_seconds
+                    .map_or(1, |hold| hold_ticks(hold, step));
+                (1, needed)
+            }
             Use::Holding {
                 object,
-                seconds: before,
-            } if held && object == &available.object => before + seconds,
+                ticks,
+                needed,
+            } if held && object == &available.object => (ticks + 1, *needed),
             Use::Ready | Use::Holding { .. } => {
                 self.state = Use::Ready;
                 return None;
             }
         };
-        let complete = available.hold_seconds.is_none_or(|hold| held_for >= hold);
-        if complete {
+        if ticks >= needed {
             self.state = Use::Ready;
             return Some(Interacted {
                 object: available.object.clone(),
@@ -136,7 +145,8 @@ impl Interactions {
         }
         self.state = Use::Holding {
             object: available.object.clone(),
-            seconds: held_for,
+            ticks,
+            needed,
         };
         None
     }
@@ -171,6 +181,29 @@ impl Interactions {
             })
     }
 }
+
+/// How many fixed ticks of length `step` a hold of `hold_seconds` lasts:
+/// `ceil(hold_seconds / step)`, at least one. Holds count whole ticks, so a
+/// hold completes on the same tick in every run and replay, and float sums
+/// of the step cannot leave it a hair short. A quotient within
+/// [`WHOLE_TICK_TOLERANCE`] of a whole number is that number, so an
+/// authored decimal such as 0.1 s or a 1/60 s step does not add a tick.
+pub(super) fn hold_ticks(hold_seconds: f32, step: Duration) -> u32 {
+    let ticks = f64::from(hold_seconds) / step.as_secs_f64();
+    let nearest = ticks.round();
+    let whole = if (ticks - nearest).abs() < WHOLE_TICK_TOLERANCE {
+        nearest
+    } else {
+        ticks.ceil()
+    };
+    // Validation keeps `hold_seconds` positive and at most a minute, and
+    // the cast saturates.
+    (whole as u32).max(1)
+}
+
+/// How far from a whole number a hold's tick count may be and still count
+/// as it: well above f32 rounding, well below a real fraction of a tick.
+const WHOLE_TICK_TOLERANCE: f64 = 1e-4;
 
 /// Whether the subject faces the object closely enough. A subject whose
 /// box touches the object's box always does.

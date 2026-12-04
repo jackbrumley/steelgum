@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use super::*;
@@ -5,7 +7,7 @@ use crate::logic::Logic;
 use crate::subject::Subject;
 use crate::{Scene, SceneError};
 
-const STEP: f32 = 0.02;
+const STEP: Duration = Duration::from_millis(20);
 
 fn scene(lever: &str) -> Scene {
     Scene::from_json(&format!(
@@ -41,8 +43,18 @@ impl Run {
     }
 
     fn step(&mut self, subject: &Subject, pressed: &[&str], state: &Value) -> Option<Interacted> {
+        self.step_by(STEP, subject, pressed, state)
+    }
+
+    fn step_by(
+        &mut self,
+        step: Duration,
+        subject: &Subject,
+        pressed: &[&str],
+        state: &Value,
+    ) -> Option<Interacted> {
         self.interactions.step(
-            STEP,
+            step,
             Some(subject),
             &self.logic,
             |action| pressed.contains(&action),
@@ -112,13 +124,56 @@ fn a_hold_completes_after_its_seconds_and_resets_when_released() {
     for _ in 0..3 {
         assert_eq!(run.step(&near, &["use"], &none), None);
     }
-    assert!((run.interactions.progress().unwrap() - 0.6).abs() < 1e-5);
+    assert_eq!(run.interactions.progress(), Some(0.6), "3 of 5 ticks");
     run.step(&near, &[], &none);
     assert_eq!(run.interactions.progress(), None, "released");
     let used = (0..8)
         .filter_map(|_| run.step(&near, &["use"], &none))
         .count();
     assert_eq!(used, 1);
+}
+
+/// Hold the lever's action for `ticks` fixed ticks of `step`, then report
+/// whether the last tick used it and whether any earlier one did.
+fn hold_for(hold_seconds: f32, step: Duration, ticks: u32) -> (bool, bool) {
+    let scene = scene(&format!(
+        r#"{{"action": "use", "prompt": "Drill", "radius": 1, "hold_seconds": {hold_seconds}}}"#
+    ));
+    let mut run = Run::new(&scene);
+    let none = json!({});
+    let near = subject([0., 1., -1.], [0., 0., -1.]);
+    let early = (1..ticks).any(|_| run.step_by(step, &near, &["use"], &none).is_some());
+    let last = run.step_by(step, &near, &["use"], &none).is_some();
+    (last, early)
+}
+
+#[test]
+fn a_hold_of_exactly_its_seconds_completes_on_its_last_tick() {
+    // 180 ticks of 1/60 s sum to 2.9999987 s in f32, so a hold timed by
+    // adding seconds never reached 3 s. Counting ticks does.
+    for step in [
+        Duration::from_secs_f64(1. / 60.),
+        Duration::from_secs_f32(1. / 60.),
+    ] {
+        assert_eq!(hold_for(3., step, 180), (true, false), "{step:?}");
+        assert_eq!(hold_for(3., step, 179), (false, false), "{step:?}");
+    }
+    assert_eq!(hold_for(0.1, STEP, 5), (true, false));
+    assert_eq!(hold_for(0.1, STEP, 4), (false, false));
+    // A hold between ticks rounds up to the next whole tick.
+    assert_eq!(hold_for(0.11, STEP, 6), (true, false));
+    assert_eq!(hold_for(0.11, STEP, 5), (false, false));
+}
+
+#[test]
+fn hold_ticks_round_up_except_for_whole_quotients() {
+    use super::runtime::hold_ticks;
+    let sixtieth = Duration::from_secs_f64(1. / 60.);
+    assert_eq!(hold_ticks(3., sixtieth), 180);
+    assert_eq!(hold_ticks(0.5, sixtieth), 30);
+    assert_eq!(hold_ticks(0.1, STEP), 5);
+    assert_eq!(hold_ticks(0.101, STEP), 6);
+    assert_eq!(hold_ticks(0.001, STEP), 1, "at least one tick");
 }
 
 #[test]

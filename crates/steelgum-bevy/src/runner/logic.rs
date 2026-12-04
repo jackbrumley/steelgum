@@ -218,14 +218,14 @@ struct Reports<'w> {
 }
 
 fn step(
-    time: Res<Time>,
+    time: Res<Time<Fixed>>,
     mut scene_logic: ResMut<SceneLogic>,
     subjects: Query<(&Subject, &Transform)>,
     readings: Readings,
     reports: Reports,
     mut warned: Local<bool>,
 ) {
-    let seconds = time.delta_secs();
+    let tick = time.timestep();
     let body = body(&subjects, &mut warned);
     let Readings { input, state } = readings;
     let Reports {
@@ -244,11 +244,13 @@ fn step(
     let used =
         scene_logic
             .interactions
-            .step(seconds, body.as_ref(), &scene_logic.logic, pressed, |key| {
+            .step(tick, body.as_ref(), &scene_logic.logic, pressed, |key| {
                 state.get(key).cloned()
             });
     let used_ids: Vec<String> = used.iter().map(|used| used.object.clone()).collect();
-    let happened = scene_logic.logic.step(seconds, body.as_ref(), &used_ids);
+    let happened = scene_logic
+        .logic
+        .step(tick.as_secs_f32(), body.as_ref(), &used_ids);
     if let Some(used) = used {
         let prompt = scene_logic
             .scene

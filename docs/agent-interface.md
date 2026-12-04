@@ -719,7 +719,9 @@ Every runner declares the engine's scene logic state, so any game's route
 can assert on it: `logic.movers` (each mover's phase by object ID),
 `logic.triggers` (the enter triggers the player stands in),
 `interaction.available` (`{"object", "action", "prompt"}` or null) and
-`interaction.progress`. The runner reports `trigger-activated`,
+`interaction.progress` (a hold's ticks held over its ticks needed). A hold
+counts whole fixed ticks, so a route that holds an action for
+`hold_seconds` times the tick rate uses it on its last tick. The runner reports `trigger-activated`,
 `mover-opened`, `mover-closed` and `interacted` scene events at their
 objects. `playtests/door-lever.json` walks to the door game's lever, checks
 its prompt, presses `interact` and waits for the door to open and close.

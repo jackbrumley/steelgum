@@ -1118,10 +1118,16 @@ An object carries an `interactable`:
   equal; the runner checks the key and the value against the game's
   declaration at start.
 
-`Interactions::step` picks the nearest available interactable (ties go to
-the lower ID), and uses it on a new press of its action, or once the action
-has been held for `hold_seconds` on the same object. A press held from
-before the object came into reach does not use it. The runner sends the
+`Interactions::step` advances one fixed tick. It picks the nearest
+available interactable (ties go to the lower ID), and uses it on a new
+press of its action, or once the action has been held for `hold_seconds`
+on the same object. A hold counts whole fixed ticks: it completes on its
+`ceil(hold_seconds / step)`th held tick, at least the first, so it ends on
+the same tick in every run and replay. A quotient within 0.0001 of a whole
+number counts as that number, so a 3 second hold at 60 ticks a second
+completes on tick 180, not 181. `interaction.progress` is the ticks held
+over the ticks needed. A press held from before the object came into reach
+does not use it. The runner sends the
 typed `Interacted { object, action }` message, which game systems read with
 a `MessageReader`, and an `interacted` scene event labelled with the prompt.
 An `activate` trigger with `"on": "interact"` on the same object also

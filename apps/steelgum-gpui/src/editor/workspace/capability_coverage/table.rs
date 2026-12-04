@@ -171,16 +171,24 @@ pub(super) const OPERATIONS: &[Operation] = &[
         "animation.strip",
         "studio::animation::strip",
         &["steelgum_animation_strip"],
-        &[
-            "animation.select_asset",
-            "animation.toggle_extra_asset",
-            "animation.select_clip",
-            "animation.display",
-            "animation.toggle_overlay",
-            "animation.orbit",
-            "animation.set_joints",
-        ],
+        // The Asset Studio resolves the same clip plan to pose a chosen
+        // asset and clip live.
+        &["studio.select_asset", "studio.select_clip"],
         &["steelgum --animation-strip"],
+    ),
+    op(
+        "look.read",
+        "steelgum::look::load, a document of the asset look kind",
+        &["steelgum_documents"],
+        &["studio.open_look"],
+        &[],
+    ),
+    op(
+        "look.save",
+        "steelgum::look::save through steelgum::documents::edit",
+        &["steelgum_edit_document"],
+        &["studio.save_look"],
+        &[],
     ),
     op(
         "asset.render",
@@ -322,7 +330,8 @@ pub(super) const MISSING_SURFACES: &[Exemption] = &[
 const NAVIGATION: &str = "Window navigation, not an operation on project data; agents run it through steelgum_run_command";
 const VIEW: &str = "Changes what the open window shows, not project data; agents run it through steelgum_run_command and see it with steelgum_capture";
 const PLAY_SESSION: &str = "Runs the game in the open window's play session; agents see the running game through steelgum_play and run routes through steelgum_run_playtest";
-const PLAYBACK: &str = "Plays back frames the Animation panel already rendered; agents render frames with steelgum_animation_strip";
+const PLAYBACK: &str = "Moves the Asset Studio's playhead over the clip it already posed; agents render chosen clip times with steelgum_animation_strip";
+const STUDIO: &str = "Changes the Asset Studio's unsaved look or live view, not project data; agents run it through steelgum_run_command, see it with steelgum_capture target asset_studio, and pose the same look headless with steelgum_render";
 const SWITCH_PROJECT: &str = "Changes which project the open window holds, not project data; agents run it through steelgum_run_command when Settings -> Agent Access allows it";
 const UNDO: &str =
     "The open window's Undo history; agent edits to the scene it shows enter it as \"agent edit\"";
@@ -342,19 +351,34 @@ pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
     exempt("settings.environment", NAVIGATION),
     exempt("settings.game", NAVIGATION),
     exempt("settings.debug", NAVIGATION),
-    exempt("panel.animation", NAVIGATION),
+    exempt("panel.asset_studio", NAVIGATION),
+    exempt("studio.open_agent_entry", NAVIGATION),
     exempt(
-        "animation.refresh",
-        "Lists the project's skinned models and clips again for the Animation panel's menus; agents find them with steelgum_inspect_asset",
+        "studio.refresh",
+        "Lists the project's models and clips again for the Asset Studio's browser; agents find them with steelgum_inspect_asset",
     ),
-    exempt("animation.toggle_play", PLAYBACK),
-    exempt("animation.play", PLAYBACK),
-    exempt("animation.pause", PLAYBACK),
-    exempt("animation.seek", PLAYBACK),
-    exempt("animation.step_forward", PLAYBACK),
-    exempt("animation.step_back", PLAYBACK),
-    exempt("animation.set_speed", PLAYBACK),
-    exempt("animation.toggle_loop", PLAYBACK),
+    exempt("studio.filter", STUDIO),
+    exempt("studio.search", STUDIO),
+    exempt("studio.toggle_layer", STUDIO),
+    exempt("studio.hide_joints", STUDIO),
+    exempt("studio.attach", STUDIO),
+    exempt("studio.detach", STUDIO),
+    exempt("studio.clear_clip", STUDIO),
+    exempt("studio.display", STUDIO),
+    exempt("studio.toggle_overlay", STUDIO),
+    exempt("studio.set_joints", STUDIO),
+    exempt("studio.orbit", STUDIO),
+    exempt("studio.frame", STUDIO),
+    exempt("studio.select_joint", STUDIO),
+    exempt("studio.toggle_clearance", STUDIO),
+    exempt("studio.toggle_play", PLAYBACK),
+    exempt("studio.play", PLAYBACK),
+    exempt("studio.pause", PLAYBACK),
+    exempt("studio.seek", PLAYBACK),
+    exempt("studio.step_forward", PLAYBACK),
+    exempt("studio.step_back", PLAYBACK),
+    exempt("studio.set_speed", PLAYBACK),
+    exempt("studio.toggle_loop", PLAYBACK),
     exempt("project.open", SWITCH_PROJECT),
     exempt("project.open_recent", SWITCH_PROJECT),
     exempt("history.undo", UNDO),

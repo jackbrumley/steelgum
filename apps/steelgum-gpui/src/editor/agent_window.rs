@@ -98,11 +98,15 @@ impl ReviewWindow {
             "properties": self.tool.map(Tool::label),
             "command_palette_open": self.palette.is_open(),
             "selected_object": self.selected,
+            "selected_kind": self.selected.as_deref().map(|id| {
+                if self.scene_revision().group(id).is_some() { "group" } else { "object" }
+            }),
             "extra_selection": self.extra_selection,
             "viewport": {
                 "revision": if self.before { "before" } else { "after" },
                 "projection": if self.top_down { "2d" } else { "3d" },
                 "focused": self.focus,
+                "camera_moving": !self.viewport.settled(&self.viewport_view()),
             },
             "unsaved_draft": self.definitions.has_unsaved_draft(),
             "busy": self.project_busy(),

@@ -12,6 +12,8 @@ use crate::editor::ReviewWindow;
 mod animation;
 mod project;
 mod table;
+#[cfg(test)]
+mod window_tests;
 
 use std::sync::LazyLock;
 #[cfg(test)]

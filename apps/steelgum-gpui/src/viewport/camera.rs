@@ -82,12 +82,26 @@ fn camera_distance(view: &View, orbit: Orbit, size: [u32; 2]) -> f32 {
         if view.top_down {
             return 2.4 * radius / aspect.min(1.);
         }
-        let half_angle = (perspective_tangent(DEFAULT_FOV) * aspect.min(1.)).atan();
-        return 1.2 * radius / half_angle.sin();
+        return 1.2 * radius / framing_half_angle(aspect).sin();
     }
-    let scale =
-        focus_bounds(view).map_or(DEFAULT_DISTANCE, |(min, max)| (max - min).length() * 1.75);
-    scale / aspect.min(1.)
+    let Some((min, max)) = focus_bounds(view) else {
+        return DEFAULT_DISTANCE / aspect.min(1.);
+    };
+    let radius = (max - min).length() * 0.5;
+    if view.top_down {
+        return 3.5 * radius / aspect.min(1.);
+    }
+    // Fit the focused bounds' sphere with a small margin, so a small object
+    // such as a mannequin fills most of the view instead of sitting far off.
+    FOCUS_MARGIN * radius / framing_half_angle(aspect).sin()
+}
+
+/// How much room a focused object keeps around its bounding sphere.
+const FOCUS_MARGIN: f32 = 1.1;
+
+/// Half the narrower field of view, which limits how large a sphere fits.
+fn framing_half_angle(aspect: f32) -> f32 {
+    (perspective_tangent(DEFAULT_FOV) * aspect.min(1.)).atan()
 }
 
 fn focus_bounds(view: &View) -> Option<(Vec3, Vec3)> {

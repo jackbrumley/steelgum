@@ -22,6 +22,21 @@ enum Reply {
     Screenshot(PendingScreenshot, Value),
 }
 
+/// How long a capture waits for the viewport to draw the current camera.
+const VIEWPORT_SETTLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+const VIEWPORT_SETTLE_POLL: std::time::Duration = std::time::Duration::from_millis(16);
+
+/// Captures that read the drawn viewport, which lags a command by a frame or more.
+fn shows_viewport(query: &Query) -> bool {
+    matches!(
+        query,
+        Query::Capture {
+            object_id: None,
+            ..
+        } | Query::CaptureWindow { .. }
+    )
+}
+
 impl ReviewWindow {
     pub(crate) fn start_agent_bridge(&mut self, cx: &mut Context<Self>) {
         let result = state_directory()
@@ -52,6 +67,21 @@ impl ReviewWindow {
                 };
                 for incoming in requests {
                     let query = &incoming.query;
+                    if shows_viewport(query) {
+                        // Capture what a command just changed, not the frame before it.
+                        let started = std::time::Instant::now();
+                        while started.elapsed() < VIEWPORT_SETTLE_TIMEOUT {
+                            let Ok(settled) = window.read_with(cx, |view, _| {
+                                view.viewport.settled(&view.viewport_view())
+                            }) else {
+                                return;
+                            };
+                            if settled {
+                                break;
+                            }
+                            background.timer(VIEWPORT_SETTLE_POLL).await;
+                        }
+                    }
                     let Ok(handle) = window.read_with(cx, |view, _| view.window_handle) else {
                         return;
                     };
@@ -468,7 +498,11 @@ mod tests {
 
         for (id, arguments, issue) in [
             ("history.undo", json!({}), "unavailable"),
-            ("object.select", json!({"object_id": "ghost"}), "absent"),
+            (
+                "object.select",
+                json!({"object_id": "ghost"}),
+                "No object or group ghost",
+            ),
             ("object.select", json!({}), "needs the argument object_id"),
             (
                 "workspace.find_tool",

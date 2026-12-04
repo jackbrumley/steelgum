@@ -161,8 +161,14 @@ impl View {
         })
     }
 
+    /// The objects focus shows and frames: the selected object and the door
+    /// it opens, or every object in a selected group.
     pub fn focused_object_ids(&self) -> impl Iterator<Item = &str> {
         let selected = self.selection.as_deref();
+        let members = selected
+            .filter(|id| self.scene().group(id).is_some())
+            .map(|id| self.scene().group_objects(id))
+            .unwrap_or_default();
         let target = selected
             .and_then(|id| self.scene().object(id))
             .and_then(|object| object.behavior.as_ref())
@@ -170,7 +176,10 @@ impl View {
                 steelgum::Behavior::OpenDoorOnEnter { target, .. } => Some(target.as_str()),
                 steelgum::Behavior::EnterScene { .. } => None,
             });
-        selected.into_iter().chain(target)
+        selected
+            .into_iter()
+            .chain(target)
+            .chain(members.into_iter().map(|object| object.id.as_str()))
     }
 
     pub fn scene(&self) -> &Scene {
@@ -221,6 +230,19 @@ impl Viewport {
     #[cfg(all(test, target_os = "linux"))]
     pub fn frame_pending(&self) -> anyhow::Result<bool> {
         self.surface.frame_pending()
+    }
+
+    /// Whether the drawn frame shows `expected` from the current camera.
+    pub fn settled(&self, expected: &View) -> bool {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.surface.settled(expected)
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            let _ = expected;
+            true
+        }
     }
 
     pub fn capture(&self, expected: &View) -> anyhow::Result<PendingScreenshot> {

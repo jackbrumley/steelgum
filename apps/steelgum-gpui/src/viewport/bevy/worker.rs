@@ -180,7 +180,6 @@ impl Worker {
         }
     }
 
-    #[cfg(all(test, target_os = "linux"))]
     pub fn waiting_for(&self, presented: Option<&Frame>) -> bool {
         self.last_request
             .as_ref()

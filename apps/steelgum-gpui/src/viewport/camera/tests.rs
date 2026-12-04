@@ -346,3 +346,46 @@ fn reports_the_world_pose_of_orbit_and_map_views() {
     assert!(map.orthographic_height.is_some_and(|height| height > 0.));
     assert!(map.eye[1] > map.target[1]);
 }
+
+#[test]
+fn focus_frames_a_small_object_or_a_group_by_its_bounds() {
+    let scene = || {
+        steelgum::Scene::from_json(
+            r#"{"version":2,
+            "groups":[{"id":"shack","name":"Shack","members":["wall-a","wall-b"]}],
+            "objects":[
+              {"id":"mannequin","center":[10,0.9,0],"size":[0.5,1.8,0.3],"color":[200,200,200],"solid":true},
+              {"id":"wall-a","center":[-5,1.5,0],"size":[0.2,3,4],"color":[90,90,90],"solid":true},
+              {"id":"wall-b","center":[-1,1.5,0],"size":[0.2,3,4],"color":[90,90,90],"solid":true}]}"#,
+        )
+        .unwrap()
+    };
+    let mut view = demo_view(false);
+    view.review = Arc::new(steelgum::review::SceneReview::new(scene(), scene()));
+    view.focus = true;
+    let size = [800, 600];
+    let orbit = Orbit::default();
+
+    view.selection = Some("mannequin".into());
+    let target = orbit.target(&view);
+    assert!(
+        (target - Vec3::new(10., 0.9, 0.)).length() < 1e-4,
+        "{target}"
+    );
+    let eye = camera_position(&view, orbit, size);
+    // The 1.8 m figure fills most of the 45 degree view height.
+    let share = 1.8 / (2. * (eye - target).length() * perspective_tangent(DEFAULT_FOV));
+    assert!(
+        (0.6..0.9).contains(&share),
+        "the figure fills {share} of the view"
+    );
+
+    view.selection = Some("shack".into());
+    assert!(view.focused_object_ids().any(|id| id == "wall-b"));
+    assert!(!view.focused_object_ids().any(|id| id == "mannequin"));
+    let target = orbit.target(&view);
+    assert!(
+        (target - Vec3::new(-3., 1.5, 0.)).length() < 1e-4,
+        "{target}"
+    );
+}

@@ -57,9 +57,10 @@ fn select_object(
     let Some(id) = text(arguments, "object_id")? else {
         return Ok(());
     };
+    let scene = view.scene_revision();
     ensure!(
-        view.scene_revision().object(id).is_some(),
-        "Object {id} is absent from the displayed scene."
+        scene.object(id).is_some() || scene.group(id).is_some(),
+        "No object or group {id} is in the displayed scene."
     );
     view.select_from_viewport(Some(id.to_owned()), false, cx);
     Ok(())
@@ -68,7 +69,7 @@ fn select_object(
 const OBJECT_ID: Argument = Argument {
     name: "object_id",
     required: true,
-    description: "The stable ID of an object in the displayed scene.",
+    description: "The stable ID of an object or group in the displayed scene.",
 };
 const UNDO: &[Shortcut] = &[Shortcut::new("z", true, false, "Ctrl+Z")];
 const REDO: &[Shortcut] = &[
@@ -329,12 +330,11 @@ pub(super) static COMMANDS: &[Command] = &[
             select_object(view, arguments, cx)?;
             ensure!(
                 view.selected.is_some(),
-                "Select an object, or pass object_id, to focus on it."
+                "Select an object or group, or pass object_id, to focus on it."
             );
-            if !view.focus {
-                view.focus = true;
-                view.viewport.reset_pan();
-            }
+            // Frame the selection again even when focus was already on.
+            view.focus = true;
+            view.viewport.reset_pan();
             cx.notify();
             Ok(())
         },
@@ -342,7 +342,7 @@ pub(super) static COMMANDS: &[Command] = &[
     .arguments(&[Argument {
         name: "object_id",
         required: false,
-        description: "The object to select and focus. Defaults to the selection.",
+        description: "The object or group to select, show alone and frame by its bounds. Defaults to the selection.",
     }]),
     Command::new(
         "viewport.frame_scene",

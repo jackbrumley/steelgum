@@ -117,17 +117,27 @@ impl Surface {
             .borrow()
             .clone()
             .ok_or_else(|| anyhow!("No scene has been drawn yet."))?;
-        let displayed = &frame.request.view;
         anyhow::ensure!(
-            displayed.same_transform_context(expected)
-                && displayed.same_rendering(expected)
-                && displayed.environment == expected.environment
-                && displayed.quality == expected.quality
-                && displayed.event_position == expected.event_position
-                && displayed.preview.is_none(),
+            shows(&frame.request.view, expected),
             "The viewport is changing. Try copying after the scene appears."
         );
         Ok(worker.capture(frame))
+    }
+
+    /// Whether the drawn frame shows `expected` from the current camera with
+    /// no newer frame queued, so the camera and scene have stopped changing.
+    /// A paused or unstarted viewport draws nothing and so is not moving.
+    pub fn settled(&self, expected: &View) -> bool {
+        let worker = self.worker.borrow();
+        let Some(worker) = worker.as_ref().filter(|_| !self.paused.get()) else {
+            return true;
+        };
+        let presented = self.presented.borrow();
+        presented.as_deref().is_some_and(|frame| {
+            frame.request.orbit == self.orbit.get()
+                && shows(&frame.request.view, expected)
+                && !worker.waiting_for(Some(frame))
+        })
     }
 
     pub fn capture_framed(&self, view: &View) -> Result<PendingScreenshot> {
@@ -569,4 +579,14 @@ fn set_inspection_zoom(orbit: &Cell<Orbit>, zoom: Option<Inspection>) -> bool {
 
 fn physical_size(size: gpui::Size<gpui::Pixels>, scale: f32) -> [u32; 2] {
     [size.width, size.height].map(|dimension| (dimension.0 * scale).round().max(1.) as u32)
+}
+
+/// Whether a drawn view shows what `expected` asks for.
+fn shows(displayed: &View, expected: &View) -> bool {
+    displayed.same_transform_context(expected)
+        && displayed.same_rendering(expected)
+        && displayed.environment == expected.environment
+        && displayed.quality == expected.quality
+        && displayed.event_position == expected.event_position
+        && displayed.preview.is_none()
 }

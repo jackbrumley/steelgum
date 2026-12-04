@@ -15,7 +15,9 @@ else uses, and what must never happen anywhere else.
 - Paths are relative to the repository root. `steelgum/` means
   `crates/steelgum/src/` and `gpui/` means `apps/steelgum-gpui/src/`.
 
-[Record identity](identity.md) plans the rest of record identity.
+Steps G1 to G4 of [Record identity](identity.md) are built: the
+`identity` module and project index, `file_edit::replace_many`, and the
+record and reference schema keywords. That page plans the rest.
 
 ## Authored project data
 

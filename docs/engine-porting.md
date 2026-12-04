@@ -38,6 +38,14 @@ first. Line counts include tests.
 | 16 | Foundations (~100) | `properties.rs`, `tests/scene_authoring.rs` | Registered schemas and typed properties in the `steelgum` scene API; engine tests in Steelgum | Document schemas and typed object properties from the game declaration |
 | 17 | Procedural primitives (~60) | `art_mesh.rs` | `steelgum::scene` primitive objects with generated meshes | Primitive properties: shape, size, bevel radius, segments |
 
+Item 11 also re-rigs Groundsector's flat body and clothing GLBs, whose 53
+joints are all roots, onto the hierarchical `base-male.glb` with
+`steelgum_rerig_asset`. It happens in the same change that hands body posing
+to `steelgum::animation` and deletes the game's world-space rig solve,
+because that solve only works on flat rigs. Converting earlier would break
+the running game. The tool's dry run already matches all 53 joints with a
+bind-pose error under 1 µm.
+
 Items 1 to 6 need no new engine research. Items 11 and 12 are the largest
 and depend on `steelgum::animation`. Items 15 to 17 came out of the first
 code audit: they cover the content scripts, the scene API foundations and

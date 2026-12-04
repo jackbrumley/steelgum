@@ -90,6 +90,44 @@ impl ReviewWindow {
             .is_some_and(|manifest| manifest.runner.is_some())
     }
 
+    pub(in crate::editor) fn can_run_playtests(&self) -> bool {
+        self.has_playtest_runner() && !self.project_busy()
+    }
+
+    /// Run a route the Build pane lists, as `playtest.run` does.
+    pub(in crate::editor) fn run_playtest_route(
+        &mut self,
+        route: &str,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let tests = &self.definitions.playtests;
+        let Some(route) = tests
+            .routes
+            .iter()
+            .find(|known| known.as_path() == Path::new(route))
+        else {
+            anyhow::ensure!(
+                !tests.scanning,
+                "Steelgum is still scanning playtests/. Retry in a moment."
+            );
+            anyhow::ensure!(
+                !tests.routes.is_empty(),
+                "No playtest routes are listed. Run panel.build to scan playtests/, then retry."
+            );
+            anyhow::bail!(
+                "Unknown playtest route {route}. Known routes: {}",
+                tests
+                    .routes
+                    .iter()
+                    .map(|route| route.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        };
+        self.run_playtest(route.clone(), cx);
+        Ok(())
+    }
+
     fn run_playtest(&mut self, route: PathBuf, cx: &mut Context<Self>) {
         if self.project_busy() || !self.has_playtest_runner() {
             return;

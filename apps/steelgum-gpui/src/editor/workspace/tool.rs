@@ -25,7 +25,7 @@ impl Tool {
         }
     }
 
-    pub(super) fn label(self) -> &'static str {
+    pub(in crate::editor) fn label(self) -> &'static str {
         match self {
             Self::Scenes => "Scenes",
             Self::SceneDraft => "Scene File",

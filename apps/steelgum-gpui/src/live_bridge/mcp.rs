@@ -7,6 +7,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::editor_tools;
 use super::project_tools::{self, ProjectContext};
 use super::{MAX_REQUEST_BYTES, Query, Revision, query_live};
 use crate::settings::Settings;
@@ -159,6 +160,9 @@ impl Session {
             let images = matches!(name, project_tools::PLAY_TOOL | project_tools::RENDER_TOOL);
             return success(id, finish(result, images, self.protocol));
         }
+        if let Some(query) = editor_tools::parse(name, &arguments) {
+            return success(id, finish(query.and_then(invoke), false, self.protocol));
+        }
         let query = match name {
             STATUS_TOOL | OBJECTS_TOOL if !arguments.is_empty() => {
                 Err(anyhow::anyhow!("This tool takes no arguments"))
@@ -223,13 +227,14 @@ fn tools() -> Value {
         },
         {
             "name": CAPTURE_TOOL,
-            "description": "Capture a PNG of the visible viewport, or frame an object by its stable ID. Needs a running Steelgum window.",
+            "description": "Capture a PNG of the visible viewport, or frame an object by its stable ID. A target of window, or of a panel, captures the editor window as drawn instead. Needs a running Steelgum window.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
                     "object_id": {"type": "string", "minLength": 1},
-                    "revision": {"type": "string", "enum": ["before", "after"]}
+                    "revision": {"type": "string", "enum": ["before", "after"]},
+                    "target": {"type": "string", "enum": editor_tools::capture_targets()}
                 },
                 "dependentRequired": {"revision": ["object_id"]}
             }
@@ -239,6 +244,7 @@ fn tools() -> Value {
         .as_array_mut()
         .expect("tool definitions form an array");
     list.extend(project_tools::definitions());
+    list.extend(editor_tools::definitions());
     tools
 }
 
@@ -247,13 +253,22 @@ fn tools() -> Value {
 struct CaptureArgs {
     object_id: Option<String>,
     revision: Option<Revision>,
+    target: Option<String>,
 }
 
 fn parse_capture(arguments: Map<String, Value>) -> Result<Query> {
     let CaptureArgs {
         object_id,
         revision,
+        target,
     } = serde_json::from_value(Value::Object(arguments))?;
+    if let Some(target) = target.filter(|target| target != "viewport") {
+        anyhow::ensure!(
+            object_id.is_none() && revision.is_none(),
+            "object_id and revision apply to the viewport target only"
+        );
+        return editor_tools::capture_target(&target);
+    }
     if object_id.as_ref().is_some_and(String::is_empty) {
         anyhow::bail!("object_id must contain a stable object ID");
     }
@@ -386,6 +401,8 @@ mod tests {
                 super::super::authoring_tools::EDIT_SCENE_TOOL,
                 super::super::authoring_tools::DOCUMENTS_TOOL,
                 super::super::authoring_tools::EDIT_DOCUMENT_TOOL,
+                editor_tools::COMMANDS_TOOL,
+                editor_tools::RUN_COMMAND_TOOL,
             ]
         );
         assert_eq!(replies[2]["id"], "capture");
@@ -422,6 +439,66 @@ mod tests {
             )
             .unwrap();
         assert_eq!(project["result"]["isError"], true);
+    }
+
+    #[test]
+    fn routes_editor_commands_and_window_captures_to_the_window() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut session = session(folder.path(), true);
+        session.protocol = Some(LATEST_PROTOCOL);
+        let mut queries = Vec::new();
+        let mut invoke = |query: Query| -> Result<Value> {
+            let reply = match &query {
+                Query::RunCommand { id, .. } => json!({"command": id}),
+                _ => json!({"ok": true}),
+            };
+            queries.push(query);
+            Ok(reply)
+        };
+        let mut call = |name: &str, arguments: Value| {
+            session
+                .handle(
+                    json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name": name, "arguments": arguments}}),
+                    &mut invoke,
+                )
+                .unwrap()
+        };
+        let ran = call(
+            editor_tools::RUN_COMMAND_TOOL,
+            json!({"id": "object.select", "arguments": {"object_id": "crate"}}),
+        );
+        assert_eq!(
+            ran["result"]["structuredContent"]["command"],
+            "object.select"
+        );
+        call(editor_tools::COMMANDS_TOOL, json!({}));
+        call(CAPTURE_TOOL, json!({"target": "window"}));
+        call(CAPTURE_TOOL, json!({"target": "properties"}));
+        call(CAPTURE_TOOL, json!({"target": "viewport"}));
+        for (arguments, issue) in [
+            (json!({"target": "sidebar"}), "Unknown capture target"),
+            (
+                json!({"target": "window", "object_id": "crate"}),
+                "viewport target only",
+            ),
+        ] {
+            let refused = call(CAPTURE_TOOL, arguments);
+            assert_eq!(refused["result"]["isError"], true);
+            let text = refused["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains(issue), "{text}");
+        }
+        let missing = call(editor_tools::RUN_COMMAND_TOOL, json!({}));
+        assert_eq!(missing["result"]["isError"], true);
+        assert!(matches!(
+            &queries[..],
+            [
+                Query::RunCommand { id, arguments },
+                Query::EditorCommands,
+                Query::CaptureWindow { panel: None },
+                Query::CaptureWindow { panel: Some(crate::live_bridge::EditorPanel::Properties) },
+                Query::Capture { object_id: None, revision: None },
+            ] if id == "object.select" && arguments["object_id"] == "crate"
+        ));
     }
 
     #[test]

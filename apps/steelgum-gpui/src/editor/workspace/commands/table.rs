@@ -1,0 +1,453 @@
+//! The registered editor commands.
+
+use anyhow::{Context as _, Result, bail, ensure};
+use gpui::{Context, Window};
+use serde_json::Value;
+
+use super::super::Tool;
+use super::super::app_settings::SettingsPage;
+use super::{Argument, Arguments, Command, Shortcut};
+use crate::editor::{Job, ReviewWindow, RunState};
+
+pub(super) fn require_window<'a, 'w>(
+    window: Option<&'a mut Window<'w>>,
+) -> Result<&'a mut Window<'w>> {
+    window.context("This command needs the open editor window.")
+}
+
+pub(super) fn text<'a>(arguments: &'a Arguments, name: &str) -> Result<Option<&'a str>> {
+    match arguments.get(name) {
+        None => Ok(None),
+        Some(Value::String(text)) if !text.is_empty() => Ok(Some(text)),
+        Some(_) => bail!("{name} must be a non-empty string."),
+    }
+}
+
+fn always(_: &ReviewWindow) -> bool {
+    true
+}
+
+fn project_open(view: &ReviewWindow) -> bool {
+    !view.projects.closed && !view.loading
+}
+
+fn has_selection(view: &ReviewWindow) -> bool {
+    project_open(view) && view.selected.is_some()
+}
+
+fn idle_project(view: &ReviewWindow) -> bool {
+    project_open(view) && !view.run_state.busy()
+}
+
+fn select_object(
+    view: &mut ReviewWindow,
+    arguments: &Arguments,
+    cx: &mut Context<ReviewWindow>,
+) -> Result<()> {
+    let Some(id) = text(arguments, "object_id")? else {
+        return Ok(());
+    };
+    ensure!(
+        view.scene_revision().object(id).is_some(),
+        "Object {id} is absent from the displayed scene."
+    );
+    view.select_from_viewport(Some(id.to_owned()), false, cx);
+    Ok(())
+}
+
+const OBJECT_ID: Argument = Argument {
+    name: "object_id",
+    required: true,
+    description: "The stable ID of an object in the displayed scene.",
+};
+const UNDO: &[Shortcut] = &[Shortcut::new("z", true, false, "Ctrl+Z")];
+const REDO: &[Shortcut] = &[
+    Shortcut::new("z", true, true, "Ctrl+Shift+Z"),
+    Shortcut::new("y", true, false, "Ctrl+Y"),
+];
+
+pub(super) static COMMANDS: &[Command] = &[
+    Command::new(
+        "workspace.command_palette",
+        "Show Command Palette",
+        always,
+        |view, _, window, cx| {
+            view.toggle_command_palette(require_window(window)?, cx);
+            Ok(())
+        },
+    )
+    .keys(&[Shortcut::new("p", true, true, "Ctrl+Shift+P")])
+    .global(),
+    Command::new(
+        "workspace.find_tool",
+        "Find a Tool",
+        project_open,
+        |view, _, window, cx| {
+            view.focus_search(require_window(window)?, cx);
+            Ok(())
+        },
+    )
+    .keys(&[Shortcut::new("k", true, false, "Ctrl+K")]),
+    Command::new(
+        "workspace.toggle_menu",
+        "Toggle Tool Menu",
+        always,
+        |view, _, _, cx| {
+            view.menu_open = !view.menu_open;
+            if !view.menu_open {
+                view.hovered_tool = None;
+            }
+            cx.notify();
+            Ok(())
+        },
+    ),
+    Command::new(
+        "updates.check",
+        "Check for Updates",
+        always,
+        |_, _, window, cx| {
+            crate::updates::check(require_window(window)?, cx, true);
+            Ok(())
+        },
+    )
+    .keys(&[Shortcut::new("f6", false, false, "F6")])
+    .global(),
+    Command::new(
+        "panel.scenes",
+        "Open Scenes",
+        project_open,
+        |view, _, _, cx| {
+            view.open_panel(Tool::Scenes, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "panel.objects",
+        "Open Objects",
+        project_open,
+        |view, _, _, cx| {
+            view.open_panel(Tool::Objects, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "panel.warnings",
+        "Open Warnings",
+        project_open,
+        |view, _, _, cx| {
+            view.open_panel(Tool::Warnings, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "panel.assets",
+        "Open Assets",
+        project_open,
+        |view, _, _, cx| {
+            view.open_panel(Tool::Assets, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "panel.changes",
+        "Open Changes",
+        project_open,
+        |view, _, _, cx| {
+            view.open_panel(Tool::Changes, cx);
+            Ok(())
+        },
+    ),
+    Command::new("panel.ui", "Open UI", project_open, |view, _, _, cx| {
+        view.open_panel(Tool::Ui, cx);
+        Ok(())
+    }),
+    Command::new(
+        "panel.build",
+        "Open Build Game",
+        project_open,
+        |view, _, _, cx| {
+            view.open_panel(Tool::Build, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "panel.settings",
+        "Open Settings",
+        always,
+        |view, _, _, cx| {
+            view.open_panel(Tool::Settings, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "panel.close_properties",
+        "Close Properties",
+        |view| view.tool.is_some(),
+        |view, _, _, cx| {
+            if view.tool == Some(Tool::Objects) {
+                view.deselect_object();
+            }
+            view.close_properties();
+            cx.notify();
+            Ok(())
+        },
+    ),
+    Command::new(
+        "settings.general",
+        "Settings: General",
+        always,
+        |view, _, _, cx| {
+            view.open_app_settings(SettingsPage::General, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "settings.agent_access",
+        "Settings: Agent Access",
+        always,
+        |view, _, _, cx| {
+            view.open_app_settings(SettingsPage::Agents, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "settings.updates",
+        "Settings: Updates",
+        always,
+        |view, _, _, cx| {
+            view.open_app_settings(SettingsPage::Updates, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "settings.viewport",
+        "Settings: Viewport",
+        always,
+        |view, _, _, cx| {
+            view.open_app_settings(SettingsPage::Viewport, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "settings.environment",
+        "Settings: Environment",
+        always,
+        |view, _, _, cx| {
+            view.open_app_settings(SettingsPage::Environment, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "settings.game",
+        "Settings: Game Settings",
+        always,
+        |view, _, _, cx| {
+            view.open_app_settings(SettingsPage::Game, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "settings.debug",
+        "Settings: Debug",
+        always,
+        |view, _, _, cx| {
+            view.open_app_settings(SettingsPage::Debug, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "history.undo",
+        "Undo Scene Edit",
+        |view| view.history_step_available(false),
+        |view, _, _, cx| {
+            view.travel_scene_history(false, cx);
+            Ok(())
+        },
+    )
+    .keys(UNDO),
+    Command::new(
+        "history.redo",
+        "Redo Scene Edit",
+        |view| view.history_step_available(true),
+        |view, _, _, cx| {
+            view.travel_scene_history(true, cx);
+            Ok(())
+        },
+    )
+    .keys(REDO),
+    Command::new(
+        "object.select",
+        "Select Object",
+        project_open,
+        |view, arguments, _, cx| select_object(view, arguments, cx),
+    )
+    .arguments(&[OBJECT_ID]),
+    Command::new(
+        "object.deselect",
+        "Clear Selection",
+        has_selection,
+        |view, _, _, cx| {
+            view.select_from_viewport(None, false, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "review.save_flag",
+        "Flag for Review: Save Flag and Copy",
+        has_selection,
+        |view, arguments, _, cx| view.save_flag_from_command(text(arguments, "note")?, cx),
+    )
+    .arguments(&[Argument {
+        name: "note",
+        required: false,
+        description: "The review note, replacing any note typed in the window.",
+    }]),
+    Command::new(
+        "viewport.focus_object",
+        "Focus Object",
+        project_open,
+        |view, arguments, _, cx| {
+            select_object(view, arguments, cx)?;
+            ensure!(
+                view.selected.is_some(),
+                "Select an object, or pass object_id, to focus on it."
+            );
+            if !view.focus {
+                view.focus = true;
+                view.viewport.reset_pan();
+            }
+            cx.notify();
+            Ok(())
+        },
+    )
+    .arguments(&[Argument {
+        name: "object_id",
+        required: false,
+        description: "The object to select and focus. Defaults to the selection.",
+    }]),
+    Command::new(
+        "viewport.frame_scene",
+        "Frame Scene",
+        project_open,
+        |view, _, _, cx| {
+            view.focus = false;
+            view.viewport.frame_scene(&view.viewport_view());
+            cx.notify();
+            Ok(())
+        },
+    ),
+    Command::new(
+        "viewport.scene_start",
+        "Go to Scene Start",
+        project_open,
+        |view, _, _, cx| {
+            ensure!(
+                view.apply_scene_start_camera(),
+                "This scene has no editor camera start."
+            );
+            cx.notify();
+            Ok(())
+        },
+    ),
+    Command::new(
+        "viewport.view_3d",
+        "Show 3D View",
+        project_open,
+        |view, _, _, cx| {
+            view.top_down = false;
+            cx.notify();
+            Ok(())
+        },
+    ),
+    Command::new(
+        "viewport.view_2d",
+        "Show 2D View",
+        project_open,
+        |view, _, _, cx| {
+            view.top_down = true;
+            cx.notify();
+            Ok(())
+        },
+    ),
+    Command::new(
+        "revision.before",
+        "Show Before (Git Base)",
+        project_open,
+        |view, _, _, cx| {
+            view.before = true;
+            view.reveal_selected_object();
+            cx.notify();
+            Ok(())
+        },
+    ),
+    Command::new(
+        "revision.after",
+        "Show After (Working Tree)",
+        project_open,
+        |view, _, _, cx| {
+            view.before = false;
+            view.reveal_selected_object();
+            cx.notify();
+            Ok(())
+        },
+    ),
+    Command::new(
+        "game.play",
+        "Play from Start",
+        idle_project,
+        |view, _, _, cx| {
+            view.play_scene(true, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "game.play_scene",
+        "Play Scene",
+        |view| idle_project(view) && view.alternate_scene(),
+        |view, _, _, cx| {
+            view.play_scene(false, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "game.stop",
+        "Stop",
+        |view| view.run_state.busy(),
+        |view, _, _, cx| {
+            view.cancel_job(cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "game.restart",
+        "Restart Game",
+        |view| matches!(view.run_state, RunState::Running(Job::Play)),
+        |view, _, _, cx| {
+            view.restart_game(cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "game.build",
+        "Build Game",
+        |view| idle_project(view) && view.project.can_build(),
+        |view, _, _, cx| {
+            view.run_game(Job::Build, cx);
+            Ok(())
+        },
+    ),
+    Command::new(
+        "playtest.run",
+        "Run Playtest",
+        |view| idle_project(view) && view.can_run_playtests(),
+        |view, arguments, _, cx| {
+            let route = text(arguments, "route")?.context("route is required")?;
+            view.run_playtest_route(route, cx)
+        },
+    )
+    .arguments(&[Argument {
+        name: "route",
+        required: true,
+        description: "A route file under playtests/, such as playtests/walk.json.",
+    }]),
+];

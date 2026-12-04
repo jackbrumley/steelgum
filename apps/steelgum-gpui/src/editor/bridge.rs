@@ -2,7 +2,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use gpui::{Context, Task};
+use gpui::{AppContext as _, Context, Task, Window};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use steelgum::review::{ObjectChange, ObjectChanges};
@@ -52,8 +52,21 @@ impl ReviewWindow {
                 };
                 for incoming in requests {
                     let query = &incoming.query;
-                    let Ok(reply) = window.update(cx, |window, cx| window.agent_reply(query, cx))
-                    else {
+                    let Ok(handle) = window.read_with(cx, |view, _| view.window_handle) else {
+                        return;
+                    };
+                    // Commands and window captures need the native window as well.
+                    let reply = match handle {
+                        Some(handle) => cx
+                            .update_window(handle, |_, native, cx| {
+                                window.update(cx, |view, cx| {
+                                    view.agent_reply(query, Some(native), cx)
+                                })
+                            })
+                            .and_then(|reply| reply),
+                        None => window.update(cx, |view, cx| view.agent_reply(query, None, cx)),
+                    };
+                    let Ok(reply) = reply else {
                         return;
                     };
                     let result = match reply {
@@ -80,13 +93,33 @@ impl ReviewWindow {
         self.agent_bridge = Some(session.attach(task));
     }
 
-    fn agent_reply(&mut self, query: &Query, cx: &mut Context<Self>) -> Result<Reply> {
+    fn agent_reply(
+        &mut self,
+        query: &Query,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) -> Result<Reply> {
         ensure!(
-            !self.projects.closed || matches!(query, Query::Status),
+            !self.projects.closed
+                || matches!(
+                    query,
+                    Query::Status
+                        | Query::EditorCommands
+                        | Query::RunCommand { .. }
+                        | Query::CaptureWindow { .. }
+                ),
             "Open a project first."
         );
         match query {
             Query::Status => Ok(Reply::Json(self.agent_status())),
+            Query::EditorCommands => Ok(Reply::Json(self.agent_commands())),
+            Query::RunCommand { id, arguments } => self
+                .agent_run_command(id, arguments, window, cx)
+                .map(Reply::Json),
+            Query::CaptureWindow { panel } => {
+                let (capture, metadata) = self.agent_capture_window(*panel, window, cx)?;
+                Ok(Reply::Screenshot(capture, metadata))
+            }
             Query::ListObjects => Ok(Reply::Json(self.agent_objects())),
             Query::EditScene {
                 worktree,
@@ -160,15 +193,18 @@ impl ReviewWindow {
         })))
     }
 
-    fn agent_status(&self) -> Value {
-        let phase = match self.run_state {
+    pub(super) fn job_phase(&self) -> &'static str {
+        match self.run_state {
             RunState::Idle => "idle",
             RunState::Running(Job::Build) => "building",
             RunState::Running(Job::Play) => "playing",
             RunState::Running(Job::Playtest) => "playtesting",
             RunState::Finished(Ok(_)) => "finished",
             RunState::Finished(Err(_)) => "failed",
-        };
+        }
+    }
+
+    fn agent_status(&self) -> Value {
         json!({
             "protocol": crate::live_bridge::WINDOW_PROTOCOL,
             "steelgum_version": env!("CARGO_PKG_VERSION"),
@@ -182,7 +218,7 @@ impl ReviewWindow {
             "project_error": self.status,
             "scene_error": self.live_issue,
             "job": {
-                "phase": phase,
+                "phase": self.job_phase(),
                 "message": self.run_state.message(),
                 "progress": self.job_progress,
                 "recent_log": self.session_log(),
@@ -233,7 +269,7 @@ impl ReviewWindow {
         ))
     }
 
-    fn agent_project(&self, before: bool) -> Value {
+    pub(super) fn agent_project(&self, before: bool) -> Value {
         if self.projects.closed {
             return Value::Null;
         }
@@ -380,6 +416,79 @@ mod tests {
             }
             client.join().unwrap()
         })
+    }
+
+    #[test]
+    fn live_commands_run_through_the_registry_and_report_the_window() -> Result<()> {
+        let mut app = HeadlessAppContext::new(Arc::new(CosmicTextSystem::new("sans-serif")));
+        let project = Project::demo(crate::demo()?);
+        let directory = tempfile::tempdir()?;
+        let session = Session::start(directory.path())?;
+        let _window = app.new(|cx| {
+            let mut window = ReviewWindow::new(project, cx);
+            window.serve_agent_bridge(session, cx);
+            window
+        });
+        app.run_until_parked();
+        let run = |app: &mut HeadlessAppContext, id: &str, arguments: Value| {
+            call_live(
+                app,
+                directory.path(),
+                Query::RunCommand {
+                    id: id.to_owned(),
+                    arguments: serde_json::from_value(arguments).unwrap(),
+                },
+            )
+        };
+        let listed = call_live(&mut app, directory.path(), Query::EditorCommands)?;
+        let enabled = |id: &str| {
+            listed["commands"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|command| command["id"] == id)
+                .map(|command| command["enabled"].clone())
+        };
+        assert_eq!(enabled("panel.objects"), Some(json!(true)));
+        assert_eq!(enabled("history.undo"), Some(json!(false)));
+        assert_eq!(enabled("game.stop"), Some(json!(false)));
+
+        let opened = run(&mut app, "panel.objects", json!({}))?;
+        assert_eq!(opened["state"]["tool_menu"]["section"], "Objects");
+        let selected = run(&mut app, "object.select", json!({"object_id": "door"}))?;
+        assert_eq!(selected["state"]["selected_object"], "door");
+        assert_eq!(selected["state"]["properties"], "Objects");
+        let focused = run(&mut app, "viewport.focus_object", json!({}))?;
+        assert_eq!(focused["state"]["viewport"]["focused"], true);
+        let settings = run(&mut app, "settings.agent_access", json!({}))?;
+        assert_eq!(settings["state"]["properties"], "Agent Access");
+
+        for (id, arguments, issue) in [
+            ("history.undo", json!({}), "unavailable"),
+            ("object.select", json!({"object_id": "ghost"}), "absent"),
+            ("object.select", json!({}), "needs the argument object_id"),
+            (
+                "workspace.find_tool",
+                json!({}),
+                "needs the open editor window",
+            ),
+            ("panel.nowhere", json!({}), "Unknown editor command"),
+        ] {
+            let error = run(&mut app, id, arguments).unwrap_err().to_string();
+            assert!(error.contains(issue), "{id}: {error}");
+        }
+        let capture = call_live(
+            &mut app,
+            directory.path(),
+            Query::CaptureWindow { panel: None },
+        );
+        assert!(
+            capture
+                .unwrap_err()
+                .to_string()
+                .contains("open editor window")
+        );
+        Ok(())
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
-use gpui::{AnyElement, Context, KeyDownEvent, div, prelude::*};
+use gpui::{AnyElement, Context, div, prelude::*};
 use steelgum::project::{
     MANIFEST_FILE, ManifestEditReceipt, RestoredManifest, restore_project_manifest,
 };
@@ -193,8 +193,12 @@ impl ReviewWindow {
                             action(id, label, false)
                                 .aria_label(format!("{label} {}", entry.description))
                                 .tooltip(crate::ui::text_tooltip(hint))
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.travel_scene_history(redo, cx)
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    view.invoke_command(
+                                        if redo { "history.redo" } else { "history.undo" },
+                                        window,
+                                        cx,
+                                    );
                                 })),
                         )
                     }),
@@ -203,28 +207,12 @@ impl ReviewWindow {
         )
     }
 
-    pub(in crate::editor) fn handle_scene_history_key(
-        &mut self,
-        event: &KeyDownEvent,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let stroke = &event.keystroke;
-        if !(stroke.modifiers.control || stroke.modifiers.platform) || stroke.modifiers.alt {
-            return false;
-        }
-        let redo = match stroke.key.as_str() {
-            "z" => stroke.modifiers.shift,
-            "y" if !stroke.modifiers.shift => true,
-            _ => return false,
-        };
-        if !self.history_enabled() || self.history_entry(redo).is_none() {
-            return false;
-        }
-        self.travel_scene_history(redo, cx);
-        true
+    /// Whether Undo, or Redo with `redo`, has an entry it can apply now.
+    pub(in crate::editor) fn history_step_available(&self, redo: bool) -> bool {
+        self.history_enabled() && self.history_entry(redo).is_some()
     }
 
-    fn travel_scene_history(&mut self, redo: bool, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn travel_scene_history(&mut self, redo: bool, cx: &mut Context<Self>) {
         if !self.history_enabled() {
             return;
         }

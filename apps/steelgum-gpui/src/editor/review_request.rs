@@ -154,6 +154,28 @@ impl ReviewWindow {
         true
     }
 
+    /// Press **Save Flag and Copy** for the selected object, as
+    /// `review.save_flag` does, optionally replacing the note first.
+    pub(super) fn save_flag_from_command(
+        &mut self,
+        note: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.review_draft.pending_capture.is_none(),
+            "A flag screenshot is still saving."
+        );
+        let draft = &mut self.review_draft;
+        draft.expanded = true;
+        if let Some(note) = note {
+            draft.note.clear();
+            draft.replace = false;
+            draft.insert(note);
+        }
+        self.copy_review_request(cx);
+        Ok(())
+    }
+
     fn copy_review_request(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.selected.as_deref() else {
             return;

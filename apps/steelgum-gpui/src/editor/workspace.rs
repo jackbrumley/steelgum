@@ -1,4 +1,5 @@
 use super::{Job, ReviewWindow, RunState};
+use crate::live_bridge::EditorPanel;
 use crate::ui::tokens::{
     BORDER, ERROR, MUTED, ON_ACCENT, PANE_SPRING, PANEL, SHELL, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
     TEXT, TOOLBAR, TOOLBAR_HEIGHT, TYPE_CONTROL, TYPE_HEADING, WEIGHT_HEADING,
@@ -10,6 +11,8 @@ use gpui::{
 };
 
 mod app_settings;
+mod command_palette;
+pub(super) mod commands;
 mod external_preview;
 mod navigation;
 mod panels;
@@ -20,6 +23,7 @@ mod scene;
 mod tool;
 mod warnings;
 
+pub(super) use command_palette::CommandPalette;
 pub(super) use navigation::Sidebar;
 pub(super) use play_session::PlayPanel;
 pub(super) use project_controls::ProjectControls;
@@ -178,8 +182,13 @@ impl ReviewWindow {
     }
 
     fn handle_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.key == "f6" {
-            crate::updates::check(window, cx, true);
+        if self.handle_palette_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if let Some(command) = commands::for_shortcut(&event.keystroke, true)
+            && self.invoke_command(command.id, window, cx)
+        {
             cx.stop_propagation();
             return;
         }
@@ -194,16 +203,14 @@ impl ReviewWindow {
             return;
         }
         let stroke = &event.keystroke;
-        if !self.search_focus.is_focused(window) && self.handle_scene_history_key(event, cx) {
+        if !self.search_focus.is_focused(window)
+            && let Some(command) = commands::for_shortcut(stroke, false)
+            && self.invoke_command(command.id, window, cx)
+        {
             cx.stop_propagation();
             return;
         }
-        if !self.projects.closed
-            && (stroke.modifiers.control || stroke.modifiers.platform)
-            && stroke.key == "k"
-        {
-            self.focus_search(window, cx);
-        } else if self.menu_open && self.search_focus.is_focused(window) {
+        if self.menu_open && self.search_focus.is_focused(window) {
             match stroke.key.as_str() {
                 "escape" => {
                     self.search.clear();
@@ -286,18 +293,17 @@ impl ReviewWindow {
                         "Build Game",
                         self.expanded_tool == Some(Tool::Build),
                     )
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.menu_open = true;
-                        view.show_tool(Tool::Build);
-                        view.refresh_playtests(cx);
-                        cx.notify();
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.invoke_command("panel.build", window, cx);
                     })),
                 )
                 .when(self.alternate_scene() && !self.run_state.busy(), |bar| {
                     bar.child(
                         action("play-current-scene", "Play Scene", false)
                             .tooltip(crate::ui::text_tooltip("Play the scene open in the editor"))
-                            .on_click(cx.listener(|view, _, _, cx| view.play_scene(false, cx))),
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.invoke_command("game.play_scene", window, cx);
+                            })),
                     )
                 })
                 .child(
@@ -316,19 +322,22 @@ impl ReviewWindow {
                             )
                         },
                     )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if playing {
-                            view.cancel_job(cx);
-                        } else {
-                            view.play_scene(true, cx);
-                        }
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.invoke_command(
+                            if playing { "game.stop" } else { "game.play" },
+                            window,
+                            cx,
+                        );
                     })),
                 )
             })
             .when(playing, |row| {
                 row.child(
-                    action("restart-play", "Restart", false)
-                        .on_click(cx.listener(|view, _, _, cx| view.restart_game(cx))),
+                    action("restart-play", "Restart", false).on_click(cx.listener(
+                        |view, _, window, cx| {
+                            view.invoke_command("game.restart", window, cx);
+                        },
+                    )),
                 )
             })
     }
@@ -343,6 +352,7 @@ impl ReviewWindow {
             .right_0()
             .flex()
             .occlude()
+            .on_children_prepainted(self.panel_bounds.child_recorder(EditorPanel::Properties, 0))
             .child(self.pane(window, cx))
             .into_any_element()
     }
@@ -426,7 +436,10 @@ impl ReviewWindow {
 impl Render for ReviewWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let play_panel_visible = self.play_panel_visible();
+        self.panel_bounds.clear();
         div()
+            // The toolbar is always the first child.
+            .on_children_prepainted(self.panel_bounds.child_recorder(EditorPanel::Toolbar, 0))
             .id("workspace")
             .track_focus(&self.workspace_focus)
             .tab_group()
@@ -466,6 +479,15 @@ impl Render for ReviewWindow {
                     .flex()
                     .flex_1()
                     .min_h_0()
+                    .on_children_prepainted({
+                        let navigation =
+                            self.panel_bounds.child_recorder(EditorPanel::Navigation, 0);
+                        let scene = self.panel_bounds.child_recorder(EditorPanel::Scene, 1);
+                        move |children, window, cx| {
+                            navigation(children.clone(), window, cx);
+                            scene(children, window, cx);
+                        }
+                    })
                     .child(self.navigation(window, cx))
                     .when(self.projects.closed, |body| body.child(self.welcome(cx)))
                     .when(!self.projects.closed, |body| {
@@ -481,6 +503,7 @@ impl Render for ReviewWindow {
                     }),
             )
             .child(self.sidebar_drag_events(cx))
+            .children(self.command_palette(window, cx))
     }
 }
 

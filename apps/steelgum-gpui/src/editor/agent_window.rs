@@ -1,0 +1,173 @@
+//! Live replies that let an agent drive and see the whole editor window: the
+//! command registry, the window state after a command, and window captures.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use anyhow::{Context as _, Result};
+use gpui::{App, Bounds, Context, Pixels, Window};
+use serde_json::{Value, json};
+
+use super::ReviewWindow;
+use super::workspace::{Tool, commands};
+use crate::live_bridge::EditorPanel;
+use crate::viewport::PendingScreenshot;
+use crate::window_capture::{NativeWindow, PixelRect};
+
+/// Where each panel was laid out in the last frame, in window pixels.
+#[derive(Clone, Default)]
+pub(super) struct PanelBounds(Rc<RefCell<[Option<Bounds<Pixels>>; EditorPanel::ALL.len()]>>);
+
+impl PanelBounds {
+    /// Forget the last frame's panels; the next prepaint records the visible ones.
+    pub(super) fn clear(&self) {
+        *self.0.borrow_mut() = Default::default();
+    }
+
+    pub(super) fn record(&self, panel: EditorPanel, bounds: Option<Bounds<Pixels>>) {
+        self.0.borrow_mut()[index(panel)] = bounds;
+    }
+
+    /// A listener for `on_children_prepainted` that records one child's bounds.
+    pub(super) fn child_recorder(
+        &self,
+        panel: EditorPanel,
+        child: usize,
+    ) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
+        let store = self.clone();
+        move |children, _, _| store.record(panel, children.get(child).copied())
+    }
+
+    fn get(&self, panel: EditorPanel) -> Option<Bounds<Pixels>> {
+        self.0.borrow()[index(panel)]
+    }
+}
+
+fn index(panel: EditorPanel) -> usize {
+    EditorPanel::ALL
+        .iter()
+        .position(|candidate| *candidate == panel)
+        .expect("ALL lists every panel")
+}
+
+/// Scale logical bounds to device pixels, or `None` when the panel is collapsed.
+fn device_rect(bounds: Bounds<Pixels>, scale: f32) -> Option<PixelRect> {
+    let x = (bounds.origin.x.0 * scale).round().max(0.);
+    let y = (bounds.origin.y.0 * scale).round().max(0.);
+    let width = (bounds.size.width.0 * scale).round();
+    let height = (bounds.size.height.0 * scale).round();
+    (width >= 1. && height >= 1.).then_some(PixelRect {
+        x: x as u32,
+        y: y as u32,
+        width: width as u32,
+        height: height as u32,
+    })
+}
+
+impl ReviewWindow {
+    pub(super) fn agent_commands(&self) -> Value {
+        json!({
+            "commands": commands::all().iter().map(|command| command.describe(self)).collect::<Vec<_>>(),
+            "state": self.agent_window_state(),
+        })
+    }
+
+    pub(super) fn agent_run_command(
+        &mut self,
+        id: &str,
+        arguments: &commands::Arguments,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) -> Result<Value> {
+        self.run_command(id, arguments, window, cx)?;
+        Ok(json!({"command": id, "state": self.agent_window_state()}))
+    }
+
+    /// What the person would see: open panels, selection, view, drafts and messages.
+    pub(super) fn agent_window_state(&self) -> Value {
+        json!({
+            "project": self.agent_project(self.before),
+            "tool_menu": {
+                "open": self.menu_open,
+                "section": self.expanded_tool.map(Tool::label),
+                "search": self.search,
+            },
+            "properties": self.tool.map(Tool::label),
+            "command_palette_open": self.palette.is_open(),
+            "selected_object": self.selected,
+            "extra_selection": self.extra_selection,
+            "viewport": {
+                "revision": if self.before { "before" } else { "after" },
+                "projection": if self.top_down { "2d" } else { "3d" },
+                "focused": self.focus,
+            },
+            "unsaved_draft": self.definitions.has_unsaved_draft(),
+            "busy": self.project_busy(),
+            "job": {"phase": self.job_phase(), "message": self.run_state.message()},
+            "notice": self.status,
+            "scene_error": self.live_issue,
+        })
+    }
+
+    /// Read the window as drawn, or the part one panel covers.
+    pub(super) fn agent_capture_window(
+        &self,
+        panel: Option<EditorPanel>,
+        window: Option<&mut Window>,
+        cx: &App,
+    ) -> Result<(PendingScreenshot, Value)> {
+        let window = window.context("Window capture needs the open editor window.")?;
+        let native = NativeWindow::of(window, cx)?;
+        let scale = window.scale_factor();
+        let crop = panel
+            .map(|panel| {
+                self.panel_bounds
+                    .get(panel)
+                    .and_then(|bounds| device_rect(bounds, scale))
+                    .with_context(|| {
+                        format!(
+                            "The {} panel is not visible. Open it with steelgum_run_command, then capture again.",
+                            panel.name()
+                        )
+                    })
+            })
+            .transpose()?;
+        let size = window.viewport_size();
+        let metadata = json!({
+            "target": panel.map_or("window", EditorPanel::name),
+            "window_size": [size.width.0, size.height.0],
+            "scale_factor": scale,
+            "crop": crop.map(|rect| [rect.x, rect.y, rect.width, rect.height]),
+            "state": self.agent_window_state(),
+        });
+        Ok((Box::new(move || native.capture_png(crop)), metadata))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{point, px, size};
+
+    use super::*;
+
+    #[test]
+    fn panel_bounds_scale_to_device_pixels_and_skip_collapsed_panels() {
+        let bounds = Bounds::new(point(px(10.), px(56.5)), size(px(258.), px(400.)));
+        assert_eq!(
+            device_rect(bounds, 2.),
+            Some(PixelRect {
+                x: 20,
+                y: 113,
+                width: 516,
+                height: 800
+            })
+        );
+        let collapsed = Bounds::new(point(px(900.), px(56.)), size(px(0.), px(400.)));
+        assert_eq!(device_rect(collapsed, 1.), None);
+        let store = PanelBounds::default();
+        store.record(EditorPanel::Properties, Some(bounds));
+        assert_eq!(store.get(EditorPanel::Properties), Some(bounds));
+        store.clear();
+        assert_eq!(store.get(EditorPanel::Properties), None);
+    }
+}

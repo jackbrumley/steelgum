@@ -3,12 +3,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
-use gpui::{Context, FocusHandle, ScrollHandle, Task, Window};
+use gpui::{AnyWindowHandle, Context, FocusHandle, ScrollHandle, Task, Window};
 use steelgum::{materials::MaterialLibrary, project::ProjectManifest, review::SceneReview};
 
 use crate::viewport::{View, Viewport};
 
 pub(crate) mod agent;
+mod agent_window;
 mod assets;
 mod bridge;
 mod definitions;
@@ -172,6 +173,10 @@ pub(crate) struct ReviewWindow {
     loading: bool,
     live_refresh: Option<Task<()>>,
     agent_bridge: Option<crate::live_bridge::Bridge>,
+    /// The native window, so live requests can run commands and capture it.
+    window_handle: Option<AnyWindowHandle>,
+    panel_bounds: agent_window::PanelBounds,
+    palette: workspace::CommandPalette,
     refresh_requested: bool,
     live_issue: Option<String>,
     viewport: Viewport,
@@ -238,6 +243,9 @@ impl ReviewWindow {
             loading: false,
             live_refresh: None,
             agent_bridge: None,
+            window_handle: None,
+            panel_bounds: Default::default(),
+            palette: workspace::CommandPalette::new(cx),
             refresh_requested: false,
             live_issue: None,
             viewport,
@@ -354,7 +362,8 @@ impl ReviewWindow {
         .detach();
     }
 
-    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.window_handle = Some(window.window_handle());
         self.viewport
             .observe_window(&self.viewport_focus, window, cx);
         self.workspace_focus.focus(window, cx);

@@ -49,7 +49,7 @@ impl ReviewWindow {
                     ),
             )
             .child(note(if enabled {
-                "Agents can read the project, validate it, edit scene objects, read your review flags and capture an open viewport."
+                "Agents can read the project, validate it, edit scene objects, read your review flags, run editor commands and capture the open window."
             } else {
                 "Agents that start the Steelgum MCP server receive an error until you turn this on."
             }))

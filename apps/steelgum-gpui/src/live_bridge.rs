@@ -1,6 +1,7 @@
 //! Local request/reply transport between a running editor and a stdio agent.
 
 mod authoring_tools;
+mod editor_tools;
 mod mcp;
 mod project_tools;
 
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail, ensure};
 use gpui::Task;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tempfile::{NamedTempFile, TempDir};
 
 /// Large enough for a batch of a few hundred scene operations.
@@ -27,8 +28,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(100);
 pub(crate) const EDITOR_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 /// The live request set an open window understands, reported by its status.
-/// Version 2 replaced single-object edits with scene batches.
-pub(crate) const WINDOW_PROTOCOL: u64 = 2;
+/// Version 2 replaced single-object edits with scene batches. Version 3 added
+/// editor commands and window captures.
+pub(crate) const WINDOW_PROTOCOL: u64 = 3;
 
 const ENDPOINT: &str = "live-editor.json";
 const SESSION_PREFIX: &str = "live-editor-";
@@ -61,6 +63,54 @@ pub(crate) enum Query {
         object_id: Option<String>,
         revision: Option<Revision>,
     },
+    /// List the editor command registry with each command's enabled state.
+    EditorCommands,
+    /// Run one editor command by its stable ID and report the window state.
+    RunCommand {
+        id: String,
+        #[serde(default)]
+        arguments: Map<String, Value>,
+    },
+    /// Capture the whole editor window, or one panel of it, as drawn on screen.
+    CaptureWindow {
+        panel: Option<EditorPanel>,
+    },
+}
+
+/// A region of the editor window that a window capture can crop to.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EditorPanel {
+    /// The top bar with the project menu, history and Play controls.
+    Toolbar,
+    /// The tool menu on the left.
+    Navigation,
+    /// The centre: the scene with its toolbar, the play session or the welcome page.
+    Scene,
+    /// The Properties pane on the right.
+    Properties,
+}
+
+impl EditorPanel {
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Toolbar,
+        Self::Navigation,
+        Self::Scene,
+        Self::Properties,
+    ];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Toolbar => "toolbar",
+            Self::Navigation => "navigation",
+            Self::Scene => "scene",
+            Self::Properties => "properties",
+        }
+    }
+
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|panel| panel.name() == name)
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -192,7 +242,7 @@ pub(crate) fn query_window_at(state: &Path, query: Query) -> Result<Option<Value
     let Some(directory) = open_window(state)? else {
         return Ok(None);
     };
-    let timeout = if matches!(query, Query::Capture { .. }) {
+    let timeout = if matches!(query, Query::Capture { .. } | Query::CaptureWindow { .. }) {
         Duration::from_secs(20)
     } else {
         Duration::from_secs(5)
@@ -297,8 +347,13 @@ pub(crate) fn run_mcp(project: Option<PathBuf>) -> Result<()> {
 }
 
 pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {
-    const USAGE: &str =
-        "Usage: steelgum --live status | list-objects | capture [OBJECT_ID [before|after]]";
+    const USAGE: &str = "Usage: steelgum --live status | list-objects | capture [OBJECT_ID [before|after]] | capture-window [toolbar|navigation|scene|properties] | commands | run COMMAND_ID [JSON_ARGUMENTS]";
+    let utf8 = |argument: &OsString| {
+        argument
+            .to_str()
+            .map(str::to_owned)
+            .with_context(|| format!("Expected UTF-8 text, not {}", argument.display()))
+    };
     let query = match arguments {
         [argument] if argument == "--help" || argument == "-h" => {
             println!("{USAGE}");
@@ -330,6 +385,23 @@ pub(crate) fn run_cli(arguments: &[OsString]) -> Result<()> {
                 _ => bail!(USAGE),
             }),
         },
+        [argument] if argument == "commands" => Query::EditorCommands,
+        [argument, id, rest @ ..] if argument == "run" && rest.len() <= 1 => Query::RunCommand {
+            id: utf8(id)?,
+            arguments: match rest.first() {
+                Some(json) => serde_json::from_str(&utf8(json)?)
+                    .context("Command arguments must be a JSON object")?,
+                None => Map::new(),
+            },
+        },
+        [argument, panel @ ..] if argument == "capture-window" && panel.len() <= 1 => {
+            Query::CaptureWindow {
+                panel: match panel.first() {
+                    Some(name) => Some(EditorPanel::parse(&utf8(name)?).context(USAGE)?),
+                    None => None,
+                },
+            }
+        }
         _ => bail!(USAGE),
     };
     println!("{}", serde_json::to_string_pretty(&query_live(query)?)?);

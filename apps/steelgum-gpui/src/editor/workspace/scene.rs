@@ -223,20 +223,23 @@ impl ReviewWindow {
                         },
                     )
                     .child(note(if self.before { "Before" } else { "After" }).flex_none())
-                    .children([("3D", false), ("2D", true)].map(|(title, top_down)| {
-                        action(title, title, top_down == self.top_down).on_click(cx.listener(
-                            move |view, _, _, cx| {
-                                view.top_down = top_down;
-                                cx.notify();
-                            },
-                        ))
-                    }))
+                    .children(
+                        [
+                            ("3D", false, "viewport.view_3d"),
+                            ("2D", true, "viewport.view_2d"),
+                        ]
+                        .map(|(title, top_down, command)| {
+                            action(title, title, top_down == self.top_down).on_click(cx.listener(
+                                move |view, _, window, cx| {
+                                    view.invoke_command(command, window, cx);
+                                },
+                            ))
+                        }),
+                    )
                     .when(!previewing_screen, |bar| {
                         bar.child(action("frame-scene", "Frame Scene", false).on_click(
-                            cx.listener(|view, _, _, cx| {
-                                view.focus = false;
-                                view.viewport.frame_scene(&view.viewport_view());
-                                cx.notify();
+                            cx.listener(|view, _, window, cx| {
+                                view.invoke_command("viewport.frame_scene", window, cx);
                             }),
                         ))
                     })

@@ -71,8 +71,8 @@ them: `tools/list` returns the current schema.
 | `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, validated as a whole and written once; through the open window's Undo history when it shows the scene. `dry_run` checks it and returns the changes without writing |
 | `steelgum_documents` | No | List the editable JSON documents and the registered document kinds, read one document (or one JSON Pointer inside it) with its sha256, or describe a kind with its JSON Schema |
 | `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route, a document of a registered kind or game data, or create one; checked by the kind's schema and rules, Steelgum's rules, the game's schema and the game's check command before writing. `dry_run` returns the changed values and planned text without writing |
-| `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. `cargo dev --playtest` runs the same operation from a shell |
-| `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline. Version 2 runners render offscreen with no window |
+| `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. Routes for games on the runner kit assert on declared state; reports include the final state and frame times. `cargo dev --playtest` runs the same operation from a shell |
+| `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline, with each screenshot's declared state and frame times. Version 2 runners render offscreen with no window. `describe: true` returns the game declaration: shot fields, state keys and their schemas. `GAME --describe` and `GAME --capture` run the same from a shell |
 | `steelgum_render` | No | Still PNGs of one model asset, skinned assets posed on one skeleton, a few scene objects or material swatches in isolation, rendered offscreen, returned inline; optional clearance between posed assets |
 | `steelgum_inspect_asset` | No | A glTF model's meshes, materials, bounds, skeleton, skins, animation clips and morph targets, with warnings such as a flat rig. `steelgum --inspect-asset MODEL.glb` prints the same report |
 | `steelgum_rerig_asset` | No | Rebuild a skinned GLB's joint hierarchy from a reference skeleton by joint name and write a new GLB inside the project, keeping mesh, weights, materials and bind pose; `dry_run` reports the matches and bind-pose error. `steelgum --rerig-asset` runs it from a shell |
@@ -363,8 +363,9 @@ logged as agent activity.
 
 A running game applies these edits live when it adds
 `steelgum_bevy::live_reload::LiveReloadPlugin` and runs with
-`STEELGUM_LIVE_RELOAD=1` (see [Live reload](architecture.md#live-reload)).
-The editor's Play does not set that variable yet.
+`STEELGUM_LIVE_RELOAD=1` (see [Live reload](architecture.md#live-reload)),
+which the editor's Play sets. Games on the runner kit add the plugin
+themselves.
 
 ### Isolated renders
 
@@ -594,6 +595,70 @@ samples per second with root motion applied, whatever the travel or the
 drawn times, so a planted foot shows a slide near 0. Posed assets are drawn
 with material colours, not textures.
 
+### Game declaration and scripted playtests
+
+A game on Steelgum's runner kit (see
+[Runner kit and game declaration](architecture.md#runner-kit-and-game-declaration))
+prints its game declaration with `GAME --describe`. `steelgum_play` with
+`describe: true` returns it as `declaration`, with `state_schema` and
+`shot_fields_schema` for forms:
+
+```json
+{"declaration": {"version": 1, "capture": {"offscreen": true, "orbit_targets": [], "motions": []},
+                 "shot_fields": [],
+                 "state": {"door.open": {"description": "The door is up and can be passed.",
+                                         "schema": {"type": "boolean"}},
+                           "player.position": {"description": "The player's centre in world space, in metres.",
+                                               "schema": {"type": "array", "items": {"type": "number"},
+                                                          "minItems": 3, "maxItems": 3}}},
+                 "clip_parameters": [], "tools": []},
+ "state_schema": {"type": "object", "properties": {"door.open": {"type": "boolean"}}},
+ "shot_fields_schema": {"type": "object", "properties": {}}}
+```
+
+Each `steelgum_play` capture then carries the game's published `state`
+when the screenshot was taken, any `state_problems` (a value that breaks
+its schema or a key the game did not declare) and `frame_times`:
+`{"frames": 45, "mean_ms": 6.1, "p95_ms": 7.9, "max_ms": 11.2}` over the
+frames since the shot's previous screenshot, after the first shot's
+warm-up. Offscreen frames run unthrottled, so the times are the frames'
+own cost. A strip lists these per frame in `frame_results`. The runner
+writes them to `capture-results.json` in the capture folder.
+
+A scripted playtest route holds input actions for fixed ticks and tests
+declared state or the scene events the game reported:
+
+```json
+{"scene": "examples/door-game/scenes/room.json",
+ "steps": [{"ticks": 45, "actions": ["move-forward"],
+            "expect": [{"state": "door.open", "equals": true, "object": "door"}]},
+           {"ticks": 90, "actions": ["move-forward"]}],
+ "expect": [{"state": "goal.reached", "equals": true, "label": "Reach the goal", "object": "goal"},
+            {"event": "door-opened", "object": "door", "equals": 1},
+            {"state": "player.position", "near": [0, 0.3, -3.86], "within": 0.15}]}
+```
+
+- A step's `expect` is tested after its last tick, the route's `expect`
+  after every step. `expected_transitions` checks scene transitions in
+  order, as `{from, exit, to, arrival}`.
+- A state test uses `equals` (numbers within one part in a million),
+  `at_least` and `at_most`, or `near` with `within` (a number, or numbers
+  compared by Euclidean distance). An event test counts events of a kind,
+  filtered by `object` and `scene`; it passes on at least one unless it
+  sets `equals`, `at_least` or `at_most`.
+- `label`, `object` and `scene` set what the result shows and inspects;
+  `id` keeps an assertion's identity stable across runs. It defaults to the
+  key, or `event-KIND`, with `@TICK` for a step's test.
+- The runner refuses a route before the game runs when an action is not in
+  the project's input section, a key is not declared, or a test does not
+  fit the key's schema, naming each one.
+
+The report's assertions carry `state`, `observed` and, for a step's test,
+`tick`. The report adds the final `state`, any `state_problems` and
+`frame_times` per tick; a headless route renders nothing, so these are the
+cost of the game's own systems. `goal_reached` is true when every
+expectation passed. `playtests/door-room.json` is the door game's route.
+
 ### Runner capture interface, version 2
 
 `steelgum_play` builds the project's Cargo runner, or the same project in
@@ -709,10 +774,13 @@ worktrees itself: games such as Groundsector find Steelgum through
 relative path dependencies, so the worktree's place on disk matters.
 
 The runner interface is the command line the editor uses to launch a game
-(`--scene PATH --playtest PATH` today). A shared typed parser for shot
-lists would let every game read version 2 the same way; today each runner
-parses its own and `steelgum::capture` checks requests against what it
-reports.
+(`--scene PATH --playtest PATH`). `steelgum::capture::ShotList` is the
+shared typed parser for shot lists, with the timing of warm-ups, scripts and
+step screenshots. Games on the runner kit use it; they receive every field
+Steelgum does not time, such as `aim`, `stance`, `orbit`, `pose` and their
+declared fields, in `ShotStage`. Steelgum asks a runner for `--describe`
+before `--capture-interface` (see
+[Game declaration and scripted playtests](#game-declaration-and-scripted-playtests)).
 
 ## Tool requests
 
@@ -750,13 +818,13 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Building destructible structures in `steelgum-physics` | Glue strengths and blast settings could only be tuned by printing joint loads from tests, and nothing shows which bonds a scene infers or which ones a blast breaks | A physics debug view through MCP and in the editor: inferred bonds coloured by load, anchors, supported and loose pieces, and a step-through of a scripted blast with `broken_bonds` per step |
 | 2026-11-22 | Seating Groundsector's rifle butts in the shoulder and the index finger on the trigger | No query reports where one mesh touches or sinks into another, so butt-to-skin depth, fingertip-to-trigger distance and the shoulder's skin profile came from hand-written winding-number and ray-cast tests over CPU-skinned bodies. Trigger points were read off ASCII side silhouettes of each weapon. `steelgum_render` failed with "Could not start the renderer" after a rebuild, and orbit shots cannot frame a hand, so the finger and thumb poses could not be seen | A contact query through MCP: the signed distance from a point, or the closest approach between two meshes, on a posed skinned body and a placed model. A side or section silhouette of a model with picked points reported in model space. `steelgum_play` shots with an orbit `focus` on a named bone. Done for isolated renders: `steelgum_render` `focus_joint` and `clearance` between posed assets. Still needed: point queries and placed-model contact, and `focus_joint` in `steelgum_play` |
 | 2026-11-22 | Landing the MCP capture, outliner and authoring branches on `dev` | Moving `dev` under another agent's uncommitted refactor meant `update-ref`, then a hand-run `git merge-file` for each dirty file, and nothing tested Groundsector against a Steelgum branch it needs | A `cargo dev land BRANCH` command that rebases, verifies, moves `dev` and three-way merges the changes into dirty files, reporting conflicts, plus a `--steelgum PATH` option for game checks |
-| 2026-11-22 | Matching a live Groundsector grenade throw to its headless playtest | `steelgum_play` input steps count rendered frames while the game simulates on fixed ticks, so a scripted walk covered a different distance from the replay of the same steps and the throw started elsewhere. Groundsector now locks one fixed tick per capture frame itself | A runner capture contract that steps scripted input in fixed simulation ticks, or reports the ticks each step ran, so every game gets replay-exact scripts |
+| 2026-11-22 | Matching a live Groundsector grenade throw to its headless playtest | `steelgum_play` input steps count rendered frames while the game simulates on fixed ticks, so a scripted walk covered a different distance from the replay of the same steps and the throw started elsewhere. Groundsector now locks one fixed tick per capture frame itself | Done in the runner kit: captures and playtests run one fixed tick per frame, and playtest routes press the same input actions as capture scripts |
 | 2026-11-22 | Tuning Groundsector's breakable shack | Steelgum's `Blast` falls off linearly to zero and pushes every piece the same whatever its face or mass; support ignores a piece's weight, so a lone post stands on its floor glue; loose pieces feel no air drag; and touching pieces need a 4 mm authored gap so they do not snag. The game now does blast falloff, face and mass scaling, drag and post toppling itself | In `steelgum-physics`: a blast falloff curve and face-area and mass-limited pushes, air drag on loose bodies, a support rule that tips slender pieces with no lateral glue, and a contact skin or low friction between neighbouring pieces so authors can place them flush |
 | 2026-11-22 | Making Groundsector's player collide with fallen shack pieces | `character_fits` and `move_character` test every collider, with no filter, so the game wrote its own oriented-box test against loose pieces, and the player cannot stand on debris | A filtered shape-overlap query (for example pieces only, or loose pieces only) and a character move that can step onto and ride loose pieces |
 | 2026-11-22 | Verifying Groundsector's shack fixes | Groundsector `main` already used the unmerged `materials` Steelgum branch, so `steelgum_play` could not build it, and the attached MCP server had no `worktree` field to point it at a checkout that builds | The attached MCP server rebuilt with `steelgum_play` `worktree`, and a game build check that names the engine branch a game needs |
 | 2026-11-22 | Adding surface materials and texturing Groundsector's training lane | Fetching CC0 sets meant scripting ambientCG and Poly Haven downloads, packing ORM maps by hand and writing the source record | A command that imports a CC0 material by asset ID into `materials.json`, with its colour, normal and ORM maps and a source entry |
 | 2026-11-22 | Testing the new material MCP tools | The coding agent's MCP server runs the shared checkout's binary, so new tools on a branch needed a hand-written stdio client | Done: `steelgum --mcp --engine-worktree PATH`, and `steelgum_server` with `engine_worktree` |
-| 2026-11-22 | Checking the cost of textured scenes | Frame rate is only readable from the FPS overlay in a `steelgum_play` screenshot, and it is still settling after the player moves | Frame-time statistics per shot in the `steelgum_play` result |
+| 2026-11-22 | Checking the cost of textured scenes | Frame rate is only readable from the FPS overlay in a `steelgum_play` screenshot, and it is still settling after the player moves | Done for games on the runner kit: `frame_times` per screenshot in the `steelgum_play` result |
 | 2026-11-22 | Assigning materials to the training lane | Choosing objects meant matching ID prefixes in a script; the editor has no material picker | A material field in **Objects → Edit Properties** and selection by query in `steelgum_assign_material` |
 | 2026-12-04 | Building `cargo dev verify-game` in an agent worktree | In a worktree under `.claude/worktrees`, Cargo joins the `dev` alias from the worktree's and the main checkout's `.cargo/config.toml`, so `cargo dev` passes its arguments twice and fails. Verification needed `cargo run --locked -p steelgum-dev --` instead | A `cargo dev` alias that works in nested worktrees, for example worktrees placed outside the main checkout |
 | 2026-12-04 | Running `cargo dev verify-game` on Groundsector from an agent worktree | Groundsector's `../steelgum` path dependencies always build the main checkout, so a worktree's engine change cannot be verified against the game without moving folders | A way to build a game against a chosen Steelgum checkout, such as a generated Cargo `[patch]` or path override that `verify-game --engine` applies |
@@ -766,6 +834,8 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-04 | Building the document kind registry and live reload | `crates/steelgum-bevy` tests ran in no verification step or CI job, and from a worktree nested inside the main checkout Cargo treated the crate as a member of the outer checkout's workspace | Done: `scripts/verify.py` checks `steelgum-bevy` with every feature, and the crate is its own workspace like the other Bevy packages |
 | 2026-12-04 | Building live reload | No tool shows a running game applying an edit, so the reload path is proven only by a headless Bevy test | A `steelgum_play` step that applies a scene or document edit between two shots, and a runner report of the reloads and rejections it saw |
 | 2026-12-04 | Testing the editor command tools from Groundsector against the person's editor | Editor tests had filled the person's Recent Projects with deleted temporary projects, the editor could not reopen its last project, and no command could open another | Done: isolated test state, recent-project pruning and fallback, `project.open` and `project.open_recent` behind an Agent Access setting, and `disabled_reason` |
+| 2026-12-04 | Building the runner kit | The door game had no input actions, so a scripted route could not drive it, and starter projects that play the bundled game declare none | Done: `GameSetup::default_input` for a bundled game's actions. Still needed: an editor view of a game's declaration and its published state during Play |
+| 2026-12-04 | Building the runner kit | Its code could only be written, not compiled or run, while the maintainer needed the CPU, and nothing checks a branch's Rust without a build | A light check that names type and borrow errors in changed files without a full build, or a scheduled verification queue that runs when the machine is idle |
 
 ## Editor work for agents
 

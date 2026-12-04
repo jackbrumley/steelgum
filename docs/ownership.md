@@ -64,13 +64,18 @@ else uses, and what must never happen anywhere else.
 | --- | --- | --- | --- |
 | Starting game builds and runners | `steelgum/build.rs`, `steelgum/job.rs` | `build_command`, `playtest_command`, `job::spawn`, `job::wait`, `JobControl` | Spawn Cargo or a runner with a bare `Command`. |
 | Playtest routes, runs and history | `steelgum/playtest.rs` (with `playtest/history.rs`, `playtest/observed_route.rs`) | `playtest::routes`, `validate_route`, `run`, `run_and_record`, `history::write_run`, `history::read_runs` | Run a route or write its history elsewhere. |
-| Runner capture interface and shot lists | `steelgum/capture.rs` | `capture::plan`, `CaptureInterface` | Build a shot list by hand. |
-| Offscreen capture in Bevy runners | `crates/steelgum-bevy/src/capture.rs` | `OffscreenPlugin`, `OffscreenTarget` | Render a runner capture into a private image target. |
+| Scripted routes and their expectations on game state and scene events | `steelgum/playtest/scripted.rs` | `ScriptedRoute::parse`, `ScriptedRoute::check`, `Expectation::evaluate`, `transition_assertion` | Compare a playtest's state, events or transitions in a runner or a game. |
+| Game declaration: shot fields, state schema, clip parameters and game tools | `steelgum/declaration.rs` (with `declaration/builder.rs`) | `DeclarationBuilder`, `StateKey`, `GameDeclaration::parse`, `check_state`, `capture_interface`, `from_capture_interface` | Write a game's interface or state schema as JSON by hand, or check published state elsewhere. |
+| Frame-time statistics | `steelgum/frame_times.rs` | `FrameTimes::from_samples` | Compute frame-time means or percentiles elsewhere. |
+| Runner capture interface, shot lists, shot timing and capture results | `steelgum/capture.rs` (with `capture/shot_list.rs`, `capture/results.rs`) | `capture::plan`, `CaptureInterface`, `ShotList::parse`, `Shot::step_at`, `Shot::length`, `CaptureResults` | Build or parse a shot list by hand, or time a shot's warm-up and script in a game. |
+| The game binary: command line, project and scene discovery, run modes, lockstep time and scripted input | `crates/steelgum-bevy/src/runner.rs` (with `runner/cli.rs`, `runner/app.rs`, `runner/session.rs`, `runner/lockstep.rs`, `runner/capture.rs`, `runner/playtest.rs`, `runner/surfaces.rs`) | `Runner`, `GamePlugin`, `GameSetup`, `Session`, `RunOptions`, `ShotStage`, `RunnerApp::stage_shots` | Parse a game's command line, drive capture or playtest frames, or load surface materials in a game. |
+| Published game state and scene events in a running game | `crates/steelgum-bevy/src/runner/state.rs`, `crates/steelgum-bevy/src/runner/events.rs` | `GameState::set`, `RunnerApp::publish_state`, `GameEvents::scene_event`, `GameEvents::transition` | Write telemetry packets or HUD values from a game. |
+| Offscreen capture in Bevy runners | `crates/steelgum-bevy/src/capture.rs` | `OffscreenPlugin`, `OffscreenTargetPlugin`, `OffscreenTarget` | Render a runner capture into a private image target. |
 | Game captures for `steelgum_play` | `gpui/game_capture.rs` | `game_capture::play` | Drive a runner's capture mode from another tool. |
 | Isolated renders and asset inspection | `gpui/studio.rs` (with `studio/render.rs`, `studio/inspect.rs`) | `studio::render`, `studio::run_job`, `studio::inspect::run_cli` | Start another offscreen render app. |
 | Animation strips: clip frames from several views, overlays and contact measurements | `gpui/studio/animation.rs` (plan in `studio/animation/plan.rs`) | `studio::animation::strip`, `studio::animation::call`, `studio::animation::run_cli`, `studio::animation::run_job` | Render clip frames or lay out a labelled strip in another module; the MCP tool, the CLI and the Animation panel all call `strip`. |
 | Editor window capture | `gpui/window_capture.rs` | `NativeWindow::of`, `NativeWindow::capture_png` | Read the editor window back elsewhere. |
-| Game telemetry packets | `steelgum/telemetry.rs` | `Packet`, `SceneEvent` | Define another game-to-editor message format. |
+| Game telemetry packets | `steelgum/telemetry.rs` | `Packet`, `SceneEvent`; games on the runner send them through `GameEvents` and `GameState` | Define another game-to-editor message format. |
 | Game verification | `steelgum/verify_game.rs` | `verify_game::verify`, `select_steps` | Sequence the verification steps in a front end. |
 
 ## Agent and tool surfaces
@@ -132,11 +137,6 @@ other copies.
   `apps/door-game-bevy/src/updates.rs` each implement the offer, release
   notes, failed-install warning and failure logging around
   `steelgum-update`.
-- **Bevy runner scene meshes and capture.** `crates/steelgum-bevy` owns
-  scene rendering (`scene.rs`) and offscreen capture (`capture.rs`).
-  `apps/door-game-bevy/src/main.rs` (`setup_scene`) builds its own box
-  meshes and `apps/door-game-bevy/src/capture.rs` renders its own capture
-  target.
 - **Lowercase file and view names.** `steelgum/capture.rs`
   (`valid_file_stem`) and `gpui/studio/request.rs` (view names) each check
   "lowercase letters, digits and hyphens".

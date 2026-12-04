@@ -46,7 +46,10 @@ because that solve only works on flat rigs. Converting earlier would break
 the running game. The tool's dry run already matches all 53 joints with a
 bind-pose error under 1 µm.
 
-Items 1 to 6 need no new engine research. Items 11 and 12 are the largest
+Item 1 is built in Steelgum: `steelgum_bevy::runner` and the game
+declaration, proven by the door game (see
+[Moving a game onto the Runner](#moving-a-game-onto-the-runner)). Groundsector
+switches next. Items 1 to 6 need no new engine research. Items 11 and 12 are the largest
 and depend on `steelgum::animation`. Items 15 to 17 came out of the first
 code audit: they cover the content scripts, the scene API foundations and
 generated meshes that no earlier item owned.
@@ -70,6 +73,67 @@ into the profile assets above as each system ports.
    UI land in Steelgum with deterministic tests and documentation.
 2. The game switches to the engine module and deletes its own code, keeping
    its playtests passing and its captures unchanged.
+
+## Moving a game onto the Runner
+
+The runner kit replaces a game's `main`, capture mode, playtest replay,
+fixed-tick input scripts, telemetry and surface material loading. The door
+game in `apps/door-game-bevy` is the worked example. To switch a game:
+
+1. Depend on `steelgum-bevy` with the `runner` feature. It brings the
+   scene rendering, input actions, offscreen capture and live reload
+   features, and Bevy's window backends.
+2. Replace `main` with the runner and nothing else:
+
+   ```rust
+   fn main() -> AppExit {
+       steelgum_bevy::runner::Runner::new(env!("CARGO_MANIFEST_DIR"))
+           .plugin(GamePlugin)
+           .run()
+   }
+   ```
+
+3. Implement `GamePlugin::setup`: `fixed_step` (the game's simulation
+   step), `title`, `window_size`, `version` when the binary prints one,
+   `input_context` when the first context is not the starting one, and
+   `default_input` only for a bundled game played in projects without an
+   `input` section. Declare the capture vocabulary through `declare()`:
+   `shot_field` for each field the old `--capture-interface` listed, built
+   with `PropertyDefinition::choice`, `number` or `flag`, `orbit_target` and
+   `motion`. Declare each state value the game's playtests, HUD and agents
+   need as a `StateKey<T>` constant and `state(KEY)`.
+4. Implement `GamePlugin::build`: load `session.scene()`, insert the
+   game's resources, add its plugins and systems, insert a
+   `DisplayedScene` with the same draw rule the scene spawner uses, and
+   call `app.publish_state(system)` and `app.stage_shots(system)`. The
+   staging system reads `ShotStage`: while `placing()`, put the player at
+   `shot.position` facing `view_degrees()`; on `starting()`, apply one-off
+   fields such as equipping an item; read the game's fields with
+   `shot.field("view")`. Move rules a declaration cannot state, such as an
+   attachment fitting its item, into `check_shot`.
+5. Read run state from Steelgum instead of game globals: `Res<Session>`
+   (`scripted()` replaces a "capture active" flag; `mode()`), `RunOptions`
+   for game options, `InputActions` from the runner's input plugin, and
+   `SurfaceMaterials`, which the runner loads and checks. Report scene
+   events and transitions through `ResMut<GameEvents>`; the runner stamps
+   ticks, sends telemetry and fills playtest reports. Scalar state values
+   reach the HUD under their state keys.
+6. Turn each game-specific playtest route into a scripted route: movement
+   and actions become `actions` held for `ticks`, `expected_*` fields become
+   `expect` entries on declared state or scene events, and
+   `expected_transitions` keeps its form. Run each with `GAME --playtest`.
+7. Turn the game's capture commands into `GameSetup::command` and its run
+   options into `GameSetup::option`, only for work no engine tool covers
+   yet, and note the porting item that removes each.
+8. Delete the game's CLI parsing, capture, shot list, playtest replay,
+   telemetry and surface loading code, update its ledger with
+   `python3 scripts/game_audit.py GAME_PATH --update-baseline`, and check
+   that its playtests pass and its `steelgum_play` captures are unchanged.
+
+What the runner does not do yet: silence audio during capture (a game with
+audio keeps setting its own volume until a runner audio option lands),
+apply a step's game-specific commands such as equipping a loadout in a
+playtest route, and run declared game tools.
 
 ## Game code audit
 
@@ -226,8 +290,8 @@ destruction 8; audio 3.
    skinned GLB onto a reference skeleton is done.
 8. Projectile profiles, material resistance and effect presets.
 9. Destruction in engine physics, with data profiles.
-10. Playtest assertions on declared state, and comparison with an earlier
-    run.
+10. Comparison of a playtest with an earlier run. Assertions on declared
+    state are built in the runner kit's scripted routes.
 11. Audio banks.
 12. Terrain, scatter and lights as scene objects.
 13. Vehicles.
@@ -241,9 +305,13 @@ Three foundations serve every item above, so they come first:
 - **One game declaration** from the runner's `describe`. It lists shot
   fields, the state schema, clip parameters and any game-specific tools, each
   with a typed schema. Game tools are a fallback; shared tools such as a game
-  master or a map designer are engine features.
+  master or a map designer are engine features. Built:
+  `steelgum::declaration`, printed by `GAME --describe` (see
+  [Runner kit and game declaration](architecture.md#runner-kit-and-game-declaration)).
+  Clip parameters and tools are schema slots only.
 - **Live reload of data into a running game**, so an agent and the person
   watching see each change at once. Engine side built: each ported system
   applies its kind in an `on_reload` hook (see
-  [Live reload](architecture.md#live-reload)). Still needed: Play setting
-  `STEELGUM_LIVE_RELOAD=1`, and Groundsector adding the plugin.
+  [Live reload](architecture.md#live-reload)). The editor's Play sets
+  `STEELGUM_LIVE_RELOAD=1`, and games on the runner kit get the plugin.
+  Still needed: Groundsector moving onto the runner.

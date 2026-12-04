@@ -29,10 +29,13 @@ Bevy runner  ---------------------------> window and screenshot
   It owns the pressure plate, door and other game rules. Keep the game in the
   same repository while the API is taking shape. Move or copy it to a sibling
   repo when it is useful to test the external consumer experience.
-- `apps/door-game-bevy` maps the scene and current game state to Bevy and
-  handles native input, display and capture. Its manifest is separate so
-  headless Cargo operations do not resolve the graphics dependency graph.
-  Bevy 0.20.1 is the first integration. Use upstream as a dependency.
+- `apps/door-game-bevy` is the door game on Steelgum's runner kit: a
+  one-line `main` and a `GamePlugin` that maps the scene and game state to
+  Bevy. The runner handles the command line, window, capture, playtests and
+  telemetry (see [Runner kit and game declaration](#runner-kit-and-game-declaration)).
+  Its manifest is separate so headless Cargo operations do not resolve the
+  graphics dependency graph. Bevy 0.20.1 is the first integration. Use
+  upstream as a dependency.
 - `crates/steelgum-update` owns desktop update discovery, logging and handoff
   to the installers. It has no dependency on the game or renderer.
 - `crates/steelgum-physics` answers collision queries over authored scenes
@@ -274,7 +277,8 @@ array.
 
 The editor sets `STEELGUM_TELEMETRY=1` when launching Play. A runner can
 publish single-line JSON records on stderr with the `STEELGUM_TELEMETRY `
-prefix. The shared `steelgum::telemetry::Packet` type defines scene events
+prefix; games on the runner kit send their scene events and scalar state
+values this way without code of their own. The shared `steelgum::telemetry::Packet` type defines scene events
 and named HUD value snapshots. The live timeline keeps the latest 256 events.
 HUD keys bind to whole numbers, booleans, or short one-line text. A label uses
 its authored sample until a valid value of the same type arrives during Play.
@@ -677,8 +681,136 @@ material is redrawn. A deterministic test drives the whole path in a
 headless Bevy app.
 
 Game rules that read the scene, such as colliders and gameplay bindings,
-need their own `on_scene_reload` hook. The editor's Play does not yet set
-`STEELGUM_LIVE_RELOAD`.
+need their own `on_scene_reload` hook. Games on the runner kit get the
+live reload and scene reload plugins in play and capture runs; playtests
+leave them out so no edit lands halfway through a route. The editor's Play
+sets `STEELGUM_LIVE_RELOAD=1`.
+
+### Runner kit and game declaration
+
+Decision: the engine owns the game binary. Each game used to write its own
+command line, capture mode, playtest replay, fixed-tick input scripts and
+telemetry, about 2,400 lines in Groundsector alone, and every new agent
+tool meant changing each game. `steelgum_bevy::runner` (feature `runner`)
+owns that binary, so a game's `main` is:
+
+```rust
+fn main() -> AppExit {
+    steelgum_bevy::runner::Runner::new(env!("CARGO_MANIFEST_DIR"))
+        .plugin(GamePlugin)
+        .run()
+}
+```
+
+The game implements `GamePlugin`:
+
+```rust
+impl GamePlugin for DoorGamePlugin {
+    fn setup(&self, game: &mut GameSetup) -> Result<(), String> {
+        game.fixed_step(STEP).title("Door Game");
+        game.declare().state(PLAYER_POSITION).state(DOOR_OPEN);
+        Ok(())
+    }
+    fn build(&self, app: &mut App, session: &Session) -> Result<(), String> {
+        // Load session.scene(), insert a DisplayedScene with the draw rule,
+        // add the game's rules, then:
+        app.stage_shots(place_player).publish_state(publish);
+        Ok(())
+    }
+}
+
+const PLAYER_POSITION: StateKey<[f32; 3]> =
+    StateKey::new("player.position", "The player's centre in world space.");
+
+fn publish(game: Res<Game>, mut state: ResMut<GameState>) {
+    state.set(PLAYER_POSITION, &game.0.status().player);
+}
+```
+
+`setup` runs before anything loads, so `--describe` and `--help` need no
+project. `build` adds the game's systems, its state publisher, its capture
+shot staging and, for live reload, the `DisplayedScene` it draws with its
+draw rule. An optional `check_shot` checks game shot fields a declaration
+cannot state.
+
+The runner finds the project (the working folder if it holds
+`steelgum.json`, otherwise the nearest one above the game's Cargo
+manifest), picks the scene (`--scene`, then the route's scene, then the
+project's starting scene), loads and checks the surface materials of every
+linked scene, and adds the project's input actions, or the game's
+`default_input` when the project declares none. It then runs one mode:
+
+| Command | What runs |
+|---|---|
+| `GAME [--scene PATH]` | Play in a window. Live reload follows `STEELGUM_LIVE_RELOAD=1`; telemetry follows `STEELGUM_TELEMETRY=1` |
+| `GAME --headless` | Starts without a window or renderer, runs one tick and prints the published state |
+| `GAME --playtest ROUTE.json` | Plays a scripted route headless, one fixed tick per frame, and prints a playtest report |
+| `GAME --capture SHOTS.json --capture-dir DIR` | Shows each shot, offscreen when the list asks, and saves PNGs and `capture-results.json` |
+| `GAME --describe` | Prints the game declaration |
+| `GAME --capture-interface` | Prints the version 2 capture interface the declaration implies, for older editors |
+| `GAME --version`, `GAME --help` | The game's version and the usage, with the game's own flags |
+
+Captures and playtests use lockstep time: every frame advances exactly
+one fixed tick, so a scripted walk covers the same ground in a capture and
+in a playtest. Scripted input presses each action's first binding without
+modifiers before input actions resolve. Headless runs use Bevy's default
+plugins without the window backend and with no render backend, so they need
+no GPU, and the runner drives frames itself, as fast as the game's systems
+allow. Offscreen captures run unthrottled, so frame times measure the
+frames' own cost; a visible window's frame times follow the display.
+
+Games may add their own commands, which run instead of the game, and
+options, read from `RunOptions`. They are an escape hatch for work no engine
+tool covers yet, such as Groundsector's preview exports; each moves into
+Steelgum when its porting item lands.
+
+**The game declaration** (`steelgum::declaration`, no Bevy) is the one place
+a game states what it accepts and publishes. `GameSetup::declare` builds it
+from Rust types; nothing writes it as JSON by hand:
+
+```json
+{"version": 1,
+ "capture": {"offscreen": true, "orbit_targets": ["feet"], "motions": ["walk"]},
+ "shot_fields": [{"id": "view", "label": "View", "kind": "choice",
+                  "choices": ["first_person", "third_person"]}],
+ "state": {"player.position": {"description": "The player's centre in world space.",
+                               "schema": {"type": "array", "items": {"type": "number"},
+                                          "minItems": 3, "maxItems": 3}},
+           "door.open": {"schema": {"type": "boolean"}}},
+ "clip_parameters": [],
+ "tools": []}
+```
+
+- `shot_fields` and `capture` are the game's capture vocabulary, as in the
+  runner capture interface.
+- `state` maps each key (stable IDs joined by dots) to a JSON Schema derived
+  with schemars from the key's Rust type, in the style of the document kind
+  registry. A `StateKey<T>` constant names a key and its type once, for both
+  declaring and publishing, so they cannot drift apart. Capture results and
+  playtest reports return the published values, checked against the
+  schemas, and playtest routes assert on them. Scalar values (whole numbers,
+  booleans and short text) also go to the editor as HUD values, so a HUD key
+  is a state key.
+- `clip_parameters` is reserved for the planned clip export, and `tools` for
+  game tools in three tiers (`read`, `edit-data`, `act-live`). Both are
+  typed and validated, but nothing uses them yet. Game tools are the escape
+  hatch for work no engine tool covers; shared tools stay engine features.
+
+Each section has a JSON Schema (`GameDeclaration::schema`, `state_schema`
+and `shot_fields_schema`), so the editor and MCP can render forms and
+validate values. The declaration is versioned like the runner capture
+interface: Steelgum asks a runner for `--describe` first, and a runner that
+predates it is asked for `--capture-interface`, whose version 2 reads as a
+declaration with no state (`GameDeclaration::from_capture_interface`). A
+newer declaration version than Steelgum knows is refused by name.
+
+The runner's frame order is: scripted input and input actions in
+`PreUpdate`, then `RunnerSystems::StageShot` for the game's shot staging,
+the game's fixed ticks, `Update`, and in `PostUpdate`
+`RunnerSystems::PublishState` then `RunnerSystems::Collect`, where captures,
+playtests and telemetry read the state. Scene events and scene transitions
+the game reports through `GameEvents` carry the fixed tick, go to the
+editor's timeline as telemetry and into playtest reports.
 
 ### Surface materials
 

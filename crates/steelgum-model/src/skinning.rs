@@ -51,6 +51,9 @@ impl PosedPart {
             indices: self.indices.clone(),
             roughness: self.roughness.clamp(0., 1.),
             metallic: self.metallic.clamp(0., 1.),
+            uvs: Vec::new(),
+            tangents: None,
+            material: None,
         }
     }
 

@@ -10,6 +10,7 @@ use crate::{
     project::{ProjectError, validate_relative},
 };
 
+pub mod material;
 pub mod model;
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

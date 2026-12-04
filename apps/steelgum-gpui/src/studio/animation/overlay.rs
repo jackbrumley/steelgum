@@ -172,6 +172,9 @@ pub(crate) fn ground(bounds: &Bounds, y: f32, scroll: Vec3) -> MeshPart {
         indices: Vec::new(),
         roughness: 1.,
         metallic: 0.,
+        uvs: Vec::new(),
+        tangents: None,
+        material: None,
     };
     let mut column = first_x;
     while offset.x + column * tile < max.x {

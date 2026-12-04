@@ -23,7 +23,8 @@ pub(crate) const FRAME_RANGE: std::ops::RangeInclusive<f32> = 0.01..=200.;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RenderArgs {
-    pub(crate) asset: Option<PathBuf>,
+    /// A single model file: a .glb, .gltf or preview model .json.
+    pub(crate) path: Option<PathBuf>,
     pub(crate) scene: Option<PathBuf>,
     #[serde(default)]
     pub(crate) objects: Vec<String>,
@@ -134,8 +135,8 @@ pub(crate) fn validate(args: &RenderArgs) -> Result<()> {
     super::posed_request::validate(args, picks_objects)?;
     if !args.materials.is_empty() {
         ensure!(
-            args.asset.is_none() && !picks_objects && args.scene.is_none(),
-            "Render material swatches on their own, without an asset, scene, objects or groups"
+            args.path.is_none() && !picks_objects && args.scene.is_none(),
+            "Render material swatches on their own, without a path, scene, objects or groups"
         );
         ensure!(
             args.materials.len() <= MAX_SWATCHES,
@@ -146,20 +147,20 @@ pub(crate) fn validate(args: &RenderArgs) -> Result<()> {
             "Material IDs cannot be empty"
         );
     }
-    match (&args.asset, picks_objects) {
-        (Some(_), true) => bail!("Render either an asset or scene objects and groups, not both"),
+    match (&args.path, picks_objects) {
+        (Some(_), true) => bail!("Render either a path or scene objects and groups, not both"),
         (None, false) if !args.materials.is_empty() || !args.assets.is_empty() => {}
-        (None, false) => bail!("Name an asset, scene objects or groups, or materials to render"),
-        (Some(asset), false) => {
+        (None, false) => bail!("Name a path, scene objects or groups, or materials to render"),
+        (Some(path), false) => {
             ensure!(
                 args.scene.is_none(),
                 "scene applies only to objects and groups"
             );
-            let extension = asset.extension().and_then(|extension| extension.to_str());
+            let extension = path.extension().and_then(|extension| extension.to_str());
             ensure!(
                 matches!(extension, Some("glb" | "gltf" | "json")),
                 "{} is not a .glb, .gltf or preview model .json file",
-                asset.display()
+                path.display()
             );
         }
         (None, true) => {
@@ -278,7 +279,7 @@ mod tests {
     fn accepts_an_asset_with_orbit_and_ortho_views() -> Result<()> {
         let orbit: Value = serde_json::from_str(ORBIT)?;
         let parsed = args(json!({
-            "asset": "assets/m4a1.glb",
+            "path": "assets/m4a1.glb",
             "views": [orbit, {"name": "side", "ortho": "left", "frame": 1.2}],
             "focus": [0, 1.4, -0.3],
             "size": [640, 480],
@@ -301,19 +302,19 @@ mod tests {
     #[test]
     fn rejects_an_unclear_subject() {
         let views = json!([{"name": "front", "ortho": "front"}]);
-        assert!(error(json!({"views": views})).contains("Name an asset"));
+        assert!(error(json!({"views": views})).contains("Name a path"));
         assert!(
             error(json!({"materials": ["concrete"], "objects": ["crate"], "views": views}))
                 .contains("on their own")
         );
         assert!(args(json!({"materials": ["concrete"], "views": views})).is_ok());
         assert!(
-            error(json!({"asset": "a.glb", "objects": ["crate"], "views": views}))
+            error(json!({"path": "a.glb", "objects": ["crate"], "views": views}))
                 .contains("not both")
         );
-        assert!(error(json!({"asset": "a.png", "views": views})).contains("not a .glb"));
+        assert!(error(json!({"path": "a.png", "views": views})).contains("not a .glb"));
         assert!(
-            error(json!({"asset": "a.glb", "scene": "s.json", "views": views}))
+            error(json!({"path": "a.glb", "scene": "s.json", "views": views}))
                 .contains("scene applies only")
         );
         assert!(error(json!({"objects": [""], "views": views})).contains("cannot be empty"));
@@ -321,7 +322,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_views() {
-        let call = |view: Value| error(json!({"asset": "a.glb", "views": [view]}));
+        let call = |view: Value| error(json!({"path": "a.glb", "views": [view]}));
         assert!(call(json!({"name": "a"})).contains("exactly one of orbit or ortho"));
         assert!(
             call(json!({"name": "a", "ortho": "top", "orbit": {"yaw_degrees": 0}}))
@@ -343,19 +344,19 @@ mod tests {
         assert!(call(json!({"name": "Bad Name", "ortho": "top"})).contains("lowercase"));
         assert!(call(json!({"name": "a", "ortho": "under"})).contains("unknown variant"));
         let twice = json!({"name": "a", "ortho": "top"});
-        assert!(error(json!({"asset": "a.glb", "views": [twice, twice]})).contains("used twice"));
-        assert!(error(json!({"asset": "a.glb", "views": []})).contains("between 1 and"));
+        assert!(error(json!({"path": "a.glb", "views": [twice, twice]})).contains("used twice"));
+        assert!(error(json!({"path": "a.glb", "views": []})).contains("between 1 and"));
     }
 
     #[test]
     fn rejects_bad_sizes_and_unknown_fields() {
         let views = json!([{"name": "a", "ortho": "top"}]);
         assert!(
-            error(json!({"asset": "a.glb", "views": views, "size": [32, 600]}))
+            error(json!({"path": "a.glb", "views": views, "size": [32, 600]}))
                 .contains("each from 64")
         );
         assert!(
-            error(json!({"asset": "a.glb", "views": views, "lights": 3})).contains("unknown field")
+            error(json!({"path": "a.glb", "views": views, "lights": 3})).contains("unknown field")
         );
     }
 }

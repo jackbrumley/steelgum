@@ -162,7 +162,7 @@ line.
   `steelgum_animation_strip` call showed: `assets` (each `path` and
   `hide_joints`), `clip` (`file`, or `animation` with an optional
   `asset`), `time` and `in_place`. A render records it when it names a
-  `.glb` or `.gltf` `asset` or `assets`, and a strip always. Version 3 of
+  `.glb` or `.gltf` `path` or `assets`, and a strip always. Version 3 of
   the log added this field; the editor starts a new `agent-activity-v3`
   log and leaves older logs behind, as local tool state. The Agent
   Activity pane's **Look Around in Asset Studio**, or the
@@ -464,8 +464,8 @@ project has no folder of looks yet.
 
 ### Isolated renders
 
-`steelgum_render` shows one thing with nothing around it: a model asset,
-a few scene objects or groups by stable ID, or a row of surface material
+`steelgum_render` shows one thing with nothing around it: a model asset
+by `path`, a few scene objects or groups by stable ID, or a row of surface material
 swatches (`"materials": ["concrete", "gravel"]`, 1 m cubes reading left to right from the front). It draws on a plain background
 with a key, fill and rim light that follow the camera, and no scene, HUD or
 motion. Scene objects use the preview model `steelgum.json` binds to them,
@@ -473,7 +473,7 @@ or their box with its surface material. Posed bodies work through preview
 model JSON, such as Groundsector's `groundsector --export-body-previews DIR` output.
 
 ```json
-{"asset": "assets/base-body/previews/male-aim-m4a1.json",
+{"path": "assets/base-body/previews/male-aim-m4a1.json",
  "views": [
    {"name": "whole", "ortho": "left"},
    {"name": "hands", "orbit": {"yaw_degrees": 110, "pitch_degrees": 10, "distance": 0.7},
@@ -506,7 +506,7 @@ process keeps GPU state and renderer failures out of the MCP server.
 `steelgum_render` poses several skinned assets on one skeleton. `assets`
 lists them, inner layers first; each binds to the skeleton by joint name with
 its own inverse bind matrices. The skeleton comes from `skeleton`, or the
-first asset with a skin. A single `asset` with a `pose`, `clearance` or a
+first asset with a skin. A single `path` with a `pose`, `clearance` or a
 `focus_joint` view is posed the same way.
 
 ```json

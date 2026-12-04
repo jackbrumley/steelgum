@@ -129,9 +129,9 @@ pub(crate) fn is_posed(args: &RenderArgs) -> bool {
         || args.views.iter().any(|view| view.focus_joint.is_some())
 }
 
-/// The assets a posed call draws: `assets`, or the single `asset`.
+/// The assets a posed call draws: `assets`, or the single `path`.
 pub(crate) fn assets(args: &RenderArgs) -> Vec<SkinnedAsset> {
-    match &args.asset {
+    match &args.path {
         Some(path) if args.assets.is_empty() => vec![SkinnedAsset {
             path: path.clone(),
             hide_joints: Vec::new(),
@@ -149,8 +149,8 @@ pub(crate) fn validate(args: &RenderArgs, picks_objects: bool) -> Result<()> {
         "Skinned assets, pose, clearance and focus_joint apply to assets, not to scene objects or materials"
     );
     ensure!(
-        args.asset.is_none() || args.assets.is_empty(),
-        "Give asset or assets, not both"
+        args.path.is_none() || args.assets.is_empty(),
+        "Give path or assets, not both"
     );
     let assets = assets(args);
     ensure!(
@@ -279,7 +279,7 @@ mod tests {
         assert_eq!(assets(&args).len(), 2);
         // A single asset with a pose is posed too.
         let single = accepts(json!({
-            "asset": "a/column.glb",
+            "path": "a/column.glb",
             "pose": {"clip": {"animation": "Bend"}, "time": 1},
             "views": [{"name": "front", "ortho": "front"}],
         }));
@@ -293,7 +293,7 @@ mod tests {
                 .contains("not to scene objects")
         );
         assert!(
-            error(json!({"asset": "a.glb", "assets": [{"path": "b.glb"}]})).contains("not both")
+            error(json!({"path": "a.glb", "assets": [{"path": "b.glb"}]})).contains("not both")
         );
         assert!(error(json!({"assets": [{"path": "a.json"}]})).contains("only glTF models"));
         assert!(

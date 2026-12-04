@@ -67,8 +67,8 @@ fn swatches(library: &MaterialLibrary, ids: &[String]) -> Result<Vec<Piece>> {
 }
 
 fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
-    if let Some(asset) = &args.asset {
-        return Ok(vec![model(root, asset, [0.; 3])?]);
+    if let Some(path) = &args.path {
+        return Ok(vec![model(root, path, [0.; 3])?]);
     }
     let manifest =
         ProjectManifest::discover(root)?.context("The project's steelgum.json is missing")?;
@@ -269,7 +269,7 @@ mod tests {
     fn resolves_assets_and_reports_missing_ones() -> Result<()> {
         let folder = project()?;
         let root = folder.path().canonicalize()?;
-        let glb = resolve(&root, json!({"asset": "models/rifle.glb"}))?;
+        let glb = resolve(&root, json!({"path": "models/rifle.glb"}))?;
         assert_eq!(
             glb,
             [Piece::Gltf {
@@ -277,8 +277,8 @@ mod tests {
                 origin: [0.; 3]
             }]
         );
-        assert!(resolve(&root, json!({"asset": "models/missing.glb"})).is_err());
-        let outside = resolve(&root, json!({"asset": "../outside.glb"})).unwrap_err();
+        assert!(resolve(&root, json!({"path": "models/missing.glb"})).is_err());
+        let outside = resolve(&root, json!({"path": "../outside.glb"})).unwrap_err();
         assert!(!outside.to_string().is_empty());
         let unknown = resolve(&root, json!({"objects": ["door"]})).unwrap_err();
         assert!(

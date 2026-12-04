@@ -11,12 +11,12 @@ pub(crate) fn definition() -> Value {
     let model = json!({"type": "string", "minLength": 1, "pattern": "\\.(glb|gltf)$"});
     json!({
         "name": TOOL,
-        "description": "Render still PNGs of one thing in isolation, on a plain background with studio lighting: no scene, HUD or motion. The subject is a model asset (a .glb or .gltf file, or a Steelgum preview model .json such as a posed body export), scene objects and groups by stable ID, drawn with their preview models or as boxes with their surface materials, or surface material swatches. Each view is an orbit camera or an orthographic side view. Returns each image inline and the subject's world bounds; render a fitted view first, then use the bounds to aim close-ups with focus and distance. Views use world axes, as steelgum_play does: orbit yaw 0 and ortho front look from -Z toward +Z, the front of a subject facing -Z; yaw 90 and ortho left look from -X. Images over 1 MiB are returned only by png_path. Skinned assets on one skeleton (assets) are posed together: each binds to the skeleton by joint name, and pose picks a clip and time (a .clip.json file or a GLB animation), a fit to a posed preview model, or the rest pose, plus optional joint overrides. Clip attachments are drawn too. A view with focus_joint frames that joint and the geometry it and the joints below it move. clearance measures each asset against the first (the body) by default. Posed assets are drawn with their material colours, not textures. Runs offscreen without a window; the first render takes a few seconds while shaders compile.",
+        "description": "Render still PNGs of one thing in isolation, on a plain background with studio lighting: no scene, HUD or motion. The subject is a model asset by path (a .glb or .gltf file, or a Steelgum preview model .json such as a posed body export), scene objects and groups by stable ID, drawn with their preview models or as boxes with their surface materials, or surface material swatches. Each view is an orbit camera or an orthographic side view. Returns each image inline and the subject's world bounds; render a fitted view first, then use the bounds to aim close-ups with focus and distance. Views use world axes, as steelgum_play does: orbit yaw 0 and ortho front look from -Z toward +Z, the front of a subject facing -Z; yaw 90 and ortho left look from -X. glTF models face +Z, so their front is at yaw 180 and ortho back. Images over 1 MiB are returned only by png_path. Skinned assets on one skeleton (assets) are posed together: each binds to the skeleton by joint name, and pose picks a clip and time (a .clip.json file or a GLB animation), a fit to a posed preview model, or the rest pose, plus optional joint overrides. Clip attachments are drawn too. A view with focus_joint frames that joint and the geometry it and the joints below it move. clearance measures each asset against the first (the body) by default. Posed assets are drawn with their material colours, not textures. Runs offscreen without a window; the first render takes a few seconds while shaders compile.",
         "inputSchema": {
             "type": "object", "additionalProperties": false,
             "required": ["views"],
             "properties": {
-                "asset": {"type": "string", "minLength": 1, "description": "Project-relative .glb, .gltf or preview model .json. Use this or objects and groups. With pose, clearance or a focus_joint view it is posed like a one-item assets list."},
+                "path": {"type": "string", "minLength": 1, "description": "Project-relative .glb, .gltf or preview model .json. Use this or objects and groups. With pose, clearance or a focus_joint view it is posed like a one-item assets list."},
                 "assets": {
                     "type": "array", "minItems": 1, "maxItems": MAX_ASSETS,
                     "description": "Skinned assets on one skeleton, posed together and bound by joint name. List inner layers first.",
@@ -80,7 +80,7 @@ pub(crate) fn definition() -> Value {
                 "scene": {"type": "string", "minLength": 1, "description": "Project-relative scene for objects and groups. Defaults to the starting scene."},
                 "objects": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Stable object IDs to render, with their preview models when steelgum.json binds one."},
                 "groups": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Group IDs whose objects to render."},
-                "materials": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_SWATCHES, "description": "Surface material IDs from steelgum_materials, shown as 1 m swatch cubes reading left to right from the front. Use this alone, without asset, scene, objects or groups."},
+                "materials": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_SWATCHES, "description": "Surface material IDs from steelgum_materials, shown as 1 m swatch cubes reading left to right from the front. Use this alone, without path, scene, objects or groups."},
                 "views": {
                     "type": "array", "minItems": 1, "maxItems": MAX_VIEWS,
                     "items": {
@@ -113,4 +113,31 @@ pub(crate) fn definition() -> Value {
         },
         "annotations": {"readOnlyHint": true, "openWorldHint": false},
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::definition;
+    use crate::studio::request::RenderArgs;
+
+    /// A single model and each posed asset are both named by `path`.
+    #[test]
+    fn models_are_named_by_path() {
+        let schema = &definition()["inputSchema"]["properties"];
+        assert!(schema["path"].is_object());
+        assert!(schema.get("asset").is_none());
+        assert_eq!(schema["assets"]["items"]["required"], json!(["path"]));
+        let views = json!([{"name": "front", "ortho": "front"}]);
+        let parsed: RenderArgs =
+            serde_json::from_value(json!({"path": "a.glb", "views": views})).unwrap();
+        assert_eq!(parsed.path.as_deref(), Some(std::path::Path::new("a.glb")));
+        let old = serde_json::from_value::<RenderArgs>(json!({"asset": "a.glb", "views": views}));
+        assert!(
+            old.unwrap_err()
+                .to_string()
+                .contains("unknown field `asset`")
+        );
+    }
 }

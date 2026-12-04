@@ -434,7 +434,7 @@ mod tests {
         let posed = render(
             root,
             json!({
-                "asset": "column.glb",
+                "path": "column.glb",
                 "pose": {"clip": {"animation": "Bend"}, "time": 1,
                          "joints": {"spine": {"euler_degrees": [0, 0, 0]}}},
                 "views": [{"name": "front", "ortho": "front"}],
@@ -446,7 +446,7 @@ mod tests {
         let unknown = render(
             root,
             json!({
-                "asset": "column.glb",
+                "path": "column.glb",
                 "views": [{"name": "hand", "ortho": "front", "focus_joint": "hand_r"}],
             }),
         );

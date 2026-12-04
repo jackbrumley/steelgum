@@ -365,11 +365,11 @@ fn summary(name: &str, arguments: &Value, value: &Value) -> String {
 /// Asset Studio can open them. Scene objects, swatches and preview models
 /// are not Asset Studio subjects.
 fn rendered_subject(arguments: &Value) -> Option<StudioSubject> {
-    let assets = match (&arguments["assets"], arguments["asset"].as_str()) {
+    let assets = match (&arguments["assets"], arguments["path"].as_str()) {
         (Value::Array(_), _) => assets(&arguments["assets"])?,
-        (_, Some(asset)) if asset.ends_with(".glb") || asset.ends_with(".gltf") => {
+        (_, Some(path)) if path.ends_with(".glb") || path.ends_with(".gltf") => {
             vec![StudioAsset {
-                path: asset.into(),
+                path: path.into(),
                 hide_joints: Vec::new(),
             }]
         }
@@ -484,14 +484,14 @@ mod tests {
         assert_eq!(subject.clip.unwrap().animation.as_deref(), Some("Walk"));
         assert_eq!((subject.time, subject.in_place), (0.5, true));
 
-        let single = json!({"asset": "a/rifle.glb", "views": []});
+        let single = json!({"path": "a/rifle.glb", "views": []});
         let subject = describe(RENDER_TOOL, &single, &Ok(json!({})))
             .studio
             .unwrap();
         assert_eq!(subject.assets[0].path, PathBuf::from("a/rifle.glb"));
         assert!(subject.clip.is_none());
         for other in [
-            json!({"asset": "a/crate.json", "views": []}),
+            json!({"path": "a/crate.json", "views": []}),
             json!({"scene": "s.json", "objects": ["crate"], "views": []}),
         ] {
             assert!(

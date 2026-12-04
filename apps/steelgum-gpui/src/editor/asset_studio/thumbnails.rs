@@ -74,7 +74,7 @@ fn thumbnail(root: &Path, cache: &Path, model: &Path) -> Result<PathBuf> {
         root,
         &work,
         json!({
-            "asset": model,
+            "path": model,
             "views": [{"name": "thumbnail", "orbit": {
                 "yaw_degrees": crate::studio::live::orbit::DEFAULT_YAW,
                 "pitch_degrees": crate::studio::live::orbit::DEFAULT_PITCH,

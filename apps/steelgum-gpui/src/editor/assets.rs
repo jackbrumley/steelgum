@@ -2,7 +2,7 @@ use crate::ui::tokens::{
     MUTED, RADIUS_CONTROL, SHELL, SPACE_1, SPACE_2, TYPE_CAPTION, TYPE_CONTROL,
 };
 use crate::ui::{
-    note, sidebar_command, sidebar_create_row, sidebar_item, sidebar_list, sidebar_note,
+    action, note, sidebar_command, sidebar_create_row, sidebar_item, sidebar_list, sidebar_note,
     sidebar_scroll_list,
 };
 use std::fs;
@@ -116,6 +116,34 @@ impl ReviewWindow {
             });
         })
         .detach();
+    }
+
+    /// Show a listed asset in Properties, as clicking its row does.
+    pub(super) fn preview_listed_asset(
+        &mut self,
+        path: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let path = PathBuf::from(path);
+        let Some(listing) = &self.assets.listing else {
+            anyhow::bail!(if self.assets.scanning {
+                "The Assets list is still loading. Try again shortly."
+            } else {
+                "The Assets list has not been read yet. Run panel.assets, then try again."
+            });
+        };
+        ensure!(
+            listing.files.contains(&path),
+            "{} is not in the Assets list. Paths are relative to the assets folder, such as {}.",
+            path.display(),
+            listing.files.first().map_or_else(
+                || "textures/brick.png".to_owned(),
+                |first| first.display().to_string()
+            )
+        );
+        self.show_tool(Tool::Assets);
+        self.preview_asset(path, cx);
+        Ok(())
     }
 
     pub(super) fn preview_asset(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -237,10 +265,11 @@ impl ReviewWindow {
             .into_any_element()
     }
 
-    pub(super) fn asset_properties(&self) -> AnyElement {
+    pub(super) fn asset_properties(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(path) = self.assets.selected.as_deref() else {
             return div().into_any_element();
         };
+        let studio_asset = self.studio_model_path(path);
         div()
             .flex()
             .flex_col()
@@ -251,7 +280,41 @@ impl ReviewWindow {
                     .child(path.display().to_string()),
             )
             .child(self.assets.preview_panel())
+            .when_some(studio_asset, |pane, asset| {
+                let value = serde_json::json!({ "asset": asset });
+                pane.child(
+                    action("open-asset-in-studio", "Open in Asset Studio", false).on_click(
+                        cx.listener(move |view, _, window, cx| {
+                            let arguments = match &value {
+                                serde_json::Value::Object(map) => map.clone(),
+                                _ => serde_json::Map::new(),
+                            };
+                            if let Err(error) = view.run_command(
+                                "studio.select_asset",
+                                &arguments,
+                                Some(window),
+                                cx,
+                            ) {
+                                view.status = Some(ErrorChain(error.as_ref()).to_string());
+                            }
+                            cx.notify();
+                        }),
+                    ),
+                )
+            })
             .into_any_element()
+    }
+
+    /// A listed glTF model's path from the project root, as the Asset
+    /// Studio names models, or `None` for any other file.
+    fn studio_model_path(&self, listed: &Path) -> Option<PathBuf> {
+        let model = listed
+            .extension()
+            .is_some_and(|extension| extension == "glb" || extension == "gltf");
+        let (repo, _) = self.project.source.as_ref()?;
+        let folder = self.project.assets_root()?;
+        let folder = folder.strip_prefix(repo).ok()?;
+        model.then(|| folder.join(listed))
     }
 
     pub(super) fn selected_asset(&self) -> Option<(&Path, &Path)> {
@@ -332,7 +395,7 @@ impl AssetBrowser {
             None => note("Loading preview…").into_any_element(),
             Some(Err(error)) => note(error.clone()).into_any_element(),
             Some(Ok(Preview::File { bytes })) => note(format!(
-                "{bytes} bytes · Image previews support PNG and JPEG."
+                "{bytes} bytes · Image previews support PNG and JPEG. Models open in the Asset Studio."
             ))
             .into_any_element(),
             Some(Ok(Preview::Image {
@@ -342,13 +405,20 @@ impl AssetBrowser {
                 .flex()
                 .flex_col()
                 .gap(SPACE_1)
+                // The box fixes the height: an image alone grows to its
+                // aspect ratio and ran under the size caption.
                 .child(
-                    div().bg(SHELL).rounded(RADIUS_CONTROL).child(
-                        img(Arc::clone(thumbnail))
-                            .w_full()
-                            .h(px(132.))
-                            .object_fit(ObjectFit::Contain),
-                    ),
+                    div()
+                        .w_full()
+                        .h(px(132.))
+                        .overflow_hidden()
+                        .bg(SHELL)
+                        .rounded(RADIUS_CONTROL)
+                        .child(
+                            img(Arc::clone(thumbnail))
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                        ),
                 )
                 .child(note(format!("{width} × {height} px")))
                 .into_any_element(),

@@ -467,6 +467,20 @@ pub(super) static COMMANDS: &[Command] = &[
         },
     ),
     Command::new(
+        "asset.preview",
+        "Preview Asset",
+        project_open,
+        |view, arguments, _, cx| {
+            let path = text(arguments, "path")?.context("path is required")?;
+            view.preview_listed_asset(path, cx)
+        },
+    )
+    .arguments(&[Argument {
+        name: "path",
+        required: true,
+        description: "An asset as the Assets list shows it, relative to the assets folder, such as textures/brick.png.",
+    }]),
+    Command::new(
         "scene.open",
         "Open Scene",
         project_open,

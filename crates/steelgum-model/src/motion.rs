@@ -212,7 +212,8 @@ pub fn contacts(
 
 /// Round to a tenth of a millimetre or millisecond, so reports stay short and stable.
 pub fn round(value: f32) -> f64 {
-    crate::math::round(value)
+    // Adding zero turns -0, from an empty float sum, into 0.
+    crate::math::round(value) + 0.
 }
 
 #[cfg(test)]
@@ -286,6 +287,7 @@ mod tests {
 
         let (_, head) = contacts("head", &times, &track.joints[1], ground, CONTACT_MARGIN).unwrap();
         assert!(head.intervals.is_empty() && head.slide == 0.);
+        assert!(head.slide.is_sign_positive() && head.contact_seconds.is_sign_positive());
 
         // Only the hips rest near the floor.
         let rest_world = skeleton.world(&skeleton.rest_pose());

@@ -1,9 +1,6 @@
 //! Static scene rendering for both game runners and the editor.
 
-use bevy::{
-    core_pipeline::tonemapping::Tonemapping, ecs as bevy_ecs, prelude::*,
-    render::view::DebandDither,
-};
+use bevy::{core_pipeline::tonemapping::Tonemapping, prelude::*, render::view::DebandDither};
 use steelgum::{SceneObject, rendering::RenderEnvironment};
 
 mod box_mesh;

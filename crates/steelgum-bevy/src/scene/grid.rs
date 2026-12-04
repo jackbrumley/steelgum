@@ -1,4 +1,4 @@
-use bevy::{ecs as bevy_ecs, gizmos::config::GizmoLineConfig, prelude::*};
+use bevy::{gizmos::config::GizmoLineConfig, prelude::*};
 use steelgum::{
     Scene, SceneObject,
     rendering::{EnclosureGrid, GridBounds},

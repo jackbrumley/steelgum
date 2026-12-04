@@ -97,3 +97,16 @@ fn a_scripted_player_can_reach_the_goal() {
     game.restart();
     assert!(!game.status().won);
 }
+
+/// Boxes sharing a face on one plane flicker as the renderer picks
+/// either surface, so the example's room has none.
+#[test]
+fn the_room_has_no_coplanar_faces() {
+    let game = DoorGame::demo_scene().expect("valid demo scene");
+    let overlaps: Vec<_> = game
+        .scene()
+        .coplanar_overlaps()
+        .map(|[left, right]| format!("{} and {}", left.id, right.id))
+        .collect();
+    assert!(overlaps.is_empty(), "coplanar faces: {overlaps:?}");
+}

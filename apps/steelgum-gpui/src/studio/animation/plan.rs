@@ -92,6 +92,14 @@ impl Frame {
     }
 }
 
+/// Which of the optional decorations a frame draws. Trails and contacts
+/// are drawn whenever the plan follows joints for them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shown {
+    pub(crate) ground: bool,
+    pub(crate) skeleton: bool,
+}
+
 /// One frame ready for the renderer: geometry, overlay lines and a camera per view.
 pub(crate) struct Draw {
     pub(crate) time: f32,
@@ -184,18 +192,20 @@ impl Plan {
     }
 
     /// The pose as drawn: with root motion, or on the spot.
-    fn display_pose(&self, time: f32) -> Pose {
+    fn display_pose(&self, time: f32, travel: Travel) -> Pose {
         let pose = self.world_pose(time);
-        match self.travel {
+        match travel {
             Travel::RootMotion => pose,
             Travel::InPlace | Travel::Treadmill => pose.in_place(),
         }
     }
 
-    pub(crate) fn frame(&self, time: f32) -> Result<Frame> {
+    /// The assets posed at `time`, travelling as `travel` says. Strips use
+    /// the request's travel; the Asset Studio switches it live.
+    pub(crate) fn frame(&self, time: f32, travel: Travel) -> Result<Frame> {
         let skeleton = self.skeleton();
         let root = self.world_pose(time).root.translation;
-        let pose = self.display_pose(time);
+        let pose = self.display_pose(time, travel);
         let world = skeleton.world(&pose);
         let assets = (0..self.rig.assets.len())
             .map(|index| {
@@ -220,11 +230,11 @@ impl Plan {
         })
     }
 
-    /// The bounds of every drawn frame, so a fixed camera keeps the whole motion in view.
-    pub(crate) fn motion_bounds(&self) -> Result<Bounds> {
+    /// The bounds of the frames at `times`, so a fixed camera keeps the whole motion in view.
+    pub(crate) fn motion_bounds(&self, times: &[f32], travel: Travel) -> Result<Bounds> {
         let mut bounds = Aabb::EMPTY;
-        for &time in &self.times {
-            bounds = bounds.union(self.frame(time)?.bounds());
+        for &time in times {
+            bounds = bounds.union(self.frame(time, travel)?.bounds());
         }
         anyhow::ensure!(!bounds.is_empty(), "The posed assets have no vertices");
         Ok(Bounds {
@@ -239,7 +249,7 @@ impl Plan {
     }
 
     /// Each trail joint's path over the whole clip, with root motion.
-    fn trail_track(&self) -> Track {
+    pub(crate) fn trail_track(&self) -> Track {
         let indices: Vec<usize> = self.trails.iter().map(|trail| trail.index).collect();
         Track::sample(
             self.skeleton(),
@@ -295,49 +305,72 @@ impl Plan {
             .collect())
     }
 
+    /// What `frame` draws besides the assets: the ground, when shown, and the
+    /// skeleton, trail and contact overlays. `bounds` sizes the ground and
+    /// the markers; `trails` is [`Plan::trail_track`]. Strips and the Asset
+    /// Studio's live view both draw through this.
+    pub(crate) fn decorate(
+        &self,
+        frame: &Frame,
+        time: f32,
+        travel: Travel,
+        bounds: &Bounds,
+        trails: &Track,
+        shown: Shown,
+    ) -> Result<(Option<MeshPart>, Overlay)> {
+        let mut overlay = Overlay::default();
+        let ground = shown.ground.then(|| {
+            let scroll = match travel {
+                Travel::Treadmill => -frame.root,
+                _ => Vec3::ZERO,
+            };
+            overlay::ground(bounds, self.ground, scroll)
+        });
+        let scale = Vec3::from_array(bounds.size()).max_element().max(0.01);
+        if shown.skeleton {
+            overlay.skeleton(self.skeleton(), &frame.world, scale);
+        }
+        for (number, path) in trails.joints.iter().enumerate() {
+            let points: Vec<Vec3> = match travel {
+                Travel::RootMotion => path.clone(),
+                // The body stays on the spot, so its joints trace their path relative to the root.
+                Travel::InPlace => path
+                    .iter()
+                    .zip(&trails.roots)
+                    .map(|(point, root)| *point - *root)
+                    .collect(),
+                // The ground moves under the body, and the path moves with the ground.
+                Travel::Treadmill => path.iter().map(|point| *point - frame.root).collect(),
+            };
+            let here = frame.world[self.trails[number].index].w_axis.truncate();
+            overlay.trail(number, &points, here, scale);
+        }
+        for (contact, touching) in self.contacts.iter().zip(self.touching(time)?) {
+            let joint = frame.world[contact.joint.index].w_axis.truncate();
+            overlay.contact(joint, self.ground, touching, scale);
+        }
+        Ok((ground, overlay))
+    }
+
     /// Everything to render, frame by frame, with views of `aspect` width over height.
     pub(crate) fn draws<'a>(
         &'a self,
         args: &'a StripArgs,
         aspect: f32,
     ) -> Result<impl Iterator<Item = Result<Draw>> + 'a> {
-        let bounds = self.motion_bounds()?;
+        let bounds = self.motion_bounds(&self.times, self.travel)?;
         let trails = self.trail_track();
         let start = self.times.iter().copied().fold(f32::INFINITY, f32::min);
+        let shown = Shown {
+            ground: args.overlays.ground,
+            skeleton: args.overlays.skeleton,
+        };
         Ok(self.times.iter().map(move |&time| {
-            let frame = self.frame(time)?;
-            let mut overlay = Overlay::default();
+            let frame = self.frame(time, self.travel)?;
             let mut parts = frame.mesh_parts();
-            if args.overlays.ground {
-                let scroll = match self.travel {
-                    Travel::Treadmill => -frame.root,
-                    _ => Vec3::ZERO,
-                };
-                parts.push(overlay::ground(&bounds, self.ground, scroll));
-            }
-            let scale = Vec3::from_array(bounds.size()).max_element().max(0.01);
-            if args.overlays.skeleton {
-                overlay.skeleton(self.skeleton(), &frame.world, scale);
-            }
-            for (number, path) in trails.joints.iter().enumerate() {
-                let points: Vec<Vec3> = match self.travel {
-                    Travel::RootMotion => path.clone(),
-                    // The body stays on the spot, so its joints trace their path relative to the root.
-                    Travel::InPlace => path
-                        .iter()
-                        .zip(&trails.roots)
-                        .map(|(point, root)| *point - *root)
-                        .collect(),
-                    // The ground moves under the body, and the path moves with the ground.
-                    Travel::Treadmill => path.iter().map(|point| *point - frame.root).collect(),
-                };
-                let here = frame.world[self.trails[number].index].w_axis.truncate();
-                overlay.trail(number, &points, here, scale);
-            }
-            for (contact, touching) in self.contacts.iter().zip(self.touching(time)?) {
-                let joint = frame.world[contact.joint.index].w_axis.truncate();
-                overlay.contact(joint, self.ground, touching, scale);
-            }
+            let (ground, overlay) =
+                self.decorate(&frame, time, self.travel, &bounds, &trails, shown)?;
+            parts.extend(ground);
             let cameras = args
                 .views
                 .iter()

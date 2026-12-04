@@ -13,6 +13,8 @@ pub(crate) type Colour = [f32; 3];
 const BONE: Colour = [1., 0.85, 0.2];
 const CONTACT: Colour = [0.2, 0.95, 0.35];
 const LIFTED: Colour = [0.55, 0.57, 0.6];
+/// A joint picked in the Asset Studio.
+const SELECTED: Colour = [0.2, 0.9, 1.];
 /// Trail colours, one per traced joint in turn.
 const TRAILS: [Colour; 6] = [
     [0.95, 0.35, 0.3],
@@ -75,6 +77,33 @@ impl Overlay {
                 colour: BONE,
             });
         }
+    }
+
+    /// Mark one joint: a large dot, its bone to the parent and the bones to
+    /// its children, so a joint picked in a list stands out in the view.
+    pub(crate) fn highlight(
+        &mut self,
+        skeleton: &Skeleton,
+        world: &[glam::Mat4],
+        joint: usize,
+        scale: f32,
+    ) {
+        let head = world[joint].w_axis.truncate();
+        for (index, other) in skeleton.joints().iter().enumerate() {
+            let parent_bone = Some(index) == skeleton.joints()[joint].parent;
+            if parent_bone || other.parent == Some(joint) {
+                self.lines.push(Line {
+                    from: head,
+                    to: world[index].w_axis.truncate(),
+                    colour: SELECTED,
+                });
+            }
+        }
+        self.dots.push(Dot {
+            center: head,
+            radius: scale * 0.015,
+            colour: SELECTED,
+        });
     }
 
     /// The `number`th traced joint's path, and where it is now.

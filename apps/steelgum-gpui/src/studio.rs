@@ -20,13 +20,14 @@ use serde_json::{Value, json};
 use steelgum::job::{JobControl, spawn, wait};
 
 pub(crate) mod animation;
-mod camera;
+pub(crate) mod camera;
 pub(crate) mod inspect;
+pub(crate) mod live;
 mod posed;
 mod posed_request;
 pub(crate) mod rebuild_skeleton;
 #[cfg(any(target_os = "linux", windows))]
-mod render;
+pub(crate) mod render;
 mod request;
 mod schema;
 mod subject;

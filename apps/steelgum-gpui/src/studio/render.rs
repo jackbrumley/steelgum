@@ -140,7 +140,13 @@ pub(super) fn studio_app(
             Transform::default(),
         ))
         .id();
-    // Studio lights follow the camera, so every view is lit from the same angles.
+    studio_lights(world, camera);
+    Ok(app)
+}
+
+/// Studio lights that follow `camera`, so every view is lit from the same
+/// angles. Isolated renders and the Asset Studio's live view share them.
+pub(crate) fn studio_lights(world: &mut World, camera: Entity) {
     for (illuminance, from) in [
         (7000., Vec3::new(-1.2, 1.6, 1.4)), // key, high on the left
         (2600., Vec3::new(1.5, 0.3, 1.0)),  // fill, low on the right
@@ -156,7 +162,6 @@ pub(super) fn studio_app(
             ChildOf(camera),
         ));
     }
-    Ok(app)
 }
 
 fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
@@ -237,7 +242,7 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
 }
 
 /// Spawn a static model's parts under one parent, and return the parent.
-pub(super) fn spawn_static(world: &mut World, model: StaticModel, origin: [f32; 3]) -> Entity {
+pub(crate) fn spawn_static(world: &mut World, model: StaticModel, origin: [f32; 3]) -> Entity {
     let parts = world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
         static_model_parts(
             model,
@@ -317,6 +322,16 @@ fn subject_bounds(world: &mut World) -> Result<Bounds> {
 }
 
 pub(super) fn place_camera(world: &mut World, pose: Pose) -> Result<()> {
+    let mut cameras = world.query_filtered::<Entity, With<StudioCamera>>();
+    let camera = cameras
+        .single(world)
+        .map_err(|_| anyhow!("The studio camera is missing"))?;
+    world.entity_mut(camera).insert(camera_components(pose));
+    Ok(())
+}
+
+/// The Bevy projection and transform that place a camera at `pose`.
+pub(crate) fn camera_components(pose: Pose) -> (bevy::camera::Projection, Transform) {
     let projection = match pose.projection {
         Projection::Perspective { fov_y_radians } => {
             bevy::camera::Projection::Perspective(PerspectiveProjection {
@@ -339,12 +354,7 @@ pub(super) fn place_camera(world: &mut World, pose: Pose) -> Result<()> {
     };
     let transform = Transform::from_translation(Vec3::from_array(pose.eye))
         .looking_at(Vec3::from_array(pose.target), Vec3::from_array(pose.up));
-    let mut cameras = world.query_filtered::<Entity, With<StudioCamera>>();
-    let camera = cameras
-        .single(world)
-        .map_err(|_| anyhow!("The studio camera is missing"))?;
-    world.entity_mut(camera).insert((projection, transform));
-    Ok(())
+    (projection, transform)
 }
 
 /// Render one frame of the studio camera and return it as a PNG.

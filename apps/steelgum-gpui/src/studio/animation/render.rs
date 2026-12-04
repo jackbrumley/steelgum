@@ -31,13 +31,7 @@ pub(super) fn render(root: &Path, directory: &Path, plan: &Plan, args: &StripArg
     let mut app = studio_app(root, size, background)?;
     app.init_resource::<StripOverlay>()
         .add_systems(Update, draw_overlay);
-    {
-        let mut store = app.world_mut().resource_mut::<GizmoConfigStore>();
-        let (config, _) = store.config_mut::<DefaultGizmoConfigGroup>();
-        // Overlays stay visible through the body, as an X-ray.
-        config.depth_bias = -1.;
-        config.line.width = 3.;
-    }
+    overlay_style(app.world_mut());
     let aspect = size[0] as f32 / size[1] as f32;
     for (index, draw) in plan.draws(args, aspect)?.enumerate() {
         let draw = draw?;
@@ -65,8 +59,21 @@ fn colour([r, g, b]: Colour) -> Color {
     Color::srgb(r, g, b)
 }
 
+/// Draw overlays as an X-ray through the body, in lines thick enough to read.
+pub(crate) fn overlay_style(world: &mut World) {
+    let mut store = world.resource_mut::<GizmoConfigStore>();
+    let (config, _) = store.config_mut::<DefaultGizmoConfigGroup>();
+    config.depth_bias = -1.;
+    config.line.width = 3.;
+}
+
 fn draw_overlay(overlay: Res<StripOverlay>, mut gizmos: Gizmos) {
-    let overlay = &overlay.0;
+    draw_gizmos(&overlay.0, &mut gizmos);
+}
+
+/// Draw an overlay's lines, dots and ground rings for one update. Strips
+/// and the Asset Studio's live view both draw overlays through this.
+pub(crate) fn draw_gizmos(overlay: &Overlay, gizmos: &mut Gizmos) {
     for line in &overlay.lines {
         gizmos.line(line.from, line.to, colour(line.colour));
     }

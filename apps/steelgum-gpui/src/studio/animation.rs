@@ -18,11 +18,11 @@ use serde_json::{Value, json};
 
 mod font;
 mod layout;
-mod overlay;
-mod plan;
+pub(crate) mod overlay;
+pub(in crate::studio) mod plan;
 #[cfg(any(target_os = "linux", windows))]
-mod render;
-mod request;
+pub(crate) mod render;
+pub(in crate::studio) mod request;
 mod schema;
 
 use plan::Plan;

@@ -106,8 +106,8 @@ checks. That page plans the rest.
 | Concern | Owner | Use | Never elsewhere |
 | --- | --- | --- | --- |
 | Desktop app settings | `gpui/settings.rs` | `Settings::path`, `Settings::load` | Read or write `settings.json` elsewhere. |
-| Per-user state folder | `steelgum/state.rs` | `steelgum::state::directory` | Read `XDG_STATE_HOME`, `LOCALAPPDATA` or `STEELGUM_STATE_DIR` elsewhere. |
-| Editor paths to the state and config folders | `gpui/user_dirs.rs` | `user_dirs::state`, `user_dirs::config`; test builds get a private temporary pair | Call `steelgum::state::directory` or `app_config_directory` from editor code. A test enforces this. |
+| Per-user folders: local state, configuration, home and `%LOCALAPPDATA%` | `crates/steelgum-user-folders/src/lib.rs` | `steelgum_user_folders::state`, `config`, `home`, `local_app_data` | Read `HOME`, `USERPROFILE`, `XDG_*`, `APPDATA`, `LOCALAPPDATA` or `STEELGUM_STATE_DIR`, or call `dirs::` or `home_dir`, elsewhere. `scripts/hygiene.py` enforces this (`user-folder-owner`). |
+| Editor paths to the state and config folders | `gpui/user_dirs.rs` | `user_dirs::state`, `user_dirs::config`; test builds get a private temporary pair | Call `steelgum_user_folders` from other editor code. A test enforces this. |
 | Recent projects | `gpui/editor/recent.rs` | `recent_projects`, `Project::reopen` (with the fallback to the next recent project), `Project::remember`, `forget_active_project` | Track recent projects elsewhere. |
 | Update discovery, installer handoff and the update log | `crates/steelgum-update` | `check_for_updates`, `Installation`, `log_message`, `update_log_path`, `open_update_log`, `open_release_notes` | Contact the release site or write the update log elsewhere. |
 | Asset Studio: browsing, the look being viewed, clip playback, overlays, the marked joint, clearance and thumbnails | `gpui/editor/asset_studio.rs` (with `actions.rs`, `catalog.rs`, `dress.rs`, `playback.rs`, `thumbnails.rs`, `agent_link.rs`, `sidebar.rs`, `view.rs`) | The `panel.asset_studio` and `studio.*` commands | Add a second asset viewer or animation player, or keep a copy of the studio's look, clip or playhead state. |
@@ -135,10 +135,6 @@ other copies.
   `gpui/review_flags.rs`, `gpui/agent_activity.rs`,
   `gpui/agent_activity/images.rs`, `gpui/live_bridge.rs` (`write_bytes`)
   and `steelgum/input/player.rs`.
-- **Per-user folders.** `steelgum/state.rs` (`directory`) and
-  `crates/steelgum-update/src/lib.rs` (`app_config_directory`, used by
-  `gpui/settings.rs`) each resolve platform environment variables on their
-  own.
 - **Watching project files for changes.** `steelgum/reload.rs`
   (`ProjectWatcher`) serves games. `gpui/editor/live_refresh.rs`
   (`SourceStamp`) keeps its own modification-time stamps for the editor.

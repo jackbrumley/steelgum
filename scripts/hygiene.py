@@ -27,6 +27,7 @@ RUST_RULES = (
     hygiene_rust.backward_compatibility,
     hygiene_rust.silent_fallbacks,
     hygiene_rust.unwraps,
+    hygiene_rust.user_folder_owner,
 )
 
 

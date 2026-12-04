@@ -1,5 +1,5 @@
 """Rules over Rust code: lint bypasses, compatibility leftovers, silent
-fallbacks and panicking unwraps.
+fallbacks, panicking unwraps and the per-user folder owner.
 
 Each check takes a `RustSource` and returns `Finding`s. Comments and string
 contents are already blanked from `source.code`, so a pattern in a message or
@@ -276,3 +276,28 @@ def unwraps(source: RustSource):
             name = match.group(1) or match.group(2)
             yield Finding(UNWRAP, source.path, line,
                           f".{name}() panics on failure; return or report the error.")
+
+
+USER_FOLDER_OWNER = "user-folder-owner"
+USER_FOLDER_CRATE = "crates/steelgum-user-folders/src/lib.rs"
+# The variables that name per-user folders, as whole string literals.
+USER_FOLDER_VARIABLE = re.compile(
+    r'"(XDG_[A-Z_]+|APPDATA|LOCALAPPDATA|HOME|USERPROFILE|STEELGUM_STATE_DIR)"')
+USER_FOLDER_CALL = re.compile(r"\b(?:dirs(?:_next|_sys)?\s*::|home_dir\s*\()")
+
+
+def user_folder_owner(source: RustSource):
+    """Only `steelgum-user-folders` reads the variables that name per-user folders."""
+    if source.path == USER_FOLDER_CRATE:
+        return
+    for match in USER_FOLDER_VARIABLE.finditer(source.text):
+        # String contents are blanked in code, so a literal keeps only its
+        # opening quote there. Anything else is a comment or a longer string.
+        if source.code[match.start()] == '"' and source.code[match.end() - 1] == '"':
+            yield Finding(USER_FOLDER_OWNER, source.path, line_of(source.text, match.start()),
+                          f"{match.group(1)} names a per-user folder; use "
+                          "steelgum_user_folders instead.")
+    for match in USER_FOLDER_CALL.finditer(source.code):
+        yield Finding(USER_FOLDER_OWNER, source.path, line_of(source.code, match.start()),
+                      "Resolve per-user folders through steelgum_user_folders, not "
+                      f"{match.group(0).strip()}.")

@@ -21,8 +21,9 @@ pub(crate) fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn E
     let worktree = Path::new(worktree)
         .canonicalize()
         .map_err(|error| format!("Could not open {}: {error}", Path::new(worktree).display()))?;
-    let state = steelgum::state::directory()
-        .ok_or("No Steelgum state directory is available. Set STEELGUM_STATE_DIR")?;
+    let state = steelgum_user_folders::state().map_err(|error| {
+        format!("No Steelgum state folder is available ({error}). Set STEELGUM_STATE_DIR")
+    })?;
     let control = JobControl::default();
     // Children run in their own process group, so Ctrl+C must stop them through the job.
     ctrlc::set_handler({

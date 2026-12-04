@@ -4807,9 +4807,17 @@ dependencies = [
  "open",
  "semver",
  "serde",
+ "steelgum-user-folders",
  "tempfile",
  "thiserror 2.0.21",
  "ureq",
+]
+
+[[package]]
+name = "steelgum-user-folders"
+version = "0.1.1"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]

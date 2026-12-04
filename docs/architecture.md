@@ -38,6 +38,10 @@ Bevy runner  ---------------------------> window and screenshot
   upstream as a dependency.
 - `crates/steelgum-update` owns desktop update discovery, logging and handoff
   to the installers. It has no dependency on the game or renderer.
+- `crates/steelgum-user-folders` resolves the per-user state,
+  configuration and home folders from the platform's variables. It depends
+  on nothing else in Steelgum, so the updater, the editor and the
+  development tools share it.
 - `crates/steelgum-physics` answers collision queries over authored scenes
   with Rapier, without Bevy. Games ask by world position and get stable
   object IDs back. It builds static colliders from scene boxes, casts rays,

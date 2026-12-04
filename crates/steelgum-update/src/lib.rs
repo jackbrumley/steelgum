@@ -25,6 +25,8 @@ pub enum UpdateError {
     Response(#[source] Box<ureq::Error>),
     #[error("could not resolve {0} for this user")]
     MissingPath(&'static str),
+    #[error(transparent)]
+    Folder(#[from] steelgum_user_folders::FolderError),
     #[error("{context}: {source}")]
     Io { context: String, source: io::Error },
     #[error("the updater exited before Steelgum could hand off ({0})")]
@@ -141,29 +143,9 @@ fn compare_release(current: Version, release: Option<Release>) -> Result<UpdateC
 }
 
 pub fn update_log_path() -> Result<PathBuf, UpdateError> {
-    Ok(app_config_directory()?.join("debug").join("update.log"))
-}
-
-pub fn app_config_directory() -> Result<PathBuf, UpdateError> {
-    let base = if cfg!(windows) {
-        home_path()?.join(".config")
-    } else if let Some(path) = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-    {
-        path
-    } else {
-        home_path()?.join(".config")
-    };
-    Ok(base.join("steelgum"))
-}
-
-fn home_path() -> Result<PathBuf, UpdateError> {
-    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    env::var_os(name)
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or(UpdateError::MissingPath(name))
+    Ok(steelgum_user_folders::config()?
+        .join("debug")
+        .join("update.log"))
 }
 
 pub fn log_message(message: &str) -> Result<(), UpdateError> {

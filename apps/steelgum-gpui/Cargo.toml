@@ -23,6 +23,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 steelgum = { path = "../../crates/steelgum" }
 steelgum-model = { path = "../../crates/steelgum-model" }
 steelgum-update = { path = "../../crates/steelgum-update" }
+steelgum-user-folders = { path = "../../crates/steelgum-user-folders" }
 tempfile = "3"
 
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]

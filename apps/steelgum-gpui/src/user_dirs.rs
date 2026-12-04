@@ -10,16 +10,23 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-/// The local state folder, or `None` when the platform names none.
+/// The local state folder, or `None` when the platform names none. The
+/// reason is printed, since callers report only that the folder is missing.
 #[cfg(not(test))]
 pub(crate) fn state() -> Option<PathBuf> {
-    steelgum::state::directory()
+    match steelgum_user_folders::state() {
+        Ok(folder) => Some(folder),
+        Err(error) => {
+            eprintln!("No Steelgum state folder: {error}");
+            None
+        }
+    }
 }
 
 /// The configuration folder that holds `settings.json`.
 #[cfg(not(test))]
 pub(crate) fn config() -> Result<PathBuf> {
-    Ok(steelgum_update::app_config_directory()?)
+    Ok(steelgum_user_folders::config()?)
 }
 
 #[cfg(test)]
@@ -79,10 +86,10 @@ mod tests {
                 folder.display()
             );
         }
-        if let Some(real) = steelgum::state::directory() {
+        if let Ok(real) = steelgum_user_folders::state() {
             assert_ne!(state().unwrap(), real);
         }
-        if let Ok(real) = steelgum_update::app_config_directory() {
+        if let Ok(real) = steelgum_user_folders::config() {
             assert_ne!(config().unwrap(), real);
         }
     }
@@ -95,8 +102,7 @@ mod tests {
         let mut offenders = Vec::new();
         visit(&source, &mut |path, text| {
             let own = path.ends_with("user_dirs.rs");
-            if !own && (text.contains("state::directory") || text.contains("app_config_directory"))
-            {
+            if !own && text.contains("steelgum_user_folders::") {
                 offenders.push(path.display().to_string());
             }
         });

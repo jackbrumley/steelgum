@@ -23,11 +23,14 @@ so search this page for it.
 | `silent-fallback` | Ledgered. Errors or missing values turned into defaults nobody chose: `.unwrap_or_default()`, a discarded `.ok();`, `let _ =` on an I/O call (`fs::`, `write!`/`writeln!` except into a local String, `.write(`, `remove_*`, `create_dir*`, `rename`, `copy`, `flush`, `sync_all`, `set_permissions`), and `.unwrap_or(` on a parse, read or environment-variable result. | Return or report the error with context. Keep a fallback only where the default is the specified behaviour, and record why in the ledger. |
 | `unwrap-ledger` | Ledgered. `.unwrap()` and `.expect(` outside test code. | Return the error, or report it to the user. |
 | `kind-history` | A folder in `schemas/` that is not named `steelgum.NAME`, skips a snapshot version, lacks a before or after fixture for a migration step or `example.json`, or holds any other file. See [Data formats](data-formats.md#kind-history). | Add the missing snapshot or fixture. The Rust test `kinds::history_tests` checks their contents. |
+| `user-folder-owner` | Rust outside `crates/steelgum-user-folders/src/lib.rs`, test code included, that names a per-user folder variable as a string literal (`"HOME"`, `"USERPROFILE"`, `"XDG_*"`, `"APPDATA"`, `"LOCALAPPDATA"`, `"STEELGUM_STATE_DIR"`), or calls `dirs::`, `dirs_next::`, `dirs_sys::` or `home_dir(`. | Call `steelgum_user_folders::state`, `config`, `home` or `local_app_data`. |
 | `hygiene-ledger` | A ledger count above a file's findings, or a raised count that kept the old reason. | See [The ledger](#the-ledger). |
 
 Rust rules read code with comments and string contents blanked, so a pattern
 inside a string does not count. Only `todo-comment`, `rustfmt::skip` and the
-comment part of `backward-compatibility-forbidden` read comments. Test code is exempt from the
+comment part of `backward-compatibility-forbidden` read comments, and only
+`user-folder-owner` reads string literals: a literal that is exactly a
+folder variable's name. Test code is exempt from the
 three ledgered rules: `#[cfg(test)]` and `#[test]` items, files a
 `#[cfg(test)] mod name;` declaration brings in, `tests.rs` and `*_tests.rs`
 modules, and files under `tests/` or `benches/`.

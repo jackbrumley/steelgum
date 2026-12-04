@@ -211,5 +211,38 @@ class UnwrapTest(unittest.TestCase):
         self.assertEqual(list(rules.unwraps(source)), [])
 
 
+class UserFolderOwnerTest(unittest.TestCase):
+    rule = rules.USER_FOLDER_OWNER
+
+    def test_folder_variables_and_dirs_calls_are_forbidden(self):
+        text = """\
+            let a = env::var_os("XDG_CONFIG_HOME");
+            let b = std::env::var("HOME");
+            let c = env::var_os("LOCALAPPDATA");
+            let d = dirs::config_dir();
+            let e = std::env::home_dir();
+            #[cfg(test)]
+            mod tests { fn t() { env::var_os("USERPROFILE"); } }
+            let f = env::var_os("STEELGUM_STATE_DIR");
+            let g = env!("APPDATA");
+            """
+        self.assertEqual(found(rules.user_folder_owner, text),
+                         [(self.rule, n) for n in (1, 2, 3, 7, 8, 9, 4, 5)])
+
+    def test_comments_longer_strings_and_other_names_pass(self):
+        text = """\
+            // Reads "HOME" through the owner.
+            let a = "HOME and away";
+            let b = env::var_os("PATH");
+            let c = "say \\"HOME\\"";
+            let d = my_dirs::folder();
+            """
+        self.assertEqual(found(rules.user_folder_owner, text), [])
+
+    def test_the_owner_may_read_them(self):
+        text = 'let a = env::var_os("HOME");\n'
+        self.assertEqual(found(rules.user_folder_owner, text, rules.USER_FOLDER_CRATE), [])
+
+
 if __name__ == "__main__":
     unittest.main()

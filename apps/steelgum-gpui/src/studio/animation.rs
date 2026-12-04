@@ -2,8 +2,8 @@
 //! from several views, with ground, skeleton, joint trail and contact
 //! overlays, and the root and contact measurements behind them.
 //!
-//! `steelgum_animation_strip`, `steelgum --animation-strip` and the editor's
-//! Animation panel all call [`strip`]. It checks the request and measures
+//! `steelgum_animation_strip` and `steelgum --animation-strip` call
+//! [`strip`], and the Asset Studio poses live through its plan. It checks the request and measures
 //! the motion in this process, then starts Steelgum again with
 //! `--animation-strip-job JOB.json` to render every frame in one offscreen
 //! renderer. Both processes build the same plan from the request.

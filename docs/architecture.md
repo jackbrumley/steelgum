@@ -1050,17 +1050,55 @@ Decisions:
 6. **Ground and contact checks use skinned geometry**, not joint positions:
    foot joints commonly sit several centimetres above or below the sole.
 
-**Animation strips and the viewer.** `steelgum_animation_strip`, its CLI
-and the editor's Animation panel share one operation in the desktop app's
-`studio::animation`. The MCP server checks the request and measures the
+**Animation strips.** `steelgum_animation_strip` and its CLI share one
+operation in the desktop app's `studio::animation`. The MCP server checks the request and measures the
 motion, and one render process draws every frame, as `steelgum_render`
 does. Both build the same plan from the request and skin each frame when
 it is needed. Contact and slide measurement is a Bevy-free part of
 `steelgum-model` (`motion`): a joint's height comes from the lowest vertex
 it and the joints below it move (decision 6), and slide is the joint's
 horizontal travel while in contact, at 60 samples per second with root
-motion. The panel plays the rendered frames as an image sequence; live GPU
-playback in the panel is a possible follow-up, not a second animation path.
+motion. The Asset Studio poses through the same `Plan` live (below), so
+there is one animation path.
+
+**The Asset Studio and live views.** The editor has one live renderer: a
+render thread (`viewport::bevy::worker::Worker`) that owns one `Painter`
+and draws into a texture on GPUI's own wgpu device, which the canvas
+samples without a copy. A newer request replaces a waiting one, so input
+never queues behind a slow frame. `viewport::bevy::host::Host` builds the
+windowless Bevy app every painter draws with: the shared device, the target
+texture, one camera and the system that publishes each rendered texture.
+Two painters use it. The scene `Renderer` draws a `View` of a scene review.
+The studio painter draws a `StudioView`: an
+`Arc<studio::live::LiveSubject>`, a `Staging` (time, travel, overlays,
+marked joint, clearance gap) and the render quality, from an
+`OrbitCamera` its surface owns. Each live view has its own worker and
+Bevy app; Bevy's process-wide logger is installed by the first host only.
+
+The studio subject is posed on the CPU on the render thread, not played as
+an image sequence. `LiveSubject::load` (run in the background when the
+look, clip or followed joints change) binds the base and its layers with
+the posed renders' `Rig`, or plays a clip through the strip's `Plan`, and
+loads the look's attachments. For each frame `LiveSubject::frame` skins
+every asset, places clip and look attachments (the joint's world matrix
+times the attachment's offset), colours clearance with
+`steelgum_model::clearance` (every layer against the base, red through and
+amber within the gap) and decorates with `Plan::decorate`, the same ground,
+skeleton, trail and contact overlays strips draw. The painter respawns the
+geometry only when the subject or staging changed; camera moves render
+again with the same meshes. Because posing is CPU skinning of
+`steelgum-model` geometry, the live view shows vertex colours, as posed
+renders do, not glTF textures.
+
+`OrbitCamera` is Bevy-free: yaw 0 looks at the subject's front from −Z and
+yaw 90 at its left, as `steelgum_render` orbits do, and framing uses the
+render's own fit. It converts a camera from the agent activity log back to
+the same orbit, including straight-down orthographic views, which is how
+an agent's render opens in the studio at exactly its camera.
+
+A look the person builds is data: `steelgum.asset-look` documents
+(`steelgum::look`), saved and opened through the document kind registry,
+so agents author the same files with `steelgum_edit_document`.
 
 Clip timing (seconds, frame rate) and travel (root motion or on the spot)
 belong to the engine. Parameters a game declares for its own clips are

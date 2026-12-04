@@ -87,7 +87,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_server` | No | The worker's binary, build time, commit and protocol versions; `engine_worktree` switches to another Steelgum worktree's build |
 | `steelgum_status` | Yes | Open project, selection, build state |
 | `steelgum_list_objects` | Yes | Displayed objects and changes against Git |
-| `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn (Linux X11): `toolbar`, `navigation`, `workspace` (the centre with its toolbars and the Properties pane over it), `scene` (the viewport alone, left of Properties), `properties` or the `animation` player. Viewport and window captures wait up to 3 s for the camera to settle |
+| `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn (Linux X11): `toolbar`, `navigation`, `workspace` (the centre with its toolbars and the Properties pane over it), `scene` (the viewport alone, left of Properties), `properties` or `asset_studio` (the Asset Studio's live view, inspector and transport). Viewport and window captures wait up to 3 s for the camera to settle |
 | `steelgum_editor_commands` | Yes | The editor's command IDs with titles, shortcuts, arguments, enabled state and `disabled_reason`, plus the window state with `recent_projects` and `last_project_error` |
 | `steelgum_run_command` | Yes | Run one editor command by ID, as a button or shortcut would, and return the window state |
 
@@ -105,7 +105,7 @@ own name on every call. The server removes the argument before the tool
 reads its arguments, so it never changes a result.
 
 The MCP worker appends one entry per tool call to its worktree's activity
-log, `agent-activity-v2/<sha256 of the worktree path>.jsonl` in the
+log, `agent-activity-v3/<sha256 of the worktree path>.jsonl` in the
 Steelgum state directory. Calls refused because agent access is off, and
 calls with an invalid `agent`, are not logged. Nor is `steelgum_server`,
 which the supervisor answers itself: it reports on the server rather than
@@ -158,6 +158,18 @@ line.
   the game places its own camera from the shot. A `steelgum_capture` of the
   editor window or a panel is logged under the target's name, with no
   camera.
+- `studio` records the glTF models, clip and time a `steelgum_render` or
+  `steelgum_animation_strip` call showed: `assets` (each `path` and
+  `hide_joints`), `clip` (`file`, or `animation` with an optional
+  `asset`), `time` and `in_place`. A render records it when it names a
+  `.glb` or `.gltf` `asset` or `assets`, and a strip always. Version 3 of
+  the log added this field; the editor starts a new `agent-activity-v3`
+  log and leaves older logs behind, as local tool state. The Agent
+  Activity pane's **Look Around in Asset Studio**, or the
+  `studio.open_agent_entry {seq, image}` command, opens these models in
+  the Asset Studio from the image's camera, so a person can look around
+  what the agent saw. A strip's grid image has no camera, so it opens
+  framed. Scene captures still open in the scene.
 - `steelgum_editor_commands` and `steelgum_run_command` are logged with the
   command they listed or ran. The `panel.agents` command opens the Agents
   panel, so an agent can capture it with `steelgum_capture` target
@@ -366,6 +378,23 @@ A running game applies these edits live when it adds
 `STEELGUM_LIVE_RELOAD=1` (see [Live reload](architecture.md#live-reload)),
 which the editor's Play sets. Games on the runner kit add the plugin
 themselves.
+
+### Asset looks
+
+`steelgum.asset-look` is the registered kind for a look: a `base` model,
+its `hide_joints`, skinned `layers` bound to the base skeleton by joint
+name (each with its own `hide_joints`), and `attachments`, rigid models on
+joints. An attachment has an `id`, an `asset` (`.glb`, `.gltf` or a
+preview model `.json`), the `joint` it follows and an `offset`
+(`translation` in metres along the joint's axes, `rotation_degrees`
+intrinsic XYZ, uniform `scale`); its world matrix is the joint's world
+matrix times the offset. Looks are documents in a folder the project
+declares in `steelgum.json` `data_documents` with `"kind":
+"steelgum.asset-look"`. The kind checks every path, duplicate layers and
+attachment IDs; joint names are checked when the Asset Studio loads the
+look. Author one with `steelgum_edit_document` on `looks/NAME.json`, or in
+the editor with `studio.save_look {name}`, which declares `looks/` when the
+project has no folder of looks yet.
 
 ### Isolated renders
 
@@ -910,6 +939,7 @@ entry into **Planned tools** once it is scheduled.
 
 | Date | Task | Missing | Tool that would help |
 |---|---|---|---|
+| 2026-12-04 | Building the Asset Studio | The live view cannot pick a joint by clicking the model, place an attachment with a gizmo, or show glTF textures, because it draws CPU-posed vertex colours; a look's joint names are only checked when the studio loads it | Joint picking in the live view, an attachment gizmo whose drag runs `studio.attach`, textured live parts, and a `steelgum_validate` check of look joint names |
 | 2026-11-22 | Reviewing Groundsector's engine gaps | No way to see the game's own view through MCP | Done: `steelgum_play` |
 | 2026-12-04 | Checking Groundsector's layered clothing in the rifle-aim pose | `steelgum_render` clearance measured every asset against every earlier one and signed open garments by their faces, so a helmet read 21.5 cm through the plate carrier and the shirt 20 cm through the trousers. The rig and garment GLBs are flat, so local-space clips could not drive them, and fixing that needed a script | Done: clearance against closed and open shells with `pairs`, the flat-rig warning in `steelgum_inspect_asset`, and `steelgum_rebuild_skeleton` (added under an older name and renamed on 2026-12-04). Still needed: the rest of asset import (porting item 15) |
 | 2026-11-22 | Reviewing Groundsector's training lane | Gameplay meaning lives in object ID prefixes, which tools cannot validate | Typed object properties with `describe` and `apply_edits` |
@@ -999,6 +1029,30 @@ entry into **Planned tools** once it is scheduled.
   capture reads a few FPS without any stall.
 - The Agents panel names a session by its agent labels, or else by the
   folder the client works in, with the client and PID on a second line.
+- The Asset Studio is command first. `panel.asset_studio` opens it and
+  lists the project's models; `studio.filter {kind}` (`all`, `skinned`,
+  `rigid`) and `studio.search {text}` narrow the list;
+  `studio.select_asset {asset}` shows a model. Dressing:
+  `studio.toggle_layer {asset}`, `studio.hide_joints {asset, joints}`,
+  `studio.attach {id, asset, joint, translation?, rotation_degrees?,
+  scale?}` and `studio.detach {id}`. Clips: `studio.select_clip {clip}`
+  (`PATH.clip.json` or `MODEL.glb#NAME`), `studio.clear_clip`,
+  `studio.toggle_play`, `studio.play`, `studio.pause`,
+  `studio.seek {time}`, `studio.step_forward`, `studio.step_back`,
+  `studio.set_speed {speed}`, `studio.toggle_loop` and
+  `studio.display {mode}` (`turntable`, `treadmill`, `free`). View:
+  `studio.toggle_overlay {overlay}` (`ground`, `skeleton`, `trails`,
+  `contacts`), `studio.set_joints {contacts?, trails?}`,
+  `studio.orbit {yaw_degrees, pitch_degrees?, distance?}`, `studio.frame`
+  (**F**), `studio.select_joint {joint?}` and
+  `studio.toggle_clearance {gap?}`. Looks: `studio.save_look {name}` and
+  `studio.open_look {path}`. `studio.refresh` lists the models again and
+  `studio.open_agent_entry {seq, image?}` opens an agent's render. The
+  window state's `asset_studio` reports the look, clip, playhead, overlays,
+  marked joint, clearance gap, the live camera as a world-space pose and
+  the thumbnail counts, and `steelgum_capture` target `asset_studio`
+  shows it. The old Animation panel and its `animation.*` commands are
+  gone.
 
 - **Settings → Agent Access** turns the MCP tools on or off, chooses whether
   agents may open and switch projects, copies the MCP configuration for the

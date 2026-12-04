@@ -20,7 +20,7 @@ const DEGREES_PER_PIXEL: f32 = 0.4;
 const ZOOM_PER_LINE: f32 = 0.88;
 const DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 0.01..=10_000.;
 /// Where a new subject is first seen from: in front, a little to its left
-/// and above, as the old Animation panel opened.
+/// and above.
 pub(crate) const DEFAULT_YAW: f32 = 35.;
 pub(crate) const DEFAULT_PITCH: f32 = 12.;
 /// Below this cosine of the pitch the camera looks straight up or down,

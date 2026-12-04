@@ -118,23 +118,37 @@ sudo apt install libxkbcommon-x11-dev
   Build**. **Play** builds the project and starts its game window. The toolbar
   changes to **Stop** while the play session is active. Linux builds share the
   development watcher's CPU budget. The bundled example plays without Cargo.
-- **Animation** plays any clip on skinned assets. The tool menu lists the
-  project's skinned `.glb` and `.gltf` models, other models to wear on the
-  same skeleton (**Also wear**), and the clips: the chosen model's GLB
-  animations and every `.clip.json` file. The centre shows the player:
-  **Turntable** (the camera circles the body, played on the spot),
+- **Asset Studio** shows any model on its own, live. The tool menu lists
+  every `.glb` and `.gltf` model in the project with a thumbnail, filtered
+  by **All**, **Skinned** or **Rigid** and by the menu's search.
+  Thumbnails render in the background through `steelgum_render`'s job and
+  are cached by the file's SHA-256 under `asset-thumbnails-v1/` in the
+  Steelgum state folder, so an unchanged model renders once. Choose a
+  model and the centre shows it in a live 3D view: drag to orbit,
+  middle-drag or Shift-drag to pan, scroll to zoom and press **F** to
+  frame it. A skinned model can wear other skinned models bound to its
+  skeleton by joint name (**Wear on this skeleton**), carry rigid models
+  on its joints (`studio.attach`, for example a prop on `hand_r` with an
+  offset), and play its own GLB animations or any `.clip.json` file:
+  **Turntable** (the camera circles it as it plays, on the spot),
   **Treadmill** (on the spot over a ground that scrolls by the root's
-  travel) or **Free** (the body travels; the arrow buttons orbit the
-  camera), with **Ground**, **Skeleton**, **Trails** and **Contacts**
-  toggles. **Play**, the scrub bar, **◀ Frame** and **Frame ▶**, **Loop**
-  and speeds from 0.1× to 2× control playback. Contacts and trails follow
-  the joints resting near the ground, and each contact joint's slide while
-  on the ground is listed under the player. The panel renders the clip
-  through `steelgum_animation_strip` at 24 frames per second and plays the
-  frames as an image sequence, so a change of asset, clip, display or
-  overlay renders again for a few seconds. Every control is an
-  `animation.*` editor command (`panel.animation` opens it), and
-  `steelgum_capture` target `animation` captures the player.
+  travel) or **Free** (it travels; the camera stays), with **Play**, the
+  scrub bar, **◀ Frame** and **Frame ▶**, **Loop** and speeds from 0.1×
+  to 2×. **Ground**, **Skeleton**, **Trails** and **Contacts** overlays are
+  drawn live; trails and contacts follow the joints resting near the
+  ground. The side panel lists the base's joints (click one to mark it in
+  the view), bounds, meshes and materials, from the same inspection as
+  `steelgum_inspect_asset`. **Clearance** colours layer vertices that pass
+  through the base red and those within 5 mm amber. `studio.save_look`
+  saves the base, layers and attachments as a `steelgum.asset-look`
+  document in the project's folder of looks, declaring `looks/` when there
+  is none, and `studio.open_look` opens one. In the Agents panel, **Look
+  Around in Asset Studio** opens a render or strip of glTF models at the
+  agent's camera. Every control is a `studio.*` editor command
+  (`panel.asset_studio` opens the studio), and `steelgum_capture` target
+  `asset_studio` captures it. Posing runs on the CPU on the live view's
+  render thread, through the same code as `steelgum_render`, so the live
+  view draws vertex colours, not glTF textures.
 - Press **F6** in the installed workspace to check for updates.
 
 **Project → Open Project…** accepts a Git worktree with a `steelgum.json` manifest.

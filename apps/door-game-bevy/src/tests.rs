@@ -29,7 +29,11 @@ fn the_door_room_route_passes_in_the_real_game() {
     assert!(report.goal_reached);
     assert_eq!(report.ticks, 135);
     assert_eq!(report.state["goal.reached"], true);
-    assert!(report.state_problems.is_empty(), "{:?}", report.state_problems);
+    assert!(
+        report.state_problems.is_empty(),
+        "{:?}",
+        report.state_problems
+    );
     let step = report
         .assertions
         .iter()
@@ -63,7 +67,10 @@ fn a_wrong_expectation_fails_with_what_the_game_published() {
     let door = &report.assertions[0];
     assert!(!door.passed);
     assert_eq!(door.observed, Some(serde_json::json!(false)));
-    assert_eq!(door.detail, "Expected door.open to equal true. Observed false.");
+    assert_eq!(
+        door.detail,
+        "Expected door.open to equal true. Observed false."
+    );
     assert!(!report.assertions[1].passed);
 }
 
@@ -78,7 +85,10 @@ fn routes_that_do_not_fit_the_game_are_refused_before_it_runs() {
             "expect": [{"state": "player.speed", "at_least": 1}]}"#,
     )
     .expect("write the route");
-    let error = runner().playtest(&route, None).err().expect("refused");
+    let error = runner().playtest(&route, None).expect_err("refused");
     assert!(error.contains("\"jump\" is not an input action"), "{error}");
-    assert!(error.contains("\"player.speed\" is not a state key"), "{error}");
+    assert!(
+        error.contains("\"player.speed\" is not a state key"),
+        "{error}"
+    );
 }

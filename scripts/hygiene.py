@@ -12,6 +12,7 @@ import hygiene_comments
 import hygiene_ledger
 import hygiene_repo
 import hygiene_rust
+import hygiene_schemas
 from hygiene_source import ROOT, read_rust_sources, tracked_sources
 
 
@@ -33,6 +34,7 @@ def collect(root=ROOT):
     """Every finding in the repository, warnings included."""
     paths = tracked_sources(root)
     findings = list(hygiene_repo.headless_boundary(hygiene_repo.cargo_metadata(root)))
+    findings.extend(hygiene_schemas.kind_history(hygiene_schemas.schema_files(root)))
     rust = read_rust_sources(paths, root)
     for path in paths:
         text = rust[path].text if path in rust else (root / path).read_text(encoding="utf-8")

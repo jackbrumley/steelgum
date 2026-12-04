@@ -260,20 +260,32 @@ set:
    `prompt`, `at_arsenal`) and the `Overlay::Prompt` branch and
    `prompt_overlay` in `src/training_view/hud.rs`, with its `key_label`
    (now `Binding::player_label`). Author the arsenal pad as an interactable
-   (`"action": "interact"`, `"prompt": "Open arsenal"`, `"radius"` the old
-   0.35 reach plus the pad's half size), add an `interaction_prompt` to a HUD
-   screen, and open the arsenal from an `Interacted` message whose `object`
-   is the pad, in the arsenal code in `src/arsenal.rs`.
+   (`"action": "interact"`, `"prompt": "Open arsenal"`, `"radius": 0.35`,
+   the old reach across the floor: reach runs from the player's box, so the
+   same radius holds standing, crouched and prone). Add an
+   `interaction_prompt` to a HUD screen with `"anchor": "center"` and an
+   `offset` of `[0, N]` logical pixels, so it sits below the reticle and
+   the boarding ring where the game's prompt sat. Open the arsenal from an
+   `Interacted` message whose `object` is the pad, in the arsenal code in
+   `src/arsenal.rs`.
 6. **Rover boarding.** The rover's "Enter range rover" is a hold
    interactable on the rover object (`"hold_seconds"` the old
-   `BOARDING_TICKS` in seconds). Delete `Interaction`, `boarding_progress`,
-   `cancel_interaction` and the hold branch of `Training::interact`; the
-   boarding ring in `src/training_view/boarding_ring.rs` reads
-   `interaction.progress` until item 6 brings a progress HUD widget, then is
-   deleted. "Exit rover" while seated needs a requirement on the published
-   seated state, declared by the game (for example
-   `"requires": {"state": "player.seated", "equals": true}`),
-   on an interactable the seat carries.
+   `BOARDING_TICKS` in seconds). The game drives the rover, so mark the
+   entity that carries it with `GamePlaced { object: "rover" }` (top-level,
+   its `Transform` the rover's centre and heading), or call
+   `SceneLogic::place("rover", Pose { center, rotation })` each tick; the
+   boarding interactable, any trigger on the rover and, through
+   `shot_colliders.follow(scene_logic.logic())`, its colliders then go where
+   it is driven. The rover must not carry a `mover`. Delete `Interaction`,
+   `boarding_progress`, `cancel_interaction` and the hold branch of
+   `Training::interact`; the boarding ring in
+   `src/training_view/boarding_ring.rs` reads `interaction.progress` until
+   item 6 brings a progress HUD widget, then is deleted. "Exit rover" while
+   seated needs a requirement on the published seated state, declared by
+   the game (for example
+   `"requires": {"state": "player.seated", "equals": true}`), on an
+   interactable the seat carries, which `GamePlaced` carries with the rover
+   when the seat is its own object.
 7. Update the ledger with `python3 scripts/game_audit.py GAME_PATH
    --update-baseline`, and check that the playtests pass and the captures
    are unchanged.

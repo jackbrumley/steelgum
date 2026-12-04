@@ -262,6 +262,8 @@ impl Runner {
         player
             .current_dir(self.worktree)
             .env("STEELGUM_TELEMETRY", "1")
+            // Games with LiveReloadPlugin reload saved edits while they play.
+            .env("STEELGUM_LIVE_RELOAD", "1")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         if let Some(scene) = scene {

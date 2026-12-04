@@ -483,9 +483,13 @@ model JSON, such as Groundsector's `groundsector --export-body-previews DIR` out
 
 Views use world axes, as in `steelgum_play`: orbit yaw 0 and `front` look
 from −Z toward +Z, which shows the front of a subject facing −Z, and yaw 90
-and `left` look from −X. Positive pitch looks down. Check which way an asset
-faces in a fitted view first: Groundsector's body previews face +Z, so their
-front is at yaw 180. An orbit without `distance`, or an ortho view without `frame`,
+and `left` look from −X. Positive pitch looks down. glTF models face +Z, so
+a glTF model's front is at yaw 180 and `back`; Groundsector's bodies and
+body previews face +Z. The Asset Studio's live view keeps this yaw but opens
+a new subject at yaw 215, pitch 12: the glTF front, a little to the model's
+left and above. Its browser thumbnails use the same angle. This paragraph is
+the one record of the camera convention; check which way an asset faces in
+a fitted view when it is not a glTF model. An orbit without `distance`, or an ortho view without `frame`,
 fits the subject. `focus` defaults to the centre of the subject's bounds,
 which the result returns, so a fitted view can aim the close-ups that follow.
 `size` defaults to 768 × 768 pixels, and `show_bounds` draws the bounding

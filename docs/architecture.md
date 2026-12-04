@@ -1732,9 +1732,11 @@ again with the same meshes. Because posing is CPU skinning of
 `steelgum-model` geometry, the live view shows vertex colours, as posed
 renders do, not glTF textures.
 
-`OrbitCamera` is Bevy-free: yaw 0 looks at the subject's front from −Z and
-yaw 90 at its left, as `steelgum_render` orbits do, and framing uses the
-render's own fit. It converts a camera from the agent activity log back to
+`OrbitCamera` is Bevy-free: its yaw and pitch are `steelgum_render`'s
+orbit angles, and framing uses the render's own fit. A new subject opens at
+`DEFAULT_YAW`, which faces a glTF model's +Z front. The convention is
+recorded once, in [Agent interface](agent-interface.md#isolated-renders).
+It converts a camera from the agent activity log back to
 the same orbit, including straight-down orthographic views, which is how
 an agent's render opens in the studio at exactly its camera.
 

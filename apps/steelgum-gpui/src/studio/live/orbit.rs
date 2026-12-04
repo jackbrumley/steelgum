@@ -6,6 +6,10 @@
 //! pitch raises the camera. A camera an agent's render reported converts
 //! back to the same orbit, so the live view starts exactly where the agent
 //! looked.
+//!
+//! The orbit keeps the render's convention, but a new subject opens facing
+//! the glTF front instead: model files face +Z, so [`GLTF_FRONT_YAW`] turns
+//! the default view round to the side a model's author made its front.
 
 use anyhow::{Result, ensure};
 use glam::Vec3;
@@ -19,9 +23,12 @@ const DEGREES_PER_PIXEL: f32 = 0.4;
 /// Distance change per scroll line: below 1 zooms in.
 const ZOOM_PER_LINE: f32 = 0.88;
 const DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 0.01..=10_000.;
-/// Where a new subject is first seen from: in front, a little to its left
-/// and above.
-pub(crate) const DEFAULT_YAW: f32 = 35.;
+/// The orbit yaw that looks at a glTF model's front. glTF puts a model's
+/// front at +Z, opposite the −Z front of `steelgum_render`'s yaw 0.
+pub(crate) const GLTF_FRONT_YAW: f32 = 180.;
+/// Where a new subject is first seen from: in front of its glTF front, a
+/// little to its left and above.
+pub(crate) const DEFAULT_YAW: f32 = GLTF_FRONT_YAW + 35.;
 pub(crate) const DEFAULT_PITCH: f32 = 12.;
 /// Below this cosine of the pitch the camera looks straight up or down,
 /// and its up vector, not its position, gives the yaw.
@@ -255,6 +262,19 @@ mod tests {
         let above = perspective(0., 30.);
         let right = (-above.offset()).cross(above.up()).normalize();
         assert!(above.eye().y > 1. && near(right, Vec3::NEG_X), "{right}");
+    }
+
+    #[test]
+    fn the_default_view_faces_a_gltf_front() {
+        let camera = OrbitCamera::framing(&BODY, 1.);
+        let toward_eye = (camera.eye() - camera.target).normalize();
+        // A glTF model faces +Z, its left is +X, so the default eye is in
+        // front (+Z), a little to that left (+X) and above.
+        assert!(toward_eye.z > 0.7, "{toward_eye}");
+        assert!(toward_eye.x > 0.3, "{toward_eye}");
+        assert!(toward_eye.y > 0.1, "{toward_eye}");
+        let front = perspective(GLTF_FRONT_YAW, 0.);
+        assert!(near(front.eye(), Vec3::new(0., 1., 4.)), "{}", front.eye());
     }
 
     #[test]

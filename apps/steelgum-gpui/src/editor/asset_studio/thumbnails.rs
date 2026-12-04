@@ -16,7 +16,8 @@ use sha2::{Digest as _, Sha256};
 use crate::editor::ReviewWindow;
 use steelgum::error_chain::ErrorChain;
 
-const CACHE: &str = "asset-thumbnails-v1";
+/// Bump when the thumbnail camera or size changes, so old images are not reused.
+const CACHE: &str = "asset-thumbnails-v2";
 const SIZE: [u32; 2] = [160, 160];
 
 /// One model's thumbnail.

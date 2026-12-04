@@ -1,0 +1,28 @@
+{
+  "format": "steelgum-clip",
+  "version": 1,
+  "skeleton": "column.glb",
+  "clip": {
+    "name": "Bend",
+    "duration": 1.0,
+    "joints": {
+      "spine": {
+        "rotation": {
+          "times": [0.0, 1.0],
+          "values": [[0, 0, 0, 1], [0, 0, 0.70710678, 0.70710678]]
+        }
+      }
+    },
+    "root_motion": {
+      "translation": {"times": [0.0, 1.0], "values": [[0, 0, 0], [0, 0, 1.5]]}
+    },
+    "attachments": [
+      {
+        "name": "cap",
+        "asset": "sleeve.glb",
+        "parent": "head",
+        "transform": {"translation": {"times": [0.0], "values": [[0, 0.5, 0]]}}
+      }
+    ]
+  }
+}

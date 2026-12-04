@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/steelgum",
+    "crates/steelgum-model",
     "crates/steelgum-physics",
     "crates/steelgum-update",
     "examples/door-game",

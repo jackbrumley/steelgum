@@ -1,0 +1,19 @@
+[package]
+name = "steelgum-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "glTF model inspection, posing and CPU skinning for Steelgum tools, without Bevy"
+
+[dependencies]
+base64 = "0.22"
+glam = { version = "0.33", default-features = false, features = ["std", "f64", "i32"] }
+gltf = { version = "1.4", default-features = false, features = ["names", "utils", "extras"] }
+serde.workspace = true
+serde_json.workspace = true
+steelgum = { path = "../steelgum" }
+thiserror.workspace = true
+
+[lints]
+workspace = true

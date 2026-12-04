@@ -6,10 +6,6 @@
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
       },
-      "crates/steelgum/src/compatibility/scenes.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
       "crates/steelgum/src/scene_edit.rs": {
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."

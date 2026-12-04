@@ -145,18 +145,19 @@ fn material_references(
     let Err(error) = check_references(library, scene) else {
         return;
     };
-    let field = match &error {
-        MaterialError::UnknownMaterial { object, .. } => scene
-            .objects()
-            .iter()
-            .position(|item| item.id == *object)
-            .map(|index| format!("/objects/{index}/material"))
-            .unwrap_or_default(),
-        _ => String::new(),
+    let index = match &error {
+        MaterialError::UnknownMaterial { object, .. } => {
+            scene.objects().iter().position(|item| item.id == *object)
+        }
+        _ => None,
     };
-    report.error(
-        Problem::new(path, ProblemKind::Reference, ErrorChain(&error).to_string()).at(field),
-    );
+    let problem = Problem::new(path, ProblemKind::Reference, ErrorChain(&error).to_string());
+    // Point at the object's material when the error names one; otherwise
+    // the problem is the scene file's as a whole.
+    report.error(match index {
+        Some(index) => problem.at(format!("/objects/{index}/material")),
+        None => problem,
+    });
 }
 
 fn links_and_bindings(root: &Path, manifest: &ProjectManifest, report: &mut CompatibilityReport) {

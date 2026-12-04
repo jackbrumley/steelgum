@@ -15,9 +15,13 @@ use crate::agent_activity;
 use crate::settings::Settings;
 use steelgum::error_chain::ErrorChain;
 
-const LATEST_PROTOCOL: &str = "2025-11-25";
-const STRUCTURED_PROTOCOL: &str = "2025-06-18";
-const LEGACY_PROTOCOL: &str = "2025-03-26";
+/// The MCP protocol versions Steelgum speaks, newest first. A client that
+/// asks for another version is offered the newest, as MCP specifies.
+const SUPPORTED_PROTOCOL_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+const LATEST_PROTOCOL: &str = SUPPORTED_PROTOCOL_VERSIONS[0];
+/// Supported versions whose tool results carry content only. Later
+/// versions add the data as `structuredContent`.
+const CONTENT_ONLY_PROTOCOL_VERSIONS: [&str; 1] = ["2025-03-26"];
 const MAX_IMAGE_BYTES: usize = 1024 * 1024;
 
 pub(crate) const ACCESS_OFF: &str = "Agent access is off. Turn on MCP tools in Steelgum under Settings → Agent Access, then call the tool again.";
@@ -122,10 +126,12 @@ impl Session {
         let Some(requested) = params["protocolVersion"].as_str() else {
             return error(id, -32602, "initialize requires a protocol version");
         };
-        let protocol = match requested {
-            LEGACY_PROTOCOL => LEGACY_PROTOCOL,
-            STRUCTURED_PROTOCOL => STRUCTURED_PROTOCOL,
-            _ => LATEST_PROTOCOL,
+        let protocol = match SUPPORTED_PROTOCOL_VERSIONS
+            .into_iter()
+            .find(|version| *version == requested)
+        {
+            Some(version) => version,
+            None => LATEST_PROTOCOL,
         };
         self.protocol = Some(protocol);
         self.activity.client = activity::client_info(params);
@@ -280,20 +286,20 @@ fn error(id: Value, code: i32, message: impl AsRef<str>) -> Value {
 
 pub(super) fn tools() -> Value {
     let no_arguments = json!({"type": "object", "additionalProperties": false});
-    let mut tools = json!([
-        {
+    let mut tools = vec![
+        json!({
             "name": STATUS_TOOL,
             "description": "Read the open Steelgum window's project, runner, selection, and errors. Needs a running Steelgum window.",
             "inputSchema": no_arguments,
             "annotations": {"readOnlyHint": true}
-        },
-        {
+        }),
+        json!({
             "name": OBJECTS_TOOL,
             "description": "List objects and unsaved-versus-Git changes from the open Steelgum window. Needs a running Steelgum window.",
             "inputSchema": no_arguments,
             "annotations": {"readOnlyHint": true}
-        },
-        {
+        }),
+        json!({
             "name": CAPTURE_TOOL,
             "description": "Capture a PNG of the visible viewport, or frame an object by its stable ID. A target of window, or of a panel, captures the editor window as drawn instead. Needs a running Steelgum window.",
             "inputSchema": {
@@ -306,18 +312,15 @@ pub(super) fn tools() -> Value {
                 },
                 "dependentRequired": {"revision": ["object_id"]}
             }
-        }
-    ]);
-    let list = tools
-        .as_array_mut()
-        .expect("tool definitions form an array");
-    list.extend(project_tools::definitions());
-    list.extend(editor_tools::definitions());
-    for tool in list.iter_mut() {
+        }),
+    ];
+    tools.extend(project_tools::definitions());
+    tools.extend(editor_tools::definitions());
+    for tool in &mut tools {
         tool["inputSchema"]["properties"][agent_activity::AGENT_ARGUMENT] =
             agent_activity::agent_schema();
     }
-    tools
+    Value::Array(tools)
 }
 
 #[derive(Deserialize)]
@@ -367,7 +370,9 @@ fn tool_result(data: Value, include_image: bool, protocol: Option<&str>) -> Valu
         content.extend(paths.filter_map(|path| screenshot_content(path.as_str()?)));
     }
     let mut result = json!({"content": content});
-    if protocol != Some(LEGACY_PROTOCOL) && data.is_object() {
+    let content_only =
+        protocol.is_some_and(|version| CONTENT_ONLY_PROTOCOL_VERSIONS.contains(&version));
+    if !content_only && data.is_object() {
         result["structuredContent"] = data;
     }
     result
@@ -445,7 +450,7 @@ mod tests {
             .map(|line| serde_json::from_str(&line.unwrap()).unwrap())
             .collect();
         assert_eq!(replies.len(), 3);
-        assert_eq!(replies[0]["result"]["protocolVersion"], STRUCTURED_PROTOCOL);
+        assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
         let names: Vec<_> = replies[1]["result"]["tools"]
             .as_array()
             .unwrap()

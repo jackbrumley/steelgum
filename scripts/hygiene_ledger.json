@@ -9,14 +9,6 @@
       "apps/steelgum-gpui/src/editor/scenes.rs": {
         "count": 4,
         "reason": "Recorded when the rule was added on 2026-12-04: code that still reads or names an older shape. Lower it as the old paths go."
-      },
-      "apps/steelgum-gpui/src/live_bridge/mcp.rs": {
-        "count": 3,
-        "reason": "Recorded when the rule was added on 2026-12-04: code that still reads or names an older shape. Lower it as the old paths go."
-      },
-      "apps/steelgum-gpui/src/mcp_supervisor/relay.rs": {
-        "count": 2,
-        "reason": "Recorded when the rule was added on 2026-12-04: code that still reads or names an older shape. Lower it as the old paths go."
       }
     },
     "silent-fallback": {
@@ -54,10 +46,6 @@
       },
       "apps/steelgum-gpui/src/live_bridge/project_tools/reference_tools.rs": {
         "count": 2,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "apps/steelgum-gpui/src/mcp_supervisor/relay.rs": {
-        "count": 3,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
       },
       "apps/steelgum-gpui/src/studio/subject.rs": {
@@ -138,14 +126,6 @@
       },
       "apps/steelgum-gpui/src/editor/workspace/projects.rs": {
         "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "apps/steelgum-gpui/src/live_bridge/mcp.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "apps/steelgum-gpui/src/mcp_supervisor/relay.rs": {
-        "count": 5,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
       },
       "apps/steelgum-gpui/src/studio/subject.rs": {

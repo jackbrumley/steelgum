@@ -16,7 +16,9 @@ pub(super) const SERVER_TOOL: &str = "steelgum_server";
 /// The `_meta` key under which a worker's initialize reply reports its build.
 pub(super) const BUILD_META: &str = "steelgum/build";
 const REPLAY_PREFIX: &str = "steelgum-supervisor-replay-";
-const LEGACY_PROTOCOL: &str = "2025-03-26";
+/// Supported MCP versions whose tool results carry content only. Later
+/// versions add the data as `structuredContent`.
+const CONTENT_ONLY_PROTOCOL_VERSIONS: [&str; 1] = ["2025-03-26"];
 const INTERNAL_ERROR: i64 = -32603;
 const LIST_CHANGED: &[u8] = br#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
 
@@ -131,23 +133,20 @@ impl Relay {
         let message: Option<Value> = serde_json::from_slice(&raw).ok();
         // Only a reply has an ID and no method. Notifications and lines that
         // are not JSON pass through unchanged.
-        let Some(key) = message
-            .as_ref()
+        let Some((key, mut reply)) = message
             .filter(|message| message.get("method").is_none())
-            .and_then(|message| message.get("id"))
-            .map(id_key)
+            .and_then(|message| Some((id_key(message.get("id")?), message)))
         else {
             return host.to_client(&raw);
         };
-        if self.replay.as_ref().is_some_and(|replay| replay.key == key) {
-            return self.finish_replay(host, message.unwrap_or_default());
+        if let Some(replay) = self.replay.take_if(|replay| replay.key == key) {
+            return self.finish_replay(host, replay, reply);
         }
         let Some(index) = worker.pending.iter().position(|p| p.key == key) else {
             host.to_client(&raw)?;
             return self.pump(host);
         };
         let pending = worker.pending.remove(index);
-        let mut reply = message.unwrap_or_default();
         match pending.kind {
             Kind::Other => host.to_client(&raw)?,
             Kind::Initialize(request) => {
@@ -232,16 +231,18 @@ impl Relay {
             let Some(front) = self.held.front() else {
                 break;
             };
-            if is_server_call(front.message.as_ref()) {
-                // Answer in order: after the worker's earlier replies.
-                if self.worker.as_ref().is_some_and(|w| !w.pending.is_empty()) {
-                    break;
-                }
-                let held = self.held.pop_front().expect("front exists");
-                self.server_call(host, held.message.expect("checked as a call"))?;
-            } else {
-                let held = self.held.pop_front().expect("front exists");
-                self.forward(host, held)?;
+            // Answer a server call in order: after the worker's earlier replies.
+            if front.message.as_ref().is_some_and(is_server_call)
+                && self.worker.as_ref().is_some_and(|w| !w.pending.is_empty())
+            {
+                break;
+            }
+            let Some(Held { raw, message }) = self.held.pop_front() else {
+                break;
+            };
+            match message {
+                Some(message) if is_server_call(&message) => self.server_call(host, message)?,
+                message => self.forward(host, Held { raw, message })?,
             }
         }
         Ok(())
@@ -252,10 +253,12 @@ impl Relay {
             .message
             .as_ref()
             .and_then(|message| message.get("method")?.as_str());
-        let id = held.message.as_ref().and_then(|message| message.get("id"));
-        let request = id.zip(method).map(|(id, method)| (id.clone(), method));
+        let request = held.message.as_ref().and_then(|message| {
+            let id = message.get("id")?.clone();
+            Some((message, id, message.get("method")?.as_str()?))
+        });
         let Some(worker) = self.worker.as_mut() else {
-            if let Some((id, _)) = request {
+            if let Some((_, id, _)) = request {
                 let message = format!(
                     "The Steelgum MCP worker is not running. {}",
                     self.down_reason
@@ -265,9 +268,9 @@ impl Relay {
             return Ok(());
         };
         match request {
-            Some((id, method)) => {
+            Some((message, id, method)) => {
                 let kind = match method {
-                    "initialize" => Kind::Initialize(held.message.clone().unwrap_or_default()),
+                    "initialize" => Kind::Initialize(message.clone()),
                     "tools/list" => Kind::ToolsList,
                     _ => Kind::Other,
                 };
@@ -365,8 +368,7 @@ impl Relay {
         Ok(())
     }
 
-    fn finish_replay(&mut self, host: &mut impl Host, reply: Value) -> Result<()> {
-        let replay = self.replay.take().expect("a replay is in progress");
+    fn finish_replay(&mut self, host: &mut impl Host, replay: Replay, reply: Value) -> Result<()> {
         let accepted = match reply.get("result") {
             Some(result) => {
                 self.build = worker_build(result);
@@ -461,7 +463,11 @@ impl Relay {
         let result = match result {
             Ok(data) => {
                 let mut result = json!({"content": [{"type": "text", "text": data.to_string()}]});
-                if self.protocol.as_deref() != Some(LEGACY_PROTOCOL) {
+                let content_only = self
+                    .protocol
+                    .as_deref()
+                    .is_some_and(|version| CONTENT_ONLY_PROTOCOL_VERSIONS.contains(&version));
+                if !content_only {
                     result["structuredContent"] = data;
                 }
                 result
@@ -488,12 +494,10 @@ fn worker_build(result: &Value) -> Value {
     })
 }
 
-fn is_server_call(message: Option<&Value>) -> bool {
-    message.is_some_and(|message| {
-        message["method"] == "tools/call"
-            && message.get("id").is_some()
-            && message["params"]["name"] == SERVER_TOOL
-    })
+fn is_server_call(message: &Value) -> bool {
+    message["method"] == "tools/call"
+        && message.get("id").is_some()
+        && message["params"]["name"] == SERVER_TOOL
 }
 
 #[derive(Deserialize)]
@@ -550,7 +554,8 @@ fn id_key(id: &Value) -> String {
 }
 
 fn encode(message: &Value) -> Vec<u8> {
-    serde_json::to_vec(message).expect("JSON values serialize")
+    // A Value's Display is its compact JSON text, which cannot fail.
+    message.to_string().into_bytes()
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {

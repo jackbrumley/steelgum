@@ -49,7 +49,9 @@ bind-pose error under 1 µm.
 Item 1 is built in Steelgum: `steelgum_bevy::runner` and the game
 declaration, proven by the door game (see
 [Moving a game onto the Runner](#moving-a-game-onto-the-runner)). Groundsector
-switches next. Items 1 to 6 need no new engine research. Items 11 and 12 are the largest
+switches next. Items 2 and 3 are built in Steelgum too, and the door game
+uses both (see [Switching to interactions and scene logic](#switching-to-interactions-and-scene-logic)).
+Items 1 to 6 need no new engine research. Items 11 and 12 are the largest
 and depend on `steelgum::animation`. Items 15 to 17 came out of the first
 code audit: they cover the content scripts, the scene API foundations and
 generated meshes that no earlier item owned.
@@ -155,6 +157,73 @@ audio keeps setting its own volume until a runner audio option lands),
 feed mouse motion into the input look turn, check a scripted route's
 actions and commands when it is edited rather than played, and run
 declared game tools.
+
+## Switching to interactions and scene logic
+
+Items 2 and 3 are built: `steelgum::interaction`, `steelgum::logic` and
+`steelgum::subject` in the core, `SceneColliders::follow` in
+`steelgum-physics`, and in the runner kit `SceneLogic`, `Subject`,
+`Interacted` and the `interaction_prompt` HUD widget. See
+[Scene logic](architecture.md#scene-logic-triggers-and-movers) and
+[Interactions](architecture.md#interactions). The door game's plate, door
+and lever are data, with two routes, `playtests/door-room.json` and
+`playtests/door-lever.json`, asserting on `logic.movers`, `logic.triggers`,
+`interaction.available` and the `mover-opened`, `mover-closed` and
+`interacted` events.
+
+Groundsector switches after it moves onto the runner (item 1), in one change
+set:
+
+1. **Scenes.** In each scene with an `open_door_on_enter` trigger (the
+   ground scene's `door-trigger` and `demo-door`), give the door a `mover`
+   (`"kind": "door"`, `"axis": "y"`, `"distance"` the old `lift`, a `speed`,
+   no `wait` so it stays open as before) and change the trigger to
+   `{"kind": "activate", "target": DOOR, "on": "enter"}`, through
+   `steelgum_edit_scene`. The scene becomes version 6. Then remove the
+   `open_door_on_enter` behavior from the engine, its editor mode and its
+   lifted-door path in `steelgum::logic`, once no shipped scene uses it.
+2. **Doors.** Delete `src/logic.rs` (`DoorRuntime`, `GOAL_ID` moves to the
+   game's goal rule or becomes an `activate`-style goal later). The player
+   walks through a door where `SceneLogic::position` has it: pass the
+   logic's positions to `Player::step_among` instead of `DoorRuntime::lift`.
+3. **Door colliders.** In `src/campaign.rs`, delete `static_doors` (scene
+   validation now refuses a mover on a structure piece) and `lift_doors`;
+   call `shot_colliders.follow(scene_logic.logic())` after each tick
+   instead. Delete the `DoorRuntime` field, its reset on room transitions
+   (the runner reloads logic per scene; a room change inserts
+   `SceneLogic::new` for the new room), and the trigger `report` callback:
+   the runner reports `trigger-activated` and `mover-opened` itself.
+4. **Subject.** Add `Subject { half_extents }` to the player entity (half
+   the stance width and height). Facing comes from its transform, so the
+   player's yaw and pitch must be on that transform each fixed tick.
+5. **Interactions.** Delete `src/training/station.rs` (`Prompt`,
+   `prompt`, `at_arsenal`) and the `Overlay::Prompt` branch and
+   `prompt_overlay` in `src/training_view/hud.rs`, with its `key_label`
+   (now `Binding::player_label`). Author the arsenal pad as an interactable
+   (`"action": "interact"`, `"prompt": "Open arsenal"`, `"radius"` the old
+   0.35 reach plus the pad's half size), add an `interaction_prompt` to a HUD
+   screen, and open the arsenal from an `Interacted` message whose `object`
+   is the pad, in the arsenal code in `src/arsenal.rs`.
+6. **Rover boarding.** The rover's "Enter range rover" is a hold
+   interactable on the rover object (`"hold_seconds"` the old
+   `BOARDING_TICKS` in seconds). Delete `Interaction`, `boarding_progress`,
+   `cancel_interaction` and the hold branch of `Training::interact`; the
+   boarding ring in `src/training_view/boarding_ring.rs` reads
+   `interaction.progress` until item 6 brings a progress HUD widget, then is
+   deleted. "Exit rover" while seated needs a requirement on the published
+   seated state, declared by the game (for example
+   `"requires": {"state": "player.seated", "equals": true}`),
+   on an interactable the seat carries.
+7. Update the ledger with `python3 scripts/game_audit.py GAME_PATH
+   --update-baseline`, and check that the playtests pass and the captures
+   are unchanged.
+
+What is not built yet: carrying the player on a moving lift or platform
+(item 8, the character controller), a progress widget for held
+interactions (item 6), an editor preview of the prompt widget, nested
+fields such as `requires` in the generated Properties form (agents set them
+through `steelgum_edit_object`), and other trigger sources such as timers,
+shots or game events (item 4's missions and sequences).
 
 ## Game code audit
 

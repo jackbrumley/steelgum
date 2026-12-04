@@ -149,11 +149,15 @@ application configured by `VISUAL`, `EDITOR`, or the system's file association.
 working scene and selects it on refresh. It keeps the source formatting
 for existing objects and rejects writes against stale scene contents.
 In **Objects → Edit Properties**, edit position, size, hex colour, and
-collision, or attach an **On player enter → Open door** behavior. The
-trigger's target is a solid object ID and the lift is a positive distance.
-The trigger itself is pass-through. A referenced door must be unlinked
-before deletion. The scene model validates links independently of Bevy.
-Groundsector interprets the behavior during its fixed-step game loop.
+collision, or **Add trigger**. A trigger either lifts a door (**Open door
+(lift)**: a solid target without a mover, lifted by a positive distance the
+first time the player enters) or activates a mover (**Activate mover on
+enter** or **on interact**; see [Scene logic](#scene-logic-triggers-and-movers)).
+An enter trigger is pass-through. A referenced target must be unlinked
+before deletion. The scene model validates links independently of Bevy, and
+`steelgum::logic` runs them; games on the runner kit get them without code.
+The **Mover** and **Interactable** sections are generated from those types'
+JSON Schemas (see [Interactions](#interactions)).
 
 A pass-through object can instead declare
 `"behavior": {"kind":"enter_scene","scene":"scenes/switch-room.json","arrival":"player-start"}`.
@@ -848,11 +852,144 @@ newer declaration version than Steelgum knows is refused by name.
 
 The runner's frame order is: scripted input and input actions in
 `PreUpdate`, then `RunnerSystems::StageShot` for the game's shot staging,
-the game's fixed ticks, `Update`, and in `PostUpdate`
+the game's fixed ticks (the game's `FixedUpdate`, then the runner's scene
+logic in `FixedPostUpdate`), `Update`, and in `PostUpdate`
 `RunnerSystems::PublishState` then `RunnerSystems::Collect`, where captures,
 playtests and telemetry read the state. Scene events and scene transitions
 the game reports through `GameEvents` carry the fixed tick, go to the
 editor's timeline as telemetry and into playtest reports.
+
+Every runner also declares and publishes the engine's own state keys, so
+routes can assert on scene logic in any game: `logic.movers` (each mover's
+phase by object ID: `closed`, `opening`, `open` or `closing`),
+`logic.triggers` (the enter triggers the subject stands in),
+`interaction.available` (`{object, action, prompt}` and `hold_seconds` for a
+held one, or null) and `interaction.progress` (a hold from 0 to 1, or null).
+
+### Scene logic: triggers and movers
+
+Decision: doors, lifts and moving platforms are scene data that the engine
+runs, not game code. Each game used to interpret door triggers itself and
+move its own colliders; Groundsector's `logic.rs` and its door lifting in
+`campaign.rs` are the example. `steelgum::logic` (no Bevy) owns the model,
+its validation and the runtime, scene version 6 adds the data, and the
+runner kit runs it for every game.
+
+A **mover** sits on the object that moves:
+
+```json
+{"id": "door", "solid": true, "center": [0, 0.6, 0], "size": [1.7, 1.2, 0.32], "color": [239, 129, 47],
+ "mover": {"kind": "door", "axis": "y", "distance": 1.2, "speed": 6, "easing": "smooth", "wait": 3}}
+```
+
+- `kind`: a `door` opens while a trigger holds it or after an interaction,
+  closes `wait` seconds after its last trigger releases it (it stays open
+  without a `wait`), and never closes on the subject standing where it
+  rests; a `lift` goes to its other end on each activation and, with a
+  `wait`, comes back that long after arriving; a `slider` shuttles between
+  its ends while activated, pausing `wait` at each end, runs all the time
+  when no trigger targets it, and returns to rest when released.
+- `axis` is `x`, `y` or `z` of the object's own frame, after its rotation,
+  and `distance` the metres to the far end (negative goes the other way, up
+  to 1,000). `speed` is metres per second (up to 1,000). `easing` is
+  `linear` or `smooth`.
+- A destructible structure piece cannot be a mover.
+
+A **trigger** names the mover's object in an `activate` behavior, the one
+trigger-to-target link the scene model owns (`Behavior::target`, which
+references, renames and copies all use):
+
+```json
+{"id": "plate", "solid": false, "behavior": {"kind": "activate", "target": "door", "on": "enter"}}
+{"id": "lever", "solid": true, "interactable": {...},
+ "behavior": {"kind": "activate", "target": "door", "on": "interact"}}
+```
+
+`"on": "enter"` holds the mover while the subject is inside the
+pass-through trigger; `"on": "interact"` activates it each time the subject
+uses the trigger's own interactable. Several triggers may target one mover.
+The older `open_door_on_enter` behavior still loads: `steelgum::logic` runs
+it as an instant door that lifts by `lift` the first time the subject
+enters and stays open, and its target must not carry a mover.
+
+`Logic::new(&scene)` builds the runtime; `Logic::step(seconds, subject,
+interacted)` advances one fixed step with the subject's body and the
+interactables used this step, and returns `LogicEvent`s:
+`TriggerActivated`, `MoverOpened` and `MoverClosed`. `Logic::position`
+gives any object's current centre, `centers` every mover's, `phases` and
+`occupied_triggers` the published state. `steelgum_physics::SceneColliders::follow`
+moves the colliders of the movers it holds to where the logic has them, so
+rays and character moves see open doors. The **subject**
+(`steelgum::subject::Subject`) is the box-shaped body that triggers test
+and interactions measure from: its centre, half extents and facing.
+
+Validation reports each problem at a JSON Pointer into the scene file
+(`SceneError::Problems`), such as `/objects/7/mover/speed` or
+`/objects/9/behavior/target`; `steelgum_validate` lists them as separate
+problems with that `field`.
+
+In a runner (`steelgum_bevy::runner`), the runner loads the session's scene
+into the `SceneLogic` resource before the game's plugin builds. The game
+marks the entity the logic follows with `Subject { half_extents }`: its
+player, or its camera when it has none; the logic reads its `Transform`
+and looks along its forward axis. Each fixed tick, after the game's
+`FixedUpdate`, the runner steps the interactions and the logic, reports
+`trigger-activated`, `mover-opened`, `mover-closed` and `interacted` scene
+events at the objects, and moves each mover's `SceneMesh` in `PostUpdate`.
+A game that collides with the scene reads `SceneLogic::position`; one on
+`steelgum-physics` calls `SceneColliders::follow(scene_logic.logic())`.
+`SceneLogic::restart` puts the movers back at rest. A game playing a scene
+the runner did not load, such as a bundled demo outside a project, inserts
+its own `SceneLogic::new(scene, None)`. A live scene reload starts the
+logic again from rest.
+
+### Interactions
+
+`steelgum::interaction` lets the subject use objects with an input action.
+An object carries an `interactable`:
+
+```json
+"interactable": {"action": "interact", "prompt": "Open the door", "radius": 1,
+                 "cone_degrees": 60, "hold_seconds": 0.5,
+                 "requires": {"state": "power.on", "equals": true}}
+```
+
+- `action` is an input action ID. Scene validation, `steelgum_validate`,
+  scene edits and live reload check it against the project's `input`
+  section; a project without one plays its game's default input, so the
+  runner checks it at start against the input in effect and refuses to run.
+- `prompt` is what using it does, up to 48 characters on one line.
+- `radius` is the furthest the subject's centre may be from the object's
+  box, in metres. `cone_degrees`, optional, is the widest angle between the
+  subject's facing and the direction to the object; without it any
+  direction works. `hold_seconds`, optional, makes it a hold instead of a
+  press.
+- `requires`, optional, is a declared state key and the value it must
+  equal; the runner checks the key and the value against the game's
+  declaration at start.
+
+`Interactions::step` picks the nearest available interactable (ties go to
+the lower ID), and uses it on a new press of its action, or once the action
+has been held for `hold_seconds` on the same object. A press held from
+before the object came into reach does not use it. The runner sends the
+typed `Interacted { object, action }` message, which game systems read with
+a `MessageReader`, and an `interacted` scene event labelled with the prompt.
+An `activate` trigger with `"on": "interact"` on the same object also
+activates its target's mover.
+
+The **interaction prompt** is a HUD widget. A HUD screen in `steelgum.json`
+declares where it shows; only one screen may:
+
+```json
+"screens": [{"id": "play-hud", "title": "Play HUD", "kind": "hud",
+             "interaction_prompt": {"anchor": "bottom-left"}}]
+```
+
+The runner draws it at that corner on its own layer and 2D camera, as
+`[E]  Open the door` or `Hold [F]  Board`, naming the first key bound to
+the action in the input map in effect, so a player's rebinding shows
+(`Binding::player_label`: `KeyE` reads `E`). It is hidden while nothing is
+available. The rest of the HUD runtime is porting item 6.
 
 ### Surface materials
 

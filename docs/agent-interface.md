@@ -67,7 +67,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_scene` | No | A saved scene's objects, groups and fingerprint |
 | `steelgum_validate` | No | Whether the project loads with this engine: each problem in `steelgum.json`, materials, scenes, routes and registered data with its file, field and reason; coplanar warnings |
 | `steelgum_verify_game` | No | `cargo dev verify-game` through MCP: compatibility, the Steelgum path dependency, fmt, Clippy and tests, with each step's result. `only` and `skip` select steps; a failed Cargo step returns its first error's `location` and its `errors`; `verbose` adds the last log lines |
-| `steelgum_edit_object` | No | Change an object's center, size, color, solid flag or typed properties; a one-operation `steelgum_edit_scene` batch |
+| `steelgum_edit_object` | No | Change an object's center, size, color, solid flag, behavior, mover, interactable or typed properties; a one-operation `steelgum_edit_scene` batch |
 | `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, validated as a whole and written once; through the open window's Undo history when it shows the scene. `dry_run` checks it and returns the changes without writing |
 | `steelgum_documents` | No | List the editable JSON documents and the registered document kinds, read one document (or one JSON Pointer inside it) with its sha256, or describe a kind with its JSON Schema |
 | `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route, a document of a registered kind or game data, or create one; checked by the kind's schema and rules, Steelgum's rules, the game's schema and the game's check command before writing. `dry_run` returns the changed values and planned text without writing |
@@ -217,6 +217,7 @@ everything else through Steelgum. An audit of Groundsector's history on
 | Groups: create, nest, move | Groups listed by hand, including a 63-member group | `steelgum_edit_scene` (`create_group`, `assign`, `move`, `rotate`, `duplicate_group`) |
 | Typed properties on objects and groups | `role`, `cover`, `resistance` set on 53 objects in one commit | `steelgum_edit_scene` (`set_object`, `set_group`) |
 | Behaviors: doors and scene exits | Written once per scene | `steelgum_edit_scene` (`behavior`) |
+| Doors, lifts, sliders and their triggers; interactable objects | Game code: Groundsector's `logic.rs`, door colliders in `campaign.rs`, and each station's prompt | `steelgum_edit_scene` and `steelgum_edit_object` (`mover`, `interactable`, `behavior` `activate`), whose input schemas come from the engine types; problems name JSON Pointers such as `/objects/7/mover/speed` |
 | `steelgum.json`: input actions, screens, object property declarations, game settings, gameplay bindings, preview models, editor-only objects, rendering | The most edited file: 12 commits | `steelgum_edit_document` on `steelgum.json`; the whole manifest, including binding conflicts, is checked before writing |
 | Playtest routes | Created once, edited rarely | `steelgum_edit_document` (create `playtests/NAME.json`); a game can register a schema for the `playtests` folder |
 | Game data, such as Groundsector's arsenal catalogue | Hand-tuned hand frames, sight anchors and icons; checked only by `cargo test` | `steelgum_edit_document` once the game registers it under `data_documents`. Groundsector embeds the catalogue with `include_str!`, so it needs a `--check-catalogue FILE` command for the check to see the candidate |
@@ -269,7 +270,7 @@ cd steelgum && cargo dev verify-game ../game --json
 `references`, `untyped` matches, `code` warnings and `problems`. It walks the
 typed model, not the text, so a match is a real use of the ID. Each entry
 gives the `file`, a JSON `pointer`, a `kind` such as `group_member`,
-`door_target`, `exit_arrival`, `structure_bond`, `material_assignment`,
+`trigger_target`, `exit_arrival`, `structure_bond`, `material_assignment`,
 `gameplay_binding_object`, `editor_only_object`, `preview_model_object`,
 `hud_binding`, `playtest_object`, `playtest_exit` or `playtest_arrival`, and
 a readable `label`. Object and group references also give the `scenes` whose
@@ -667,13 +668,13 @@ prints its game declaration with `GAME --describe`. `steelgum_play` with
 ```json
 {"declaration": {"version": 1, "capture": {"offscreen": true, "orbit_targets": [], "motions": []},
                  "shot_fields": [],
-                 "state": {"door.open": {"description": "The door is up and can be passed.",
-                                         "schema": {"type": "boolean"}},
+                 "state": {"goal.reached": {"description": "The player has reached the goal.",
+                                            "schema": {"type": "boolean"}},
                            "player.position": {"description": "The player's centre in world space, in metres.",
                                                "schema": {"type": "array", "items": {"type": "number"},
                                                           "minItems": 3, "maxItems": 3}}},
                  "commands": {}, "clip_parameters": [], "tools": []},
- "state_schema": {"type": "object", "properties": {"door.open": {"type": "boolean"}}},
+ "state_schema": {"type": "object", "properties": {"goal.reached": {"type": "boolean"}}},
  "shot_fields_schema": {"type": "object", "properties": {}}}
 ```
 
@@ -692,12 +693,23 @@ declared state or the scene events the game reported:
 ```json
 {"scene": "examples/door-game/scenes/room.json",
  "steps": [{"ticks": 45, "actions": ["move-forward"],
-            "expect": [{"state": "door.open", "equals": true, "object": "door"}]},
+            "expect": [{"state": "logic.movers", "equals": {"door": "open"}, "object": "door"}]},
            {"ticks": 90, "actions": ["move-forward"]}],
  "expect": [{"state": "goal.reached", "equals": true, "label": "Reach the goal", "object": "goal"},
-            {"event": "door-opened", "object": "door", "equals": 1},
+            {"event": "mover-opened", "object": "door", "equals": 1},
             {"state": "player.position", "near": [0, 0.3, -3.86], "within": 0.15}]}
 ```
+
+Every runner declares the engine's scene logic state, so any game's route
+can assert on it: `logic.movers` (each mover's phase by object ID),
+`logic.triggers` (the enter triggers the player stands in),
+`interaction.available` (`{"object", "action", "prompt"}` or null) and
+`interaction.progress`. The runner reports `trigger-activated`,
+`mover-opened`, `mover-closed` and `interacted` scene events at their
+objects. `playtests/door-lever.json` walks to the door game's lever, checks
+its prompt, presses `interact` and waits for the door to open and close.
+A state test cannot yet expect null, because a route reads `"equals": null`
+as no test.
 
 - A step's `expect` is tested after its last tick, the route's `expect`
   after every step. `expected_transitions` checks scene transitions in
@@ -746,8 +758,8 @@ The report's assertions carry `state`, `observed` and, for a step's test,
 `frame_times` per tick; a headless route renders nothing, so these are the
 cost of the game's own systems. `goal_reached` is true when every
 expectation passed. `playtests/door-room.json` is the door game's route,
-and `playtests/door-room-analog.json` walks it at part speed with analog
-holds.
+`playtests/door-room-analog.json` walks it at part speed with analog
+holds, and `playtests/door-lever.json` opens the door with the lever.
 
 ### Runner capture interface, version 2
 
@@ -1007,7 +1019,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Building Groundsector's in-game controls screen | Capture shots cannot open a menu or screen, so the new screen could only be checked by a simulated-input test | Capture shots that name a menu screen or game overlay to show |
 | 2026-11-22 | Adding typed property fields to the Properties form | `steelgum_capture` grabs only the 3D viewport, so an agent cannot see the editor's panels to check a UI change | Done: `steelgum_capture` `target` of `window`, `toolbar`, `navigation`, `scene` or `properties` (Linux X11 for now) |
 | 2026-11-22 | Generating Groundsector's base bodies | No way to view a GLB or check its skeleton through Steelgum, so previews were rendered with a Blender script | Done: views and bounds in `steelgum_render`, and `steelgum_inspect_asset` with the joint list |
-| 2026-11-22 | Groundsector armory playtest feedback | Each interactable (armory, kit stations, benches, rover) draws its own prompt in game code | Authored interaction prompts: a HUD prompt bound to an object and an input action, previewed in the editor |
+| 2026-11-22 | Groundsector armory playtest feedback | Each interactable (armory, kit stations, benches, rover) draws its own prompt in game code | Done in the runner kit: the `interactable` object field, the `interaction_prompt` HUD widget and `Interacted` events (porting item 2). Still needed: a preview of the prompt widget in the editor's screen preview |
 | 2026-11-22 | Testing **Save Flag and Copy** and the Agent Access page | No way for an agent to press an editor button and read the result | Done: `steelgum_editor_commands` (renamed to `steelgum_list_commands` on 2026-12-04) and `steelgum_run_command` over the editor command registry |
 | 2026-11-22 | Retiring the software and LibGodot viewports | Another agent's unfinished edits broke the shared checkout's build, so verifying only this change needed a hand-made worktree with linked target folders | A `cargo dev` command that verifies only selected changes in a temporary worktree and reuses the build cache |
 | 2026-11-22 | Adding Groundsector CI against Steelgum `dev` | No single command checks a game project against the current engine, so the workflow repeats fmt, Clippy and test steps and their `--locked` handling | Done: `cargo dev verify-game <path>`, with `--json`, and `steelgum_verify_game` |
@@ -1056,6 +1068,8 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-04 | Checking capability coverage | Only the Assets panel imports an asset file: coverage gap `asset.import` | The planned `import_asset` tool and a `steelgum --import-asset` command over `steelgum::assets::import`, which the Assets panel calls |
 | 2026-12-04 | Adding analog, turn and command steps to scripted routes | `steelgum_edit_document` cannot check a scripted route's actions, commands or state keys, because the declaration comes from the built game and nothing marks a route as scripted rather than game-specific, so a bad `equip` argument surfaces only when the route plays | A declaration the editor caches from the game's last `--describe`, and a format marker on scripted routes, so route edits run `ScriptedRoute::check` before writing |
 | 2026-12-04 | Adding view turns to scripted routes | Mouse motion is not an input, so games read raw mouse motion beside the input look turn that routes drive, and a game's look sensitivity stays game code | Mouse motion and gamepad sticks as bindable inputs that feed the look turn and analog holds, with look sensitivity as a player setting |
+| 2026-12-05 | Porting interaction prompts and scene logic (items 2 and 3) | A playtest route cannot expect a state to be null, such as no interaction available, because it reads `"equals": null` as no test | A null test in scripted route expectations, such as `"equals": null` kept as a test or an `is_null` field |
+| 2026-12-05 | Porting interaction prompts and scene logic (items 2 and 3) | The editor has no general form for an engine type's JSON Schema, so the Mover and Interactable sections came with a small generator that cannot edit nested objects such as an interactable's `requires` | A schema form component shared by every Properties section, registered document kinds and game declarations, with nested objects and arrays |
 
 ## Editor work for agents
 

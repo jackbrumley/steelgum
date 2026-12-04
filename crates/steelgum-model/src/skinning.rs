@@ -82,6 +82,20 @@ impl PosedPart {
 
 /// Skin every mesh of `model` with `skeleton` posed as `world`, in node order.
 pub fn skin(model: &Model, skeleton: &Skeleton, world: &[Mat4]) -> Result<Vec<PosedPart>> {
+    pose_parts(model, Some((skeleton, world)))
+}
+
+/// Every mesh of `model` in its rest pose, skinned with its own skeleton when it has one.
+pub fn rest(model: &Model) -> Result<Vec<PosedPart>> {
+    if model.joint_nodes().is_empty() {
+        return pose_parts(model, None);
+    }
+    let skeleton = model.skeleton()?;
+    let world = skeleton.world(&skeleton.rest_pose());
+    skin(model, &skeleton, &world)
+}
+
+fn pose_parts(model: &Model, posed: Option<(&Skeleton, &[Mat4])>) -> Result<Vec<PosedPart>> {
     let rest = model.rest_nodes();
     let file_joints: BTreeSet<usize> = model.joint_nodes().into_iter().collect();
     let mut parts = Vec::new();
@@ -98,11 +112,14 @@ pub fn skin(model: &Model, skeleton: &Skeleton, world: &[Mat4]) -> Result<Vec<Po
                     .iter()
                     .map(|&joint| model.nodes[joint].name.clone())
                     .collect();
+                let (skeleton, world) = posed.ok_or_else(|| {
+                    ModelError::invalid(format!("{} is skinned but has no skeleton", mesh.name))
+                })?;
                 let matrices = skinning_matrices(skeleton, world, &names, &skin.inverse_bind)
                     .map_err(|error| ModelError::invalid(format!("{}: {error}", mesh.name)))?;
                 (matrices, names)
             }
-            None => rigid(model, &rest, &file_joints, index, skeleton, world),
+            None => rigid(model, &rest, &file_joints, index, posed),
         };
         for (number, primitive) in mesh.primitives.iter().enumerate() {
             let label = format!("{}/{number}", mesh.name);
@@ -181,11 +198,11 @@ fn rigid(
     rest: &[Mat4],
     file_joints: &BTreeSet<usize>,
     node: usize,
-    skeleton: &Skeleton,
-    world: &[Mat4],
+    posed: Option<(&Skeleton, &[Mat4])>,
 ) -> (Vec<Mat4>, Vec<String>) {
     let followed = model.joint_ancestor(node, file_joints).and_then(|joint| {
         let name = &model.nodes[joint].name;
+        let (skeleton, world) = posed?;
         skeleton
             .joint(name)
             .map(|index| (world[index] * rest[joint].inverse() * rest[node], name))

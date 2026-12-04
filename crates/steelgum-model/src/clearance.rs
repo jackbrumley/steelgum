@@ -4,7 +4,8 @@
 //! is measured against the nearest triangle of the inner mesh. The distance is
 //! signed by that triangle's facing: negative means the vertex is behind the
 //! inner surface, so it pokes through. The sign is approximate where the
-//! nearest point lies on a sharp edge.
+//! nearest point lies on a sharp edge. Nearest points on an open border,
+//! such as the end of a tube, count as outside.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -25,6 +26,8 @@ const MAX_JOINTS: usize = 12;
 pub struct Surface {
     triangles: Vec<[Vec3; 3]>,
     normals: Vec<Vec3>,
+    /// Per triangle, whether edges ab, bc and ca lie on an open border.
+    borders: Vec<[bool; 3]>,
     cells: HashMap<IVec3, Vec<u32>>,
 }
 
@@ -39,6 +42,28 @@ impl Surface {
         let normals = triangles
             .iter()
             .map(|[a, b, c]| (*b - *a).cross(*c - *a).normalize_or_zero())
+            .collect();
+        // Edges are matched by position, because meshes split vertices at seams.
+        let key = |point: Vec3| (point * 100_000.).round().as_ivec3();
+        let edge = |a: Vec3, b: Vec3| {
+            let (a, b) = (key(a), key(b));
+            if a.to_array() < b.to_array() {
+                (a, b)
+            } else {
+                (b, a)
+            }
+        };
+        let mut uses: HashMap<(IVec3, IVec3), u32> = HashMap::new();
+        for [a, b, c] in &triangles {
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                *uses.entry(edge(*from, *to)).or_default() += 1;
+            }
+        }
+        let borders = triangles
+            .iter()
+            .map(|[a, b, c]| {
+                [(a, b), (b, c), (c, a)].map(|(from, to)| uses[&edge(*from, *to)] == 1)
+            })
             .collect();
         let mut cells: HashMap<IVec3, Vec<u32>> = HashMap::new();
         for (index, [a, b, c]) in triangles.iter().enumerate() {
@@ -58,6 +83,7 @@ impl Surface {
         Self {
             triangles,
             normals,
+            borders,
             cells,
         }
     }
@@ -90,7 +116,10 @@ impl Surface {
                 && squared.sqrt() <= reach
             {
                 let distance = squared.sqrt();
-                let outside = (point - nearest).dot(self.normals[index]) >= 0.;
+                // Past an open border, such as a sleeve's cuff, a point is beside the
+                // surface rather than behind it.
+                let outside = self.on_border(index, nearest)
+                    || (point - nearest).dot(self.normals[index]) >= 0.;
                 return Some(if outside { distance } else { -distance });
             }
             if reach >= MAX_REACH {
@@ -99,6 +128,24 @@ impl Surface {
             reach = (reach * 2.).min(MAX_REACH);
         }
     }
+}
+
+impl Surface {
+    fn on_border(&self, index: usize, point: Vec3) -> bool {
+        let [a, b, c] = self.triangles[index];
+        [(a, b), (b, c), (c, a)]
+            .into_iter()
+            .zip(self.borders[index])
+            .any(|((from, to), border)| {
+                border && point.distance(closest_on_segment(point, from, to)) < 1e-6
+            })
+    }
+}
+
+fn closest_on_segment(point: Vec3, from: Vec3, to: Vec3) -> Vec3 {
+    let along = to - from;
+    let share = (point - from).dot(along) / along.length_squared().max(1e-12);
+    from + along * share.clamp(0., 1.)
 }
 
 fn cell(point: Vec3) -> IVec3 {

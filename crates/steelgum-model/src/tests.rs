@@ -269,14 +269,15 @@ fn clearance_reports_the_gap_and_where_a_mesh_passes_through() {
     assert_eq!((outside.through, outside.within_gap), (0, 12));
     assert_eq!(outside.joints[0].joint, "spine");
 
-    // Measured the other way, the column's spine rings sit inside the sleeve.
+    // Measured the other way, the column's middle spine ring sits inside the sleeve. The rings
+    // level with its open ends are beside its borders, not behind it.
     let inside = measure(&inner, &Surface::new(&outer), 0.01);
     assert!(inside.min_distance.unwrap() < -0.04, "{inside:?}");
-    assert!(inside.through >= 8);
+    assert_eq!(inside.through, 4);
     assert!(
         inside
             .joints
             .iter()
-            .any(|joint| joint.joint == "spine" && joint.through >= 8)
+            .any(|joint| joint.joint == "spine" && joint.through == 4)
     );
 }

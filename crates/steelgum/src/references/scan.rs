@@ -56,11 +56,17 @@ fn problem(file: &Path, message: impl ToString) -> Problem {
 struct Collector<'a> {
     file: &'a Path,
     found: &'a mut Vec<Reference>,
+    /// The scene object or group whose entry is being read.
+    holder: Option<String>,
 }
 
 impl<'a> Collector<'a> {
     fn new(file: &'a Path, found: &'a mut Vec<Reference>) -> Self {
-        Self { file, found }
+        Self {
+            file,
+            found,
+            holder: None,
+        }
     }
 
     fn push(&mut self, id: &str, pointer: String, kind: RefKind, target: IdKind, key: bool) {
@@ -73,6 +79,7 @@ impl<'a> Collector<'a> {
             target: Some(target),
             scene: None,
             key,
+            holder: self.holder.clone(),
         });
     }
 
@@ -106,6 +113,7 @@ fn scene_references(scene: &Scene, out: &mut Collector) {
     let here = out.file.to_owned();
     for (at, object) in scene.objects().iter().enumerate() {
         let base = format!("/objects/{at}");
+        out.holder = Some(object.id.clone());
         out.object(
             &object.id,
             format!("{base}/id"),
@@ -159,6 +167,7 @@ fn scene_references(scene: &Scene, out: &mut Collector) {
     }
     for (at, group) in scene.groups().iter().enumerate() {
         let base = format!("/groups/{at}");
+        out.holder = Some(group.id.clone());
         out.object(
             &group.id,
             format!("{base}/id"),

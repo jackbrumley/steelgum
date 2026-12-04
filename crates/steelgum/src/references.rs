@@ -51,6 +51,9 @@ pub struct Reference {
     /// The ID is an object key, such as a structure's per-piece density.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub key: bool,
+    /// In a scene file, the object or group whose entry holds the reference.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
 }
 
 /// A file that could not be searched, with the reason.

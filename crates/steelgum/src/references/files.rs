@@ -224,6 +224,7 @@ impl ProjectFiles {
             target: Some(if scene { IdKind::Scene } else { IdKind::Asset }),
             scene: None,
             key: false,
+            holder: None,
         })
     }
 

@@ -206,6 +206,16 @@ fn finds_scene_references_and_definitions_in_every_scene() {
         ])
     );
     assert!(report.searched.scenes.contains(&"scenes/yard.json".into()));
+    let holders: Vec<_> = report
+        .references
+        .iter()
+        .map(|reference| reference.holder.as_deref())
+        .collect();
+    assert_eq!(
+        holders,
+        [None, Some("doorway"), Some("plate"), None, None],
+        "scene references name the object or group that holds them"
+    );
 
     let yard_only = Query {
         id: "door".into(),

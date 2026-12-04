@@ -77,5 +77,6 @@ fn untyped(file: &Path, pointer: String, id: &str, key: bool) -> Reference {
         target: None,
         scene: None,
         key,
+        holder: None,
     }
 }

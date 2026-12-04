@@ -220,6 +220,7 @@ everything else through Steelgum. An audit of Groundsector's history on
 | Doors, lifts, sliders and their triggers; interactable objects | Game code: Groundsector's `logic.rs`, door colliders in `campaign.rs`, and each station's prompt | `steelgum_edit_scene` and `steelgum_edit_object` (`mover`, `interactable`, `behavior` `activate`), whose input schemas come from the engine types; problems name JSON Pointers such as `/objects/7/mover/speed` |
 | Scene environment and lights | Groundsector's sun clock, lamps and `--time-of-day` lived in game code | `steelgum_edit_scene` (`set_environment`, and `light` on `create_object` and `set_object`) |
 | Sound banks | Groundsector's weapon and field cues were loaded and checked in game code | `steelgum_documents` (`{"kind": "steelgum.sound-bank"}` for the schema) and `steelgum_edit_document` on a bank listed in `data_documents`; every clip's file, format and length is checked before writing |
+| Camera rigs and lenses | Groundsector's shoulder camera, hip and sight fields of view, overview, scope picture and first-person head hiding were game code | `steelgum_documents` (`{"kind": "steelgum.camera-profile"}` for the schema) and `steelgum_edit_document` on the profile listed in `data_documents`; problems name JSON Pointers such as `/rigs/1/view/pitch_limits_degrees`. `steelgum_play` shots pick a rig with `rig` |
 | `steelgum.json`: input actions, screens, object property declarations, game settings, gameplay bindings, preview models, editor-only objects, rendering | The most edited file: 12 commits | `steelgum_edit_document` on `steelgum.json`; the whole manifest, including binding conflicts, is checked before writing |
 | Playtest routes | Created once, edited rarely | `steelgum_edit_document` (create `playtests/NAME.json`); a game can register a schema for the `playtests` folder |
 | Game data, such as Groundsector's arsenal catalogue | Hand-tuned hand frames, sight anchors and icons; checked only by `cargo test` | `steelgum_edit_document` once the game registers it under `data_documents`. Groundsector embeds the catalogue with `include_str!`, so it needs a `--check-catalogue FILE` command for the check to see the candidate |
@@ -811,13 +812,18 @@ prints what its capture mode accepts as JSON and exits:
                  {"id": "muzzle", "label": "Muzzle", "kind": "choice",
                   "choices": ["suppressor", "suppressor-wide", "suppressor-box"]}],
  "orbit_targets": ["feet", "hands", "head", "weapon"],
- "motions": ["idle", "walk", "sprint", "crouch_idle", "crouch_walk", "prone_idle", "prone_crawl"]}
+ "motions": ["idle", "walk", "sprint", "crouch_idle", "crouch_walk", "prone_idle", "prone_crawl"],
+ "rigs": ["first_person", "shoulder", "overview"]}
 ```
 
 `shot_fields` declare extra shot fields the game reads, in the same form
 as `object_properties` (`number`, `choice` or `flag`), so Steelgum checks
 their values before running the game. They cannot redefine Steelgum's own
-fields. `steelgum::capture` owns this contract: it parses the interface,
+fields. `rigs` lists the camera rigs of the project's camera profile (see
+[Camera rigs](architecture.md#camera-rigs)). They are project data, not part
+of the declaration, so the runner adds them to `--capture-interface` and
+`steelgum_play` reads them from the project itself; a project without a
+camera profile has none. `steelgum::capture` owns this contract: it parses the interface,
 checks each request against it, names any unknown field or value, and
 writes the shot list. `steelgum_play` with `describe: true` returns the
 interface without taking shots.
@@ -857,6 +863,12 @@ moves it:
   `[right, up, forward]` metres.
 - `target`: a named point from `orbit_targets`, which the game takes from
   the drawn body, such as `feet`, `hands`, `head` or `weapon`.
+
+The optional `rig` shows the shot through a camera rig from `rigs`, such
+as `{"name": "eyes", "position": [0, 3.7], "rig": "first_person"}`. The
+runner switches to it while it places the player and settles its field of
+view and shoulder offset at once on the shot's first frame. A shot without
+`rig` shows the profile's default rig. A version 1 runner refuses it by name.
 
 The optional `pose` holds a motion from `motions` at `phase`, a fraction of
 one cycle from 0 up to 1, while the player stands still. `steelgum_play`
@@ -1117,6 +1129,8 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-05 | Reviewing scene batches and references for the interaction switch | A batch that emptied a group listed it among the deleted objects without saying why, and a scripted route's `expect[].object` IDs were untyped data values | Done: `emptied_groups` and `notes` in the `steelgum_edit_scene` reply, and `playtest_expect_object` and `playtest_expect_scene` references |
 | 2026-12-05 | Committing Groundsector's runner switch | `game_audit` treats moved and renamed files during an approved port switch the same as new code, so the ledger needed a manual baseline update | A proposal, needing Jack's decision: a `--port` mode that accepts moves when total lines and flags fall |
 | 2026-12-05 | Running Groundsector's rover-drill route | `GAME --playtest ROUTE` printed "failed" and its failed assertions but a script saw no distinct code for a failed route, and a hold of exactly `hold_seconds` never completed because the runner summed f32 frame times | Done: the `CheckExit` codes (0 passed, 1 failed, 2 could not run) in the runner, `cargo dev --playtest` and `cargo dev verify-game`, and holds counted in whole fixed ticks |
+| 2026-12-05 | Porting camera rigs (porting item 7) | Nothing shows a rig's camera without building and running the game: tuning a shoulder offset, an orbit's distance or a lens's magnification means a `steelgum_play` build per try, and the editor viewport cannot look through a rig | An editor camera preview that places the viewport camera through a profile rig from a chosen subject pose, through an editor command so MCP can run it |
+| 2026-12-05 | Porting camera rigs (porting item 7) | Lens displays and views name scene objects, but references do not know the camera profile, so renaming an object leaves its lens pointing at nothing until the game runs | Typed references for `steelgum.camera-profile` object fields in `steelgum_find_references` and `steelgum_rename_id` |
 | 2026-12-05 | Measuring rules-only playtests on a Groundsector copy | Rules-only mode cut the seven debug-build routes from about 160 s to about 90 s, but the rest is the game's own per-tick systems (rover-drill: 1,026 ticks at 54 ms mean), including visual work such as body posing that a rules-only run never shows, and no tool says which systems cost the time | Per-system timings in the playtest report, and a runner system set for presentation work that rules-only runs skip, so engine-owned visuals (camera rigs, animation, HUD) stop costing playtest time as they port |
 | 2026-12-05 | Running nine builders and two other sessions at once | Each worktree compiled every dependency from scratch, 59 worktrees held about 137 GB of build output, and builds, `verify-game` and renders all started freely, pushing load past 90 on 16 threads with swap in use | A shared build queue for every heavy job (Cargo builds, `verify-game`, renders), on top of the `verify.py` slots, plus a shared `sccache` compile cache configured for every worktree |
 

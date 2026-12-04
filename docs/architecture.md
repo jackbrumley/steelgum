@@ -783,7 +783,7 @@ linked scene, and adds the project's input actions, or the game's
 | `GAME --playtest ROUTE.json [--trace-state]` | Plays a scripted route headless, one fixed tick per frame, rules-only unless the route asks for `full`, and prints a playtest report, with a state timeline when asked |
 | `GAME --capture SHOTS.json --capture-dir DIR` | Shows each shot, offscreen when the list asks, and saves PNGs and `capture-results.json` |
 | `GAME --describe` | Prints the game declaration |
-| `GAME --capture-interface` | Prints the version 2 capture interface the declaration implies, for older editors |
+| `GAME --capture-interface` | Prints the version 2 capture interface the declaration implies, with the camera rigs of the project's camera profile, for older editors |
 | `GAME --version`, `GAME --help` | The game's version and the usage, with the game's own flags |
 
 Captures and playtests use lockstep time: every frame advances exactly
@@ -1382,6 +1382,127 @@ a scene event at an object, such as the scene logic's `mover-opened` at
 `door`, and a bank defines the event `KIND.OBJECT` (`mover-opened.door`),
 the runner plays it at the object. The game does not declare these
 sounds. The door game's plate and door sound this way.
+
+### Camera rigs
+
+A game does not place its camera. The project's camera profile names its
+rigs, and the runner drives the camera from the one the game picks. A
+profile is a document of the registered kind `steelgum.camera-profile`,
+listed in `steelgum.json` `data_documents`; a project lists at most one.
+The door game's (`examples/door-game/camera.json`) has an overview and a
+first-person view:
+
+```json
+{
+  "kind": "steelgum.camera-profile",
+  "version": 1,
+  "default_rig": "overview",
+  "rigs": [
+    {"id": "overview",
+     "view": {"kind": "orbit", "center": {"kind": "point", "position": [0, 0, 0]},
+              "distance": 16.0078, "yaw_degrees": 0, "pitch_degrees": 51.3402,
+              "follows_view": false, "pitch_limits_degrees": [-80, 80]},
+     "fov": {"default_degrees": 45, "aim_degrees": 45, "zoom_degrees": 45, "blend_seconds": 0},
+     "near_clip": 0.1},
+    {"id": "first_person",
+     "view": {"kind": "first_person", "eye": {"kind": "subject"}, "offset": [0, 0, 0],
+              "hidden": {"regions": ["body"], "joints": [], "joint_weight": 0.5}},
+     "fov": {"default_degrees": 70, "aim_degrees": 55, "zoom_degrees": 30, "blend_seconds": 0.15},
+     "near_clip": 0.05}
+  ],
+  "lenses": []
+}
+```
+
+Each rig has a `view`, a field of view per view mode and a `near_clip`:
+
+- `first_person` sits at the subject's eye (`{"kind": "subject"}`, the eye
+  height the subject reports) or a named joint (`{"kind": "joint",
+  "joint": "head"}`), plus an `offset` right, up and back in the view's
+  frame, and looks where the subject looks. `hidden` lists what its camera
+  leaves out of the subject's own body: `regions` the game marks on meshes,
+  and skeleton `joints` whose skinned triangles it trims, with the
+  `joint_weight` that hides a vertex.
+- `shoulder` sits at `offset` (right, up, back) from the eye, moving to
+  `aim_offset` over `aim_blend_seconds` in the aim and zoom modes. It
+  follows the view's pitch only within `pitch_limits_degrees`. A sphere of
+  `probe_radius` cast from the eye stops it short of walls at once; once
+  clear it eases back out with the time constant `ease_out_seconds`. It
+  turns so its centre ray meets the subject's aim where the aim first meets
+  a surface, between the `converge_metres` nearest and farthest distances.
+- `orbit` circles a `center` (the subject raised by `height`, or a fixed
+  `point`) at `distance`, from `yaw_degrees` (0 looks towards -Z, 90
+  towards -X, as capture shots) and `pitch_degrees` above, within
+  `pitch_limits_degrees`. With `follows_view` it turns with the subject.
+- `fov` gives the vertical field of view in degrees for the `default`,
+  `aim` and `zoom` modes, and `blend_seconds`, how long a change of mode or
+  rig takes. A rig switch blends from the field of view in sight.
+
+`lenses` draw a second camera into an image: `view` is the active camera
+(an optic) or a scene object's centre and facing (a security camera or a
+mirror), `fov_degrees` narrowed by `magnification`, `near_clip`,
+`target_size` in pixels (16 to 4096 a side), `display` an `overlay` in the
+middle of the screen, `screen_fraction` of its shorter side across, or a
+scene `object` whose faces show the image, and `shown` `always` or only in
+one `fov_mode`. Lenses do not yet reflect like a mirror: an object lens
+looks along the object's facing.
+
+`steelgum::camera` owns the kind and the maths, with no Bevy. Loading a
+profile checks, with a JSON Pointer per problem, that rig and lens IDs are
+stable IDs used once, the default rig exists, pitch limits are within ±89°
+and in order, an orbit's pitch is within its limits, `converge_metres` is
+in order, hidden regions are stable IDs (at most 8 in all, and at most 8
+different sets of hidden joints) and lens images are a valid size: for
+instance `/rigs/1/view/pitch_limits_degrees`. `CameraRuntime` holds the
+active rig, the view mode, the field of view and aim blends (`Blend`, a
+state machine of settled or blending) and the shoulder camera's eased
+distance, and `solve` places the camera from a `SubjectPose` and a
+`CollisionProbe`, deterministically for a given time step. `BoxProbe`
+casts against boxes, such as a scene's solid objects where its logic has
+them; `hidden::Skin::kept_triangles` trims a skinned mesh.
+
+`steelgum_bevy::runner::CameraPlugin` drives it. The runner adds it to
+every game. A bundled game played in a project without a profile, such as
+a starter project, ships its own with `GameSetup::default_camera` (the
+door game embeds `examples/door-game/camera.json`); the project's
+profile replaces it. With neither the plugin does nothing, and the game
+keeps its own camera. With a profile:
+
+- The runner spawns the camera, marked `RigCamera`, and places it each
+  frame in `PostUpdate` (`CameraSystems`, before transforms propagate and
+  before state is published) from the one top-level entity marked
+  `CameraSubject { eye_height }`. Its `Transform` gives the origin and,
+  along its forward axis, where the subject looks, as for `Subject`. A
+  joint eye is the named `Name` entity below the subject, one frame behind.
+  An orbit round a fixed point needs no subject.
+- The game switches with `CameraRequest::UseRig(id)` and
+  `CameraRequest::UseMode(FovMode::Aim)` messages and reads
+  `Res<ActiveCamera>`: `rig()`, `mode()` and this frame's `pose()`. An
+  unknown rig is logged and refused.
+- The runner publishes `camera.rig` and `camera.fov_mode` as declared
+  state, so playtests, captures and the HUD can read them.
+- A capture shot's `rig` shows the shot through that rig while the shot is
+  placed, settled at once on its first frame; a shot without one shows the
+  default rig. The capture interface lists the profile's rigs as `rigs`.
+- Meshes the game marks `CameraRegion("head")` move to the region's
+  render layer, from layer 40, which every camera sees except a rig that
+  hides the region. A skinned mesh marked `SubjectMesh` gets one trimmed
+  twin per set of hidden joints, on a layer only those rigs see, while the
+  full mesh moves to a layer every other camera sees. The runner adds the
+  region and full-body layers to the sun's layers, so the hidden parts keep
+  their shadows.
+- A shoulder rig casts against the game's `CameraCollision` resource when
+  it inserts one (for example a physics world), otherwise against the
+  scene's solid objects where its logic has them.
+- Runs that draw frames give each lens a camera drawing into an image,
+  active only while its lens is shown, seeing what a camera that hides
+  nothing sees. An overlay lens is a sprite on 2D layer 29.
+- An edited profile reloads live and keeps the active rig and mode while
+  the profile still has the rig; layers of meshes already marked and lens
+  cameras keep their first setup until the game restarts.
+
+Editing goes through `steelgum_edit_document`, as every data document;
+the editor has no camera preview yet.
 
 ## Desktop UI
 

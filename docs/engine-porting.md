@@ -73,6 +73,24 @@ silent in captures, headless runs and playtests and reloaded live. See
 [Scene environment and lights](architecture.md#scene-environment-and-lights)
 and [Sound banks](architecture.md#sound-banks).
 
+Item 7 is built in Steelgum; Groundsector switches next (see
+[Switching Groundsector to item 7](#switching-groundsector-to-item-7)).
+It is the `steelgum.camera-profile` document kind and `steelgum::camera`:
+first-person rigs at the subject's eye or a joint with hidden regions and
+hidden joints, shoulder rigs with a sphere-cast pull-in, an aim offset and
+convergence on the aim, orbit rigs round the subject or a point, default,
+aim and zoom fields of view with blend times, and render-to-texture lenses.
+`steelgum_bevy::runner::CameraPlugin` drives the camera from the profile,
+takes `CameraRequest` messages, publishes `camera.rig` and
+`camera.fov_mode`, keeps hidden parts off the rigs that hide them and
+draws lenses. A capture shot's `rig` names the rig to show. The door game's
+camera is now a profile with an overview and a first-person view. See
+[Camera rigs](architecture.md#camera-rigs).
+
+Item 7 reads the subject's eye height from `CameraSubject { eye_height }`,
+a component the game or the character controller (item 8, built in
+parallel) keeps up to date per stance, not from the controller's types.
+
 Item 15 has its first piece. `steelgum_model::rebuild_skeleton`, through
 `steelgum_rebuild_skeleton` and `steelgum --rebuild-skeleton`, rebuilds a flat skinned
 GLB's joint hierarchy from a reference skeleton and keeps its bind pose, so
@@ -115,8 +133,8 @@ game in `apps/door-game-bevy` is the worked example. To switch a game:
 3. Implement `GamePlugin::setup`: `fixed_step` (the game's simulation
    step), `title`, `window_size`, `version` when the binary prints one,
    `input_context` when the first context is not the starting one, and
-   `default_input` only for a bundled game played in projects without an
-   `input` section. Declare the capture vocabulary through `declare()`:
+   `default_input` and `default_camera` only for a bundled game played in
+   projects without an `input` section or a camera profile. Declare the capture vocabulary through `declare()`:
    `shot_field` for each field the old `--capture-interface` listed, built
    with `PropertyDefinition::choice`, `number` or `flag`, `orbit_target` and
    `motion`. Declare each state value the game's playtests, HUD and agents
@@ -349,6 +367,79 @@ own code in one change set. For items 4 and 5:
 10. Update the ledger with `python3 scripts/game_audit.py GAME_PATH
     --update-baseline` and check the playtests and `steelgum_play`
     captures, which now show the engine's sky and fog.
+
+## Switching Groundsector to item 7
+
+In one change set, Groundsector:
+
+1. **Profile.** Writes `camera.json`, a `steelgum.camera-profile` listed in
+   `steelgum.json` `data_documents`, with the game's constants as data:
+   - `first_person`: `"eye": {"kind": "joint", "joint": "head"}` with the
+     offset from the head joint to the eye that `infantry::body::posed`
+     uses for `body.eye`, or `{"kind": "subject"}` while the controller
+     reports `eye_height`; `near_clip` 0.02 (`NEAR`); `fov` default 45°
+     (`HIP_FOV`), aim 30.94° (`SIGHT_FOV`, 0.54 rad) and zoom 13.18°
+     (`OPTIC_FOV`, 0.23 rad); `blend_seconds` near the 16 per second aim
+     ease (about 0.15); `hidden` `"joints": ["head", "neck_01"]`,
+     `"joint_weight": 0.5` (`HEAD_JOINTS`, `HEAD_WEIGHT`).
+   - `shoulder`: `offset` `[0.62, 0.2, 2.3]` (`HIP_OFFSET`), `aim_offset`
+     `[0.6, 0.12, 1.5]` (`AIM_OFFSET`), `pitch_limits_degrees` `[-60.16, 0]`
+     (`ORBIT_PITCH`, -1.05 to 0 rad), `probe_radius` 0.22 (`MARGIN`),
+     `ease_out_seconds` 0.2 (`EASE_OUT`, 5 per second), `converge_metres`
+     `[1, 300]` (`NEAREST_FOCUS`, `AIM_REACH`); `fov` default 45°, aim and
+     zoom 37.97° (half way to the sights, as now).
+   - `overview` and `cover`: `orbit` rigs round fixed points that give the
+     cameras `scene_presentation::overview` places today (the training
+     range's overview from `RangeBounds`, and 12 m left, 5.3 m up and 8 m
+     back from `cover-partition-demo`), `fov` 60.16° (1.05 rad).
+   - `default_rig` `first_person`.
+   - A lens `scope`: `"view": {"kind": "active_camera"}`, `fov_degrees` 45
+     with the optic's `magnification`, `"display": {"kind": "overlay",
+     "screen_fraction": 0.74}` (`LENS_FRACTION`), `"shown": {"kind":
+     "fov_mode", "mode": "zoom"}`.
+2. **Subject.** Adds `CameraSubject { eye_height }` to the `PlayerBody`
+   entity that carries `Subject`, from `Player::eye_height`, and keeps its
+   `Transform` at the player's feet turned to `yaw + head yaw` and
+   `pitch + head pitch` each tick (the look `display_aim` uses). While
+   seated in the rover, the game moves `CameraSubject` to the rover's
+   `GamePlaced` entity, or a `seated` rig follows a joint, replacing
+   `field_view::rover_camera`.
+3. **Requests.** Sends `CameraRequest::UseRig` from the view keys in
+   `training_view::Controls::capture` (`third_person` cycles first person
+   and shoulder, `overview` and `cover_view` pick their orbits) and
+   `CameraRequest::UseMode(FovMode::Aim)` while aiming,
+   `FovMode::Zoom` while aimed at a magnification of 3 or more
+   (`scope::active`), `FovMode::Default` otherwise. The look scale and
+   movement checks read `ActiveCamera::rig()` instead of `Controls`.
+4. **Body.** Marks each skinned mesh of the player's body `SubjectMesh`,
+   and each held weapon mesh `CameraRegion("weapon")`, hidden by a zoom-only
+   rig if the scope must hide the weapon. Deletes `own_body::split_head`,
+   `without_joints`, `OwnMesh::{Full, Headless}`, the visibility toggling
+   in `own_body::show` and `SHADOW_ONLY` with its `sun_layers` call: the
+   runner trims the head and keeps the full body's shadow.
+5. **Delete** `src/training_view/shoulder_camera.rs` and its tests,
+   `scene_presentation::overview` and `display_view` (fields of view and
+   the near plane), `src/training_view/scope.rs` except the reticle marks
+   (a HUD widget once item 6 lands), `spawn_view`'s `Camera3d`,
+   `camera_style`, `camera_pose`, `update_camera` and `display_aim`.
+   The player's aim ray reads `ActiveCamera::pose()`.
+6. **Shots.** Turns the declared `view` shot field into the engine `rig`
+   (`"view": "third_person"` becomes `"rig": "shoulder"`) and deletes the
+   field from `src/game/shot.rs`. The capture `orbit` stays a game field
+   until orbit shots become rig requests.
+7. **Far clip.** Keeps `rendering.scenes` `far_clip` 1500 for the training
+   range; until the rig camera applies it, the game sets it on
+   `RigCamera`'s `Projection` once per room change.
+8. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
+   --update-baseline` and checks the playtests and `steelgum_play`
+   captures, with `"rig": "shoulder"` and `"rig": "overview"` shots.
+
+Not built yet: the shoulder camera's fallback spots (left shoulder, straight
+behind, swung and overhead when the right shoulder has no room); the rig
+camera applying the scene's `far_clip`; mirror reflection for lenses (an
+object lens looks along the object's facing); relayering marked meshes and
+rebuilding lens cameras on a live profile edit; an editor camera preview;
+and typed references from lens object fields.
 
 ## Game code audit
 

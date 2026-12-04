@@ -17,6 +17,7 @@ mod deletion;
 mod gameplay_bindings;
 mod live_refresh;
 mod object_groups;
+mod object_references;
 mod object_rename;
 mod pause_menu;
 mod projects;
@@ -160,6 +161,7 @@ pub(crate) struct ReviewWindow {
     review_draft: ReviewDraft,
     assets: assets::AssetBrowser,
     rename: Option<object_rename::RenameDraft>,
+    references: Option<object_references::ObjectReferences>,
     groups: object_groups::GroupState,
     rename_focus: FocusHandle,
     pause_menu: pause_menu::MenuEditor,
@@ -230,6 +232,7 @@ impl ReviewWindow {
             review_draft: ReviewDraft::default(),
             assets: assets::AssetBrowser::default(),
             rename: None,
+            references: None,
             groups: Default::default(),
             rename_focus: cx.focus_handle(),
             pause_menu: pause_menu::MenuEditor::new(cx),

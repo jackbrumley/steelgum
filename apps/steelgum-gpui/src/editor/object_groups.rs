@@ -230,6 +230,9 @@ impl ReviewWindow {
                     pane.child(input)
                 })
                 .when_some(self.rename_control(cx), |pane, control| pane.child(control))
+                .when_some(self.references_control(id, cx), |pane, control| {
+                    pane.child(control)
+                })
                 .when_some(self.object_group_controls(cx), |pane, controls| {
                     pane.child(controls)
                 })

@@ -285,6 +285,9 @@ impl ReviewWindow {
                     pane.child(input)
                 })
                 .when_some(self.rename_control(cx), |pane, control| pane.child(control))
+                .when_some(self.references_control(&object.id, cx), |pane, control| {
+                    pane.child(control)
+                })
                 .when_some(self.open_scene_button(cx), |pane, button| {
                     pane.child(div().mt(SPACE_2).child(button))
                 })

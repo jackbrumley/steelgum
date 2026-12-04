@@ -289,6 +289,7 @@ impl ReviewWindow {
 
     fn reset_scene_view(&mut self) {
         self.before = false;
+        self.references = None;
         self.deselect_object();
         self.clear_scene_draft();
         self.pending_deletion = None;

@@ -661,7 +661,8 @@ The surface material library is the first kind
 (`steelgum.surface-materials`, version 1, which predates the `kind`
 field). Sound banks (`steelgum.sound-bank`, version 1, see
 [Sound banks](#sound-banks)) carry the full header from their first
-version.
+version, as do character profiles (`steelgum.character-profile`, version
+1, see [Character controller](#character-controller)).
 
 Games will register their own kinds later through the runner's game
 declaration: a schema under the game's ID namespace, without a Rust type.
@@ -1300,6 +1301,130 @@ Edit the block with `steelgum_edit_scene` (`set_environment`, and `light` on
 `create_object` and `set_object`), or in the editor: **Environment** in the
 scene toolbar opens the scene's environment form, and **Objects → Edit
 Properties** has a **Light** section.
+
+### Character controller
+
+A game never writes its player's movement. A character profile, a
+document of the registered kind `steelgum.character-profile` listed in
+`steelgum.json` `data_documents`, says how a body moves, and the runner
+moves the entity the game marks with `Character { profile }`:
+
+```json
+"data_documents": [
+  {"id": "door-player", "label": "Door game player",
+   "path": "examples/door-game/character.json", "kind": "steelgum.character-profile"}
+]
+```
+
+```json
+{
+  "kind": "steelgum.character-profile",
+  "version": 1,
+  "stances": [
+    {"id": "stand", "shape": {"kind": "capsule", "height": 1.78, "radius": 0.28},
+     "eye_height": 1.65, "speeds": {"walk": 4.5, "sprint": 7.425},
+     "acceleration": 1000, "can_jump": true},
+    {"id": "prone", "shape": {"kind": "box", "size": [0.56, 0.43, 1.64]},
+     "eye_height": 0.41, "speeds": {"walk": 1.125},
+     "acceleration": 1000, "can_jump": false}
+  ],
+  "start_stance": "stand",
+  "tiers": [{"id": "walk", "stamina_per_second": 3.333},
+            {"id": "sprint", "stamina_per_second": -33.333}],
+  "base_tier": "walk",
+  "controls": {"forward": "move-forward", "back": "move-back",
+               "left": "move-left", "right": "move-right",
+               "stances": {"prone": "prone"}, "tiers": {"sprint": "sprint"}},
+  "gravity": 15, "step_height": 0.3, "max_slope_degrees": 45,
+  "snap_to_ground": 0.2, "air_control": 1, "reach": 0.72,
+  "jump": {"kind": "impulse", "action": "jump", "speed": 5, "stamina_cost": 8.889},
+  "climb": {"kind": "ledge", "max_height": 1.62, "forward": 0.38, "clearance": 0.045,
+            "seconds": {"rise": 0.1667, "cross": 0.25, "drop": 0.15}, "stamina_cost": 14.444},
+  "vault": {"kind": "over", "max_height": 1.62, "max_depth": 2.65, "max_drop": 1.62,
+            "beyond": 0.12, "clearance": 0.045,
+            "seconds": {"rise": 0.1667, "cross": 0.25, "drop": 0.15}, "stamina_cost": 14.444},
+  "stamina": {"kind": "pool", "pool": 100, "idle_per_second": 13.333,
+              "recovery_delay_seconds": 0.6, "ready_at": 33.333},
+  "look": {"kind": "free", "degrees_per_pixel": 0.1432, "pitch_degrees": [-88.85, 88.85]}
+}
+```
+
+- **Stances** are the body's postures. Each has a shape, an upright
+  `capsule` or a `box` (width, height and depth along the facing) that
+  turns with the body; an eye height; a speed per tier; and an
+  acceleration (a value of at least the speed divided by the tick length
+  is instant). A stance without a tier, such as prone without sprint,
+  moves at the base tier. The start stance is where every toggle returns.
+- **Tiers** are paces. The base tier needs no action; any other is held
+  by its action in `controls.tiers`, and when several are held the first
+  listed wins. `stamina_per_second` recovers stamina while moving at the
+  pace, or drains it when negative.
+- **Controls** name input actions from the project's input map. Each
+  stance other than the start stance toggles on its action. The runner
+  refuses to start when an action is not in the input map.
+- `jump`, `climb` and `vault` are each `none` or set. Pressing the jump
+  action on the ground in a stance that `can_jump` vaults when moving
+  forward at an obstacle with lower ground beyond it, climbs when standing
+  still in front of a ledge, and otherwise jumps. Obstacles count from the
+  step height (anything lower is walked up) to `max_height`, within
+  `reach` ahead of the body. A climb or vault rises to clear the top by
+  `clearance`, crosses it and settles, taking the authored seconds for
+  each part, and stops if anything enters its path.
+- `stamina` is `none` (every rate and cost must be 0) or a `pool`. Costs
+  and draining tiers delay recovery by `recovery_delay_seconds`; standing
+  still recovers `idle_per_second`; airborne, climbing and vaulting
+  bodies neither recover nor drain. When the pool runs dry the body is
+  exhausted: draining tiers stay locked until it recovers to `ready_at`.
+- `look` is `fixed`, for a body that keeps its facing under an overhead
+  camera, or `free`: mouse motion turns it by `degrees_per_pixel` times
+  the player's own `Character::look_scale`, scripted look turns add their
+  degrees, and the pitch stays within `pitch_degrees`.
+
+`steelgum::character` owns the kind and the rules. Loading a profile
+checks, with a JSON Pointer per problem, that stance and tier IDs are
+unique stable IDs, the start stance and base tier exist, every stance
+has the base tier's speed, each capsule's radius is under half its
+height, eye heights fit their shapes, the step height is below every
+stance, every stance and tier but the start and base has an action,
+climbs and vaults have a jump to start them, costs are zero without a
+pool, and the pitch range is ordered: for instance
+`/stances/1/speeds: needs a speed for the base tier "walk"`.
+
+`CharacterMotor` runs the rules without Bevy: a deterministic state
+machine (grounded, airborne, climbing, vaulting) stepped once per tick
+from an `Intent` (movement, look, a jump press, a held tier, a stance
+toggle and the motion of what the body stands on) through the four
+queries of the `CharacterWorld` trait: move a body, test that it fits,
+cast it and cast a ray. `steelgum-physics` implements them over scene
+colliders as `CharacterQueries`, with a `ColliderFilter` (every collider,
+loose structure pieces only, or all but named objects), so bodies step
+onto and stand on loose debris and `character_overlaps` lists the debris
+in the way.
+
+The runner kit's `character` feature drives it. A game calls
+`GameSetup::characters()`, or `default_character_profile(id, profile)`
+to ship a profile for projects that list none, and marks its player with
+`Character::new(id)` and a `Transform` at the body's centre. Each fixed
+tick, in `CharacterSystems`, the runner moves `SceneCollision` (the
+scene's solids and structure pieces) with the scene logic, builds the
+intent from the profile's actions (presses latched across frames,
+movement and held tiers read on the tick, the scripted look turn, and
+mouse motion while the cursor is grabbed in play), steps the motor and
+writes the body's centre and facing to the `Transform`. It makes the
+character the scene logic's `Subject`, sized to the stance's extent
+along the world axes, and carries it with the lift or door it stands on.
+Capture shots place it at `position`, facing `yaw_degrees` and
+`pitch_degrees`. It publishes `character.stance`, `character.motion`,
+`character.tier`, `character.speed`, `character.stamina` and
+`character.grounded` for playtests, the HUD and agents, sends
+`CharacterEvent` messages (jumped, landed, climb started and so on), and
+applies an edited profile through `on_reload::<CharacterProfile>`; a
+profile whose actions the input map lacks is rejected and the last valid
+one keeps moving the character. `CharacterMotion` gives the game the
+motor (eye, stance, pitch) and `restart()`. Only one entity may be a
+`Character`: the runner drives the player. The door game's player
+walks this way, with a `box` stance, no jump or stamina and a `fixed`
+look under its overhead camera.
 
 ### Sound banks
 

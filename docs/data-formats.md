@@ -282,6 +282,7 @@ from Groundsector `365ac68`.
 | `looks/*.json` | `steelgum/look.rs` | `steelgum.asset-look` | 1 (headed) | 2 (file references become file UUIDs) | `None` | 0 | F3 |
 | `data_documents` of a registered kind | that kind | its own ID | its own | its own | its own | 0 | with the kind |
 | Sound banks | the audio port | `steelgum.sound-bank` | new | 1 | `None` | 0 | lands before F1 to F4 (see the work plan) |
+| Character profiles | `steelgum/character.rs` (porting item 8) | `steelgum.character-profile` | 1 (headed) | 1 | `None` | 0 | landed with the character port; no format step changes it |
 | `steelgum-game-ledger.json` | `scripts/game_audit_ledger.py` | `steelgum.game-ledger` | 2 | 3 | `VersionOnly { through: 2 }` | 1 | F4 |
 | `examples/door-game/input.json` | `examples/door-game/src/lib.rs` | none: moves into the example's `steelgum.json` `input` block and is deleted | none | removed | n/a | 0 | F2 |
 
@@ -697,9 +698,14 @@ Order:
    (`Unheaded::None`), its `schemas/steelgum.sound-bank/` history and an
    example. The integration branch `formats` starts from that `dev`, so
    F1 changes the scene format including the environment block once.
-3. **P1** lands on `dev` by itself.
-4. **F1 to F4** run in parallel on `formats`, then **F5** and **F6**.
-5. **T1** and **M1** follow at once; **E1** and **X1** after.
+3. The character port (porting item 8) adds the
+   `steelgum.character-profile` kind at version 1 with the full header
+   and its `schemas/steelgum.character-profile/` history. It changes no
+   scene or manifest format: the door game's profile is a new
+   `data_documents` entry, and its room's floor became solid data.
+4. **P1** lands on `dev` by itself.
+5. **F1 to F4** run in parallel on `formats`, then **F5** and **F6**.
+6. **T1** and **M1** follow at once; **E1** and **X1** after.
 
 Steps on `formats` build and pass their own tests, but Groundsector breaks
 from F1 on, so `formats` merges to `dev` only as a whole, followed by M1.

@@ -5,6 +5,11 @@ edition = "2024"
 rust-version = "1.97.1"
 publish = false
 
+# Its own workspace and lock file, like the other Bevy packages, so headless
+# Cargo operations never resolve the graphics dependency graph.
+[workspace]
+resolver = "3"
+
 [dependencies]
 bevy = { version = "=0.20.1", default-features = false, features = ["std", "default_app"] }
 steelgum = { path = "../steelgum", optional = true }

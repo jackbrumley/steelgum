@@ -9,8 +9,6 @@ use steelgum::{
     scene_ops::{SceneOp, apply_scene_ops},
 };
 
-use super::assets::remove_asset;
-
 use super::{ReviewWindow, Tool, object_rename::object_label};
 use steelgum::error_chain::ErrorChain;
 
@@ -158,7 +156,9 @@ impl ReviewWindow {
                             .map(Deleted::Screen)
                             .map_err(anyhow::Error::from),
                         DeleteTarget::Asset(directory, path) => {
-                            remove_asset(&root, &directory, &path).map(|()| Deleted::Asset)
+                            steelgum::assets::remove(&root, &directory, &path)
+                                .map(|()| Deleted::Asset)
+                                .map_err(anyhow::Error::from)
                         }
                     }
                 })

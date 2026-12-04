@@ -1,6 +1,7 @@
 //! Steelgum's authored scene data and validation.
 
 pub mod animation;
+pub mod assets;
 pub mod build;
 pub mod capture;
 pub mod compatibility;

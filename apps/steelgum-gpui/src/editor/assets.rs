@@ -14,8 +14,6 @@ use gpui::{
 };
 use image::{ImageReader, Limits};
 
-use steelgum::project::{ProjectManifest, resolve_project_path};
-
 use super::workspace::matches_entry;
 use super::{Project, ReviewWindow, Tool};
 use steelgum::error_chain::ErrorChain;
@@ -56,7 +54,7 @@ impl Project {
         {
             Some(repo.join(relative))
         } else {
-            let directory = repo.join("assets");
+            let directory = repo.join(steelgum::assets::DEFAULT_FOLDER);
             directory.is_dir().then_some(directory)
         }
     }
@@ -294,8 +292,8 @@ impl ReviewWindow {
                         let repo = root.clone();
                         cx.background_executor()
                             .spawn(async move {
-                                let name = copy_asset(&repo, &path)?;
-                                let directory = asset_directory(&repo)?;
+                                let name = steelgum::assets::import(&repo, &path)?;
+                                let directory = steelgum::assets::directory(&repo)?;
                                 Ok::<_, anyhow::Error>((
                                     name,
                                     AssetListing::read(&repo, &directory)?,
@@ -401,63 +399,6 @@ fn list_files(root: &Path, directory: &Path, files: &mut Vec<PathBuf>) -> Result
     Ok(())
 }
 
-fn asset_directory(repo: &Path) -> Result<PathBuf> {
-    let relative = ProjectManifest::discover(repo)?
-        .and_then(|project| project.assets)
-        .unwrap_or_else(|| PathBuf::from("assets"));
-    let root = repo.canonicalize()?;
-    let mut directory = root.clone();
-    for component in relative.components() {
-        directory.push(component);
-        if !directory.exists() {
-            match fs::create_dir(&directory) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        directory = directory.canonicalize()?;
-        ensure!(
-            directory.starts_with(&root),
-            "The assets folder resolves outside the project."
-        );
-    }
-    Ok(resolve_project_path(repo, &relative)?)
-}
-
-fn copy_asset(repo: &Path, source: &Path) -> Result<PathBuf> {
-    let name = source.file_name().context("The asset needs a file name")?;
-    ensure!(
-        !name.to_string_lossy().starts_with('.'),
-        "Choose a file with a visible name."
-    );
-    ensure!(source.metadata()?.is_file(), "Choose an asset file.");
-    let directory = asset_directory(repo)?;
-    let mut file = fs::File::open(source)?;
-    let mut incoming = tempfile::NamedTempFile::new_in(&directory)?;
-    std::io::copy(&mut file, &mut incoming)?;
-    incoming.as_file().sync_all()?;
-    incoming
-        .persist_noclobber(directory.join(name))
-        .with_context(|| format!("Could not import {}", source.display()))?;
-    Ok(PathBuf::from(name))
-}
-
-pub(super) fn remove_asset(repo: &Path, directory: &Path, relative: &Path) -> Result<()> {
-    let requested = resolve_project_path(directory, relative)?;
-    let root = repo.canonicalize()?;
-    ensure!(
-        requested.starts_with(root),
-        "The asset resolves outside the project."
-    );
-    let path = directory.join(relative);
-    ensure!(
-        fs::symlink_metadata(&path)?.is_file(),
-        "The asset is no longer a regular file."
-    );
-    fs::remove_file(&path).with_context(|| format!("Could not remove {}", relative.display()))
-}
-
 impl Preview {
     fn read(directory: &Path, relative: &Path) -> Result<Self> {
         let path = directory
@@ -508,23 +449,6 @@ impl Preview {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn imports_and_removes_a_file_without_overwriting_an_existing_asset() -> Result<()> {
-        let source = tempfile::tempdir()?;
-        let project = tempfile::tempdir()?;
-        let file = source.path().join("mesh.txt");
-        fs::write(&file, "original")?;
-        let path = copy_asset(project.path(), &file)?;
-        let assets = project.path().join("assets");
-        fs::write(&file, "replacement")?;
-        assert!(copy_asset(project.path(), &file).is_err());
-        assert_eq!(fs::read_to_string(assets.join(&path))?, "original");
-        remove_asset(project.path(), &assets, &path)?;
-        assert!(!assets.join(&path).exists());
-        assert!(file.exists());
-        Ok(())
-    }
 
     #[test]
     fn lists_and_previews_nested_project_textures() -> Result<()> {

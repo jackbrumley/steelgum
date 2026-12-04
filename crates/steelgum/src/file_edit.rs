@@ -73,15 +73,17 @@ pub(crate) fn replace_unchanged(
     Ok(true)
 }
 
-/// Create `target` with `contents`, never replacing an existing file.
+/// Create `target` with everything `contents` reads, never replacing an
+/// existing file. A reader lets a large file stream in without being held
+/// in memory; pass `text.as_bytes()` for text.
 ///
 /// The folder must exist and be canonical, so a folder swapped for a link
 /// while the file was staged cannot redirect the write. Returns `Ok(false)`,
 /// writing nothing, when a file already exists at `target`.
-pub(crate) fn create_new(target: &Path, contents: &[u8]) -> io::Result<bool> {
+pub(crate) fn create_new(target: &Path, mut contents: impl io::Read) -> io::Result<bool> {
     let folder = target.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let mut staged = NamedTempFile::new_in(folder)?;
-    staged.write_all(contents)?;
+    io::copy(&mut contents, &mut staged)?;
     staged.as_file().sync_all()?;
     if folder.canonicalize()? != folder {
         return Err(io::Error::new(

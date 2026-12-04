@@ -36,6 +36,7 @@ checks. That page plans the rest.
 | Batches of scene edits | `steelgum/scene_ops.rs` | `apply_scene_ops`, `plan_scene_ops` | Apply a list of scene changes one write at a time. |
 | Creating scene files | `steelgum/scene_create.rs` | `scene_create::create_scene`, `scene_create::scene_path` | Write a new scene file directly. |
 | Writing authored files: stale-checked atomic replacement, all-or-nothing replacement of several files, and creating a file without overwriting | `steelgum/file_edit.rs` | `file_edit::replace_unchanged`, `file_edit::replace_many`, `file_edit::create_new` | Replace or create an authored file with `fs::write` or a private temporary file, or roll back a multi-file write by hand. |
+| Asset files: the assets folder, importing a file without overwriting, removing a file | `steelgum/assets.rs` | `assets::directory`, `assets::import`, `assets::remove`, `assets::DEFAULT_FOLDER` | Copy a file into or remove one from the assets folder in the editor or a tool. |
 | Layout-preserving JSON edits | `steelgum/json_text.rs`, `steelgum/json_patch.rs` | `json_text::rewrite`, `json_patch::apply` | Reserialise a whole authored file for a small change. |
 | Data documents and patch edits | `steelgum/documents.rs` | `documents::list`, `documents::read`, `documents::edit`, `documents::plan` | Patch a project JSON document outside this module. |
 | Registered document kinds, versions and migrations | `steelgum/kinds.rs` | `KindRegistry::register`, `KindRegistry::identify`, `kinds::engine`, `kinds::engine_kind`, `kinds::load`, `Kind::load`, `Kind::require_current`, `Kind::upgrade_per_user`, `Kind::identity_sites`, `MigrationContext` | Upgrade or validate a kind's data by hand, or upgrade authored data anywhere but the project upgrade. |
@@ -125,10 +126,6 @@ Each of these concerns has more than one owner today. New code uses the
 first owner listed. The fix moves every caller to one owner and deletes the
 other copies.
 
-- **Creating an imported asset without overwriting.**
-  `steelgum/file_edit.rs` (`create_new`) owns creating authored files.
-  `gpui/editor/assets.rs` still stages and persists imported asset files
-  with its own temporary file.
 - **Edits of `materials.json`.** `steelgum/documents.rs` (`documents::edit`,
   through the registered material kind) and `steelgum/materials/edit.rs`
   (`save_material`) both validate and write the library.

@@ -122,8 +122,8 @@ fn replace_unchanged_refuses_a_changed_file() {
 fn create_new_refuses_to_overwrite() {
     let folder = project();
     let root = folder.path().canonicalize().unwrap();
-    assert!(!create_new(&root.join(FIRST), b"{}\n").unwrap());
+    assert!(!create_new(&root.join(FIRST), &b"{}\n"[..]).unwrap());
     assert_eq!(read(&root, FIRST), "{\"a\": 1}\n");
-    assert!(create_new(&root.join("third.json"), b"{}\n").unwrap());
+    assert!(create_new(&root.join("third.json"), &b"{}\n"[..]).unwrap());
     assert_eq!(read(&root, "third.json"), "{}\n");
 }

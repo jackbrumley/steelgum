@@ -59,10 +59,10 @@ pub(crate) fn play(
     let inputs = resolve_steps(app, route)?;
     let mut assertions = Vec::new();
     let mut samples = Vec::new();
-    for (step, (pressed, analog)) in route.steps.iter().zip(inputs) {
+    for (step, input) in route.steps.iter().zip(inputs) {
         let mut scripted = app.world_mut().resource_mut::<ScriptedInput>();
-        scripted.pressed = pressed;
-        scripted.analog = analog;
+        scripted.pressed = input.pressed;
+        scripted.analog = input.analog;
         scripted.commands = step
             .commands
             .iter()
@@ -115,12 +115,18 @@ pub(crate) fn play(
     serde_json::from_value(report).map_err(|error| format!("Could not build the report: {error}"))
 }
 
+/// One route step's input, resolved against the game's input map.
+#[derive(Default)]
+struct StepInput {
+    /// Bindings held at full strength.
+    pressed: Vec<Input>,
+    /// Actions held at a strength between 0 and 1.
+    analog: Vec<(ActionId, f32)>,
+}
+
 /// Each step's full-strength bindings and analog holds, from the game's
 /// input map. A route that holds or turns needs input actions.
-fn resolve_steps(
-    app: &App,
-    route: &ScriptedRoute,
-) -> Result<Vec<(Vec<Input>, Vec<(ActionId, f32)>)>, String> {
+fn resolve_steps(app: &App, route: &ScriptedRoute) -> Result<Vec<StepInput>, String> {
     let map = app
         .world()
         .get_resource::<InputActions>()
@@ -136,7 +142,7 @@ fn resolve_steps(
                         .into(),
                 );
             }
-            inputs.push((Vec::new(), Vec::new()));
+            inputs.push(StepInput::default());
             continue;
         };
         let analog = step
@@ -148,7 +154,10 @@ fn resolve_steps(
                     .map_err(|error| format!("Input action {id:?}: {error}"))
             })
             .collect::<Result<_, _>>()?;
-        inputs.push((resolve(map, &step.actions)?, analog));
+        inputs.push(StepInput {
+            pressed: resolve(map, &step.actions)?,
+            analog,
+        });
     }
     Ok(inputs)
 }

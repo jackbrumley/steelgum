@@ -2,7 +2,7 @@
 //! command palette and the live `steelgum_run_command` tool all run editor
 //! actions through this table, so each action has one owner.
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 use gpui::{Context, Keystroke, Window};
 use serde_json::{Map, Value, json};
 
@@ -10,6 +10,7 @@ use super::Tool;
 use crate::editor::ReviewWindow;
 
 mod animation;
+mod project;
 mod table;
 
 use std::sync::LazyLock;
@@ -17,7 +18,8 @@ use std::sync::LazyLock;
 use table::text;
 
 pub(in crate::editor) type Arguments = Map<String, Value>;
-type Enabled = fn(&ReviewWindow) -> bool;
+/// Why a command cannot run in the window's current state, or `None` when it can.
+type Availability = fn(&ReviewWindow) -> Option<&'static str>;
 type Run = fn(
     &mut ReviewWindow,
     &Arguments,
@@ -25,10 +27,12 @@ type Run = fn(
     &mut Context<ReviewWindow>,
 ) -> Result<()>;
 
-/// Every registered command: the general table, then each panel's.
+/// Every registered command: the general table, then the project and
+/// panel tables. `all` is the only way to read them.
 static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
     table::COMMANDS
         .iter()
+        .chain(project::COMMANDS)
         .chain(animation::COMMANDS)
         .copied()
         .collect()
@@ -77,21 +81,35 @@ pub(in crate::editor) struct Command {
     arguments: &'static [Argument],
     /// A global shortcut runs before a focused text field sees the key.
     global: bool,
-    enabled: Enabled,
+    /// Agents may run it only when Settings → Agent Access allows them to
+    /// open and switch projects. People run it from the window regardless.
+    switches_project: bool,
+    availability: Availability,
     run: Run,
 }
 
 impl Command {
-    const fn new(id: &'static str, title: &'static str, enabled: Enabled, run: Run) -> Self {
+    const fn new(
+        id: &'static str,
+        title: &'static str,
+        availability: Availability,
+        run: Run,
+    ) -> Self {
         Self {
             id,
             title,
             shortcuts: &[],
             arguments: &[],
             global: false,
-            enabled,
+            switches_project: false,
+            availability,
             run,
         }
+    }
+
+    const fn switches_project(mut self) -> Self {
+        self.switches_project = true;
+        self
     }
 
     const fn keys(mut self, shortcuts: &'static [Shortcut]) -> Self {
@@ -119,7 +137,27 @@ impl Command {
     }
 
     pub(in crate::editor) fn is_enabled(&self, view: &ReviewWindow) -> bool {
-        (self.enabled)(view)
+        self.disabled_reason(view).is_none()
+    }
+
+    /// Why the command cannot run now, such as "No project is open".
+    pub(in crate::editor) fn disabled_reason(&self, view: &ReviewWindow) -> Option<&'static str> {
+        (self.availability)(view)
+    }
+
+    /// The Agent Access setting that bars agents from this command, if any.
+    pub(in crate::editor) fn agent_refusal(&self, view: &ReviewWindow) -> Option<&'static str> {
+        (self.switches_project && !view.settings.agents.open_projects).then_some(PROJECT_SWITCH_OFF)
+    }
+
+    /// Why an agent cannot run the command now: an Agent Access setting the
+    /// person has not turned on, or the window's state.
+    pub(in crate::editor) fn agent_disabled_reason(
+        &self,
+        view: &ReviewWindow,
+    ) -> Option<&'static str> {
+        self.agent_refusal(view)
+            .or_else(|| self.disabled_reason(view))
     }
 
     fn check_arguments(&self, arguments: &Arguments) -> Result<()> {
@@ -142,11 +180,14 @@ impl Command {
         Ok(())
     }
 
+    /// The command as an agent sees it, including why it is disabled.
     pub(in crate::editor) fn describe(&self, view: &ReviewWindow) -> Value {
+        let disabled = self.agent_disabled_reason(view);
         json!({
             "id": self.id,
             "title": self.title,
-            "enabled": self.is_enabled(view),
+            "enabled": disabled.is_none(),
+            "disabled_reason": disabled,
             "shortcut": self.shortcut_label(),
             "arguments": self.arguments.iter().map(|argument| json!({
                 "name": argument.name,
@@ -157,17 +198,18 @@ impl Command {
     }
 }
 
-pub(in crate::editor) fn all() -> &'static [Command] {
-    &COMMANDS
+/// The agent refusal for a command that opens or switches projects.
+pub(in crate::editor) const PROJECT_SWITCH_OFF: &str = "Agents may not open or switch projects. The person can allow it under Settings → Agent Access → Agents may open and switch projects.";
+
+/// Every registered command, in registry order.
+pub(in crate::editor) fn all() -> impl Iterator<Item = &'static Command> {
+    COMMANDS.iter()
 }
 
 pub(in crate::editor) fn find(id: &str) -> Result<&'static Command> {
-    COMMANDS
-        .iter()
-        .find(|command| command.id == id)
-        .with_context(|| {
-            format!("Unknown editor command {id}. List them with steelgum_editor_commands.")
-        })
+    all().find(|command| command.id == id).with_context(|| {
+        format!("Unknown editor command {id}. List them with steelgum_editor_commands.")
+    })
 }
 
 /// The command a key chord runs. `global` selects the shortcuts that run
@@ -176,7 +218,7 @@ pub(in crate::editor) fn for_shortcut(
     stroke: &Keystroke,
     global: bool,
 ) -> Option<&'static Command> {
-    COMMANDS.iter().find(|command| {
+    all().find(|command| {
         command.global == global && command.shortcuts.iter().any(|key| key.matches(stroke))
     })
 }
@@ -192,12 +234,13 @@ impl ReviewWindow {
     ) -> Result<()> {
         let command = find(id)?;
         command.check_arguments(arguments)?;
-        ensure!(
-            command.is_enabled(self),
-            "{} ({}) is unavailable in the window's current state. steelgum_editor_commands lists what is enabled.",
-            command.title,
-            command.id
-        );
+        if let Some(reason) = command.disabled_reason(self) {
+            bail!(
+                "{} ({}) is unavailable: {reason}. steelgum_editor_commands lists what is enabled.",
+                command.title,
+                command.id
+            );
+        }
         (command.run)(self, arguments, window, cx)
     }
 

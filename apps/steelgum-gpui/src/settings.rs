@@ -154,11 +154,13 @@ impl Default for ViewportSettings {
     }
 }
 
-/// Whether coding agents on this computer may use `steelgum --mcp`.
+/// What coding agents on this computer may do through `steelgum --mcp`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub(crate) struct AgentSettings {
     pub mcp_enabled: bool,
+    /// Whether agents may open and switch the window's project.
+    pub open_projects: bool,
 }
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
@@ -264,11 +266,15 @@ mod tests {
                 inspection_zoom: InspectionZoom::Six,
                 show_fps: false,
             },
-            agents: AgentSettings { mcp_enabled: true },
+            agents: AgentSettings {
+                mcp_enabled: true,
+                open_projects: true,
+            },
         };
         settings.save(&path)?;
         assert_eq!(Settings::load(&path)?.0.viewport, settings.viewport);
         assert!(Settings::agent_access(&path)?.mcp_enabled);
+        assert!(Settings::load(&path)?.0.agents.open_projects);
         assert_eq!(settings.viewport.look.multiplier(), 0.5);
         std::fs::write(&path, r#"{"viewport":{"quality":{"shadows":"low"}}}"#)?;
         let viewport = Settings::load(&path)?.0.viewport;
@@ -282,6 +288,7 @@ mod tests {
         assert!(viewport.show_fps);
         assert!(!viewport.quality.flat_lighting && !viewport.quality.show_grid);
         assert!(!Settings::agent_access(&path)?.mcp_enabled);
+        assert!(!Settings::load(&path)?.0.agents.open_projects);
         Ok(())
     }
 

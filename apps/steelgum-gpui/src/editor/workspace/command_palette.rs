@@ -76,7 +76,6 @@ impl ReviewWindow {
     fn palette_matches(&self) -> Vec<&'static Command> {
         let query = self.palette.query.text();
         commands::all()
-            .iter()
             .filter(|command| {
                 command.id != PALETTE_ID
                     && command.takes_no_input()

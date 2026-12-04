@@ -81,7 +81,7 @@ is the supervisor. See
 | `steelgum_status` | Yes | Open project, selection, build state |
 | `steelgum_list_objects` | Yes | Displayed objects and changes against Git |
 | `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn, including the `animation` player (Linux X11) |
-| `steelgum_editor_commands` | Yes | The editor's command IDs with titles, shortcuts, arguments and enabled state, plus the window state |
+| `steelgum_editor_commands` | Yes | The editor's command IDs with titles, shortcuts, arguments, enabled state and `disabled_reason`, plus the window state with `recent_projects` and `last_project_error` |
 | `steelgum_run_command` | Yes | Run one editor command by ID, as a button or shortcut would, and return the window state |
 
 Review flags replace copying requests through the clipboard. The person flags
@@ -758,6 +758,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-04 | Formatting and checking `steelgum-bevy` in an agent worktree | `steelgum-bevy` is excluded from the root workspace, so in a worktree under `.claude/worktrees` Cargo walks up to the main checkout's workspace. Cargo commands run inside `crates/steelgum-bevy`, and `cargo fmt --all` in `apps/steelgum-gpui`, fail. Formatting needed `rustfmt` on single files | Done: `steelgum-bevy` is its own Cargo workspace |
 | 2026-12-04 | Building the document kind registry and live reload | `crates/steelgum-bevy` tests ran in no verification step or CI job, and from a worktree nested inside the main checkout Cargo treated the crate as a member of the outer checkout's workspace | Done: `scripts/verify.py` checks `steelgum-bevy` with every feature, and the crate is its own workspace like the other Bevy packages |
 | 2026-12-04 | Building live reload | No tool shows a running game applying an edit, so the reload path is proven only by a headless Bevy test | A `steelgum_play` step that applies a scene or document edit between two shots, and a runner report of the reloads and rejections it saw |
+| 2026-12-04 | Testing the editor command tools from Groundsector against the person's editor | Editor tests had filled the person's Recent Projects with deleted temporary projects, the editor could not reopen its last project, and no command could open another | Done: isolated test state, recent-project pruning and fallback, `project.open` and `project.open_recent` behind an Agent Access setting, and `disabled_reason` |
 
 ## Editor work for agents
 
@@ -766,13 +767,32 @@ entry into **Planned tools** once it is scheduled.
   the command palette (**Ctrl+Shift+P**) and `steelgum_run_command` all run
   commands through it. A new editor action that a person can trigger gets a
   registry entry, so an agent reaches it the same way.
+- Each command's enabled check returns the reason it is disabled, such as
+  "No project is open". `steelgum_editor_commands` reports it as
+  `disabled_reason`, and a refused `steelgum_run_command` names it.
+- `project.open {path}` opens an absolute project folder and
+  `project.open_recent {index}` opens an entry of the window state's
+  `recent_projects`. They let an agent recover a window with no project. The
+  project loads in the background, so the state reports `busy` until it
+  finishes. Agents may run them only when **Settings → Agent Access → Agents
+  may open and switch projects** is on, which it is not by default. Neither
+  runs while the window has unsaved project edits. The project menu and the
+  command palette are never gated.
+- At startup the editor drops recent projects whose folder is gone. If the
+  last project fails to reopen, it opens the next recent project that loads
+  and shows a notice naming the failed path. The window state reports the
+  failure as `last_project_error` with `path` and `message`.
 
-- **Settings → Agent Access** turns the MCP tools on or off, copies the MCP
-  configuration for the running executable, and lists the open project's open
-  review flags.
+- **Settings → Agent Access** turns the MCP tools on or off, chooses whether
+  agents may open and switch projects, copies the MCP configuration for the
+  running executable, and lists the open project's open review flags.
 - **Agents** in the sidebar shows each agent session's recent tool calls,
   the objects they touched and the images they rendered. See
   [Agent activity](#agent-activity).
+- Editor tests never touch the person's recent projects or settings. In test
+  builds `crate::user_dirs` gives each test process a private temporary state
+  and configuration folder, and a test fails if other editor code reaches the
+  real folders directly.
 - Agent edits to a scene the window shows enter its Undo history as "agent
   edit". Edits to other scenes are written directly and recorded in the
   activity log.

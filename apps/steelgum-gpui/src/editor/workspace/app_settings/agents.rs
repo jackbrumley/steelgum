@@ -1,4 +1,5 @@
-//! The Agent Access settings page, which turns Steelgum's MCP tools on or off.
+//! The Agent Access settings page, which turns Steelgum's MCP tools on or
+//! off and chooses whether agents may open and switch projects.
 
 use anyhow::{Context as _, Result};
 use gpui::{ClipboardItem, Context, Div, div, prelude::*};
@@ -11,19 +12,7 @@ use crate::ui::{action, note};
 
 impl ReviewWindow {
     pub(super) fn agent_settings(&self, cx: &mut Context<Self>) -> Div {
-        let enabled = self.settings.agents.mcp_enabled;
-        let toggle = |id: &'static str, title: &'static str, value: bool| {
-            action(id, title, value == enabled)
-                .aria_label(format!("MCP tools: {title}"))
-                .aria_toggled(if value == enabled {
-                    gpui::accesskit::Toggled::True
-                } else {
-                    gpui::accesskit::Toggled::False
-                })
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.save_agent_settings(AgentSettings { mcp_enabled: value }, cx);
-                }))
-        };
+        let agents = self.settings.agents;
         div()
             .flex()
             .flex_col()
@@ -32,24 +21,29 @@ impl ReviewWindow {
             .child(note(
                 "Agent access lets coding agents on this computer, such as Claude Code, use Steelgum's MCP tools.",
             ))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(SPACE_1)
-                    .child(note("MCP tools"))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(SPACE_1)
-                            .child(toggle("agent-access-off", "Off", false))
-                            .child(toggle("agent-access-on", "On", true)),
-                    ),
-            )
-            .child(note(if enabled {
+            .child(on_off(
+                "MCP tools",
+                ["agent-access-off", "agent-access-on"],
+                agents.mcp_enabled,
+                |agents, value| agents.mcp_enabled = value,
+                cx,
+            ))
+            .child(note(if agents.mcp_enabled {
                 "Agents can read the project, validate it, edit scene objects, read your review flags, run editor commands and capture the open window."
             } else {
                 "Agents that start the Steelgum MCP server receive an error until you turn this on."
+            }))
+            .child(on_off(
+                "Agents may open and switch projects",
+                ["agent-projects-off", "agent-projects-on"],
+                agents.open_projects,
+                |agents, value| agents.open_projects = value,
+                cx,
+            ))
+            .child(note(if agents.open_projects {
+                "Agents can open a project folder or a recent project in this window with the project.open and project.open_recent commands."
+            } else {
+                "Agents cannot open or switch this window's project. The project menu and the command palette still work for you."
             }))
             .child(note(
                 "An agent starts the server itself with steelgum --mcp and talks to it through standard input and output. It opens no network port, so only programs running on this computer as your user can reach it.",
@@ -141,6 +135,41 @@ impl ReviewWindow {
         }
         cx.notify();
     }
+}
+
+/// A labelled Off and On choice that saves one agent setting.
+fn on_off(
+    label: &'static str,
+    ids: [&'static str; 2],
+    current: bool,
+    apply: fn(&mut AgentSettings, bool),
+    cx: &mut Context<ReviewWindow>,
+) -> Div {
+    let mut row = div().flex().gap(SPACE_1);
+    for (id, value) in ids.into_iter().zip([false, true]) {
+        let title = if value { "On" } else { "Off" };
+        let toggled = if value == current {
+            gpui::accesskit::Toggled::True
+        } else {
+            gpui::accesskit::Toggled::False
+        };
+        row = row.child(
+            action(id, title, value == current)
+                .aria_label(format!("{label}: {title}"))
+                .aria_toggled(toggled)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    let mut next = view.settings.agents;
+                    apply(&mut next, value);
+                    view.save_agent_settings(next, cx);
+                })),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(SPACE_1)
+        .child(note(label))
+        .child(row)
 }
 
 /// An `.mcp.json` entry that starts this executable's MCP server.

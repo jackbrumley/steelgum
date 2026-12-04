@@ -5,22 +5,28 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
-use super::table::text;
+use super::table::{project_open, text};
 use super::{Argument, Arguments, Command};
 use crate::editor::ReviewWindow;
 use crate::editor::animation_viewer::{ClipChoice, Display, Overlay};
 
-fn project_open(view: &ReviewWindow) -> bool {
-    !view.projects.closed && !view.loading
-}
-
 /// The panel is open on an asset and clip, so playback commands have frames to act on.
-fn has_frames(view: &ReviewWindow) -> bool {
-    project_open(view) && view.animation.rendered.is_some()
+fn has_frames(view: &ReviewWindow) -> Option<&'static str> {
+    project_open(view).or_else(|| {
+        view.animation
+            .rendered
+            .is_none()
+            .then_some("The Animation panel has no asset and clip loaded")
+    })
 }
 
-fn viewer_open(view: &ReviewWindow) -> bool {
-    project_open(view) && view.animation.catalog.is_some()
+fn viewer_open(view: &ReviewWindow) -> Option<&'static str> {
+    project_open(view).or_else(|| {
+        view.animation
+            .catalog
+            .is_none()
+            .then_some("The Animation panel is not open")
+    })
 }
 
 fn required<'a>(arguments: &'a Arguments, name: &str) -> Result<&'a str> {

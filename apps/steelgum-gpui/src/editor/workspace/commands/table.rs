@@ -23,20 +23,30 @@ pub(super) fn text<'a>(arguments: &'a Arguments, name: &str) -> Result<Option<&'
     }
 }
 
-fn always(_: &ReviewWindow) -> bool {
-    true
+fn always(_: &ReviewWindow) -> Option<&'static str> {
+    None
 }
 
-fn project_open(view: &ReviewWindow) -> bool {
-    !view.projects.closed && !view.loading
+pub(super) fn project_open(view: &ReviewWindow) -> Option<&'static str> {
+    if view.projects.closed {
+        Some("No project is open")
+    } else if view.loading {
+        Some("A project is loading")
+    } else {
+        None
+    }
 }
 
-fn has_selection(view: &ReviewWindow) -> bool {
-    project_open(view) && view.selected.is_some()
+fn has_selection(view: &ReviewWindow) -> Option<&'static str> {
+    project_open(view).or_else(|| view.selected.is_none().then_some("No object is selected"))
 }
 
-fn idle_project(view: &ReviewWindow) -> bool {
-    project_open(view) && !view.run_state.busy()
+fn idle_project(view: &ReviewWindow) -> Option<&'static str> {
+    project_open(view).or_else(|| {
+        view.run_state
+            .busy()
+            .then_some("A game build, run or playtest is in progress")
+    })
 }
 
 fn select_object(
@@ -191,7 +201,7 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "panel.close_properties",
         "Close Properties",
-        |view| view.tool.is_some(),
+        |view| view.tool.is_none().then_some("No properties pane is open"),
         |view, _, _, cx| {
             if view.tool == Some(Tool::Objects) {
                 view.deselect_object();
@@ -267,7 +277,7 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "history.undo",
         "Undo Scene Edit",
-        |view| view.history_step_available(false),
+        |view| (!view.history_step_available(false)).then_some("There is no scene edit to undo"),
         |view, _, _, cx| {
             view.travel_scene_history(false, cx);
             Ok(())
@@ -277,7 +287,7 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "history.redo",
         "Redo Scene Edit",
-        |view| view.history_step_available(true),
+        |view| (!view.history_step_available(true)).then_some("There is no scene edit to redo"),
         |view, _, _, cx| {
             view.travel_scene_history(true, cx);
             Ok(())
@@ -412,7 +422,11 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "game.play_scene",
         "Play Scene",
-        |view| idle_project(view) && view.alternate_scene(),
+        |view| {
+            idle_project(view).or_else(|| {
+                (!view.alternate_scene()).then_some("The shown scene is the starting scene")
+            })
+        },
         |view, _, _, cx| {
             view.play_scene(false, cx);
             Ok(())
@@ -421,7 +435,7 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "game.stop",
         "Stop",
-        |view| view.run_state.busy(),
+        |view| (!view.run_state.busy()).then_some("No game build, run or playtest is in progress"),
         |view, _, _, cx| {
             view.cancel_job(cx);
             Ok(())
@@ -430,7 +444,10 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "game.restart",
         "Restart Game",
-        |view| matches!(view.run_state, RunState::Running(Job::Play)),
+        |view| {
+            (!matches!(view.run_state, RunState::Running(Job::Play)))
+                .then_some("The game is not running")
+        },
         |view, _, _, cx| {
             view.restart_game(cx);
             Ok(())
@@ -439,7 +456,11 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "game.build",
         "Build Game",
-        |view| idle_project(view) && view.project.can_build(),
+        |view| {
+            idle_project(view).or_else(|| {
+                (!view.project.can_build()).then_some("This project has no game to build")
+            })
+        },
         |view, _, _, cx| {
             view.run_game(Job::Build, cx);
             Ok(())
@@ -448,7 +469,11 @@ pub(super) static COMMANDS: &[Command] = &[
     Command::new(
         "playtest.run",
         "Run Playtest",
-        |view| idle_project(view) && view.can_run_playtests(),
+        |view| {
+            idle_project(view).or_else(|| {
+                (!view.can_run_playtests()).then_some("This project cannot run playtests now")
+            })
+        },
         |view, arguments, _, cx| {
             let route = text(arguments, "route")?.context("route is required")?;
             view.run_playtest_route(route, cx)

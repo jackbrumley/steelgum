@@ -67,7 +67,7 @@ fn device_rect(bounds: Bounds<Pixels>, scale: f32) -> Option<PixelRect> {
 impl ReviewWindow {
     pub(super) fn agent_commands(&self) -> Value {
         json!({
-            "commands": commands::all().iter().map(|command| command.describe(self)).collect::<Vec<_>>(),
+            "commands": commands::all().map(|command| command.describe(self)).collect::<Vec<_>>(),
             "state": self.agent_window_state(),
         })
     }
@@ -79,6 +79,9 @@ impl ReviewWindow {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) -> Result<Value> {
+        if let Some(refusal) = commands::find(id)?.agent_refusal(self) {
+            anyhow::bail!(refusal);
+        }
         self.run_command(id, arguments, window, cx)?;
         Ok(json!({"command": id, "state": self.agent_window_state()}))
     }
@@ -108,6 +111,11 @@ impl ReviewWindow {
             "scene_error": self.live_issue,
             "animation": self.animation_visible().then(|| self.animation.agent_state()),
             "last_project_error": self.last_project_error,
+            "recent_projects": self.projects.recent.iter().enumerate().map(|(index, entry)| json!({
+                "index": index,
+                "name": entry.label(),
+                "path": entry.worktree,
+            })).collect::<Vec<_>>(),
         })
     }
 

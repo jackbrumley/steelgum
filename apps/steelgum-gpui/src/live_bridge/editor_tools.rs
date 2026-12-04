@@ -14,7 +14,7 @@ pub(super) fn definitions() -> Vec<Value> {
     vec![
         json!({
             "name": COMMANDS_TOOL,
-            "description": "List the open Steelgum window's editor commands: stable IDs, titles, shortcuts, arguments and whether each is enabled now, plus the window state. Needs a running Steelgum window.",
+            "description": "List the open Steelgum window's editor commands: stable IDs, titles, shortcuts, arguments, whether each is enabled now and its disabled_reason, plus the window state with recent_projects and last_project_error. Needs a running Steelgum window.",
             "inputSchema": {"type": "object", "additionalProperties": false},
             "annotations": {"readOnlyHint": true}
         }),

@@ -83,6 +83,8 @@ fn preserve_path(text: &str, original: &Path) -> PathBuf {
 #[derive(Clone)]
 pub(super) enum ProjectAction {
     Open,
+    /// Open a project folder an agent named, without the folder picker.
+    Path(PathBuf),
     Recent(RecentProject),
     Create(String),
     Close,
@@ -106,7 +108,7 @@ impl ProjectControls {
         controls
     }
 
-    fn read_recent(&mut self) {
+    pub(super) fn read_recent(&mut self) {
         match recent_projects() {
             Ok(recent) => {
                 self.recent = recent;
@@ -299,6 +301,32 @@ impl ReviewWindow {
         self.watch_project(cx);
     }
 
+    /// Why the window cannot switch projects now without losing work.
+    pub(super) fn project_switch_blocked(&self) -> Option<&'static str> {
+        if self.project_busy() {
+            Some("A project job or save is in progress")
+        } else if self.has_project_draft() {
+            Some("The window has unsaved project edits")
+        } else {
+            None
+        }
+    }
+
+    /// Open a project for an editor command. Loading continues in the
+    /// background; the window state reports it as busy until it finishes.
+    pub(super) fn open_project_for_command(
+        &mut self,
+        action: ProjectAction,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        if let Some(reason) = self.project_switch_blocked() {
+            anyhow::bail!("{reason}.");
+        }
+        self.projects.menu_open = false;
+        self.load_project(action, cx);
+        Ok(())
+    }
+
     pub(super) fn begin_starter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.projects.menu_open = false;
         if self.projects.starter.is_none() {
@@ -412,6 +440,7 @@ impl ReviewWindow {
                         ProjectAction::Create(name) => selected?
                             .map(|path| starter::create(path, &name))
                             .transpose()?,
+                        ProjectAction::Path(path) => Some(LoadedProject::read(path, None)?),
                         ProjectAction::Recent(entry) => Some(entry.load()?),
                         _ => unreachable!(
                             "project actions requiring no picker are handled before loading"

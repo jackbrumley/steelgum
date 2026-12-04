@@ -25,7 +25,8 @@ const INPUT: &str = r#"{
     {"id": "move-forward", "label": "Forward", "context": "play", "bindings": ["KeyW"]},
     {"id": "move-back", "label": "Back", "context": "play", "bindings": ["KeyS"]},
     {"id": "move-left", "label": "Left", "context": "play", "bindings": ["KeyA"]},
-    {"id": "move-right", "label": "Right", "context": "play", "bindings": ["KeyD"]}
+    {"id": "move-right", "label": "Right", "context": "play", "bindings": ["KeyD"]},
+    {"id": "interact", "label": "Interact", "context": "play", "bindings": ["KeyE"]}
   ]
 }"#;
 

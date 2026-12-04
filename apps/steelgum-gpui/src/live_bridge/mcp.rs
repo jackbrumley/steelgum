@@ -576,6 +576,33 @@ mod tests {
         ));
     }
 
+    /// A client that still shows only object_id and revision kept an old tool list.
+    #[test]
+    fn tools_list_offers_capture_targets() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut session = session(folder.path(), true);
+        session.protocol = Some(LATEST_PROTOCOL);
+        let mut invoke = |_| -> Result<Value> { panic!("tools/list must not reach the editor") };
+        let listed = session
+            .handle(
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+                &mut invoke,
+            )
+            .unwrap();
+        let capture = listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == CAPTURE_TOOL)
+            .unwrap();
+        let properties = &capture["inputSchema"]["properties"];
+        assert!(properties["object_id"].is_object() && properties["revision"].is_object());
+        let targets = properties["target"]["enum"].as_array().unwrap();
+        for target in ["viewport", "window", "properties"] {
+            assert!(targets.contains(&json!(target)), "{target}: {targets:?}");
+        }
+    }
+
     #[test]
     fn refuses_every_tool_while_agent_access_is_off() {
         let folder = tempfile::tempdir().unwrap();

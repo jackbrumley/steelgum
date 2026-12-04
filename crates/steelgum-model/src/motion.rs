@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use glam::Vec3;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use steelgum::animation::{Clip, Skeleton};
 
 use crate::skinning::PosedPart;
@@ -130,7 +130,7 @@ impl Track {
 }
 
 /// One stretch of frames during which a joint stayed on the ground.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ContactInterval {
     /// Seconds.
     pub start: f64,
@@ -140,7 +140,7 @@ pub struct ContactInterval {
 }
 
 /// How one joint meets the ground over a track.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ContactReport {
     pub joint: String,
     /// Metres above the ground that still count as contact.

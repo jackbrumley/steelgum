@@ -60,8 +60,8 @@ pub(crate) fn text_width(text: &str, scale: u32) -> u32 {
     (count * (WIDTH + SPACING)).saturating_sub(SPACING) * scale
 }
 
-/// Draw `text` with its top left corner at `x`, `y`. Characters outside the
-/// font draw as a filled box, so a missing glyph is visible, not dropped.
+/// Draw `text` with its top left corner at `x`, `y`. A character outside
+/// the font is an error: view names and times only use the font's characters.
 pub(crate) fn draw(
     image: &mut RgbaImage,
     x: u32,
@@ -69,9 +69,10 @@ pub(crate) fn draw(
     text: &str,
     scale: u32,
     colour: Rgba<u8>,
-) {
+) -> anyhow::Result<()> {
     for (number, character) in text.chars().enumerate() {
-        let rows = glyph(character).unwrap_or([0x1f; 7]);
+        let rows = glyph(character)
+            .ok_or_else(|| anyhow::anyhow!("The label font has no {character:?} in {text:?}"))?;
         let left = x + number as u32 * (WIDTH + SPACING) * scale;
         for (row, bits) in rows.iter().enumerate() {
             for column in 0..WIDTH {
@@ -89,6 +90,7 @@ pub(crate) fn draw(
             }
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -102,7 +104,8 @@ mod tests {
         }
         assert_eq!(text_width("0.25 s", 2), (6 * 6 - 1) * 2);
         let mut image = RgbaImage::new(40, 20);
-        draw(&mut image, 1, 1, "1", 2, Rgba([255; 4]));
+        draw(&mut image, 1, 1, "1", 2, Rgba([255; 4])).unwrap();
+        assert!(draw(&mut image, 1, 1, "A", 2, Rgba([255; 4])).is_err());
         // The 1's stem is the middle column, two pixels wide at scale 2.
         assert_eq!(image.get_pixel(1 + 4, 1 + 4), &Rgba([255; 4]));
         assert_eq!(image.get_pixel(1, 1 + 4), &Rgba([0; 4]));

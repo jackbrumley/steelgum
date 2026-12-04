@@ -102,7 +102,7 @@ pub(crate) fn arrange(
     for (row, (view, images)) in views.iter().zip(frames).enumerate() {
         let (_, top) = cell_origin(row, 0, cell, header);
         let middle = top + cell[1].saturating_sub(text_height) / 2;
-        font::draw(&mut sheet, PADDING, middle, view, SCALE, LABEL);
+        font::draw(&mut sheet, PADDING, middle, view, SCALE, LABEL)?;
         for (column, (time, image)) in times.iter().zip(images).enumerate() {
             ensure!(
                 image.dimensions() == (cell[0], cell[1]),
@@ -125,7 +125,7 @@ pub(crate) fn arrange(
                 &label,
                 SCALE,
                 LABEL,
-            );
+            )?;
         }
     }
     Ok(sheet)

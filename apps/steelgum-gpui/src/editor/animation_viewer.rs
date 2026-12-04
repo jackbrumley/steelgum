@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use gpui::{Image, Task};
+use steelgum_model::motion::ContactReport;
 use serde_json::{Value, json};
 
 mod actions;
@@ -140,7 +141,8 @@ impl ClipChoice {
 pub(in crate::editor) struct Rendered {
     pub(in crate::editor) times: Vec<f32>,
     pub(in crate::editor) images: Vec<Arc<Image>>,
-    pub(in crate::editor) report: Value,
+    /// Each contact joint's measurements from the strip report.
+    pub(in crate::editor) contacts: Vec<ContactReport>,
 }
 
 pub(in crate::editor) struct AnimationViewer {
@@ -295,7 +297,7 @@ impl AnimationViewer {
             "frames": self.rendered.as_ref().map(|rendered| rendered.times.len()),
             "rendering": self.rendering,
             "error": self.error,
-            "contacts": self.rendered.as_ref().map(|rendered| rendered.report["contacts"].clone()),
+            "contacts": self.rendered.as_ref().map(|rendered| &rendered.contacts),
         })
     }
 }
@@ -339,7 +341,7 @@ mod tests {
             rendered: Some(Rendered {
                 times: vec![0., 0.5, 1.],
                 images: Vec::new(),
-                report: Value::Null,
+                contacts: Vec::new(),
             }),
             playing: true,
             ..Default::default()

@@ -265,15 +265,24 @@ impl Plan {
         } else {
             Vec::new()
         };
-        Ok(self
-            .contacts
+        self.contacts
             .iter()
             .map(|contact| {
                 let joint = world[contact.joint.index].w_axis.truncate();
-                let height = lowest_on(&parts, &contact.moves).unwrap_or(joint.y);
-                Vec3::new(joint.x, height, joint.z)
+                let height = if contact.moves.is_empty() {
+                    joint.y
+                } else {
+                    // The rest pose showed geometry on these joints, so posed parts must have it too.
+                    lowest_on(&parts, &contact.moves).with_context(|| {
+                        format!(
+                            "Joint {} moves no vertex at {time} s, though it does at rest",
+                            contact.joint.name
+                        )
+                    })?
+                };
+                Ok(Vec3::new(joint.x, height, joint.z))
             })
-            .collect())
+            .collect()
     }
 
     /// Whether each contact joint touches the ground at `time`.

@@ -114,16 +114,21 @@ impl ReviewWindow {
                         ));
                     }
                     list = list.child(sidebar_heading("Clips"));
-                    let mut clips: Vec<String> = catalog
-                        .model(asset)
-                        .map(|entry| {
+                    let mut clips: Vec<String> = Vec::new();
+                    match catalog.model(asset) {
+                        Some(entry) => clips.extend(
                             entry
                                 .animations
                                 .iter()
-                                .map(|(name, _)| format!("{}#{name}", asset.display()))
-                                .collect()
-                        })
-                        .unwrap_or_default();
+                                .map(|(name, _)| format!("{}#{name}", asset.display())),
+                        ),
+                        None => {
+                            list = list.child(sidebar_note(format!(
+                                "{} is no longer in the project. List the models again.",
+                                asset.display()
+                            )));
+                        }
+                    }
                     clips.extend(
                         catalog
                             .clips
@@ -264,7 +269,7 @@ impl ReviewWindow {
         let stage = match (viewer.frame(), &viewer.rendered, message) {
             (_, _, Some(message)) => stage.child(note(message)),
             (Some(frame), Some(rendered), None) => stage.child(
-                img(rendered.images[frame].clone())
+                img(std::sync::Arc::clone(&rendered.images[frame]))
                     .size_full()
                     .object_fit(ObjectFit::Contain),
             ),
@@ -385,7 +390,7 @@ impl ReviewWindow {
         } else {
             0.
         };
-        let store = viewer.scrub.clone();
+        let store = ScrubBounds(Rc::clone(&viewer.scrub.0));
         let seek = |view: &mut ReviewWindow,
                     x: Pixels,
                     window: &mut Window,
@@ -438,17 +443,16 @@ impl ReviewWindow {
         let lines: Vec<String> = viewer
             .rendered
             .as_ref()
-            .and_then(|rendered| rendered.report["contacts"].as_array())
             .into_iter()
-            .flatten()
+            .flat_map(|rendered| &rendered.contacts)
             .map(|contact| {
                 format!(
                     "{}: slides {:.3} m in contact over {} interval(s), {:.2} s on the ground (threshold {:.3} m)",
-                    contact["joint"].as_str().unwrap_or("?"),
-                    contact["slide"].as_f64().unwrap_or(0.),
-                    contact["intervals"].as_array().map_or(0, Vec::len),
-                    contact["contact_seconds"].as_f64().unwrap_or(0.),
-                    contact["threshold"].as_f64().unwrap_or(0.),
+                    contact.joint,
+                    contact.slide,
+                    contact.intervals.len(),
+                    contact.contact_seconds,
+                    contact.threshold,
                 )
             })
             .collect();

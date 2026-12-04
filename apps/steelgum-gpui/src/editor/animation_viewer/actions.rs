@@ -30,7 +30,8 @@ fn render(root: &Path, state: &Path, request: Value) -> Result<Rendered> {
     Ok(Rendered {
         times,
         images,
-        report,
+        contacts: serde_json::from_value(report["contacts"].clone())
+            .context("The strip reported contacts in an unexpected form")?,
     })
 }
 
@@ -75,7 +76,10 @@ impl ReviewWindow {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.animation.scanning = false;
-                if view.project_root().ok().as_ref() == Some(&root) {
+                if view
+                    .project_root()
+                    .is_ok_and(|current| current == root)
+                {
                     view.animation.catalog = Some(result.map_err(|error| format!("{error:#}")));
                 }
                 cx.notify();
@@ -250,8 +254,11 @@ impl ReviewWindow {
             cx.notify();
             return;
         };
-        let duration = catalog.duration(clip).unwrap_or(0.);
-        let request = match viewer.request(duration) {
+        let request = catalog
+            .duration(clip)
+            .with_context(|| format!("{} is no longer in this project.", clip.label()))
+            .and_then(|duration| viewer.request(duration));
+        let request = match request {
             Ok(request) => request,
             Err(error) => {
                 viewer.error = Some(format!("{error:#}"));

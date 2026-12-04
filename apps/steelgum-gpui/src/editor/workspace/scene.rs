@@ -2,6 +2,7 @@ use gpui::{Context, Div, Window, div, prelude::*, px};
 
 use super::app_settings::SettingsPage;
 use super::{ReviewWindow, Tool, bar};
+use crate::live_bridge::EditorPanel;
 use crate::ui::tokens::{
     BORDER, CONTROL_HEIGHT, ERROR, MUTED, RADIUS_CONTROL, SHELL, SPACE_1, SPACE_2, SPACE_4,
     TYPE_CAPTION, TYPE_CONTROL, WEIGHT_HEADING,
@@ -138,10 +139,9 @@ impl ReviewWindow {
             |stem| stem.to_string_lossy().into_owned(),
         );
         let selection_missing = self.focus
-            && self
-                .selected
-                .as_deref()
-                .is_some_and(|id| view.scene().object(id).is_none());
+            && self.selected.as_deref().is_some_and(|id| {
+                view.scene().object(id).is_none() && view.scene().group(id).is_none()
+            });
         let surface = if selection_missing {
             div()
                 .id("missing-selection")
@@ -173,6 +173,7 @@ impl ReviewWindow {
             .flex_col()
             .flex_1()
             .min_w_0()
+            .on_children_prepainted(self.panel_bounds.child_recorder(EditorPanel::Scene, 1))
             .child(
                 bar()
                     .flex_wrap()

@@ -80,7 +80,7 @@ is the supervisor. See
 | `steelgum_server` | No | The worker's binary, build time, commit and protocol versions; `engine_worktree` switches to another Steelgum worktree's build |
 | `steelgum_status` | Yes | Open project, selection, build state |
 | `steelgum_list_objects` | Yes | Displayed objects and changes against Git |
-| `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn, including the `animation` player (Linux X11) |
+| `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn (Linux X11): `toolbar`, `navigation`, `workspace` (the centre with its toolbars and the Properties pane over it), `scene` (the viewport alone, left of Properties), `properties` or the `animation` player. Viewport and window captures wait up to 3 s for the camera to settle |
 | `steelgum_editor_commands` | Yes | The editor's command IDs with titles, shortcuts, arguments, enabled state and `disabled_reason`, plus the window state with `recent_projects` and `last_project_error` |
 | `steelgum_run_command` | Yes | Run one editor command by ID, as a button or shortcut would, and return the window state |
 

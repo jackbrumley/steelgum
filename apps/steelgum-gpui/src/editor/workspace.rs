@@ -494,11 +494,13 @@ impl Render for ReviewWindow {
                     .on_children_prepainted({
                         let navigation =
                             self.panel_bounds.child_recorder(EditorPanel::Navigation, 0);
+                        // The centre shows the Animation panel or the workspace,
+                        // whose scene records its own viewport bounds.
                         let scene = self.panel_bounds.child_recorder(
                             if animation_visible {
                                 EditorPanel::Animation
                             } else {
-                                EditorPanel::Scene
+                                EditorPanel::Workspace
                             },
                             1,
                         );

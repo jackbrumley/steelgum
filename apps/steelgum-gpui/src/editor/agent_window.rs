@@ -41,6 +41,26 @@ impl PanelBounds {
     fn get(&self, panel: EditorPanel) -> Option<Bounds<Pixels>> {
         self.0.borrow()[index(panel)]
     }
+
+    /// The part of a panel a person sees. The Properties pane floats over
+    /// the scene's right side, so a scene capture stops at its left edge.
+    fn visible(&self, panel: EditorPanel) -> Option<Bounds<Pixels>> {
+        let mut bounds = self.get(panel)?;
+        if panel == EditorPanel::Scene
+            && let Some(properties) = self.get(EditorPanel::Properties)
+            && properties.size.width.0 > 0.
+            && properties.origin.y < bounds.origin.y + bounds.size.height
+            && properties.origin.y + properties.size.height > bounds.origin.y
+        {
+            let right = properties
+                .origin
+                .x
+                .0
+                .min(bounds.origin.x.0 + bounds.size.width.0);
+            bounds.size.width = gpui::px((right - bounds.origin.x.0).max(0.));
+        }
+        Some(bounds)
+    }
 }
 
 fn index(panel: EditorPanel) -> usize {
@@ -136,7 +156,7 @@ impl ReviewWindow {
         let crop = panel
             .map(|panel| {
                 self.panel_bounds
-                    .get(panel)
+                    .visible(panel)
                     .and_then(|bounds| device_rect(bounds, scale))
                     .with_context(|| {
                         format!(
@@ -183,5 +203,19 @@ mod tests {
         assert_eq!(store.get(EditorPanel::Properties), Some(bounds));
         store.clear();
         assert_eq!(store.get(EditorPanel::Properties), None);
+    }
+
+    #[test]
+    fn scene_captures_stop_at_the_properties_pane() {
+        let store = PanelBounds::default();
+        let scene = Bounds::new(point(px(332.), px(96.)), size(px(768.), px(580.)));
+        store.record(EditorPanel::Scene, Some(scene));
+        assert_eq!(store.visible(EditorPanel::Scene), Some(scene));
+        let properties = Bounds::new(point(px(842.), px(96.)), size(px(258.), px(580.)));
+        store.record(EditorPanel::Properties, Some(properties));
+        let visible = store.visible(EditorPanel::Scene).unwrap();
+        assert_eq!(visible.origin, scene.origin);
+        assert_eq!(visible.size, size(px(510.), px(580.)));
+        assert_eq!(store.visible(EditorPanel::Properties), Some(properties));
     }
 }

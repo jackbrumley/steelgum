@@ -87,7 +87,11 @@ pub(crate) enum EditorPanel {
     Toolbar,
     /// The tool menu on the left.
     Navigation,
-    /// The centre: the scene with its toolbar, the play session or the welcome page.
+    /// The centre: the scene with its toolbars, the play session or the
+    /// welcome page, with the Properties pane that floats over it.
+    Workspace,
+    /// The 3D or 2D scene viewport alone, without its toolbars or the
+    /// Properties pane over it.
     Scene,
     /// The Properties pane on the right.
     Properties,
@@ -96,9 +100,10 @@ pub(crate) enum EditorPanel {
 }
 
 impl EditorPanel {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Toolbar,
         Self::Navigation,
+        Self::Workspace,
         Self::Scene,
         Self::Properties,
         Self::Animation,
@@ -108,6 +113,7 @@ impl EditorPanel {
         match self {
             Self::Toolbar => "toolbar",
             Self::Navigation => "navigation",
+            Self::Workspace => "workspace",
             Self::Scene => "scene",
             Self::Properties => "properties",
             Self::Animation => "animation",

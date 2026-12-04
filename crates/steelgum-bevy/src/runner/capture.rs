@@ -130,8 +130,8 @@ fn resolve_inputs(
             };
             match pressed {
                 Ok(pressed) => steps.push(pressed),
-                Err(error) => {
-                    steelgum::log::error(format_args!("Steelgum runner: {error}"));
+                Err(message) => {
+                    steelgum::log::error(format_args!("Steelgum runner: {message}"));
                     exit.write(AppExit::error());
                     return;
                 }
@@ -269,9 +269,9 @@ fn finish(mut run: ResMut<CaptureRun>, mut exit: MessageWriter<AppExit>) {
         .and_then(|json| {
             std::fs::write(&path, json).map_err(|error| ErrorChain(&error).to_string())
         });
-    if let Err(error) = written {
+    if let Err(message) = written {
         steelgum::log::error(format_args!(
-            "Steelgum runner: could not write {}: {error}",
+            "Steelgum runner: could not write {}: {message}",
             path.display()
         ));
         exit.write(AppExit::error());

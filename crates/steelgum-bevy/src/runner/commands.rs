@@ -20,6 +20,7 @@ use bevy::prelude::*;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use steelgum::declaration::CommandKey;
+use steelgum::error_chain::ErrorChain;
 
 /// One declared game command and its arguments, already checked against
 /// the declared schema when the route was loaded.
@@ -37,8 +38,9 @@ impl GameCommand {
         (self.name == key.name()).then(|| {
             serde_json::from_value(self.arguments.clone()).map_err(|error| {
                 format!(
-                    "the arguments of command {:?} do not read as its declared type: {error}",
-                    self.name
+                    "the arguments of command {:?} do not read as its declared type: {}",
+                    self.name,
+                    ErrorChain(&error)
                 )
             })
         })

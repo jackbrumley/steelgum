@@ -66,7 +66,7 @@ fn parse(arguments: &[OsString]) -> Result<Options, String> {
 
 /// Run the checks. Returns whether every step passed.
 pub fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn std::error::Error>> {
-    let options = parse(arguments).map_err(|error| format!("{error}\n{usage}"))?;
+    let options = parse(arguments).map_err(|message| format!("{message}\n{usage}"))?;
     let engine = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()?;
@@ -134,8 +134,8 @@ fn print_summary(verification: &GameVerification) {
         }
         if !step.errors.is_empty() {
             println!("\nErrors in {}:", step.name);
-            for error in &step.errors {
-                println!("{error}");
+            for message in &step.errors {
+                println!("{message}");
             }
             if step.omitted_errors > 0 {
                 println!("... and {} more", step.omitted_errors);

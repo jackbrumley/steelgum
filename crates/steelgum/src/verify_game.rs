@@ -309,7 +309,7 @@ fn run_cargo(
         Ok(Some(status)) if status.success() => (true, format!("{command_line} passed")),
         Ok(Some(status)) => (false, failure(&command_line, &status, &findings)),
         Ok(None) => (false, format!("{command_line} was cancelled")),
-        Err(error) => (false, format!("{command_line}: {error}")),
+        Err(message) => (false, format!("{command_line}: {message}")),
     };
     let mut result = StepResult {
         command: Some(command_line),

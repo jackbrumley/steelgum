@@ -201,8 +201,11 @@ pub(crate) fn check_project_actions(
     if !interactive {
         return Ok(());
     }
-    let manifest = crate::project::ProjectManifest::discover(worktree)
-        .map_err(|error| crate::scene_edit::SceneEditError::Manifest(error.to_string()))?;
+    let manifest = crate::project::ProjectManifest::discover(worktree).map_err(|error| {
+        crate::scene_edit::SceneEditError::Manifest(
+            crate::error_chain::ErrorChain(&error).to_string(),
+        )
+    })?;
     let Some(input) = manifest.and_then(|manifest| manifest.input) else {
         return Ok(());
     };

@@ -206,7 +206,7 @@ fn resolve_mut<'a>(document: &'a mut Node, path: &str) -> Result<&'a mut Node, S
     pointer_tokens(path)?
         .iter()
         .try_fold(document, |node, token| child_mut(node, token))
-        .map_err(|error| format!("{path}: {error}"))
+        .map_err(|problem| format!("{path}: {problem}"))
 }
 
 /// The parent of `path` and the final token.
@@ -218,7 +218,7 @@ fn parent_mut<'a>(document: &'a mut Node, path: &str) -> Result<(&'a mut Node, S
     let parent = tokens
         .iter()
         .try_fold(document, |node, token| child_mut(node, token))
-        .map_err(|error| format!("{path}: {error}"))?;
+        .map_err(|problem| format!("{path}: {problem}"))?;
     Ok((parent, last))
 }
 
@@ -264,7 +264,7 @@ fn remove(document: &mut Node, path: &str) -> Result<Node, String> {
             Ok(entries.remove(at).1)
         }
         Node::Array(items) => {
-            let at = array_index(items, &last).map_err(|error| format!("{path}: {error}"))?;
+            let at = array_index(items, &last).map_err(|problem| format!("{path}: {problem}"))?;
             Ok(items.remove(at))
         }
         other => Err(format!("{path}: cannot remove from a {}", other.kind())),

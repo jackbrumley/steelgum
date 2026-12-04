@@ -102,8 +102,8 @@ impl ReviewWindow {
     pub(in crate::editor) fn studio_catalog(&self) -> Result<&Catalog> {
         match &self.studio.listing {
             Listing::Listed(Ok(catalog)) => Ok(catalog),
-            Listing::Listed(Err(error)) => {
-                bail!("The project's models could not be listed: {error}")
+            Listing::Listed(Err(message)) => {
+                bail!("The project's models could not be listed: {message}")
             }
             Listing::Scanning | Listing::NotListed => {
                 bail!("The project's models are still being listed. Try again shortly.")
@@ -122,8 +122,8 @@ impl ReviewWindow {
         let entry = catalog
             .model(asset)
             .with_context(|| format!("{} is not a model in this project.", asset.display()))?;
-        if let Some(error) = &entry.error {
-            bail!("{} could not be read: {error}", asset.display());
+        if let Some(message) = &entry.error {
+            bail!("{} could not be read: {message}", asset.display());
         }
         let clip = entry
             .skinned

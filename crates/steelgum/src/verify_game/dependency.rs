@@ -145,7 +145,7 @@ fn check_lock(game: &Path) -> Result<(), String> {
         .args(["metadata", "--locked", "--format-version", "1"])
         .stdout(std::process::Stdio::null())
         .output()
-        .map_err(|error| format!("could not run cargo metadata: {error}"))?;
+        .map_err(|error| format!("could not run cargo metadata: {}", ErrorChain(&error)))?;
     if output.status.success() {
         return Ok(());
     }

@@ -256,7 +256,7 @@ impl Session {
         let path = self
             .settings
             .as_ref()
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+            .map_err(|message| anyhow::anyhow!("{message}"))?;
         anyhow::ensure!(Settings::agent_access(path)?.mcp_enabled, ACCESS_OFF);
         Ok(())
     }

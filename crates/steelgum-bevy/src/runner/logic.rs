@@ -270,8 +270,8 @@ fn report(logic: &SceneLogic, events: &mut GameEvents, kind: &str, label: &str, 
         .scene
         .object(object)
         .map(|object| logic.position(object));
-    if let Err(error) = events.scene_event(path, kind, label, Some(object), position) {
-        steelgum::log::error(format_args!("Steelgum runner: {error}"));
+    if let Err(message) = events.scene_event(path, kind, label, Some(object), position) {
+        steelgum::log::error(format_args!("Steelgum runner: {message}"));
     }
 }
 
@@ -302,8 +302,8 @@ fn reload(mut reloaded: MessageReader<SceneReloaded>, mut logic: ResMut<SceneLog
         }
         match SceneLogic::new(Arc::clone(&message.scene), logic.path.clone()) {
             Ok(fresh) => *logic = fresh,
-            Err(error) => steelgum::log::error(format_args!(
-                "Steelgum runner: kept the scene logic of {}: {error}",
+            Err(problem) => steelgum::log::error(format_args!(
+                "Steelgum runner: kept the scene logic of {}: {problem}",
                 message.path.display()
             )),
         }

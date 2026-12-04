@@ -148,8 +148,9 @@ pub(super) fn load_schema(
         path: schema_path.clone(),
         source,
     })?;
-    crate::json_schema::check_schema(&schema)
-        .map_err(|error| DocumentError::Invalid(format!("{}: {error}", schema_path.display())))?;
+    crate::json_schema::check_schema(&schema).map_err(|problem| {
+        DocumentError::Invalid(format!("{}: {problem}", schema_path.display()))
+    })?;
     Ok(Some(schema))
 }
 

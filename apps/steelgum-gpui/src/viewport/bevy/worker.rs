@@ -141,7 +141,7 @@ impl<P: Painter> Worker<P> {
                 let result = catch_unwind(AssertUnwindSafe(|| {
                     render::<P>(&requests, worker_device, worker_queue, &wake)
                 }));
-                let error = match result {
+                let message = match result {
                     Ok(Ok(())) => return,
                     Ok(Err(error)) => ErrorChain(error.as_ref()).to_string(),
                     Err(panic) => panic
@@ -151,10 +151,10 @@ impl<P: Painter> Worker<P> {
                         .unwrap_or("The render thread panicked")
                         .to_owned(),
                 };
-                steelgum::log::error(format_args!("Viewport could not render: {error}"));
+                steelgum::log::error(format_args!("Viewport could not render: {message}"));
                 let mut state = requests.lock();
                 state.stopped = true;
-                state.error = Some(error);
+                state.error = Some(message);
                 state.captures.clear();
                 state.request = None;
                 let _ = wake.try_send(());

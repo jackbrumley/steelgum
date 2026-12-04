@@ -436,8 +436,8 @@ impl KindRegistry {
             T::UNHEADED,
             schemars::schema_for!(T).to_value(),
         )?;
-        crate::json_schema::check_schema(&schema).map_err(|error| {
-            format!("kind {id:?} derives a schema Steelgum cannot check: {error}")
+        crate::json_schema::check_schema(&schema).map_err(|problem| {
+            format!("kind {id:?} derives a schema Steelgum cannot check: {problem}")
         })?;
         self.kinds.push(Kind {
             id: id.to_owned(),
@@ -579,7 +579,7 @@ pub fn load<T: EngineKind>(value: Value, context: &KindContext<'_>) -> Result<T,
         kind: T::ID.to_owned(),
         problems: vec![Problem {
             pointer: String::new(),
-            message: error.to_string(),
+            message: ErrorChain(&error).to_string(),
         }],
     })?;
     let value = kind.load(value, context)?;

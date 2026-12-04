@@ -17,10 +17,12 @@ use serde::{Serialize, Serializer};
 /// The `f64` nearest `value`'s shortest round-trip decimal.
 fn decimal<E: serde::ser::Error>(value: f32) -> Result<f64, E> {
     // `f32`'s `Display` is its shortest round-trip decimal, which `f64` parses.
-    value
-        .to_string()
-        .parse()
-        .map_err(|error| E::custom(format!("could not widen {value}: {error}")))
+    value.to_string().parse().map_err(|error| {
+        E::custom(format!(
+            "could not widen {value}: {}",
+            crate::error_chain::ErrorChain(&error)
+        ))
+    })
 }
 
 /// One stored `f32`, for the containers below.

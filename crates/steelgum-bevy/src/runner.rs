@@ -121,8 +121,8 @@ impl Runner {
         let program = program_name(arguments.next().as_ref());
         match self.dispatch(&program, arguments.collect()) {
             Ok(exit) => exit,
-            Err(error) => {
-                steelgum::log::error(format_args!("{program}: {error}"));
+            Err(message) => {
+                steelgum::log::error(format_args!("{program}: {message}"));
                 AppExit::error()
             }
         }
@@ -275,7 +275,7 @@ fn read_route(
     project: Option<&Project>,
 ) -> Result<ScriptedRoute, String> {
     let route = ScriptedRoute::parse(&read_text(path)?)
-        .map_err(|error| format!("Invalid route {}: {error}", path.display()))?;
+        .map_err(|message| format!("Invalid route {}: {message}", path.display()))?;
     let map = app::input_map(setup, project)?;
     let problems = route.check(declaration, |action| {
         map.as_ref()
@@ -307,7 +307,7 @@ fn read_shots(
         })?;
     for shot in &list.shots {
         game.check_shot(shot)
-            .map_err(|error| format!("Shot {:?}: {error}", shot.name))?;
+            .map_err(|message| format!("Shot {:?}: {message}", shot.name))?;
     }
     Ok(list)
 }

@@ -220,8 +220,9 @@ pub fn plan_scene_ops(
     let dangling = dangling_references(worktree, scene_path, &receipt.after, &receipt.deleted)
         .map_err(|error| {
             SceneEditError::DeleteLeavesReferences(format!(
-                "could not search the project for references to {}: {error}",
-                receipt.deleted.join(", ")
+                "could not search the project for references to {}: {}",
+                receipt.deleted.join(", "),
+                ErrorChain(&error)
             ))
         })?;
     Ok(SceneOpsReceipt {

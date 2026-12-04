@@ -88,7 +88,7 @@ impl ProjectContext {
     }
 
     pub(super) fn root(&self) -> Result<&Path> {
-        self.root.as_deref().map_err(|error| anyhow!("{error}"))
+        self.root.as_deref().map_err(|message| anyhow!("{message}"))
     }
 
     pub(super) fn state(&self) -> Result<&Path> {

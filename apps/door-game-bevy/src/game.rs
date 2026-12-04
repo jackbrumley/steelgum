@@ -241,14 +241,14 @@ fn report_goal(
     };
     if won && !*reported {
         let position = game.0.scene().object(GOAL_ID).map(|goal| goal.center);
-        if let Err(error) = events.scene_event(
+        if let Err(message) = events.scene_event(
             scene,
             "goal-reached",
             "Goal reached",
             Some(GOAL_ID),
             position,
         ) {
-            steelgum::log::error(format_args!("Door game: {error}"));
+            steelgum::log::error(format_args!("Door game: {message}"));
         }
     }
     *reported = won;

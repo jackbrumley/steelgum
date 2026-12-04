@@ -257,7 +257,8 @@ fn model_file(root: &Path, path: &Path, extensions: &[&str]) -> Result<(), Strin
             extensions.join(", .")
         ));
     }
-    let resolved = resolve_project_path(root, path).map_err(|error| error.to_string())?;
+    let resolved = resolve_project_path(root, path)
+        .map_err(|error| crate::error_chain::ErrorChain(&error).to_string())?;
     if !resolved.is_file() {
         return Err(format!("{} is not a file", path.display()));
     }
@@ -330,8 +331,12 @@ pub fn save(root: &Path, stem: &str, look: &AssetLook) -> Result<DocumentReceipt
         "{}/{stem}.json",
         folder.replace('\\', "/").trim_end_matches('/')
     );
-    let value = serde_json::to_value(look)
-        .map_err(|error| DocumentError::Invalid(format!("could not write the look: {error}")))?;
+    let value = serde_json::to_value(look).map_err(|error| {
+        DocumentError::Invalid(format!(
+            "could not write the look: {}",
+            crate::error_chain::ErrorChain(&error)
+        ))
+    })?;
     match documents::read(root, &name) {
         Ok(current) => {
             let fields = value.as_object().ok_or_else(|| {

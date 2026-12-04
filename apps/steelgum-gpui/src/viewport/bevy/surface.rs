@@ -184,13 +184,13 @@ impl Surface {
     #[cfg(all(test, target_os = "linux"))]
     pub fn frame_pending(&self) -> Result<bool> {
         let worker = self.worker.borrow();
-        let error = self
+        let message = self
             .error
             .borrow()
             .clone()
             .or_else(|| worker.as_ref().and_then(SceneWorker::error));
-        if let Some(error) = error {
-            anyhow::bail!("{error}");
+        if let Some(message) = message {
+            anyhow::bail!("{message}");
         }
         Ok(worker
             .as_ref()

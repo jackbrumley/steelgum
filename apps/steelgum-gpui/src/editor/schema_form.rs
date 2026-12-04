@@ -11,6 +11,7 @@
 use gpui::{Context, Div, FocusHandle, KeyDownEvent, SharedString, Window, div, prelude::*};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use steelgum::error_chain::ErrorChain;
 
 use crate::editor::ReviewWindow;
 use crate::ui::tokens::{SPACE_1, TYPE_CONTROL, WEIGHT_HEADING};
@@ -190,7 +191,7 @@ impl SchemaForm {
         }
         serde_json::from_value(Value::Object(object))
             .map(Some)
-            .map_err(|error| format!("{}: {error}", self.title))
+            .map_err(|error| format!("{}: {}", self.title, ErrorChain(&error)))
     }
 
     fn input_mut(&mut self, field: usize) -> Option<&mut LineInput> {

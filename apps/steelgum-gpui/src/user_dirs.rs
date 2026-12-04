@@ -17,7 +17,10 @@ pub(crate) fn state() -> Option<PathBuf> {
     match steelgum_user_folders::state() {
         Ok(folder) => Some(folder),
         Err(error) => {
-            steelgum::log::error(format_args!("No Steelgum state folder: {error}"));
+            steelgum::log::error(format_args!(
+                "No Steelgum state folder: {}",
+                steelgum::error_chain::ErrorChain(&error)
+            ));
             None
         }
     }

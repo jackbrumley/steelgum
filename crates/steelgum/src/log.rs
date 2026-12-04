@@ -27,6 +27,8 @@ use std::process;
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::error_chain::ErrorChain;
+
 /// A log past this size at start-up moves aside to `<program>.previous.log`.
 pub const ROTATE_BYTES: u64 = 1 << 20;
 
@@ -98,10 +100,15 @@ fn open(program: &str) -> Result<PathBuf, String> {
         ));
     }
     let state = steelgum_user_folders::state()
-        .map_err(|error| format!("no per-user state folder: {error}"))?;
+        .map_err(|error| format!("no per-user state folder: {}", ErrorChain(&error)))?;
     let directory = state.join("logs");
-    fs::create_dir_all(&directory)
-        .map_err(|error| format!("could not create {}: {error}", directory.display()))?;
+    fs::create_dir_all(&directory).map_err(|error| {
+        format!(
+            "could not create {}: {}",
+            directory.display(),
+            ErrorChain(&error)
+        )
+    })?;
     let path = directory.join(format!("{program}.log"));
     rotate(&path, &directory.join(format!("{program}.previous.log")))?;
     Ok(path)
@@ -113,7 +120,13 @@ fn rotate(path: &Path, previous: &Path) -> Result<(), String> {
     let size = match fs::metadata(path) {
         Ok(metadata) => metadata.len(),
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(format!("could not read {}: {error}", path.display())),
+        Err(error) => {
+            return Err(format!(
+                "could not read {}: {}",
+                path.display(),
+                ErrorChain(&error)
+            ));
+        }
     };
     if size <= ROTATE_BYTES {
         return Ok(());
@@ -122,9 +135,10 @@ fn rotate(path: &Path, previous: &Path) -> Result<(), String> {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(format!(
-            "could not move {} to {}: {error}",
+            "could not move {} to {}: {}",
             path.display(),
-            previous.display()
+            previous.display(),
+            ErrorChain(&error)
         )),
     }
 }
@@ -147,8 +161,9 @@ fn append_or_report(path: &Path, line: &str) {
         .and_then(|mut file| file.write_all(line.as_bytes()));
     if let Err(error) = written {
         eprintln!(
-            "Steelgum could not write its log {}: {error}",
-            path.display()
+            "Steelgum could not write its log {}: {}",
+            path.display(),
+            ErrorChain(&error)
         );
     }
 }
@@ -237,7 +252,7 @@ fn utc_rfc3339(millis: u128) -> String {
 fn session_header(program: &str) -> String {
     let executable = match env::current_exe() {
         Ok(path) => path.display().to_string(),
-        Err(error) => format!("unknown ({error})"),
+        Err(error) => format!("unknown ({})", ErrorChain(&error)),
     };
     let arguments: Vec<String> = env::args_os()
         .skip(1)
@@ -271,7 +286,7 @@ fn platform() -> String {
                 || "unknown (no PRETTY_NAME in /etc/os-release)".to_owned(),
                 |name| name.trim_matches('"').to_owned(),
             ),
-        Err(error) => format!("unknown (/etc/os-release: {error})"),
+        Err(error) => format!("unknown (/etc/os-release: {})", ErrorChain(&error)),
     };
     format!(
         "linux {} ({distribution}), desktop {}, session {}",

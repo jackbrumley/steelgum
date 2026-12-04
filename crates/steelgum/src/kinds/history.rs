@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{Kind, MigrationContext};
+use crate::error_chain::ErrorChain;
 
 /// The folder, relative to the repository root, that holds every kind's history.
 pub const SCHEMAS_FOLDER: &str = "schemas";
@@ -62,15 +63,15 @@ pub fn check(kind: &Kind, schemas: &Path) -> Vec<String> {
     for version in 1..=current {
         match read_json(&snapshot_path(schemas, id, version)) {
             Ok(snapshot) => {
-                if let Err(error) = crate::json_schema::check_schema(&snapshot) {
+                if let Err(problem) = crate::json_schema::check_schema(&snapshot) {
                     problems.push(format!(
-                        "{id} v{version}.json is not a schema Steelgum checks: {error}"
+                        "{id} v{version}.json is not a schema Steelgum checks: {problem}"
                     ));
                 }
                 snapshots.push(Some(snapshot));
             }
-            Err(error) => {
-                problems.push(missing_snapshot(id, version, current, &error));
+            Err(reason) => {
+                problems.push(missing_snapshot(id, version, current, &reason));
                 snapshots.push(None);
             }
         }
@@ -103,13 +104,13 @@ pub fn check(kind: &Kind, schemas: &Path) -> Vec<String> {
     problems
 }
 
-fn missing_snapshot(id: &str, version: u32, current: u32, error: &str) -> String {
+fn missing_snapshot(id: &str, version: u32, current: u32, reason: &str) -> String {
     if version == current {
         format!(
-            "{id} has no readable snapshot of version {current} ({error}). Run the kind history test with {WRITE_SNAPSHOTS_VARIABLE}=1 to write it, then review and commit it"
+            "{id} has no readable snapshot of version {current} ({reason}). Run the kind history test with {WRITE_SNAPSHOTS_VARIABLE}=1 to write it, then review and commit it"
         )
     } else {
-        format!("{id} has no readable snapshot of version {version} ({error})")
+        format!("{id} has no readable snapshot of version {version} ({reason})")
     }
 }
 
@@ -130,7 +131,7 @@ fn check_step(
             return [before.err(), after.err()]
                 .into_iter()
                 .flatten()
-                .map(|error| format!("{step} needs its fixture: {error}"))
+                .map(|reason| format!("{step} needs its fixture: {reason}"))
                 .collect();
         }
     };
@@ -138,7 +139,7 @@ fn check_step(
     match kind.stored_version(&before) {
         Ok(version) if version == from => {}
         Ok(version) => problems.push(format!("{step}: the before fixture is version {version}")),
-        Err(error) => problems.push(format!("{step}: the before fixture {error}")),
+        Err(error) => problems.push(format!("{step}: the before fixture {}", ErrorChain(&error))),
     }
     for (side, value, schema) in [
         ("before", &before, before_schema),
@@ -163,7 +164,7 @@ fn check_step(
             "{step} does not produce the after fixture. It produces:\n{}",
             pretty(&stepped)
         )),
-        Err(error) => problems.push(format!("{step} fails: {error}")),
+        Err(error) => problems.push(format!("{step} fails: {}", ErrorChain(&error))),
     }
     problems
 }
@@ -174,11 +175,11 @@ fn check_example(kind: &Kind, schemas: &Path) -> Vec<String> {
     let path = kind_folder(schemas, id).join(EXAMPLE_FILE);
     let example = match read_json(&path) {
         Ok(example) => example,
-        Err(error) => return vec![format!("{id} needs {EXAMPLE_FILE}: {error}")],
+        Err(reason) => return vec![format!("{id} needs {EXAMPLE_FILE}: {reason}")],
     };
     let mut problems = Vec::new();
     if let Err(error) = kind.require_current(&example) {
-        problems.push(format!("{id} {EXAMPLE_FILE} {error}"));
+        problems.push(format!("{id} {EXAMPLE_FILE} {}", ErrorChain(&error)));
         return problems;
     }
     if let Err(found) = crate::json_schema::validate(kind.schema(), &example) {
@@ -194,7 +195,10 @@ fn check_example(kind: &Kind, schemas: &Path) -> Vec<String> {
     match kind.upgrade(example.clone(), &context) {
         Ok(upgraded) if upgraded.value == example && upgraded.migrated_from.is_none() => {}
         Ok(_) => problems.push(format!("upgrading {id} {EXAMPLE_FILE} changed it")),
-        Err(error) => problems.push(format!("upgrading {id} {EXAMPLE_FILE} fails: {error}")),
+        Err(error) => problems.push(format!(
+            "upgrading {id} {EXAMPLE_FILE} fails: {}",
+            ErrorChain(&error)
+        )),
     }
     problems
 }
@@ -212,13 +216,15 @@ pub fn write_missing_snapshot(kind: &Kind, schemas: &Path) -> io::Result<bool> {
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {
-    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
+    let text = fs::read_to_string(path)
+        .map_err(|error| format!("{}: {}", path.display(), ErrorChain(&error)))?;
+    serde_json::from_str(&text)
+        .map_err(|error| format!("{}: {}", path.display(), ErrorChain(&error)))
 }
 
 fn pretty(value: &Value) -> String {
     match serde_json::to_string_pretty(value) {
         Ok(text) => text,
-        Err(error) => format!("<not serialisable: {error}>"),
+        Err(error) => format!("<not serialisable: {}>", ErrorChain(&error)),
     }
 }

@@ -184,11 +184,11 @@ fn read_json(
         });
     let text = match read {
         Ok(text) => text,
-        Err(error) => {
+        Err(reason) => {
             report.error(Problem::new(
                 file,
                 ProblemKind::Unreadable,
-                format!("could not read the file: {error}"),
+                format!("could not read the file: {reason}"),
             ));
             return None;
         }

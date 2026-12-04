@@ -138,8 +138,8 @@ impl ScreenDraft {
 
     pub(super) fn binding_issue(&self) -> Option<String> {
         self.labels.iter().find_map(|label| {
-            let error = label.binding.as_ref()?.value().err()?;
-            Some(format!("HUD label {:?}. {error}", label.text.text()))
+            let message = label.binding.as_ref()?.value().err()?;
+            Some(format!("HUD label {:?}. {message}", label.text.text()))
         })
     }
 

@@ -20,7 +20,7 @@ so search this page for it.
 | `lint-bypass-reason` | Rust `#[allow(...)]`, `#[expect(...)]`, `#![allow(...)]` and `cfg_attr` forms without `reason = "..."`; any `rustfmt::skip`; Python `# noqa`, `# type: ignore` and `# pylint: disable`; JavaScript `eslint-disable` and `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`. | Change the code so the check passes. If a Rust lint truly does not apply, add `reason = "..."` saying why. |
 | `todo-comment` | `TODO`, `FIXME`, `XXX` or `HACK` in a comment in any source language. | Do the work now, or record it in [Engine porting plan](engine-porting.md) or **Tool requests** in [Agent interface](agent-interface.md), then remove the comment. |
 | `backward-compatibility-forbidden` | Ledgered. Code kept for an older shape of the code or data: `use ... as Name` aliases with any `pub` visibility (`pub`, `pub(crate)`, `pub(super)`, `pub(in path)`; `as _` is fine), `#[doc(hidden)] pub use`, `#[deprecated]`, identifiers with a `legacy`, `compat`, `shim` or `deprecated` word, items named `old_*` or `*_old`, and comments saying legacy, shim, compat, deprecated or backward(s) compatibility. | Update the callers and remove the old path. Name code for what it does now. |
-| `silent-fallback` | Ledgered. Errors or missing values turned into defaults nobody chose: `.unwrap_or_default()`, a discarded `.ok();`, `let _ =` on an I/O call (`fs::`, `write!`/`writeln!`, `.write(`, `remove_*`, `create_dir*`, `rename`, `copy`, `flush`, `sync_all`, `set_permissions`), and `.unwrap_or(` on a parse, read or environment-variable result. | Return or report the error with context. Keep a fallback only where the default is the specified behaviour, and record why in the ledger. |
+| `silent-fallback` | Ledgered. Errors or missing values turned into defaults nobody chose: `.unwrap_or_default()`, a discarded `.ok();`, `let _ =` on an I/O call (`fs::`, `write!`/`writeln!` except into a local String, `.write(`, `remove_*`, `create_dir*`, `rename`, `copy`, `flush`, `sync_all`, `set_permissions`), and `.unwrap_or(` on a parse, read or environment-variable result. | Return or report the error with context. Keep a fallback only where the default is the specified behaviour, and record why in the ledger. |
 | `unwrap-ledger` | Ledgered. `.unwrap()` and `.expect(` outside test code. | Return the error, or report it to the user. |
 | `hygiene-ledger` | A ledger count above a file's findings, or a raised count that kept the old reason. | See [The ledger](#the-ledger). |
 
@@ -30,6 +30,13 @@ comment part of `backward-compatibility-forbidden` read comments. Test code is e
 three ledgered rules: `#[cfg(test)]` and `#[test]` items, files a
 `#[cfg(test)] mod name;` declaration brings in, `tests.rs` and `*_tests.rs`
 modules, and files under `tests/` or `benches/`.
+
+Writing into a String cannot fail, so `silent-fallback` accepts
+`let _ = write!(text, ...)` and `writeln!` when `text` is a local String in
+the same function: a `String` or `&mut String` parameter or annotation, a
+`String::new`, `String::with_capacity`, `String::from` or `format!` value, a
+rebinding of one, or the result of a function in the same file declared to
+return `String`. Any other target counts.
 
 `backward-compatibility-forbidden` exempts versioned migrations of shipped
 project data, which [Agent guidelines](../AGENTS.md) allows: the bodies of a

@@ -150,6 +150,68 @@ def _statement_start(code, index):
                code.rfind("}", 0, index)) + 1
 
 
+# Writing into a String cannot fail, so `let _ = writeln!(text, ...)` is fine.
+FORMAT_MACRO = re.compile(r"^\s*write(?:ln)?!\s*\(\s*(?:&\s*mut\s+)?(\w+)\s*,")
+STRING_INIT = re.compile(r"^\s*(?:String::(?:new|with_capacity|from)\s*\(|format!\s*\()")
+FUNCTION_START = re.compile(r"\bfn\s+\w+")
+
+
+def _function_start(code, index):
+    starts = [match.start() for match in FUNCTION_START.finditer(code, 0, index)]
+    return starts[-1] if starts else 0
+
+
+def _string_functions(code):
+    """Functions in the file declared to return String."""
+    return set(re.findall(r"\bfn\s+(\w+)\s*(?:<[^>{]*>)?\s*\([^{;]*?\)\s*->\s*String\b",
+                          code))
+
+
+def _final_call(init):
+    """The function called last in an initializer such as `a.b().name(x)`."""
+    init = init.rstrip()
+    if not init.endswith(")"):
+        return None
+    depth = 0
+    for index in range(len(init) - 1, -1, -1):
+        depth += {")": 1, "(": -1}.get(init[index], 0)
+        if depth == 0:
+            name = re.search(r"(\w+)\s*$", init[:index])
+            return name.group(1) if name else None
+    return None
+
+
+def _is_string_local(code, start, index, name, hops=3):
+    """Whether `name` is a String in the function code[start:index].
+
+    Conservative: a `String` or `&mut String` parameter or annotation, a
+    String constructor or format!, a rebinding of such a local, or a call to
+    a function in this file declared to return String."""
+    scope = code[start:index]
+    if re.search(rf"\b{name}\s*:\s*(?:&\s*mut\s+)?String\b", scope):
+        return True
+    bindings = list(re.finditer(rf"\blet\s+(?:mut\s+)?{name}\s*=", scope))
+    if not bindings:
+        return False
+    binding = bindings[-1]
+    init_end = item_end(code, start + binding.end())
+    init = code[start + binding.end():init_end].rstrip().rstrip(";")
+    if STRING_INIT.match(init):
+        return True
+    alias = re.fullmatch(r"\s*(\w+)\s*", init)
+    if alias and hops:
+        return _is_string_local(code, start, start + binding.start(), alias.group(1), hops - 1)
+    return _final_call(init) in _string_functions(code)
+
+
+def writes_to_string(code, index, head):
+    """`head` is only a write!/writeln! into a local String."""
+    macro = FORMAT_MACRO.match(head)
+    if not macro or IO_CALL.search(head[macro.end():]):
+        return False
+    return _is_string_local(code, _function_start(code, index), index, macro.group(1))
+
+
 def _receiver(code, index):
     """The method chain that ends at `index`, as in `text.trim().parse::<u8>()`."""
     closers = {")": "(", "]": "[", ">": "<"}
@@ -190,7 +252,7 @@ def silent_fallbacks(source: RustSource):
     for match in IGNORED_BINDING.finditer(code):
         end = item_end(code, match.end())
         head = re.split(r"[|{]", code[match.end():end], maxsplit=1)[0]
-        if IO_CALL.search(head):
+        if IO_CALL.search(head) and not writes_to_string(code, match.end(), head):
             hits.append((match.start(), "let _ = discards the result of an I/O call; "
                                         "handle or report the error."))
     for match in UNWRAP_OR.finditer(code):

@@ -143,6 +143,52 @@ class SilentFallbackTest(unittest.TestCase):
             """
         self.assertEqual(found(rules.silent_fallbacks, text), [])
 
+    def test_writes_into_a_string_are_accepted(self):
+        text = """\
+            fn render(output: &mut String) {
+                let _ = writeln!(output, "a");
+            }
+            fn build() -> String {
+                let mut text = String::new();
+                let _ = write!(text, "b");
+                let mut sized = String::with_capacity(8);
+                let _ = writeln!(&mut sized, "c");
+                let mut report = format!("d");
+                let mut copy = report;
+                let _ = writeln!(copy, "e");
+                let mut typed: String = make();
+                let _ = writeln!(typed, "f");
+                text
+            }
+            fn copy_request(&self) {
+                let request = self.draft.build();
+                run(|| {
+                    let mut request = request;
+                    let _ = writeln!(request, "g");
+                });
+            }
+            """
+        self.assertEqual(found(rules.silent_fallbacks, text), [])
+
+    def test_writes_to_other_targets_are_flagged(self):
+        text = """\
+            fn save(file: &mut File, path: &Path) {
+                let _ = writeln!(file, "a");
+                let mut out = open(path);
+                let _ = write!(out, "b");
+                let _ = writeln!(self.buffer, "c");
+            }
+            fn shadowed() {
+                let text = String::new();
+                let _ = writeln!(other, "d");
+            }
+            fn later(text: &str) {
+                let _ = writeln!(text, "e");
+            }
+            """
+        self.assertEqual(found(rules.silent_fallbacks, text),
+                         [(self.rule, n) for n in (2, 4, 5, 9, 12)])
+
     def test_test_code_is_exempt(self):
         text = "#[test]\nfn t() { let a = v.unwrap_or_default(); }\n"
         self.assertEqual(found(rules.silent_fallbacks, text), [])

@@ -7,6 +7,8 @@
 //!   points an orbit can frame and the motions a pose can hold;
 //! - `state`: the values it publishes while it runs, each with a JSON Schema,
 //!   which capture results and playtest reports return and routes assert on;
+//! - `commands`: the game's own commands a playtest route step can issue,
+//!   such as `equip`, each with a JSON Schema for its arguments;
 //! - `clip_parameters`: reserved for the planned clip export;
 //! - `tools`: reserved for game tools, the escape hatch for work no engine
 //!   tool covers yet.
@@ -30,7 +32,7 @@ use crate::object_properties::{PropertyDefinition, validate_definitions};
 
 mod builder;
 
-pub use builder::{DeclarationBuilder, StateKey};
+pub use builder::{CommandKey, DeclarationBuilder, StateKey};
 
 /// The declaration format this Steelgum reads and writes.
 pub const DECLARATION_VERSION: u32 = 1;
@@ -59,6 +61,9 @@ pub struct GameDeclaration {
     /// Values the game publishes while it runs, by key, such as `player.position`.
     #[serde(default)]
     pub state: BTreeMap<String, StateDeclaration>,
+    /// Commands a playtest route step can issue to the game, by name, such as `equip`.
+    #[serde(default)]
+    pub commands: BTreeMap<String, CommandDeclaration>,
     /// Reserved for the planned clip export: the parameters a clip request takes.
     #[serde(default)]
     pub clip_parameters: Vec<ParameterDeclaration>,
@@ -90,6 +95,22 @@ pub struct StateDeclaration {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     /// The JSON Schema every published value matches.
+    pub schema: Value,
+}
+
+/// One game command a route step can issue.
+///
+/// Commands are moves a player makes through the game's own rules that no
+/// input action covers, such as choosing a loadout at an arsenal. They are
+/// not game tools: a tool is an agent's escape hatch with a permission
+/// tier, called from MCP, while a command is part of play, delivered at a
+/// fixed tick so a route replays the same way every time.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandDeclaration {
+    /// What the command does, for agents writing routes.
+    pub description: String,
+    /// The JSON Schema every issued command's `arguments` match.
     pub schema: Value,
 }
 
@@ -248,6 +269,7 @@ impl GameDeclaration {
             }
         }
         self.state_problems(&mut problems);
+        self.command_problems(&mut problems);
         let ids = |entries: &mut dyn Iterator<Item = (&str, &str)>, list: &str| {
             let mut seen = BTreeSet::new();
             let mut found = Vec::new();
@@ -348,6 +370,55 @@ impl GameDeclaration {
                 problems.push(problem(format!("{at}/schema"), error));
             }
         }
+    }
+
+    fn command_problems(&self, problems: &mut Vec<Problem>) {
+        if self.commands.len() > MAX_ENTRIES {
+            problems.push(problem(
+                "/commands",
+                format!("declares more than {MAX_ENTRIES}"),
+            ));
+        }
+        for (name, declared) in &self.commands {
+            let at = format!("/commands/{name}");
+            if !valid_label(name) {
+                problems.push(problem(
+                    &at,
+                    format!("{name:?} must be a stable ID, such as equip"),
+                ));
+            }
+            if declared.description.trim().is_empty()
+                || declared.description.chars().count() > MAX_DESCRIPTION_LENGTH
+            {
+                problems.push(problem(
+                    format!("{at}/description"),
+                    format!("needs 1 to {MAX_DESCRIPTION_LENGTH} characters"),
+                ));
+            }
+            if let Err(error) = check_schema(&declared.schema) {
+                problems.push(problem(format!("{at}/schema"), error));
+            }
+        }
+    }
+
+    /// Check a command's arguments against its declaration. Each problem's
+    /// pointer is inside the arguments, as in `/primary/weapon`.
+    pub fn check_command(&self, name: &str, arguments: &Value) -> Result<(), Vec<Problem>> {
+        let Some(declared) = self.commands.get(name) else {
+            let names: Vec<_> = self.commands.keys().map(String::as_str).collect();
+            return Err(vec![problem(
+                "",
+                format!(
+                    "{name:?} is not a command this game declares; it declares {}",
+                    if names.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        names.join(", ")
+                    }
+                ),
+            )]);
+        };
+        validate(&declared.schema, arguments)
     }
 
     /// Check published state values against their declarations. Each

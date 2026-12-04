@@ -21,6 +21,7 @@ struct EquipInput {
 const POSITION: StateKey<[f32; 3]> = StateKey::new("player.position", "Feet in world space.");
 const STANCE: StateKey<Stance> = StateKey::new("player.stance", "How the player stands.");
 const COUNT: StateKey<u32> = StateKey::new("inventory.count", "Items carried.");
+const EQUIP: CommandKey<EquipInput> = CommandKey::new("equip", "Equip an item from the rack.");
 
 fn declaration() -> GameDeclaration {
     let mut builder = DeclarationBuilder::default();
@@ -35,6 +36,7 @@ fn declaration() -> GameDeclaration {
         .state(POSITION)
         .state(STANCE)
         .state(COUNT)
+        .command(EQUIP)
         .clip_parameter::<f32>("duration", "Duration", "Seconds of the clip.")
         .tool::<EquipInput>("equip", "Equip", "Equip an item.", ToolTier::ActLive);
     builder.build().unwrap()
@@ -124,6 +126,55 @@ fn the_builder_reports_every_problem_with_its_pointer() {
         assert!(pointers.contains(&expected), "{expected} in {pointers:?}");
     }
     assert!(error.to_string().contains("declared twice"));
+}
+
+#[test]
+fn commands_carry_a_derived_argument_schema() {
+    let declaration = declaration();
+    let equip = &declaration.commands["equip"];
+    assert_eq!(equip.description, "Equip an item from the rack.");
+    assert_eq!(equip.schema["required"], json!(["item"]));
+    assert!(GameDeclaration::schema()["properties"]["commands"].is_object());
+    assert!(
+        declaration
+            .check_command("equip", &json!({"item": "rifle"}))
+            .is_ok()
+    );
+    let wrong = declaration
+        .check_command("equip", &json!({"item": 3}))
+        .unwrap_err();
+    assert_eq!(wrong[0].pointer, "/item", "{wrong:?}");
+    let unknown = declaration.check_command("reload", &json!({})).unwrap_err();
+    assert!(
+        unknown[0]
+            .message
+            .contains("\"reload\" is not a command this game declares; it declares equip"),
+        "{unknown:?}"
+    );
+}
+
+#[test]
+fn bad_command_declarations_are_reported_at_their_pointers() {
+    let mut builder = DeclarationBuilder::default();
+    builder
+        .command(EQUIP)
+        .command(EQUIP)
+        .command(CommandKey::<u8>::new("Equip Now", ""));
+    let error = builder.build().unwrap_err();
+    let pointers: Vec<_> = error.problems.iter().map(|p| p.pointer.as_str()).collect();
+    for expected in [
+        "/commands/equip",
+        "/commands/Equip Now",
+        "/commands/Equip Now/description",
+    ] {
+        assert!(pointers.contains(&expected), "{expected} in {pointers:?}");
+    }
+    let bad_schema = GameDeclaration::parse(
+        r#"{"version": 1, "commands": {"equip": {"description": "Equip.",
+            "schema": {"type": "string", "pattern": "x"}}}}"#,
+    )
+    .unwrap_err();
+    assert_eq!(bad_schema.problems[0].pointer, "/commands/equip/schema");
 }
 
 #[test]

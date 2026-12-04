@@ -640,7 +640,7 @@ prints its game declaration with `GAME --describe`. `steelgum_play` with
                            "player.position": {"description": "The player's centre in world space, in metres.",
                                                "schema": {"type": "array", "items": {"type": "number"},
                                                           "minItems": 3, "maxItems": 3}}},
-                 "clip_parameters": [], "tools": []},
+                 "commands": {}, "clip_parameters": [], "tools": []},
  "state_schema": {"type": "object", "properties": {"door.open": {"type": "boolean"}}},
  "shot_fields_schema": {"type": "object", "properties": {}}}
 ```

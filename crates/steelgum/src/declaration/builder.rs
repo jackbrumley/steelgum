@@ -6,8 +6,8 @@ use std::marker::PhantomData;
 use schemars::JsonSchema;
 
 use super::{
-    DeclarationError, GameDeclaration, ParameterDeclaration, StateDeclaration, ToolDeclaration,
-    ToolTier, problem,
+    CommandDeclaration, DeclarationError, GameDeclaration, ParameterDeclaration,
+    StateDeclaration, ToolDeclaration, ToolTier, problem,
 };
 use crate::object_properties::PropertyDefinition;
 
@@ -59,11 +59,60 @@ impl<T> std::fmt::Debug for StateKey<T> {
     }
 }
 
+/// A game command's name and the Rust type of its arguments.
+///
+/// Declare each command once as a constant and use it both to declare the
+/// command and to read it when the runner delivers it, so the name, the
+/// arguments' type and their schema cannot drift apart:
+///
+/// ```
+/// use steelgum::declaration::CommandKey;
+/// const EQUIP: CommandKey<String> = CommandKey::new("equip", "Equip the named item.");
+/// ```
+pub struct CommandKey<T> {
+    name: &'static str,
+    description: &'static str,
+    arguments: PhantomData<fn() -> T>,
+}
+
+impl<T> CommandKey<T> {
+    pub const fn new(name: &'static str, description: &'static str) -> Self {
+        Self {
+            name,
+            description,
+            arguments: PhantomData,
+        }
+    }
+
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub const fn description(&self) -> &'static str {
+        self.description
+    }
+}
+
+impl<T> Clone for CommandKey<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for CommandKey<T> {}
+
+impl<T> std::fmt::Debug for CommandKey<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_tuple("CommandKey").field(&self.name).finish()
+    }
+}
+
 /// Collects a declaration section by section and checks it in [`Self::build`].
 #[derive(Debug)]
 pub struct DeclarationBuilder {
     declaration: GameDeclaration,
-    /// Keys declared twice, reported by `build` with every other problem.
+    /// State keys and commands declared twice, as pointers, reported by
+    /// `build` with every other problem.
     repeated: Vec<String>,
 }
 
@@ -121,7 +170,24 @@ impl DeclarationBuilder {
             .insert(key.key().to_owned(), declared)
             .is_some()
         {
-            self.repeated.push(key.key().to_owned());
+            self.repeated.push(format!("/state/{}", key.key()));
+        }
+        self
+    }
+
+    /// A command a route step can issue, whose arguments are a `T`.
+    pub fn command<T: JsonSchema>(&mut self, key: CommandKey<T>) -> &mut Self {
+        let declared = CommandDeclaration {
+            description: key.description().to_owned(),
+            schema: schema_of::<T>(),
+        };
+        if self
+            .declaration
+            .commands
+            .insert(key.name().to_owned(), declared)
+            .is_some()
+        {
+            self.repeated.push(format!("/commands/{}", key.name()));
         }
         self
     }
@@ -165,7 +231,7 @@ impl DeclarationBuilder {
         let mut problems: Vec<_> = self
             .repeated
             .iter()
-            .map(|key| problem(format!("/state/{key}"), "is declared twice"))
+            .map(|pointer| problem(pointer, "is declared twice"))
             .collect();
         problems.extend(self.declaration.problems());
         if problems.is_empty() {

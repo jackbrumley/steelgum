@@ -777,6 +777,9 @@ from Rust types; nothing writes it as JSON by hand:
                                "schema": {"type": "array", "items": {"type": "number"},
                                           "minItems": 3, "maxItems": 3}},
            "door.open": {"schema": {"type": "boolean"}}},
+ "commands": {"equip": {"description": "Equip a loadout, as the arsenal does.",
+                        "schema": {"type": "object", "required": ["primary"],
+                                   "properties": {"primary": {"type": "string"}}}}},
  "clip_parameters": [],
  "tools": []}
 ```
@@ -791,6 +794,20 @@ from Rust types; nothing writes it as JSON by hand:
   schemas, and playtest routes assert on them. Scalar values (whole numbers,
   booleans and short text) also go to the editor as HUD values, so a HUD key
   is a state key.
+- `commands` maps each command name (a stable ID) to a description and the
+  JSON Schema of its arguments, derived from a Rust type. A
+  `CommandKey<T>` constant names a command and its argument type once:
+  `declare().command(EQUIP)` declares it and `GameCommand::read(EQUIP)`
+  decodes it. A playtest route step issues a declared command with its
+  arguments, checked against the schema when the runner loads the route,
+  and the runner delivers it as a `GameCommand` message at the step's
+  first tick. Commands are moves a player makes through the game's own
+  rules that no input action covers, such as choosing a loadout at an
+  arsenal. They are kept apart from `tools`: a game tool is an agent's
+  escape hatch, called from MCP with a permission tier, while a command is
+  part of play, delivered at a fixed tick so a route replays exactly.
+  `GameSetup::command` is unrelated: it adds a command-line flag that runs
+  instead of the game.
 - `clip_parameters` is reserved for the planned clip export, and `tools` for
   game tools in three tiers (`read`, `edit-data`, `act-live`). Both are
   typed and validated, but nothing uses them yet. Game tools are the escape

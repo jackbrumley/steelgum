@@ -3,9 +3,9 @@
 Games exist to drive Steelgum's capabilities. A game should be built from
 authored data through Steelgum's tools, so every line of game code is a gap in
 the engine and debt to port. This audit lists the code in a game, flags engine
-work, tuning constants, embedded data, raw input and external tooling, and
+work, tuning constants, style, embedded data, raw input and external tooling, and
 fails when the code grows past the game's ledger, `steelgum-game-ledger.json`.
-The scan heuristics are documented in game_audit_scan.py.
+The scan heuristics are documented in game_audit_rules.py.
 
     python3 scripts/game_audit.py GAME_PATH
     python3 scripts/game_audit.py GAME_PATH --init --output ledger.json

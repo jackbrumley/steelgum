@@ -72,19 +72,28 @@ It counts lines of code (non-blank, non-comment lines) in `src/`, `tests/`,
 `.js`, `.mjs`, `.cjs`, `.ts`) anywhere outside `target/` and `.git/`.
 `#[cfg(test)]` items, test modules kept in their own files, `*_tests.rs` and
 `tests/` count as test code. Test code is still debt. Each flag gives a file,
-line, category and reason:
+line, category and reason. A flag must say more than "this line calls the
+engine", because every line of game code is already counted:
 
 | Category | What it flags |
 |---|---|
-| `engine-domain` | Bevy rendering, UI, audio, input, camera, asset and window APIs; skinning and particles; App, Plugin and system registration beyond the crate root's `App::new` and `add_plugins`; collision queries and velocity stepping outside `steelgum_physics` calls |
-| `tuning-constant` | Numeric `const` and `static` items, and literals other than 0 and 1 assigned to tunable names such as speed, height, fov, gravity, ticks, radius or damage |
-| `embedded-data` | `include_str!`, `include_bytes!`, `json!` blocks of eight lines or more, and hard-coded asset paths |
-| `raw-input` | `KeyCode`, `MouseButton` and `GamepadButton` use instead of authored input actions |
-| `external-tooling` | Scripts that run Blender, download files, or bake and process content outside Steelgum |
+| `engine-domain` | Once per file and engine domain (rendering, UI, audio, input, camera, asset, window, animation), at the first use, with the number of lines that use it. Per line, only signals that point at a porting item: collider and penetration logic outside `steelgum_physics` calls, skinning and inverse binds, particles and emitters, render-to-texture, cursor and window control, screen capture and custom shaders. Raw input in a file mapped to an item that owns input (1 or 6) also counts here |
+| `tuning-constant` | Outside test code: numeric `const` and `static` items, and literals other than 0, 1 and -1 assigned to tunable names such as speed, height, fov, gravity, ticks, radius or damage. Names with the words VERSION, ANGLE, COUNT, LAYER, SEGMENTS, STEPS, HZ or TICK are fixed facts and skipped, as are array lengths, atomics and integer counters such as `*_LEN` or `NEXT_ID`. `*_TICKS` durations stay tuning |
+| `style` | Outside test code: colour constants (`*_COLOR`, `*_COLOUR`, or a `Color::` value) that belong in an authored theme |
+| `embedded-data` | Outside test code: `include_str!`, `include_bytes!`, `json!` blocks of eight lines or more, and string literals passed to `File::open`, `fs::read*`, an asset `load`, `Path::new`, `PathBuf::from` or a path `.join` |
+| `raw-input` | Outside test code: `KeyCode`, `MouseButton` and `GamepadButton` use instead of authored input actions |
+| `external-tooling` | One flag per script that runs Blender, downloads files, or bakes and processes content outside Steelgum, with the script's lines. The summary weighs these scripts by lines |
 
-The rules are text heuristics, documented in `scripts/game_audit_scan.py`.
-They over-report a little: an identifier such as `penetration` counts as
-physics even in a data struct.
+App wiring such as `.add_systems`, `.insert_resource` and `impl Plugin for`
+is not flagged. A rebind screen that captures keys, or capture that injects
+input, implements an engine feature; the ledger mapping tells the audit so,
+and those flags count as `engine-domain`. Remapping such a file therefore
+moves flags between `raw-input` and `engine-domain`.
+
+The rules are text heuristics, documented beside their patterns in
+`scripts/game_audit_rules.py`, which also holds the rules version. They
+over-report a little: an identifier such as `penetration` counts as physics
+even in a data struct.
 
 ### The ledger
 
@@ -92,29 +101,45 @@ The game root holds `steelgum-game-ledger.json`:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
+  "rules_version": 2,
   "baseline": {
     "lines": 19648,
     "test_lines": 3861,
-    "flags": {"engine-domain": 409, "tuning-constant": 263, "embedded-data": 57,
-              "raw-input": 43, "external-tooling": 10}
+    "flags": {"engine-domain": 152, "tuning-constant": 211, "style": 20,
+              "embedded-data": 26, "raw-input": 4, "external-tooling": 10}
   },
   "files": {
     "src/main.rs": {"port_item": 1, "note": "Runner kit."},
-    "src/training.rs": {"port_item": "game-rule", "note": "Drill rules."}
+    "src/training.rs": {"port_items": [10, 2, 13, 14, "game-rule"],
+                        "shares": {"game-rule": 0.4}, "note": "Mixed."}
   },
   "approved_growth": [
     {"date": "2026-12-04", "files": ["src/hud.rs"], "lines": 40,
      "flags": {"engine-domain": 2}, "approved_by": "Jack Brumley",
      "tool_request": "docs/agent-interface.md: HUD widgets bound to state"}
+  ],
+  "rebaselines": [
+    {"date": "2026-12-04", "rules_version": 2, "previous_rules_version": 1,
+     "reason": "Engine API use is flagged per file.",
+     "before": {"lines": 19648, "test_lines": 3861, "flags": {"engine-domain": 409}},
+     "after": {"lines": 19648, "test_lines": 3861, "flags": {"engine-domain": 152}}}
   ]
 }
 ```
 
 `port_item` is a number from the queue above, `"game-rule"` for rules that
 become scenario data, or `"unmapped"`, which the audit reports as a warning
-to fix by hand. The audit reads the valid numbers from this document's
-table.
+to fix by hand. A file that spans several items lists them in `port_items`
+instead, main item first, with two or more distinct items and no
+`"unmapped"`. Optional `shares` give rough fractions per item, keyed by the
+item as text, each above 0 and adding up to at most 1. The audit reads the
+valid numbers from this document's table and groups a mixed file under its
+main item.
+
+Version 1 ledgers, which had one `port_item` per file and no rules version,
+migrate in memory when read: they become version 2 measured with rules
+version 1. The audit writes version 2 whenever it writes a ledger.
 
 ### The ratchet
 
@@ -123,20 +148,43 @@ The audit exits non-zero when:
 - a code file is missing from the ledger;
 - the ledger lists a file that no longer exists or a port item not in the
   table;
+- the ledger was measured with an older rules version than the audit uses;
 - total lines, test lines or any flag count exceed the baseline plus the
   `approved_growth` entries;
 - the ledger does not match the schema. Every growth entry needs a date, the
   files, the lines, `approved_by` and a `tool_request`. `flags` is optional.
 
 `--init` writes a first ledger. It maps each file to a port item by matching
-its path against the table's source column; test files follow the file they
-test. `--update-baseline` lowers the baseline to the current counts and
-removes deleted files. It never raises a number or adds a file, and refuses
-to write when the code has grown. It drops a growth entry once the counts it
-covered are back within the baseline. Both take `--output PATH` to write the
-ledger somewhere other than the game. Growth is the exception: add the
-missing capability to Steelgum, and record a tool request in
+its path against the table's source column; files under `src/` match by any
+trailing part of their path, other files such as `tools/*.py` by their whole
+path, and test files follow the file they test. `--update-baseline` lowers
+the baseline to the current counts and removes deleted files. It never raises
+a number or adds a file, and refuses to write when the code has grown or the
+rules version has changed. It drops a growth entry once the counts it covered
+are back within the baseline. Growth is the exception: add the missing
+capability to Steelgum, and record a tool request in
 [Agent interface](agent-interface.md) when that cannot happen first.
+
+### When the rules change
+
+A change to the rules in `scripts/game_audit_rules.py` that alters what the
+scan counts bumps `RULES_VERSION`. Counts from different rules cannot be
+compared, so every ledger measured with the older rules fails until it is
+rebaselined on purpose:
+
+```sh
+python3 scripts/game_audit.py GAME_PATH --rebaseline-rules-changed \
+    --reason "Engine API use is flagged once per file and domain."
+```
+
+This is the only way a baseline can rise. It needs a `--reason`, refuses when
+the ledger already uses the current rules, and refuses when a code file is
+missing from the ledger. It measures the baseline again, folds any approved
+growth into it, and appends the reason, both rules versions and the counts
+before and after to `rebaselines`. Review the new counts with `--list-flags`
+before committing the ledger. `--init`, `--update-baseline` and
+`--rebaseline-rules-changed` all take `--output PATH` to write the ledger
+somewhere other than the game.
 
 ## MCP coverage roadmap
 

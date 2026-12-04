@@ -224,6 +224,66 @@ fn checks_registered_data_against_the_game_schema() {
     assert_eq!(report.warnings[0].file, Path::new("data/maps.json"));
 }
 
+/// A starting room whose exit leads to a second room holding the trigger and door.
+fn connected_rooms(trigger: &str) -> tempfile::TempDir {
+    let marker = |id: &str| {
+        format!(
+            r#"{{"id": "{id}", "center": [0, 0, 0], "size": [1, 1, 1], "color": [0, 0, 0], "solid": false}}"#
+        )
+    };
+    let room = scene(
+        5,
+        &format!(
+            r#"{FLOOR}, {{"id": "exit", "center": [3, 0, 0], "size": [1, 1, 1],
+            "color": [0, 0, 0], "solid": false,
+            "behavior": {{"kind": "enter_scene", "scene": "scenes/hall.json", "arrival": "start"}}}}"#
+        ),
+    );
+    let hall = scene(
+        5,
+        &format!(
+            "{FLOOR}, {}, {}, {}",
+            marker("start"),
+            marker("pad"),
+            marker("door")
+        ),
+    );
+    let route = format!(
+        r#"{{"scene": "scenes/room.json", "expected_trigger": "{trigger}", "expected_door": "door",
+        "expected_transitions": [{{"from": "scenes/room.json", "exit": "exit",
+            "to": "scenes/hall.json", "arrival": "start"}}]}}"#
+    );
+    project(&[
+        (MANIFEST_FILE, MANIFEST),
+        ("scenes/room.json", &room),
+        ("scenes/hall.json", &hall),
+        ("playtests/connected.json", &route),
+    ])
+}
+
+#[test]
+fn finds_route_objects_in_a_scene_the_route_reaches() {
+    let root = connected_rooms("pad");
+    let problems = errors(root.path());
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn lists_the_scenes_searched_for_a_missing_route_object() {
+    let root = connected_rooms("lever");
+    let problems = errors(root.path());
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].file, Path::new("playtests/connected.json"));
+    assert!(
+        problems[0].message.contains(
+            "\"lever\", which is not found in any reachable scene \
+             (searched scenes/hall.json, scenes/room.json)"
+        ),
+        "{}",
+        problems[0].message
+    );
+}
+
 #[test]
 fn finds_the_pointer_at_a_position() {
     let text = "{\n  \"a\": [1, {\"b\": tru}],\n  \"c\": 2\n}";

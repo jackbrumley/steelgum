@@ -544,8 +544,10 @@ playtest routes in `playtests/`, and game data the game registers under
 An entry names one file (`path`) or a folder of `.json` files (`folder`).
 `steelgum::documents::edit` applies a JSON Patch to the revision the caller
 read, or creates a new file, then checks the result before it writes:
-`steelgum.json` must load, a route's scene and named objects must exist,
-the document must match the game's JSON Schema, and the game's `check`
+`steelgum.json` must load, a route's scene must exist, and its
+`expected_trigger` and `expected_door` must exist in a scene the route can
+reach (the starting scene, the scenes its `expected_transitions` name, and
+every scene their `enter_scene` exits lead to), the document must match the game's JSON Schema, and the game's `check`
 command must succeed on a candidate copy whose path replaces `{file}`. The
 command runs from the project folder with the same trust as the project's
 Cargo runner. Only the changed values' text changes. The schema checker

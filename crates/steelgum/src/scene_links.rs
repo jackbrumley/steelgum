@@ -62,43 +62,17 @@ pub struct LinkedScenes {
 }
 
 impl LinkedScenes {
+    /// Load `start` and every scene its exits lead to, and check that each
+    /// exit names a valid arrival in its destination.
     pub fn load(root: &Path, start: &Path) -> Result<Self, LinkError> {
-        let mut scenes = BTreeMap::from([(start.to_owned(), read_scene(root, start)?)]);
-        let mut pending = vec![start.to_owned()];
-        while let Some(source) = pending.pop() {
-            let exits = scenes[&source]
-                .scene
-                .objects()
-                .iter()
-                .filter_map(|object| {
-                    let Some(Behavior::EnterScene { scene, arrival }) = &object.behavior else {
-                        return None;
-                    };
-                    Some((object.id.clone(), scene.clone(), arrival.clone()))
-                })
-                .collect::<Vec<_>>();
-            for (exit, path, id) in exits {
-                let invalid = |cause| LinkError::Destination {
-                    source_scene: source.clone(),
-                    exit,
-                    destination: path.clone(),
-                    cause: Box::new(cause),
-                };
-                let target = match scenes.entry(path.clone()) {
-                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::btree_map::Entry::Vacant(entry) => {
-                        let file = match read_scene(root, &path) {
-                            Ok(file) => file,
-                            Err(error) => return Err(invalid(error)),
-                        };
-                        pending.push(path.clone());
-                        entry.insert(file)
-                    }
-                };
-                arrival(&target.scene, &id).map_err(invalid)?;
-            }
-        }
-        Ok(Self { scenes })
+        walk(root, &[start.to_owned()], true).map(|scenes| Self { scenes })
+    }
+
+    /// Load `seeds` and every scene their exits lead to, as a play session
+    /// can reach them. Arrivals are not checked, so a broken arrival does not
+    /// hide which scenes exist.
+    pub fn reachable(root: &Path, seeds: &[PathBuf]) -> Result<Self, LinkError> {
+        walk(root, seeds, false).map(|scenes| Self { scenes })
     }
 
     pub fn get(&self, path: &Path) -> Option<&SceneFile> {
@@ -110,6 +84,56 @@ impl LinkedScenes {
             .iter()
             .map(|(path, scene)| (path.as_path(), scene))
     }
+}
+
+fn walk(
+    root: &Path,
+    seeds: &[PathBuf],
+    check_arrivals: bool,
+) -> Result<BTreeMap<PathBuf, SceneFile>, LinkError> {
+    let mut scenes = BTreeMap::new();
+    for seed in seeds {
+        if !scenes.contains_key(seed) {
+            scenes.insert(seed.clone(), read_scene(root, seed)?);
+        }
+    }
+    let mut pending: Vec<PathBuf> = scenes.keys().cloned().collect();
+    while let Some(source) = pending.pop() {
+        let exits = scenes[&source]
+            .scene
+            .objects()
+            .iter()
+            .filter_map(|object| {
+                let Some(Behavior::EnterScene { scene, arrival }) = &object.behavior else {
+                    return None;
+                };
+                Some((object.id.clone(), scene.clone(), arrival.clone()))
+            })
+            .collect::<Vec<_>>();
+        for (exit, path, id) in exits {
+            let invalid = |cause| LinkError::Destination {
+                source_scene: source.clone(),
+                exit,
+                destination: path.clone(),
+                cause: Box::new(cause),
+            };
+            let target = match scenes.entry(path.clone()) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let file = match read_scene(root, &path) {
+                        Ok(file) => file,
+                        Err(error) => return Err(invalid(error)),
+                    };
+                    pending.push(path.clone());
+                    entry.insert(file)
+                }
+            };
+            if check_arrivals {
+                arrival(&target.scene, &id).map_err(invalid)?;
+            }
+        }
+    }
+    Ok(scenes)
 }
 
 #[cfg(test)]

@@ -187,7 +187,9 @@ fn creates_playtests_that_name_real_objects() {
         .unwrap_err()
         .to_string();
     assert!(
-        error.contains("names \"gate\", which scenes/room.json does not contain"),
+        error.contains(
+            "names \"gate\", which is not found in any reachable scene (searched scenes/room.json)"
+        ),
         "{error}"
     );
     let receipt = edit(

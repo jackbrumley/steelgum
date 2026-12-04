@@ -83,6 +83,15 @@ struct RouteInfo {
     expected_trigger: String,
     #[serde(default)]
     expected_door: String,
+    #[serde(default)]
+    expected_transitions: Vec<RouteTransition>,
+}
+
+/// The scenes one declared transition joins. The runner owns its other fields.
+#[derive(Deserialize)]
+struct RouteTransition {
+    from: PathBuf,
+    to: PathBuf,
 }
 
 /// A finished run and, when Git still holds the exact scene the runner
@@ -183,7 +192,12 @@ fn route_scene(route: &Path, scene: Option<PathBuf>) -> Result<PathBuf, Playtest
 }
 
 /// Check a route before it is saved: its scene must load, and the objects a
-/// door route names must exist in it. The game's runner owns the other fields.
+/// door route names must exist in a scene the route can reach. The game's
+/// runner owns the other fields.
+///
+/// The runner follows `enter_scene` exits as the player crosses them, so a
+/// trigger can fire in any scene linked from the starting scene. The scenes
+/// named by `expected_transitions` are searched too, with their own links.
 pub fn validate_route(root: &Path, route: &Path, text: &str) -> Result<(), PlaytestError> {
     let info: RouteInfo = serde_json::from_str(text).map_err(|source| PlaytestError::Parse {
         path: route.to_owned(),
@@ -191,13 +205,24 @@ pub fn validate_route(root: &Path, route: &Path, text: &str) -> Result<(), Playt
     })?;
     check_door_pair(route, &info)?;
     let scene = route_scene(route, info.scene.clone())?;
-    let file = crate::scene_links::read_scene(root, &scene)?;
+    let mut seeds = vec![scene];
+    for transition in &info.expected_transitions {
+        seeds.extend([transition.from.clone(), transition.to.clone()]);
+    }
+    let reachable = crate::scene_links::LinkedScenes::reachable(root, &seeds)?;
     for id in [&info.expected_trigger, &info.expected_door] {
-        ensure(id.is_empty() || file.scene.object(id).is_some(), || {
+        let found = reachable
+            .iter()
+            .any(|(_, file)| file.scene.object(id).is_some());
+        ensure(id.is_empty() || found, || {
+            let searched: Vec<String> = reachable
+                .iter()
+                .map(|(path, _)| path.display().to_string())
+                .collect();
             format!(
-                "{} names {id:?}, which {} does not contain",
+                "{} names {id:?}, which is not found in any reachable scene (searched {})",
                 route.display(),
-                scene.display()
+                searched.join(", ")
             )
         })?;
     }

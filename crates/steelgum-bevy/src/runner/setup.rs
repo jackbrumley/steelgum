@@ -36,8 +36,14 @@ pub struct GameSetup {
 impl Default for GameSetup {
     fn default() -> Self {
         let mut declaration = DeclarationBuilder::default();
-        // Every runner renders captures offscreen.
-        declaration.offscreen(true);
+        // Every runner renders captures offscreen and publishes the state of
+        // the scene logic it runs.
+        declaration
+            .offscreen(true)
+            .state(steelgum::logic::MOVERS_STATE)
+            .state(steelgum::logic::TRIGGERS_STATE)
+            .state(steelgum::interaction::AVAILABLE_STATE)
+            .state(steelgum::interaction::PROGRESS_STATE);
         Self {
             declaration,
             version: None,

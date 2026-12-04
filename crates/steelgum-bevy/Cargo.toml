@@ -32,6 +32,8 @@ runner = [
     "input-actions",
     "offscreen-capture",
     "dep:serde",
+    "bevy/2d_bevy_render",
+    "bevy/default_font",
     "bevy/bevy_winit",
     "bevy/x11",
     "bevy/wayland",

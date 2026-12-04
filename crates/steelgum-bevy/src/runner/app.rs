@@ -13,10 +13,11 @@ use bevy::winit::WinitPlugin;
 use steelgum::declaration::GameDeclaration;
 use steelgum::input::{ContextId, InputMap};
 
+use super::logic::SceneLogic;
 use super::session::{Project, RunMode, RunOptions, Session};
 use super::setup::GameSetup;
 use super::state::GameState;
-use super::{GamePlugin, commands, events, lockstep, state, surfaces};
+use super::{GamePlugin, commands, events, lockstep, logic, prompt, state, surfaces};
 use crate::capture::OffscreenTargetPlugin;
 use crate::input::InputActionsPlugin;
 use crate::live_reload::LiveReloadPlugin;
@@ -110,8 +111,44 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
             SceneReloadPlugin,
         ));
     }
+    logic::plugin(&mut app, scene_logic(&session)?);
+    prompt::plugin(
+        &mut app,
+        project.and_then(|project| {
+            project
+                .manifest
+                .screens
+                .iter()
+                .find_map(|screen| screen.interaction_prompt.as_ref())
+        }),
+    );
     game.build(&mut app, &session)?;
+    let world = app.world();
+    if let Some(logic) = world.get_resource::<SceneLogic>() {
+        logic.check(world.get_resource(), world.resource())?;
+    }
     Ok(app)
+}
+
+/// The session's scene, loaded for its movers, triggers and interactables.
+fn scene_logic(session: &Session) -> Result<Option<SceneLogic>, String> {
+    let Some(scene) = session.scene() else {
+        return Ok(None);
+    };
+    let loaded = match (&scene.project_path, session.project()) {
+        (Some(path), Some(project)) => {
+            steelgum::scene_links::read_scene(&project.root, path)
+                .map_err(|error| error.to_string())?
+                .scene
+        }
+        _ => {
+            let text = std::fs::read_to_string(&scene.file)
+                .map_err(|error| format!("Could not read {}: {error}", scene.file.display()))?;
+            steelgum::Scene::from_json(&text)
+                .map_err(|error| format!("{}: {error}", scene.file.display()))?
+        }
+    };
+    SceneLogic::new(Arc::new(loaded), scene.project_path.clone()).map(Some)
 }
 
 fn add_bevy_plugins(

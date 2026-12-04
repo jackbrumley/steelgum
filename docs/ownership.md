@@ -35,8 +35,8 @@ else uses, and what must never happen anywhere else.
 | Stale-checked atomic replacement of an authored file | `steelgum/file_edit.rs` | `file_edit::replace_unchanged` | Replace an authored file with `fs::write` or a private temporary file. |
 | Layout-preserving JSON edits | `steelgum/json_text.rs`, `steelgum/json_patch.rs` | `json_text::rewrite`, `json_patch::apply` | Reserialise a whole authored file for a small change. |
 | Data documents and patch edits | `steelgum/documents.rs` | `documents::list`, `documents::read`, `documents::edit`, `documents::plan` | Patch a project JSON document outside this module. |
-| Registered document kinds, versions and migrations | `steelgum/kinds.rs` | `KindRegistry::register`, `kinds::engine`, `kinds::engine_kind`, `kinds::load`, `Kind::upgrade` | Upgrade or validate a kind's data by hand. |
-| Game JSON Schema validation | `steelgum/json_schema.rs` | `json_schema::check_schema`, `json_schema::validate` | Add another schema validator. |
+| Registered document kinds, versions and migrations | `steelgum/kinds.rs` | `KindRegistry::register`, `kinds::engine`, `kinds::engine_kind`, `kinds::load`, `Kind::upgrade`, `Kind::identity_sites`, `MigrationContext` | Upgrade or validate a kind's data by hand. |
+| Game JSON Schema validation, and the record and reference keywords | `steelgum/json_schema.rs`, `steelgum/json_schema/identity.rs` | `json_schema::check_schema`, `json_schema::validate`, `json_schema::identity::sites` | Add another schema validator, or read the `x-steelgum-record` and `x-steelgum-ref` keywords outside `json_schema::identity`. |
 | Engine compatibility of a game project | `steelgum/compatibility.rs` | `compatibility::check_project` | Load a project's files one by one to decide compatibility. |
 | Semantic scene comparison | `steelgum/review.rs` | `SceneReview` | Diff scene objects in the editor. |
 

@@ -185,6 +185,13 @@ pub fn plan(interface: &CaptureInterface, shots: Vec<Value>) -> Result<ShotPlan,
             message,
         };
         check_shot(interface, &shot).map_err(fail)?;
+        // A version 2 runner reads the shot as a Shot. Read it the same way
+        // here, so a missing position is named before the game starts.
+        if interface.version >= SHOT_LIST_VERSION {
+            let parsed: Shot = serde_json::from_value(Value::Object(shot.clone()))
+                .map_err(|error| fail(ErrorChain(&error).to_string()))?;
+            parsed.check().map_err(|message| fail(message.into()))?;
+        }
         let steps = shot.get("input").and_then(Value::as_array);
         for step in steps.into_iter().flatten() {
             if let Some(step) = step.get("shot").and_then(Value::as_str) {

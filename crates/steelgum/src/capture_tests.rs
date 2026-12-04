@@ -66,6 +66,12 @@ fn names_unknown_and_invalid_game_fields() {
 }
 
 #[test]
+fn names_a_shot_without_a_position_before_the_game_runs() {
+    let missing = plan_error(&interface(), json!([{"name": "start"}]));
+    assert!(missing.contains("position"), "{missing}");
+}
+
+#[test]
 fn expands_a_pose_strip_through_one_cycle() {
     let shots = vec![
         json!({"name": "gait", "position": [0, 11], "stance": "crouch",

@@ -178,7 +178,7 @@ impl ShotList {
 }
 
 impl Shot {
-    fn check(&self) -> Result<(), &'static str> {
+    pub(super) fn check(&self) -> Result<(), &'static str> {
         if self
             .input
             .iter()

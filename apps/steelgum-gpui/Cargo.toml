@@ -39,6 +39,10 @@ gpui_wgpu = { package = "bite-gp-wgpu", version = "=1.25.203" }
 raw-window-handle = "0.6"
 wgpu = "=30.0.1"
 
+# Finds the MCP client's process ID, which std offers only on Unix.
+[target.'cfg(windows)'.dependencies]
+sysinfo = { version = "0.31", default-features = false, features = ["system"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = "0.13"
 xkeysym = "0.2"

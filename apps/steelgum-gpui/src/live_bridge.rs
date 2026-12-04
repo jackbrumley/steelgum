@@ -5,6 +5,7 @@ mod mcp;
 mod project_tools;
 
 pub(crate) use authoring_tools::scene_ops_reply;
+pub(crate) use mcp::ACCESS_OFF;
 
 use std::ffi::OsString;
 use std::fs::{self, File};

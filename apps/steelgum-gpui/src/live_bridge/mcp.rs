@@ -19,7 +19,7 @@ const MAX_IMAGE_BYTES: usize = 1024 * 1024;
 const STATUS_TOOL: &str = "steelgum_status";
 const OBJECTS_TOOL: &str = "steelgum_list_objects";
 const CAPTURE_TOOL: &str = "steelgum_capture";
-const ACCESS_OFF: &str = "Agent access is off. Turn on MCP tools in Steelgum under Settings → Agent Access, then call the tool again.";
+pub(crate) const ACCESS_OFF: &str = "Agent access is off. Turn on MCP tools in Steelgum under Settings → Agent Access, then call the tool again.";
 
 pub(super) fn run(project: Option<PathBuf>) -> Result<()> {
     serve(
@@ -132,7 +132,8 @@ impl Session {
                 "serverInfo": {
                     "name": "steelgum",
                     "version": env!("CARGO_PKG_VERSION")
-                }
+                },
+                "_meta": crate::mcp_supervisor::build_meta()
             }),
         )
     }

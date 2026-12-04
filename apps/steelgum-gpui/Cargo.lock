@@ -7385,6 +7385,7 @@ dependencies = [
  "steelgum",
  "steelgum-bevy",
  "steelgum-update",
+ "sysinfo",
  "tempfile",
  "wgpu",
  "x11rb",

@@ -2,6 +2,7 @@ mod agent_activity;
 mod editor;
 mod game_capture;
 mod live_bridge;
+mod mcp_supervisor;
 mod review_flags;
 mod settings;
 mod studio;
@@ -42,13 +43,7 @@ fn main() -> Result<()> {
         .first()
         .is_some_and(|argument| argument == "--mcp")
     {
-        return match &arguments[1..] {
-            [] => live_bridge::run_mcp(None),
-            [flag, project] if flag == "--project" => {
-                live_bridge::run_mcp(Some(PathBuf::from(project)))
-            }
-            _ => bail!("Usage: steelgum --mcp [--project PATH]"),
-        };
+        return mcp_supervisor::run(&arguments[1..]);
     }
     if arguments
         .first()
@@ -62,7 +57,8 @@ fn main() -> Result<()> {
     match arguments.first().and_then(|argument| argument.to_str()) {
         Some("--help" | "-h") => {
             println!("Usage: steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]");
-            println!("       steelgum --agent --help | --live --help | --mcp [--project PATH]");
+            println!("       steelgum --agent --help | --live --help");
+            println!("       steelgum --mcp [--project PATH] [--engine-worktree PATH]");
             println!("       steelgum --version | --check-updates | --update");
             println!("       steelgum [--scene PATH] [--capture PATH]");
             return Ok(());

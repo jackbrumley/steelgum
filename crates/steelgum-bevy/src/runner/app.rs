@@ -117,7 +117,9 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     if let Some((map, context)) = input_map(setup, project)? {
         app.add_plugins(InputActionsPlugin::new(map, context));
     }
-    cursor::plugin(&mut app, session.mode() == RunMode::Play);
+    app.add_plugins(cursor::CursorPlugin {
+        play: session.mode() == RunMode::Play,
+    });
     player_bindings::plugin(&mut app, setup.player_bindings.as_deref(), session.mode())?;
     let start = session
         .scene()

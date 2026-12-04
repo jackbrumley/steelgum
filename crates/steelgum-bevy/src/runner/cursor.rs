@@ -121,8 +121,23 @@ pub struct PointerClick {
     pub position: Vec2,
 }
 
-/// Own the cursor in play; in every other mode, report it as scripted.
-pub(crate) fn plugin(app: &mut App, play: bool) {
+/// Owns the cursor in play; in every other mode, reports it as scripted.
+///
+/// The runner adds it for every game. A game's own tests can add it to a bare
+/// `App` to drive the real grab and [`PointerClick`] path through the window's
+/// focus and mouse input, as play does.
+pub struct CursorPlugin {
+    /// Whether the run takes live input, so the cursor is grabbed for play.
+    pub play: bool,
+}
+
+impl Plugin for CursorPlugin {
+    fn build(&self, app: &mut App) {
+        plugin(app, self.play);
+    }
+}
+
+fn plugin(app: &mut App, play: bool) {
     app.add_message::<PointerClick>();
     if !play {
         app.insert_resource(CursorCapture::new(CursorState::Scripted));

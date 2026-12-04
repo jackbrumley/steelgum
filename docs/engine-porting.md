@@ -209,6 +209,8 @@ change set, Groundsector:
    the game, chosen from `CursorCapture::state()`. The
    `game_tests.rs` checks of `CursorGrabMode::Locked` read
    `CursorCapture::state()` instead and drive focus through the window.
+   Tests that build a bare `App` add `steelgum_bevy::runner::CursorPlugin {
+   play: true }` to get the real grab and `PointerClick` path.
 4. Update the ledger with `python3 scripts/game_audit.py GAME_PATH
    --update-baseline`; the game should shrink.
 

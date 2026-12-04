@@ -2,8 +2,8 @@
 
 `python3 scripts/hygiene.py` checks the repository's mechanical rules.
 `python3 scripts/verify.py` runs it first, together with the rules' unit tests
-(`scripts/test_hygiene_*.py`) and the format, Clippy and test checks of every
-Cargo workspace.
+(`scripts/test_hygiene_*.py`), the dependency checks below, and the format,
+Clippy and test checks of every Cargo workspace.
 
 Each finding prints as `rule-id: path:line: message`. The rule ID is stable,
 so search this page for it.
@@ -63,3 +63,24 @@ The counts only fall.
   Run `python3 scripts/hygiene.py --update-ledger` to lower the counts and
   remove entries that reach zero, then commit the ledger with the fix. The
   option never raises a count or adds an entry.
+
+## Dependency checks
+
+`verify.py` runs these for the root, `apps/door-game-bevy`,
+`apps/steelgum-gpui` and `crates/steelgum-bevy` workspaces. Neither tool
+builds anything, so they also run with `--headless-only`. With `--offline`,
+cargo-deny uses its cached advisory database. If either tool is missing,
+`verify.py` fails with the install command:
+
+```sh
+cargo install --locked cargo-deny cargo-machete
+```
+
+- `cargo deny check` applies [`deny.toml`](../deny.toml): advisories
+  (vulnerable, unmaintained or unsound crates fail), licences (permissive
+  licences and MPL-2.0 only), bans (duplicate crate versions warn; wildcard
+  versions fail) and sources (crates.io only). An advisory ignore needs its ID
+  and a reason.
+- `cargo machete` fails on a dependency that no source file uses. If the
+  dependency is genuinely used without being named in code, list it under
+  `[package.metadata.cargo-machete] ignored` with a comment saying why.

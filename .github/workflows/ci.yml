@@ -39,6 +39,13 @@ jobs:
       - name: Install Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
 
+      # verify.py runs cargo-deny (licences, advisories, bans, sources) and
+      # cargo-machete (unused dependencies). Prebuilt binaries, pinned.
+      - name: Install dependency checkers
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3,cargo-machete@0.10.1
+
       - name: Install Linux windowing dependencies
         if: runner.os == 'Linux'
         run: |

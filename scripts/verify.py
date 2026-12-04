@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -11,6 +12,36 @@ ROOT = Path(__file__).resolve().parent.parent
 RENDERER = ROOT / "apps/door-game-bevy"
 DESKTOP = ROOT / "apps/steelgum-gpui"
 BEVY_CRATE = ROOT / "crates/steelgum-bevy"
+# Every Cargo workspace: the headless root and the three graphics workspaces.
+WORKSPACES = (ROOT, RENDERER, DESKTOP, BEVY_CRATE)
+# Cargo subcommands verify.py needs, and the crate that installs each one.
+DEPENDENCY_TOOLS = {"deny": "cargo-deny", "machete": "cargo-machete"}
+
+
+class MissingTool(RuntimeError):
+    """A Cargo subcommand the checks need is not installed."""
+
+
+def require_dependency_tools():
+    missing = [package for package in DEPENDENCY_TOOLS.values() if shutil.which(package) is None]
+    if missing:
+        raise MissingTool(
+            f"{', '.join(missing)} not found. Install with: "
+            f"cargo install --locked {' '.join(missing)}")
+
+
+def dependency_checks(offline):
+    """Licences, advisories, bans and sources, then unused dependencies. Neither
+    tool builds anything, so they cover the graphics workspaces in every mode."""
+    network = ["--offline"] if offline else []
+    for workspace in WORKSPACES:
+        yield ROOT, [
+            "cargo", "deny", "--manifest-path", (workspace / "Cargo.toml").as_posix(),
+            "--locked", *network, "--config", "deny.toml", "check", "--hide-inclusion-graph",
+        ]
+    # cargo-machete checks every manifest below the directory, so one run
+    # covers all the workspaces.
+    yield ROOT, ["cargo", "machete"]
 
 
 def bevy_feature_checks():
@@ -42,12 +73,14 @@ def main():
     if args.offline:
         env["CARGO_NET_OFFLINE"] = "true"
 
+    require_dependency_tools()
     checks = [
         (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                 "-p", "test_hygiene*.py"]),
         (ROOT, [sys.executable, "scripts/hygiene.py"]),
         (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                 "-p", "test_game_audit*.py"]),
+        *dependency_checks(args.offline),
         *workspace_checks(ROOT, ["--locked"]),
         (ROOT, ["cargo", "run", "--locked", "-p", "door-game", "--", "--demo"]),
     ]
@@ -70,6 +103,6 @@ if __name__ == "__main__":
         main()
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)
-    except OSError as error:
+    except (OSError, MissingTool) as error:
         print(f"Could not run verification: {error}", file=sys.stderr)
         sys.exit(1)

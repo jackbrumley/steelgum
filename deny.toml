@@ -1,0 +1,58 @@
+# cargo-deny policy for every Cargo workspace in the repository. verify.py
+# runs `cargo deny check` against the root, door-game-bevy, steelgum-gpui and
+# steelgum-bevy workspaces with this file. See docs/hygiene.md.
+
+[graph]
+all-features = true
+
+[advisories]
+# Unmaintained and unsound notices fail like vulnerabilities. Ignore one only
+# with its advisory ID and the reason it cannot affect Steelgum.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no safe upgrade. door-game-bevy and steelgum-gpui read the local clock through it, and GPUI depends on it too. Replace it with jiff or time in those apps, then remove this entry." },
+]
+
+[licenses]
+# Permissive licences, plus MPL-2.0, whose file-level copyleft only asks that
+# changes to those files stay open. Copyleft licences that would cover
+# Steelgum itself (GPL, LGPL, AGPL) are not allowed; crates offering one as
+# an alternative are fine under their other option.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "NCSA",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+# One file serves four workspaces, so a licence can be unused in one of them.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# Steelgum's own crates are unpublished and do not declare a licence yet
+# (docs/release.md records choosing one).
+ignore = true
+
+[bans]
+# Bevy, wgpu and GPUI pull in many duplicate versions of shared crates. Keep
+# them visible without failing the build.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "simplest-path"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

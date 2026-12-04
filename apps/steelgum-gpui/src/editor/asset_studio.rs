@@ -299,6 +299,29 @@ impl AssetStudio {
             .is_none_or(|view| self.viewport.settled(&view))
     }
 
+    /// The clips the base can play and the layers it can wear, as the tool
+    /// menu lists them, or `None` before the models are listed or a skinned
+    /// base is chosen.
+    fn choices(&self) -> Option<Choices> {
+        let catalog = self.catalog()?;
+        let look = self.look.as_ref()?;
+        let base = catalog.model(&look.base)?;
+        base.skinned.then(|| Choices {
+            clips: catalog
+                .clips_for(&base.path)
+                .iter()
+                .map(ClipChoice::label)
+                .collect(),
+            wearables: catalog
+                .wearables_for(base)
+                .map(|layer| Wearable {
+                    asset: layer.path.clone(),
+                    worn: look.layers.iter().any(|worn| worn.path == layer.path),
+                })
+                .collect(),
+        })
+    }
+
     /// What an agent sees after a command.
     pub(in crate::editor) fn agent_state(
         &self,
@@ -308,6 +331,7 @@ impl AssetStudio {
             .viewport
             .camera()
             .map(|camera| crate::agent_activity::Camera::from(camera.pose()));
+        let choices = self.choices();
         json!({
             "models": self.catalog().map(|catalog| catalog.models.len()),
             "listing": matches!(self.listing, Listing::Scanning),
@@ -315,6 +339,8 @@ impl AssetStudio {
             "look": self.look,
             "look_file": self.look_file,
             "clip": self.clip.as_ref().map(ClipChoice::label),
+            "clips": choices.as_ref().map(|choices| &choices.clips),
+            "wearables": choices.as_ref().map(|choices| &choices.wearables),
             "subject": match &self.subject {
                 Subject::Empty => json!("empty"),
                 Subject::Loading { .. } => json!("loading"),
@@ -344,6 +370,19 @@ impl AssetStudio {
             "thumbnails": self.thumbnails.summary(),
         })
     }
+}
+
+/// What the tool menu offers a skinned base, for agents.
+struct Choices {
+    /// Clip labels, as `studio.select_clip` takes them.
+    clips: Vec<String>,
+    wearables: Vec<Wearable>,
+}
+
+#[derive(serde::Serialize)]
+struct Wearable {
+    asset: PathBuf,
+    worn: bool,
 }
 
 #[cfg(test)]

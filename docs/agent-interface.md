@@ -1011,7 +1011,7 @@ entry into **Planned tools** once it is scheduled.
 
 | Date | Task | Missing | Tool that would help |
 |---|---|---|---|
-| 2026-12-05 | Checking the Asset Studio's clip list and Play button for a GLB without animations | The window state's `asset_studio` does not list the clips offered for the chosen asset, and no command scrolls the sidebar, so a window capture could not show the Clips rows below the model list | List `clips` (with why each is compatible) in the `asset_studio` state, and a `workspace.scroll_sidebar` command or a `navigation` capture target that renders the whole sidebar |
+| 2026-12-05 | Checking the Asset Studio's clip list and Play button for a GLB without animations | The window state's `asset_studio` did not list the clips offered for the chosen asset, and no command scrolls the sidebar, so a window capture could not show the Clips rows below the model list | Done: `clips` and `wearables` in the `asset_studio` state. Still needed: a `workspace.scroll_sidebar` command or a `navigation` capture target that renders the whole sidebar |
 | 2026-12-04 | Building the Asset Studio | The live view cannot pick a joint by clicking the model, place an attachment with a gizmo, or show glTF textures, because it draws CPU-posed vertex colours; a look's joint names are only checked when the studio loads it | Joint picking in the live view, an attachment gizmo whose drag runs `studio.attach`, textured live parts, and a `steelgum_validate` check of look joint names |
 | 2026-11-22 | Reviewing Groundsector's engine gaps | No way to see the game's own view through MCP | Done: `steelgum_play` |
 | 2026-12-04 | Checking Groundsector's layered clothing in the rifle-aim pose | `steelgum_render` clearance measured every asset against every earlier one and signed open garments by their faces, so a helmet read 21.5 cm through the plate carrier and the shirt 20 cm through the trousers. The rig and garment GLBs are flat, so local-space clips could not drive them, and fixing that needed a script | Done: clearance against closed and open shells with `pairs`, the flat-rig warning in `steelgum_inspect_asset`, and `steelgum_rebuild_skeleton` (added under an older name and renamed on 2026-12-04). Still needed: the rest of asset import (porting item 15) |
@@ -1137,6 +1137,8 @@ entry into **Planned tools** once it is scheduled.
   `studio.open_look {path}`. `studio.refresh` lists the models again and
   `studio.open_agent_entry {seq, image?}` opens an agent's render. The
   window state's `asset_studio` reports the look, clip, playhead, overlays,
+  the `clips` a skinned base can play (as `studio.select_clip` takes them),
+  the `wearables` it can wear with whether each is worn,
   marked joint, clearance gap, the live camera as a world-space pose,
   `camera_moving` until the drawn frame shows it, and the thumbnail
   counts. Captures wait for the studio view to settle, and `steelgum_capture` target `asset_studio`

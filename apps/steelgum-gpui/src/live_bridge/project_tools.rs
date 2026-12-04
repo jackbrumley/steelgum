@@ -390,7 +390,7 @@ fn base_definitions() -> Vec<Value> {
         }),
         json!({
             "name": RUN_PLAYTEST_TOOL,
-            "description": "Build the game with Cargo and run one playtest route from steelgum_project's playtests list. Returns pass or fail, the runner's report and the build and run log. The result also appears in Steelgum under Build Game → Playtests → History. Builds can take minutes.",
+            "description": "Build the game with Cargo and run one playtest route from steelgum_project's playtests list. Returns pass or fail, the runner's report and the build and run log. Routes for games on Steelgum's runner hold input actions for fixed ticks and assert on the game's declared state (see steelgum_play describe); their reports include the final state and frame times. The result also appears in Steelgum under Build Game → Playtests → History. Builds can take minutes.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["route"],

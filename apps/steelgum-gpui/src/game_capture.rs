@@ -1,10 +1,13 @@
 //! Captures of the real game for the `steelgum_play` MCP tool.
 //!
-//! Steelgum builds the project's Cargo runner, asks it for its capture
-//! interface, checks the request against it and runs the runner's capture
-//! mode with the resulting shot list. A runner with interface version 2
-//! renders offscreen, so no window opens. See "Runner capture interface" in
-//! docs/agent-interface.md.
+//! Steelgum builds the project's Cargo runner, asks it for its game
+//! declaration, checks the request against the capture interface the
+//! declaration implies and runs the runner's capture mode with the
+//! resulting shot list. A runner that predates the declaration is asked for
+//! its capture interface instead. Version 2 renders offscreen, so no window
+//! opens. A declaring runner also writes each screenshot's published state
+//! and frame times, which the result carries. See "Runner capture interface"
+//! and "Game declaration" in docs/agent-interface.md.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -14,7 +17,10 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use steelgum::capture::{CaptureInterface, INTERFACE_FLAG, PlannedImage, plan};
+use steelgum::capture::{
+    CaptureInterface, CaptureResults, INTERFACE_FLAG, PlannedImage, RESULTS_FILE, plan,
+};
+use steelgum::declaration::{DESCRIBE_FLAG, GameDeclaration};
 use steelgum::job::{JobControl, spawn, wait};
 use steelgum::playtest::project_runner;
 use steelgum::project::resolve_project_path;
@@ -58,9 +64,11 @@ pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value
     let executable = project_runner(&worktree)?
         .prepare(args.release, &control)?
         .context("The build was cancelled")?;
-    let (interface, interface_note) = read_interface(&executable, &worktree)?;
+    let described = describe(&executable, &worktree)?;
+    let (interface, interface_note) = (described.interface, described.note);
     if args.describe {
         return Ok(json!({
+            "declaration": described.declaration.as_ref().map(GameDeclaration::describe),
             "interface": interface,
             "interface_note": interface_note,
             "worktree": worktree,
@@ -69,6 +77,12 @@ pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value
     }
     let plan = plan(&interface, args.shots)?;
     let directory = capture_directory(state, project)?;
+    // A runner that declares itself writes fresh results; never read a previous run's.
+    let results_file = directory.join(RESULTS_FILE);
+    if results_file.exists() {
+        std::fs::remove_file(&results_file)
+            .with_context(|| format!("Could not remove {}", results_file.display()))?;
+    }
     let list = directory.join("shots.json");
     std::fs::write(&list, serde_json::to_vec_pretty(&plan.list)?)?;
     let mut command = steelgum::build::playtest_command(executable.as_os_str())
@@ -92,15 +106,23 @@ pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value
             tail(&run.log, 40)
         );
     }
+    let results = match described.declaration {
+        Some(_) => Some(CaptureResults::read(&directory).map_err(anyhow::Error::msg)?),
+        None => None,
+    };
     let mut captures = Vec::new();
     for image in &plan.images {
-        captures.push(match image {
+        let mut capture = match image {
             PlannedImage::Shot(name) => {
                 let path = directory.join(format!("{name}.png"));
                 json!({"name": name, "png_path": path, "saved": path.is_file()})
             }
             PlannedImage::Strip { name, frames } => strip::join(&directory, name, frames)?,
-        });
+        };
+        if let Some(results) = &results {
+            attach_results(&mut capture, image, results);
+        }
+        captures.push(capture);
     }
     Ok(json!({
         "captures": captures,
@@ -114,27 +136,80 @@ pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value
     }))
 }
 
-/// Ask the runner for its capture interface. A runner that does not know the
-/// flag reads version 1 shot lists in a visible window; the note says so.
-fn read_interface(
-    executable: &Path,
-    worktree: &Path,
-) -> Result<(CaptureInterface, Option<String>)> {
-    let mut command = Command::new(executable);
-    command.current_dir(worktree).arg(INTERFACE_FLAG);
-    let run = run(command, INTERFACE_TIMEOUT)
-        .with_context(|| format!("Could not ask the runner for {INTERFACE_FLAG}"))?;
-    if !run.success {
-        return Ok((
-            CaptureInterface::version_1(),
-            Some(format!(
-                "The runner does not describe its capture interface ({INTERFACE_FLAG} exited with {}), so Steelgum wrote a version 1 shot list and the game showed a window. {}",
-                run.status,
-                tail(&run.log, 3)
-            )),
-        ));
+/// What the runner says it accepts and publishes.
+struct Described {
+    /// `None` for a runner that predates the game declaration.
+    declaration: Option<GameDeclaration>,
+    interface: CaptureInterface,
+    note: Option<String>,
+}
+
+/// Ask the runner for its game declaration. A runner that does not know
+/// the flag is asked for its version 2 capture interface; one that knows
+/// neither reads version 1 shot lists in a visible window. The note says so.
+fn describe(executable: &Path, worktree: &Path) -> Result<Described> {
+    let ask = |flag: &str| {
+        let mut command = Command::new(executable);
+        command.current_dir(worktree).arg(flag);
+        run(command, INTERFACE_TIMEOUT).with_context(|| format!("Could not ask the runner for {flag}"))
+    };
+    let described = ask(DESCRIBE_FLAG)?;
+    if described.success {
+        let declaration = GameDeclaration::parse(&described.stdout)?;
+        return Ok(Described {
+            interface: declaration.capture_interface(),
+            declaration: Some(declaration),
+            note: None,
+        });
     }
-    Ok((CaptureInterface::parse(&run.stdout)?, None))
+    let interface = ask(INTERFACE_FLAG)?;
+    if interface.success {
+        // The capture interface is the declaration's predecessor: shot fields, no state.
+        return Ok(Described {
+            declaration: None,
+            interface: CaptureInterface::parse(&interface.stdout)?,
+            note: Some(format!(
+                "The runner predates the game declaration ({DESCRIBE_FLAG} exited with {}), so results carry no state or frame times.",
+                described.status
+            )),
+        });
+    }
+    Ok(Described {
+        declaration: None,
+        interface: CaptureInterface::version_1(),
+        note: Some(format!(
+            "The runner does not describe its capture interface ({INTERFACE_FLAG} exited with {}), so Steelgum wrote a version 1 shot list and the game showed a window. {}",
+            interface.status,
+            tail(&interface.log, 3)
+        )),
+    })
+}
+
+/// Add each screenshot's published state and frame times to its capture.
+/// A strip lists them per frame.
+fn attach_results(capture: &mut Value, image: &PlannedImage, results: &CaptureResults) {
+    let result = |name: &str| match results.screenshot(name) {
+        Some(result) => json!({
+            "state": result.state,
+            "state_problems": result.state_problems,
+            "frame_times": result.frame_times,
+        }),
+        None => json!({"missing": format!("The runner wrote no results for {name}")}),
+    };
+    match image {
+        PlannedImage::Shot(name) => {
+            if let (Value::Object(capture), Value::Object(found)) = (capture, result(name)) {
+                capture.extend(found);
+            }
+        }
+        PlannedImage::Strip { frames, .. } => {
+            let frames: Vec<_> = frames
+                .iter()
+                .map(|frame| json!({"name": frame, "results": result(frame)}))
+                .collect();
+            capture["frame_results"] = json!(frames);
+        }
+    }
 }
 
 struct Finished {

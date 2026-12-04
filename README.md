@@ -30,6 +30,103 @@ machines without sccache still build. Check it is active with
 `cargo config get build.rustc-wrapper -Z unstable-options` or by watching
 `sccache --show-stats` during a build.
 
+### Check this computer
+
+Steelgum relies on a few programs and libraries that it does not ship.
+Check this computer with:
+
+```sh
+steelgum --check-setup
+steelgum --check-setup --json
+```
+
+From a source checkout, run it as
+`cargo run --manifest-path apps/steelgum-gpui/Cargo.toml -- --check-setup`.
+It exits with an error when a required dependency has a problem.
+
+The editor runs the same check in the background at launch. If a required
+dependency, or an optional one the open project uses, is missing, too old or
+broken, a window lists each problem with what it is for, the minimum version
+and the install commands for this system, with buttons to copy them. **Set
+path…** points Steelgum at a copy installed somewhere else, and **Check
+again** reruns the check. Settings → Setup shows every dependency's status at
+any time. Steelgum looks for each one at the path set there, then on `PATH`,
+then in the places its installers use.
+
+<!-- setup-table: generated from crates/steelgum/src/dependencies/registry.rs -->
+| Dependency | Required | Steelgum needs it to | Minimum version |
+| --- | --- | --- | --- |
+| Git | Yes | open projects, which are Git repositories | 2.11 |
+| GPU driver | Yes | draw the viewport, game windows and renders | Any |
+| rustup | No | build and play games | Any |
+| Rust toolchain (Cargo) | No | build and play games | The project's rust-toolchain.toml (1.99.1) |
+| ALSA development files | No | build games that play sound | Any |
+| Blender | No | run asset recipes | 4.2 |
+
+**Git.** The Changes panel reads `git status --porcelain=v1`, which Git 2.11 introduced.
+
+- Linux, apt (Debian, Ubuntu): `sudo apt install git`
+- Linux, dnf (Fedora): `sudo dnf install git`
+- Linux, pacman (Arch): `sudo pacman -S git`
+- Linux: [Git for Linux](https://git-scm.com/downloads/linux)
+- Windows, winget: `winget install --id Git.Git -e --source winget`
+- Windows: [Git for Windows](https://git-scm.com/downloads/win)
+- Windows: Restart Steelgum afterwards so it sees the new PATH.
+
+**GPU driver.** Any driver works if a renderer starts with it: Vulkan on Linux, Direct3D 12 or Vulkan on Windows.
+
+- Linux, apt (Debian, Ubuntu): `sudo apt install mesa-vulkan-drivers vulkan-tools`
+- Linux, dnf (Fedora): `sudo dnf install mesa-vulkan-drivers vulkan-tools`
+- Linux, pacman (Arch): `sudo pacman -S vulkan-icd-loader vulkan-tools vulkan-radeon vulkan-intel`
+- Linux: [NVIDIA drivers](https://www.nvidia.com/en-us/drivers/)
+- Linux: NVIDIA cards need NVIDIA's own driver instead of Mesa. Run `vulkaninfo --summary` to see whether Vulkan works.
+- Windows: [AMD drivers](https://www.amd.com/en/support/download/drivers.html)
+- Windows: [Intel drivers](https://www.intel.com/content/www/us/en/download-center/home.html)
+- Windows: [NVIDIA drivers](https://www.nvidia.com/en-us/drivers/)
+- Windows: Install the current driver from your GPU's maker.
+
+**rustup.** Any rustup installs the toolchain a project's rust-toolchain.toml pins.
+
+- Linux, rustup installer: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
+- Linux, apt (Debian, Ubuntu): `sudo apt install rustup build-essential`
+- Linux, dnf (Fedora): `sudo dnf install rustup gcc && rustup-init`
+- Linux, pacman (Arch): `sudo pacman -S rustup base-devel`
+- Linux: [rustup](https://rustup.rs/)
+- Linux: Game builds also need a C linker: build-essential, gcc or base-devel above.
+- Windows, winget: `winget install --id Rustlang.Rustup -e`
+- Windows, winget (the C++ build tools Rust links with): `winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
+- Windows: [rustup](https://rustup.rs/)
+- Windows: Restart Steelgum afterwards so it sees the new PATH.
+
+**Rust toolchain (Cargo).** Games build with the Rust version their rust-toolchain.toml pins, which Steelgum's own pin matches.
+
+- Linux, rustup: `rustup toolchain install 1.99.1`
+- Linux: [rustup](https://rustup.rs/)
+- Linux: Install rustup first if the command is missing.
+- Windows, rustup: `rustup toolchain install 1.99.1`
+- Windows: [rustup](https://rustup.rs/)
+- Windows: Install rustup first if the command is missing.
+
+**ALSA development files.** Games link to the system's ALSA library for sound; any version links.
+
+- Linux, apt (Debian, Ubuntu): `sudo apt install libasound2-dev`
+- Linux, dnf (Fedora): `sudo dnf install alsa-lib-devel`
+- Linux, pacman (Arch): `sudo pacman -S alsa-lib`
+- Linux: [ALSA](https://www.alsa-project.org/wiki/Download)
+
+**Blender.** Recipe scripts use bone collections (Blender 4.0) and the mesh normals without Auto Smooth (4.1); 4.2 is the first LTS release with both.
+
+- Linux, snap: `sudo snap install blender --classic`
+- Linux, Flatpak: `flatpak install flathub org.blender.Blender`
+- Linux, apt (Debian, Ubuntu): `sudo apt install blender`
+- Linux, dnf (Fedora): `sudo dnf install blender`
+- Linux, pacman (Arch): `sudo pacman -S blender`
+- Linux: [Blender](https://www.blender.org/download/)
+- Linux: Distribution packages can be older than 4.2. If yours is, use snap, Flatpak or the download.
+- Windows, winget: `winget install --id BlenderFoundation.Blender -e`
+- Windows: [Blender](https://www.blender.org/download/)
+<!-- end setup-table -->
+
 ## Open the workspace
 
 From a source checkout, launch the native workspace with:

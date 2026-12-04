@@ -10,6 +10,7 @@ pub mod check_exit;
 pub mod compatibility;
 pub mod day_cycle;
 pub mod declaration;
+pub mod dependencies;
 pub mod documents;
 pub mod environment;
 pub mod error_chain;

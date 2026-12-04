@@ -4808,6 +4808,7 @@ dependencies = [
  "open",
  "semver",
  "serde",
+ "steelgum",
  "steelgum-user-folders",
  "tempfile",
  "thiserror 2.0.21",

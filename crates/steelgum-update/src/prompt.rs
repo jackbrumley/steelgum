@@ -434,10 +434,13 @@ fn local_time() -> String {
         .to_string()
 }
 
-/// Writes a failure to the update log, or to stderr when the log fails.
+/// Writes a failure to the update log, or to the diagnostic log when the
+/// update log fails.
 fn record(message: &str) {
     if let Err(error) = log_message(message) {
-        eprintln!("{message}\n{error}");
+        steelgum::log::error(format_args!(
+            "{message} (the update log could not record it: {error})"
+        ));
     }
 }
 

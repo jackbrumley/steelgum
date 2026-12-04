@@ -11,13 +11,13 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 /// The local state folder, or `None` when the platform names none. The
-/// reason is printed, since callers report only that the folder is missing.
+/// reason is logged, since callers report only that the folder is missing.
 #[cfg(not(test))]
 pub(crate) fn state() -> Option<PathBuf> {
     match steelgum_user_folders::state() {
         Ok(folder) => Some(folder),
         Err(error) => {
-            eprintln!("No Steelgum state folder: {error}");
+            steelgum::log::error(format_args!("No Steelgum state folder: {error}"));
             None
         }
     }

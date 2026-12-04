@@ -8,6 +8,8 @@ publish = false
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde.workspace = true
+# Logs a failure the update log could not record.
+steelgum = { path = "../steelgum" }
 steelgum-user-folders = { path = "../steelgum-user-folders" }
 thiserror.workspace = true
 semver = "1"

@@ -33,6 +33,8 @@ def main():
 
     checks = [
         (ROOT, [sys.executable, "scripts/hygiene.py"]),
+        (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
+                "-p", "test_game_audit.py"]),
         *workspace_checks(ROOT, ["--locked"]),
         (ROOT, ["cargo", "run", "--locked", "-p", "door-game", "--", "--demo"]),
     ]

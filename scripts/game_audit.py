@@ -1,0 +1,225 @@
+"""Audit the code in a Steelgum game and hold it to a shrinking ledger.
+
+Games exist to drive Steelgum's capabilities. A game should be built from
+authored data through Steelgum's tools, so every line of game code is a gap in
+the engine and debt to port. This audit lists the code in a game, flags engine
+work, tuning constants, embedded data, raw input and external tooling, and
+fails when the code grows past the game's ledger, `steelgum-game-ledger.json`.
+The scan heuristics are documented in game_audit_scan.py.
+
+    python3 scripts/game_audit.py GAME_PATH
+    python3 scripts/game_audit.py GAME_PATH --init --output ledger.json
+    python3 scripts/game_audit.py GAME_PATH --update-baseline
+"""
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+import game_audit_ledger as ledgers
+from game_audit_scan import CATEGORIES, scan
+
+
+TOP_FILES = 10
+
+
+def parse_arguments(argv):
+    parser = argparse.ArgumentParser(
+        description="List a game's code and fail when it grows past its ledger.")
+    parser.add_argument("game", type=Path, help="The game repository root.")
+    parser.add_argument("--ledger", type=Path,
+                        help=f"The ledger to check (default GAME/{ledgers.LEDGER_NAME}).")
+    parser.add_argument("--output", type=Path,
+                        help="Where --init or --update-baseline writes the ledger "
+                             "(default: the ledger path).")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--init", action="store_true",
+                        help="Write a first ledger from the current code.")
+    action.add_argument("--update-baseline", action="store_true",
+                        help="Lower the baseline to the current counts and drop deleted files.")
+    parser.add_argument("--json", action="store_true", help="Print the result as JSON.")
+    parser.add_argument("--list-flags", action="store_true",
+                        help="List every flag with its file and line.")
+    parser.add_argument("--porting-plan", type=Path, default=ledgers.PORTING_PLAN,
+                        help="The porting plan whose table numbers the port items.")
+    return parser.parse_args(argv)
+
+
+def port_key(port):
+    if isinstance(port, int):
+        return (0, port)
+    return (1, {ledgers.GAME_RULE: 0, ledgers.UNMAPPED: 1}.get(port, 2), str(port))
+
+
+def file_rows(inventory, ledger):
+    listed = ledger["files"] if ledger else {}
+    rows = []
+    for path, item in inventory.files.items():
+        counts = dict.fromkeys(CATEGORIES, 0)
+        for flag in item.flags:
+            counts[flag.category] += 1
+        entry = listed.get(path)
+        rows.append({
+            "path": path,
+            "kind": item.kind,
+            "lines": item.lines,
+            "test_lines": item.test_lines,
+            "port_item": entry["port_item"] if entry else "unlisted",
+            "flags": counts,
+        })
+    return sorted(rows, key=lambda row: (port_key(row["port_item"]), -row["lines"], row["path"]))
+
+
+def summary(inventory, check):
+    flags = len(inventory.flags())
+    if check is None:
+        state = "no ledger"
+    elif check.ok:
+        state = "ledger OK"
+    else:
+        state = f"ledger FAILED ({len(check.errors)} errors)"
+    return (f"Game code: {inventory.lines:,} lines ({inventory.test_lines:,} test) · "
+            f"{flags:,} flags · {state}")
+
+
+def flag_text(counts):
+    shown = [f"{count} {name}" for name, count in counts.items() if count]
+    return ", ".join(shown) if shown else "no flags"
+
+
+def group_title(port, items):
+    if isinstance(port, int):
+        return f"{port}. {items[port].system}" if port in items else f"{port}. (not in the plan)"
+    return {
+        ledgers.GAME_RULE: "Game rules (become scenario and mission data)",
+        ledgers.UNMAPPED: "Unmapped (map these by hand)",
+        "unlisted": "Not in the ledger",
+    }[port]
+
+
+def text_report(game, inventory, rows, items, check, list_flags):
+    lines = [f"Steelgum game code audit: {game}", ""]
+    groups = {}
+    for row in rows:
+        groups.setdefault(row["port_item"], []).append(row)
+    for port, members in groups.items():
+        total = sum(row["lines"] for row in members)
+        tests = sum(row["test_lines"] for row in members)
+        flags = sum(sum(row["flags"].values()) for row in members)
+        lines.append(f"{group_title(port, items)}: {total:,} lines ({tests:,} test) · {flags} flags")
+        for row in members:
+            lines.append(f"    {row['lines']:>6,}  {row['path']}  ({flag_text(row['flags'])})")
+    lines.append("")
+
+    lines.append(f"Top {TOP_FILES} files by lines:")
+    for row in sorted(rows, key=lambda row: (-row["lines"], row["path"]))[:TOP_FILES]:
+        flags = sum(row["flags"].values())
+        lines.append(f"    {row['lines']:>6,}  {row['path']}  · {flags} flags · "
+                     f"port item {row['port_item']}")
+    lines.append("")
+    lines.append("Flags by category:")
+    for name, count in inventory.flag_counts().items():
+        lines.append(f"    {count:>6,}  {name}")
+
+    if list_flags:
+        lines.append("")
+        lines.append("Flags:")
+        for flag in sorted(inventory.flags(), key=lambda flag: (flag.path, flag.line)):
+            test = " [test]" if flag.test else ""
+            lines.append(f"    {flag.path}:{flag.line}: {flag.category}{test}: {flag.reason}")
+
+    if check is not None:
+        for warning in check.warnings:
+            lines.append(f"Warning: {warning}")
+        for error in check.errors:
+            lines.append(f"Error: {error}")
+    lines.append("")
+    lines.append(summary(inventory, check))
+    return "\n".join(lines)
+
+
+def json_report(game, inventory, rows, check, ledger):
+    return json.dumps({
+        "game": str(game),
+        "summary": summary(inventory, check),
+        "totals": ledgers.measured(inventory) | {"files": len(inventory.files)},
+        "allowance": ledgers.allowance(ledger) if ledger else None,
+        "files": rows,
+        "flags": [flag.as_dict() for flag in inventory.flags()],
+        "ledger": None if check is None else {
+            "ok": check.ok, "errors": check.errors, "warnings": check.warnings,
+        },
+    }, indent=2)
+
+
+def initialise(args, inventory, items, ledger_path):
+    output = args.output or ledger_path
+    if output.exists():
+        raise SystemExit(f"{output} already exists. Remove it or choose another --output.")
+    ledger = ledgers.initial(inventory, items)
+    ledgers.write(output, ledger)
+    unmapped = sum(1 for entry in ledger["files"].values()
+                   if entry["port_item"] == ledgers.UNMAPPED)
+    print(f"Wrote {output}: {len(ledger['files'])} files, {unmapped} unmapped.", file=sys.stderr)
+    return ledger
+
+
+def update_baseline(args, inventory, ledger, game):
+    result = ledgers.check(ledger, inventory, game)
+    unlisted = [error for error in result.errors if "missing from the ledger" in error]
+    grown = [error for error in result.errors if "grew to" in error]
+    if unlisted or grown:
+        for error in unlisted + grown:
+            print(f"Error: {error}", file=sys.stderr)
+        raise SystemExit("--update-baseline only lowers the ledger. It never raises a "
+                         "number or adds a file; it wrote nothing.")
+    updated = ledgers.lowered(ledger, inventory)
+    output = args.output or args.ledger_path
+    ledgers.write(output, updated)
+    print(f"Wrote {output}: baseline {updated['baseline']['lines']:,} lines.", file=sys.stderr)
+    return updated
+
+
+def main(argv=None):
+    args = parse_arguments(sys.argv[1:] if argv is None else argv)
+    game = args.game.resolve()
+    if not game.is_dir():
+        raise SystemExit(f"{args.game} is not a directory.")
+    ledger_path = args.ledger or game / ledgers.LEDGER_NAME
+    args.ledger_path = ledger_path
+    items = ledgers.porting_items(args.porting_plan)
+    inventory = scan(game)
+
+    ledger = None
+    check = None
+    if args.init:
+        ledger = initialise(args, inventory, items, ledger_path)
+        check = ledgers.check(ledger, inventory, game)
+    elif not ledger_path.exists():
+        check = ledgers.Check(errors=[
+            f"{ledger_path} does not exist. Run with --init to write a first ledger."])
+    else:
+        try:
+            ledger = ledgers.load(ledger_path, items)
+        except ledgers.LedgerError as error:
+            check = ledgers.Check(errors=[f"{ledger_path} is malformed: {error}"])
+        else:
+            if args.update_baseline:
+                ledger = update_baseline(args, inventory, ledger, game)
+            check = ledgers.check(ledger, inventory, game)
+
+    rows = file_rows(inventory, ledger)
+    if args.json:
+        print(json_report(game, inventory, rows, check, ledger))
+    else:
+        print(text_report(game, inventory, rows, items, check, args.list_flags))
+    return 0 if check.ok else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, UnicodeDecodeError, ledgers.LedgerError) as error:
+        print(f"Could not run the game audit: {error}", file=sys.stderr)
+        sys.exit(1)

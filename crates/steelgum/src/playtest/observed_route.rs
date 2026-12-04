@@ -1,7 +1,6 @@
 //! Save the room transitions a run observed as a new route that expects them.
 
 use std::ffi::OsString;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
@@ -132,13 +131,9 @@ impl ObservedRoute {
         );
 
         let failed = PlaytestError::io;
-        let mut temporary = tempfile::NamedTempFile::new_in(&directory)
-            .map_err(failed("Could not save the observed route"))?;
-        serde_json::to_writer_pretty(temporary.as_file_mut(), &document)
+        let mut text = serde_json::to_vec_pretty(&document)
             .map_err(PlaytestError::json("Could not save the observed route"))?;
-        temporary
-            .write_all(b"\n")
-            .map_err(failed("Could not save the observed route"))?;
+        text.push(b'\n');
         ensure(
             resolve_project_path(root, Path::new(ROUTE_DIRECTORY))? == directory,
             || "The playtests folder moved while saving".to_owned(),
@@ -156,12 +151,10 @@ impl ObservedRoute {
                 name.push(format!("-{index}"));
             }
             name.push(".json");
-            match temporary.persist_noclobber(directory.join(&name)) {
-                Ok(_) => return Ok(Path::new(ROUTE_DIRECTORY).join(name)),
-                Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    temporary = error.file;
-                }
-                Err(error) => return Err(failed("Could not save the observed route")(error.error)),
+            if crate::file_edit::create_new(&directory.join(&name), text.as_slice())
+                .map_err(failed("Could not save the observed route"))?
+            {
+                return Ok(Path::new(ROUTE_DIRECTORY).join(name));
             }
         }
         Err(PlaytestError::Invalid(

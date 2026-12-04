@@ -137,6 +137,40 @@
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
       }
     },
+    "staged-file-write": {
+      "apps/steelgum-gpui/src/agent_activity.rs": {
+        "count": 1,
+        "reason": "Recorded when the rule was added on 2026-12-04: local tool state written with its own temporary file and persist, the \"Atomic writes of local tool state\" split in docs/ownership.md. Lower it when that split gets one owner."
+      },
+      "apps/steelgum-gpui/src/agent_activity/images.rs": {
+        "count": 1,
+        "reason": "Recorded when the rule was added on 2026-12-04: local tool state written with its own temporary file and persist, the \"Atomic writes of local tool state\" split in docs/ownership.md. Lower it when that split gets one owner."
+      },
+      "apps/steelgum-gpui/src/editor/recent.rs": {
+        "count": 1,
+        "reason": "Recorded when the rule was added on 2026-12-04: local tool state written with its own temporary file and persist, the \"Atomic writes of local tool state\" split in docs/ownership.md. Lower it when that split gets one owner."
+      },
+      "apps/steelgum-gpui/src/live_bridge.rs": {
+        "count": 1,
+        "reason": "Recorded when the rule was added on 2026-12-04: local tool state written with its own temporary file and persist, the \"Atomic writes of local tool state\" split in docs/ownership.md. Lower it when that split gets one owner."
+      },
+      "apps/steelgum-gpui/src/review_flags.rs": {
+        "count": 1,
+        "reason": "Recorded when the rule was added on 2026-12-04: local tool state written with its own temporary file and persist, the \"Atomic writes of local tool state\" split in docs/ownership.md. Lower it when that split gets one owner."
+      },
+      "apps/steelgum-gpui/src/settings.rs": {
+        "count": 1,
+        "reason": "Recorded when the rule was added on 2026-12-04: local tool state written with its own temporary file and persist, the \"Atomic writes of local tool state\" split in docs/ownership.md. Lower it when that split gets one owner."
+      },
+      "crates/steelgum/src/input/player.rs": {
+        "count": 1,
+        "reason": "Recorded when the rule was added on 2026-12-04: local tool state written with its own temporary file and persist, the \"Atomic writes of local tool state\" split in docs/ownership.md. Lower it when that split gets one owner."
+      },
+      "crates/steelgum/src/playtest/history.rs": {
+        "count": 1,
+        "reason": "Recorded when the rule was added on 2026-12-04: playtest run history is generated local state with a unique pending- name, part of the \"Atomic writes of local tool state\" split in docs/ownership.md. Lower it when that split gets one owner."
+      }
+    },
     "unwrap-ledger": {
       "apps/steelgum-gpui/src/editor/agent_window.rs": {
         "count": 1,

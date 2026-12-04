@@ -12,6 +12,7 @@ import hygiene_comments
 import hygiene_errors
 import hygiene_ledger
 import hygiene_output
+import hygiene_owners
 import hygiene_repo
 import hygiene_rust
 import hygiene_schemas
@@ -23,6 +24,7 @@ LEDGERED_RULES = (
     hygiene_rust.BACKWARD_COMPATIBILITY,
     hygiene_rust.SILENT_FALLBACK,
     hygiene_rust.UNWRAP,
+    hygiene_owners.STAGED_WRITE,
 )
 RUST_RULES = (
     hygiene_rust.lint_bypasses,
@@ -32,6 +34,8 @@ RUST_RULES = (
     hygiene_rust.user_folder_owner,
     hygiene_output.diagnostic_output,
     hygiene_errors.repeated_sources,
+    hygiene_owners.staged_writes,
+    hygiene_owners.name_character_rules,
 )
 
 

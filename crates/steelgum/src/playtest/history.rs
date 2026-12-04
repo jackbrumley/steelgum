@@ -4,7 +4,7 @@
 //! capture, published together. The newest five runs per route are kept.
 
 use std::fs::{self, File};
-use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{self, BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -151,30 +151,25 @@ pub fn write_run(
     })?;
 
     let failed = PlaytestError::io;
-    fs::create_dir_all(directory)
-        .map_err(failed("Could not create the playtest history folder"))?;
-    let mut temporary = tempfile::Builder::new()
-        .prefix("pending-")
-        .tempfile_in(directory)
-        .map_err(failed("Could not save the playtest record"))?;
-    let suffix = temporary
-        .path()
-        .file_name()
-        .and_then(std::ffi::OsStr::to_str)
-        .ok_or_else(|| PlaytestError::Invalid("Invalid temporary file name".into()))?
-        .to_owned();
-    let path = directory.join(format!("{finished_at:019}-{suffix}.run"));
-    temporary
-        .write_all(&header)
-        .and_then(|()| temporary.write_all(b"\n"))
-        .and_then(|()| match &png {
-            Ok(bytes) => temporary.write_all(bytes),
-            Err(_) => Ok(()),
-        })
-        .map_err(failed("Could not save the playtest record"))?;
-    temporary
-        .persist_noclobber(&path)
-        .map_err(|error| failed("Could not save the playtest record")(error.error))?;
+    let capture: &[u8] = match &png {
+        Ok(bytes) => bytes,
+        Err(_) => &[],
+    };
+    // Runs finished in the same millisecond take the next free sequence
+    // number, so names still sort newest first.
+    let mut sequence = 0_u32;
+    let path = loop {
+        let path = directory.join(format!("{finished_at:019}-{sequence:04}.run"));
+        let contents = header.as_slice().chain(&b"\n"[..]).chain(capture);
+        if crate::file_edit::create_local_state(&path, contents)
+            .map_err(failed("Could not save the playtest record"))?
+        {
+            break path;
+        }
+        sequence = sequence.checked_add(1).ok_or_else(|| {
+            PlaytestError::Invalid("Too many playtest records share one finish time".into())
+        })?;
+    };
 
     for previous in run_files(directory)?.into_iter().skip(RUN_LIMIT) {
         match fs::remove_file(previous) {
@@ -212,6 +207,7 @@ pub fn read_capture(path: &Path) -> Result<Vec<u8>, PlaytestError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write as _;
 
     #[test]
     fn keeps_recent_runs_per_route_and_round_trips_capture() -> Result<(), PlaytestError> {
@@ -243,6 +239,26 @@ mod tests {
             .unwrap();
         file.write_all(&[1]).unwrap();
         assert!(read_capture(&saved[0].path).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn runs_finished_in_the_same_millisecond_keep_both() -> Result<(), PlaytestError> {
+        let temp = tempfile::tempdir().unwrap();
+        let result: RunResult = serde_json::from_str(
+            r#"{
+                "route":"playtests/test.json","scene":"scene.json","passed":true,
+                "report":{"scene_sha256":"sha","ticks":5,"goal_reached":true,"events":[]},
+                "expected_event":true,"expected_trigger":"plate","expected_door":"door",
+                "inspect":"plate","inspect_scene":"scene.json"
+            }"#,
+        )
+        .unwrap();
+        let first = write_run(temp.path(), &result, 4, &Err("none".into()))?;
+        let second = write_run(temp.path(), &result, 4, &Ok(vec![9]))?;
+        assert_ne!(first, second);
+        assert_eq!(run_files(temp.path())?, [second.clone(), first]);
+        assert_eq!(read_capture(&second)?, [9]);
         Ok(())
     }
 }

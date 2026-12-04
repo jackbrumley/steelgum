@@ -36,6 +36,7 @@ checks. That page plans the rest.
 | Batches of scene edits | `steelgum/scene_ops.rs` | `apply_scene_ops`, `plan_scene_ops` | Apply a list of scene changes one write at a time. |
 | Creating scene files | `steelgum/scene_create.rs` | `scene_create::create_scene`, `scene_create::scene_path` | Write a new scene file directly. |
 | Writing authored files: stale-checked atomic replacement, all-or-nothing replacement of several files, and creating a file without overwriting | `steelgum/file_edit.rs` | `file_edit::replace_unchanged`, `file_edit::replace_many`, `file_edit::create_new` | Replace or create an authored file with `fs::write` or a private temporary file, or roll back a multi-file write by hand. Hygiene `staged-file-write` flags `persist` outside `file_edit`. |
+| Atomic writes of per-user local state (settings, recent projects, review flags, agent activity, live bridge messages, player bindings, playtest history), without a stale check because nobody authors it | `steelgum/file_edit.rs` | `file_edit::replace_local_state`, `file_edit::create_local_state` | Stage a temporary file and `persist` it by hand. Hygiene `staged-file-write` flags `persist` outside `file_edit`, with no ledger. |
 | Asset files: the assets folder, importing a file without overwriting, removing a file | `steelgum/assets.rs` | `assets::directory`, `assets::import`, `assets::remove`, `assets::DEFAULT_FOLDER` | Copy a file into or remove one from the assets folder in the editor or a tool. |
 | Layout-preserving JSON edits | `steelgum/json_text.rs`, `steelgum/json_patch.rs` | `json_text::rewrite`, `json_patch::apply` | Reserialise a whole authored file for a small change. |
 | Data documents and patch edits | `steelgum/documents.rs` | `documents::list`, `documents::read`, `documents::edit`, `documents::plan` | Patch a project JSON document outside this module. |
@@ -136,12 +137,6 @@ other copies.
 - **Edits of `materials.json`.** `steelgum/documents.rs` (`documents::edit`,
   through the registered material kind) and `steelgum/materials/edit.rs`
   (`save_material`) both validate and write the library.
-- **Atomic writes of local tool state.** Each module has its own temporary
-  file and persist: `gpui/settings.rs`, `gpui/editor/recent.rs`,
-  `gpui/review_flags.rs`, `gpui/agent_activity.rs`,
-  `gpui/agent_activity/images.rs`, `gpui/live_bridge.rs` (`write_bytes`),
-  `steelgum/input/player.rs` and `steelgum/playtest/history.rs`. The
-  `staged-file-write` ledger counts them and only falls.
 - **Which files are game code.** `scripts/game_audit_scan.py`
   (`code_paths`) counts them for the game audit, and
   `steelgum/references/code.rs` (`code_files`) walks the same set for ID

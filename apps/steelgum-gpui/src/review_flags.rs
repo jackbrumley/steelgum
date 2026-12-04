@@ -5,7 +5,6 @@
 //! local tool state, kept outside the project so they never enter Git.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
@@ -128,11 +127,9 @@ fn update<T>(
         .context("Could not lock the review flag store")?;
     let mut store = read(&path, worktree)?;
     let result = change(&mut store)?;
-    let mut file = tempfile::NamedTempFile::new_in(directory)?;
-    serde_json::to_writer_pretty(file.as_file_mut(), &store)?;
-    file.write_all(b"\n")?;
-    file.persist(&path)
-        .map_err(|error| error.error)
+    let mut text = serde_json::to_vec_pretty(&store)?;
+    text.push(b'\n');
+    steelgum::file_edit::replace_local_state(&path, &text)
         .with_context(|| format!("Could not save {}", path.display()))?;
     Ok(result)
 }

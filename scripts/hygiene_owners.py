@@ -38,7 +38,8 @@ def staged_writes(source: RustSource):
         source, (match.start() for match in PERSIST_CALL.finditer(source.code)),
         STAGED_WRITE,
         "a temporary file is published with persist; write authored files through "
-        "steelgum::file_edit.")
+        "steelgum::file_edit and per-user state through file_edit::replace_local_state "
+        "or file_edit::create_local_state.")
 
 
 def name_character_rules(source: RustSource):

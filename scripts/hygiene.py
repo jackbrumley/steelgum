@@ -24,7 +24,6 @@ LEDGERED_RULES = (
     hygiene_rust.BACKWARD_COMPATIBILITY,
     hygiene_rust.SILENT_FALLBACK,
     hygiene_rust.UNWRAP,
-    hygiene_owners.STAGED_WRITE,
 )
 RUST_RULES = (
     hygiene_rust.lint_bypasses,
@@ -70,7 +69,7 @@ def committed_ledger(root):
     text = hygiene_ledger.committed_ledger_text(root)
     if text is None:
         return {}
-    return hygiene_ledger.parse_ledger(text, LEDGERED_RULES)
+    return hygiene_ledger.parse_committed_ledger(text, LEDGERED_RULES)
 
 
 def main(argv=None, root=ROOT):

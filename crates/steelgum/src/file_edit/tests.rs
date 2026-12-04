@@ -2,7 +2,10 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use super::{ReplaceError, Replacement, create_new, replace_each, replace_many, replace_unchanged};
+use super::{
+    ReplaceError, Replacement, create_local_state, create_new, replace_each, replace_local_state,
+    replace_many, replace_unchanged,
+};
 
 const FIRST: &str = "first.json";
 const SECOND: &str = "second.json";
@@ -126,4 +129,24 @@ fn create_new_refuses_to_overwrite() {
     assert_eq!(read(&root, FIRST), "{\"a\": 1}\n");
     assert!(create_new(&root.join("third.json"), &b"{}\n"[..]).unwrap());
     assert_eq!(read(&root, "third.json"), "{}\n");
+}
+
+#[test]
+fn local_state_is_replaced_and_its_folder_created() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("state/nested/settings.json");
+    replace_local_state(&path, b"{\"a\": 1}\n").unwrap();
+    replace_local_state(&path, b"{\"a\": 2}\n").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{\"a\": 2}\n");
+    let names: Vec<_> = fs::read_dir(path.parent().unwrap()).unwrap().collect();
+    assert_eq!(names.len(), 1, "no staged file is left behind");
+}
+
+#[test]
+fn local_state_creation_never_replaces() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("history/run.json");
+    assert!(create_local_state(&path, &b"first"[..]).unwrap());
+    assert!(!create_local_state(&path, &b"second"[..]).unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "first");
 }

@@ -63,6 +63,21 @@ def parse_ledger(text, rules):
     return {rule: dict(data["rules"].get(rule, {})) for rule in rules}
 
 
+def parse_committed_ledger(text, rules):
+    """HEAD's ledger, without the rules that no longer take a ledger.
+
+    A rule leaves the ledger when its last exception goes, so HEAD may still
+    name it while the working ledger does not. Its old counts allow nothing.
+    """
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise LedgerError(f"HEAD:{LEDGER_PATH}: invalid JSON: {error}") from None
+    if isinstance(data, dict) and isinstance(data.get("rules"), dict):
+        data["rules"] = {rule: files for rule, files in data["rules"].items() if rule in rules}
+    return parse_ledger(json.dumps(data), rules)
+
+
 def render_ledger(ledger):
     rules = {rule: dict(sorted(files.items())) for rule, files in sorted(ledger.items())
              if files}

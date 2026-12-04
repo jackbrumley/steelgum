@@ -1,4 +1,3 @@
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -233,13 +232,10 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 }
 
 fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
-    let directory = path.parent().context("Steelgum state file has no parent")?;
-    std::fs::create_dir_all(directory)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    serde_json::to_writer(temporary.as_file_mut(), value)?;
-    temporary.write_all(b"\n")?;
-    temporary.persist(path)?;
-    Ok(())
+    let mut text = serde_json::to_vec(value)?;
+    text.push(b'\n');
+    steelgum::file_edit::replace_local_state(path, &text)
+        .with_context(|| format!("Could not save {}", path.display()))
 }
 
 #[cfg(test)]

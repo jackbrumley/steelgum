@@ -1,6 +1,12 @@
-//! The single owner of writes to authored project files: JSON text edits,
-//! stale-checked atomic replacement, all-or-nothing replacement of several
-//! files, and creating a file without overwriting one.
+//! The single owner of staged file writes: a file is written to a temporary
+//! file in its folder, then published into place in one step.
+//!
+//! Authored project files get JSON text edits, stale-checked atomic
+//! replacement, all-or-nothing replacement of several files, and creating a
+//! file without overwriting one. Per-user local state (settings, recent
+//! projects, logs, history) is not authored and nobody reviews it, so
+//! [`replace_local_state`] and [`create_local_state`] publish it without a
+//! stale check.
 
 use std::fs;
 use std::io::{self, Write};
@@ -80,17 +86,56 @@ pub(crate) fn replace_unchanged(
 /// The folder must exist and be canonical, so a folder swapped for a link
 /// while the file was staged cannot redirect the write. Returns `Ok(false)`,
 /// writing nothing, when a file already exists at `target`.
-pub(crate) fn create_new(target: &Path, mut contents: impl io::Read) -> io::Result<bool> {
+pub(crate) fn create_new(target: &Path, contents: impl io::Read) -> io::Result<bool> {
     let folder = target.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let mut staged = NamedTempFile::new_in(folder)?;
-    io::copy(&mut contents, &mut staged)?;
-    staged.as_file().sync_all()?;
+    let staged = stage(folder, contents)?;
     if folder.canonicalize()? != folder {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("{} is not a plain folder", folder.display()),
         ));
     }
+    publish_new(staged, target)
+}
+
+/// Replace a per-user state file with `contents` in one step, creating its
+/// folder. A reader never sees a half-written file. There is no stale check:
+/// local state is not authored, and the last writer wins.
+pub fn replace_local_state(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let staged = stage(local_state_folder(path)?, contents)?;
+    staged.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
+/// Create a per-user state file with everything `contents` reads, creating
+/// its folder and never replacing an existing file. Returns `Ok(false)`,
+/// writing nothing, when a file already exists at `path`.
+pub fn create_local_state(path: &Path, contents: impl io::Read) -> io::Result<bool> {
+    let staged = stage(local_state_folder(path)?, contents)?;
+    publish_new(staged, path)
+}
+
+/// The created folder a local state file is staged in; `.` for a bare name.
+fn local_state_folder(path: &Path) -> io::Result<&Path> {
+    let folder = match path.parent() {
+        Some(folder) if folder.as_os_str().is_empty() => Path::new("."),
+        Some(folder) => folder,
+        None => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    fs::create_dir_all(folder)?;
+    Ok(folder)
+}
+
+/// Write `contents` to a temporary file in `folder` and flush it to disk, so
+/// publishing it cannot leave a partial file.
+fn stage(folder: &Path, mut contents: impl io::Read) -> io::Result<NamedTempFile> {
+    let mut staged = NamedTempFile::new_in(folder)?;
+    io::copy(&mut contents, &mut staged)?;
+    staged.as_file().sync_all()?;
+    Ok(staged)
+}
+
+fn publish_new(staged: NamedTempFile, target: &Path) -> io::Result<bool> {
     match staged.persist_noclobber(target) {
         Ok(_) => Ok(true),
         Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Ok(false),

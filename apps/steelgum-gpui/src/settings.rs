@@ -1,4 +1,4 @@
-use std::io::{ErrorKind, Write as _};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -224,13 +224,9 @@ impl Settings {
 
     pub(crate) fn save(&self, path: &Path) -> Result<()> {
         let save = || -> Result<()> {
-            let directory = path.parent().context("Settings path has no parent")?;
-            std::fs::create_dir_all(directory)?;
-            let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-            serde_json::to_writer_pretty(temporary.as_file_mut(), self)?;
-            temporary.write_all(b"\n")?;
-            temporary.as_file().sync_all()?;
-            temporary.persist(path)?;
+            let mut text = serde_json::to_vec_pretty(self)?;
+            text.push(b'\n');
+            steelgum::file_edit::replace_local_state(path, &text)?;
             Ok(())
         };
         save().with_context(|| format!("Could not save {}", path.display()))

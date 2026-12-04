@@ -1,7 +1,6 @@
 //! The player's binding changes, stored in a settings file outside the project.
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -106,22 +105,13 @@ impl PlayerBindings {
             path: path.to_owned(),
             source,
         };
-        let folder = path
-            .parent()
-            .filter(|folder| !folder.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        std::fs::create_dir_all(folder).map_err(write_error)?;
-        let text =
-            serde_json::to_string_pretty(self).map_err(|source| PlayerBindingsError::Parse {
+        let mut text =
+            serde_json::to_vec_pretty(self).map_err(|source| PlayerBindingsError::Parse {
                 path: path.to_owned(),
                 source,
             })?;
-        let mut file = tempfile::NamedTempFile::new_in(folder).map_err(write_error)?;
-        file.write_all(text.as_bytes()).map_err(write_error)?;
-        file.write_all(b"\n").map_err(write_error)?;
-        file.persist(path)
-            .map_err(|error| write_error(error.error))?;
-        Ok(())
+        text.push(b'\n');
+        crate::file_edit::replace_local_state(path, &text).map_err(write_error)
     }
 }
 

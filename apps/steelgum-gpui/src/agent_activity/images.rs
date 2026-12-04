@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{Read as _, Write as _};
+use std::io::Read as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, ensure};
@@ -59,13 +59,7 @@ fn copy_one(source: &Path, destination: &Path) -> Result<u64> {
         MAX_SINGLE_IMAGE_BYTES / (1024 * 1024)
     );
     ensure!(bytes.starts_with(PNG_SIGNATURE), "the file is not a PNG");
-    let directory = destination
-        .parent()
-        .context("An image copy needs a folder")?;
-    let mut file = tempfile::NamedTempFile::new_in(directory)?;
-    file.write_all(&bytes)?;
-    file.persist(destination)
-        .map_err(|error| error.error)
+    steelgum::file_edit::replace_local_state(destination, &bytes)
         .with_context(|| format!("Could not save {}", destination.display()))?;
     Ok(bytes.len() as u64)
 }

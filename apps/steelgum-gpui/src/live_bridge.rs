@@ -12,7 +12,7 @@ pub(crate) use project_tools::reference_tools;
 
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -22,7 +22,7 @@ use gpui::Task;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 use steelgum::error_chain::ErrorChain;
-use tempfile::{NamedTempFile, TempDir};
+use tempfile::TempDir;
 
 /// Large enough for a batch of a few hundred scene operations.
 pub(super) const MAX_REQUEST_BYTES: u64 = 512 * 1024;
@@ -354,13 +354,8 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
 }
 
 fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
-    let parent = path
-        .parent()
-        .context("Live editor message has no parent directory")?;
-    let mut file = NamedTempFile::new_in(parent)?;
-    file.write_all(bytes)?;
-    file.persist(path).map_err(|error| error.error)?;
-    Ok(())
+    steelgum::file_edit::replace_local_state(path, bytes)
+        .with_context(|| format!("Could not write {}", path.display()))
 }
 
 /// The tool definitions the MCP worker lists, for the capability coverage test.

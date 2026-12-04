@@ -10,7 +10,6 @@
 //! lock, rereads the log and replaces it atomically.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
@@ -259,7 +258,6 @@ fn record_with(
     limits: Limits,
 ) -> Result<Vec<String>> {
     let path = log_path(state, worktree)?;
-    let directory = path.parent().context("Agent activity log has no folder")?;
     let image_directory = images_directory(&path);
     fs::create_dir_all(&image_directory)
         .with_context(|| format!("Could not create {}", image_directory.display()))?;
@@ -298,13 +296,12 @@ fn record_with(
     let start = entries.len().saturating_sub(limits.keep);
     entries.drain(..start);
     images::cap(&mut entries, limits.image_bytes);
-    let mut file = tempfile::NamedTempFile::new_in(directory)?;
+    let mut text = Vec::new();
     for entry in &entries {
-        serde_json::to_writer(file.as_file_mut(), entry)?;
-        file.write_all(b"\n")?;
+        serde_json::to_writer(&mut text, entry)?;
+        text.push(b'\n');
     }
-    file.persist(&path)
-        .map_err(|error| error.error)
+    steelgum::file_edit::replace_local_state(&path, &text)
         .with_context(|| format!("Could not save {}", path.display()))?;
     images::remove_unreferenced(&image_directory, &entries)?;
     Ok(image_errors)

@@ -26,7 +26,7 @@ so search this page for it.
 | `kind-history` | A folder in `schemas/` that is not named `steelgum.NAME`, skips a snapshot version, lacks a before or after fixture for a migration step or `example.json`, or holds any other file. See [Data formats](data-formats.md#kind-history). | Add the missing snapshot or fixture. The Rust test `kinds::history_tests` checks their contents. |
 | `user-folder-owner` | Rust outside `crates/steelgum-user-folders/src/lib.rs`, test code included, that names a per-user folder variable as a string literal (`"HOME"`, `"USERPROFILE"`, the XDG folder variables `"XDG_*_HOME"`, `"XDG_*_DIR"` and `"XDG_*_DIRS"`, `"APPDATA"`, `"LOCALAPPDATA"`, `"STEELGUM_STATE_DIR"`), or calls `dirs::`, `dirs_next::`, `dirs_sys::` or `home_dir(`. | Call `steelgum_user_folders::state`, `config`, `home` or `local_app_data`. |
 | `error-source-repeated` | A thiserror `#[error(...)]` message that prints the field the error returns from `source()`: one marked `#[source]` or `#[from]`, or one named `source`, inline (`{source}`, `{0}`) or as a format argument (`.source`). Anything that prints the error chain, such as `ErrorChain`, would show that cause twice. | Describe this level only, for example `could not read {path}`, and keep the cause as the source. Show errors with `steelgum::error_chain::ErrorChain`, which prints every cause once. |
-| `staged-file-write` | Ledgered. A temporary file published with `.persist(` or `.persist_noclobber(` outside `crates/steelgum/src/file_edit.rs`. The ledger lists the local-state writers of the "Atomic writes of local tool state" split in [Ownership](ownership.md). | Write an authored file through `steelgum::file_edit`. Do not add another local-state writer; that split gets one owner. |
+| `staged-file-write` | A temporary file published with `.persist(` or `.persist_noclobber(` outside `crates/steelgum/src/file_edit.rs`. Test code is exempt. | Write an authored file through `steelgum::file_edit`, and per-user state (settings, recent projects, logs, history) through `file_edit::replace_local_state` or `file_edit::create_local_state`. |
 | `name-character-rule` | A lowercase-letter test with a digit test in the same expression outside `crates/steelgum/src/identity.rs`: a second copy of the name character rule. | Call `identity::valid_label` for a record label or key, or `identity::valid_file_stem` for a file name a tool writes. |
 | `hygiene-ledger` | A ledger count above a file's findings, or a raised count that kept the old reason. | See [The ledger](#the-ledger). |
 
@@ -35,8 +35,9 @@ inside a string does not count. Only `todo-comment`, `rustfmt::skip` and the
 comment part of `backward-compatibility-forbidden` read comments, and only
 `user-folder-owner` reads string literals: a literal that is exactly a
 folder variable's name. Test code is exempt from the
-ledgered rules and `name-character-rule`: `#[cfg(test)]`,
-`#[cfg(all(test, ...))]` and `#[test]` items, files a `#[cfg(test)] mod name;` declaration brings in, `tests.rs` and `*_tests.rs`
+ledgered rules, `staged-file-write` and `name-character-rule`: `#[cfg(test)]`,
+`#[cfg(all(test, ...))]` and `#[test]` items, files a `#[cfg(test)] mod name;`
+declaration brings in, `tests.rs` and `*_tests.rs`
 modules, and files under `tests/` or `benches/`.
 
 Writing into a String cannot fail, so `silent-fallback` accepts

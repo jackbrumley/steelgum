@@ -39,6 +39,14 @@ class ParseTest(unittest.TestCase):
         with self.assertRaises(ledgers.LedgerError):
             ledgers.parse_ledger(json.dumps({"version": 9, "rules": {}}), (RULE,))
 
+    def test_committed_ledger_drops_rules_that_left_the_ledger(self):
+        text = json.dumps({"version": 1, "rules": {RULE: {"a.rs": entry(1)},
+                                                    "retired": {"b.rs": entry(2)}}})
+        self.assertEqual(ledgers.parse_committed_ledger(text, (RULE,)),
+                         {RULE: {"a.rs": entry(1)}})
+        with self.assertRaises(ledgers.LedgerError):
+            ledgers.parse_committed_ledger(json.dumps({"version": 9, "rules": {}}), (RULE,))
+
 
 class CompareTest(unittest.TestCase):
     def test_exact_counts_pass(self):

@@ -10,6 +10,7 @@ import sys
 
 import hygiene_comments
 import hygiene_ledger
+import hygiene_output
 import hygiene_repo
 import hygiene_rust
 import hygiene_schemas
@@ -28,6 +29,7 @@ RUST_RULES = (
     hygiene_rust.silent_fallbacks,
     hygiene_rust.unwraps,
     hygiene_rust.user_folder_owner,
+    hygiene_output.diagnostic_output,
 )
 
 
@@ -36,6 +38,7 @@ def collect(root=ROOT):
     paths = tracked_sources(root)
     findings = list(hygiene_repo.headless_boundary(hygiene_repo.cargo_metadata(root)))
     findings.extend(hygiene_schemas.kind_history(hygiene_schemas.schema_files(root)))
+    findings.extend(hygiene_output.stale_output_modules(paths))
     rust = read_rust_sources(paths, root)
     for path in paths:
         text = rust[path].text if path in rust else (root / path).read_text(encoding="utf-8")

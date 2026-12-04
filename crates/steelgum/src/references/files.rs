@@ -1,0 +1,324 @@
+//! The authored files a reference search reads, loaded once into memory so a
+//! rename can check its whole result before writing anything.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::{IdKind, Problem, RefKind, Reference, ReferenceError};
+use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path, validate_relative};
+use crate::{Behavior, Scene};
+
+/// The folder scenes live in by convention, besides the starting scene's own.
+const SCENE_FOLDER: &str = "scenes";
+
+/// The text of every file a search covers, keyed by project-relative path.
+#[derive(Clone, Debug)]
+pub(super) struct ProjectFiles {
+    pub manifest: String,
+    pub scenes: BTreeMap<PathBuf, String>,
+    pub materials: Option<String>,
+    pub playtests: BTreeMap<PathBuf, String>,
+    pub data: BTreeMap<PathBuf, String>,
+    pub problems: Vec<Problem>,
+}
+
+/// Which files a search covered.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Searched {
+    pub scenes: Vec<PathBuf>,
+    pub playtests: Vec<PathBuf>,
+    pub data_documents: Vec<PathBuf>,
+    pub materials: bool,
+}
+
+#[derive(Deserialize)]
+struct RouteScene {
+    scene: Option<PathBuf>,
+}
+
+impl ProjectFiles {
+    pub fn load(root: &Path) -> Result<Self, ReferenceError> {
+        let (manifest, text) =
+            ProjectManifest::discover_with_text(root)?.ok_or(ReferenceError::NoManifest)?;
+        let mut files = Self {
+            manifest: text,
+            scenes: BTreeMap::new(),
+            materials: None,
+            playtests: BTreeMap::new(),
+            data: BTreeMap::new(),
+            problems: Vec::new(),
+        };
+        files.load_materials(root);
+        files.load_playtests(root);
+        files.load_data(root, &manifest);
+        files.load_scenes(root, &manifest);
+        Ok(files)
+    }
+
+    fn problem(&mut self, file: impl Into<PathBuf>, message: impl Into<String>) {
+        self.problems.push(Problem {
+            file: file.into(),
+            message: message.into(),
+        });
+    }
+
+    fn load_materials(&mut self, root: &Path) {
+        let path = Path::new(crate::materials::MATERIALS_FILE);
+        if !root.join(path).exists() {
+            return;
+        }
+        match read(root, path) {
+            Ok(text) => self.materials = Some(text),
+            Err(message) => self.problem(path, message),
+        }
+    }
+
+    fn load_playtests(&mut self, root: &Path) {
+        let routes = match crate::playtest::routes(root) {
+            Ok(routes) => routes,
+            Err(error) => {
+                return self.problem(crate::playtest::ROUTE_DIRECTORY, error.to_string());
+            }
+        };
+        for route in routes {
+            match read(root, &route) {
+                Ok(text) => {
+                    self.playtests.insert(route, text);
+                }
+                Err(message) => self.problem(route, message),
+            }
+        }
+    }
+
+    fn load_data(&mut self, root: &Path, manifest: &ProjectManifest) {
+        for document in &manifest.data_documents {
+            let paths = match (&document.path, &document.folder) {
+                (Some(path), _) => vec![path.clone()],
+                (None, Some(folder)) => match json_files(root, folder) {
+                    Ok(paths) => paths,
+                    Err(message) => {
+                        self.problem(folder, message);
+                        continue;
+                    }
+                },
+                (None, None) => continue,
+            };
+            for path in paths {
+                if self.playtests.contains_key(&path) || self.data.contains_key(&path) {
+                    continue;
+                }
+                match read(root, &path) {
+                    Ok(text) => {
+                        self.data.insert(path, text);
+                    }
+                    Err(message) => self.problem(path, message),
+                }
+            }
+        }
+    }
+
+    /// The starting scene, every scene file in the scene folders, and every
+    /// scene the manifest, a playtest route or a scene exit names.
+    fn load_scenes(&mut self, root: &Path, manifest: &ProjectManifest) {
+        let mut named: Vec<PathBuf> = vec![manifest.scene.clone()];
+        named.extend(manifest.gameplay_bindings.iter().map(|b| b.scene.clone()));
+        if let Some(rendering) = &manifest.rendering {
+            named.extend(rendering.scenes.iter().map(|scene| scene.scene.clone()));
+        }
+        for (route, text) in &self.playtests {
+            if let Ok(info) = serde_json::from_str::<RouteScene>(text) {
+                named.push(route_scene(route, info.scene));
+            }
+        }
+        let mut folders = vec![PathBuf::from(SCENE_FOLDER)];
+        if let Some(parent) = manifest.scene.parent()
+            && !parent.starts_with(SCENE_FOLDER)
+        {
+            folders.push(parent.to_owned());
+        }
+        // Named scenes first, so a named file is always checked as a scene.
+        let mut seen = BTreeSet::new();
+        self.add_named(root, &mut named, &mut seen);
+        for folder in folders {
+            let found = match scene_candidates(root, &folder) {
+                Ok(found) => found,
+                Err(message) => {
+                    self.problem(folder, message);
+                    continue;
+                }
+            };
+            for path in found {
+                if !self.known(&path) && seen.insert(path.clone()) {
+                    self.add_scene(root, path, false, &mut named);
+                }
+            }
+        }
+        self.add_named(root, &mut named, &mut seen);
+    }
+
+    fn add_named(&mut self, root: &Path, named: &mut Vec<PathBuf>, seen: &mut BTreeSet<PathBuf>) {
+        while let Some(path) = named.pop() {
+            if seen.insert(path.clone()) {
+                self.add_scene(root, path, true, named);
+            }
+        }
+    }
+
+    /// Whether a file already belongs to another category.
+    fn known(&self, path: &Path) -> bool {
+        path == Path::new(MANIFEST_FILE)
+            || path == Path::new(crate::materials::MATERIALS_FILE)
+            || self.playtests.contains_key(path)
+            || self.data.contains_key(path)
+    }
+
+    /// Read a scene and queue the scenes its exits lead to. A file found by
+    /// listing a folder that is JSON without `objects` is not a scene and is
+    /// passed over; a named scene that fails to load is always a problem.
+    fn add_scene(&mut self, root: &Path, path: PathBuf, named: bool, pending: &mut Vec<PathBuf>) {
+        let text = match read(root, &path) {
+            Ok(text) => text,
+            Err(message) => return self.problem(path, message),
+        };
+        match Scene::from_json(&text) {
+            Ok(scene) => {
+                pending.extend(scene.objects().iter().filter_map(
+                    |object| match &object.behavior {
+                        Some(Behavior::EnterScene { scene, .. }) => Some(scene.clone()),
+                        _ => None,
+                    },
+                ));
+                self.scenes.insert(path, text);
+            }
+            Err(error) => {
+                let other_json = serde_json::from_str::<serde_json::Value>(&text)
+                    .is_ok_and(|value| value.get("objects").is_none());
+                if named || !other_json {
+                    self.problem(path, format!("invalid scene: {error}"));
+                }
+            }
+        }
+    }
+
+    /// A definition for an ID that is a project file path.
+    pub fn file_definition(&self, root: &Path, id: &str) -> Option<Reference> {
+        let path = PathBuf::from(id);
+        validate_relative(&path).ok()?;
+        if !root.join(&path).is_file() {
+            return None;
+        }
+        let scene = self.scenes.contains_key(&path);
+        let kind = if scene {
+            RefKind::SceneFile
+        } else {
+            RefKind::AssetFile
+        };
+        Some(Reference {
+            id: id.to_owned(),
+            file: path,
+            pointer: String::new(),
+            kind,
+            label: kind.label(),
+            target: Some(if scene { IdKind::Scene } else { IdKind::Asset }),
+            scene: None,
+            key: false,
+        })
+    }
+
+    pub fn searched(&self) -> Searched {
+        Searched {
+            scenes: self.scenes.keys().cloned().collect(),
+            playtests: self.playtests.keys().cloned().collect(),
+            data_documents: self.data.keys().cloned().collect(),
+            materials: self.materials.is_some(),
+        }
+    }
+
+    /// The text of a file this search loaded.
+    pub fn text(&self, path: &Path) -> Option<&str> {
+        if path == Path::new(MANIFEST_FILE) {
+            return Some(&self.manifest);
+        }
+        if path == Path::new(crate::materials::MATERIALS_FILE) {
+            return self.materials.as_deref();
+        }
+        [&self.scenes, &self.playtests, &self.data]
+            .into_iter()
+            .find_map(|files| files.get(path))
+            .map(String::as_str)
+    }
+
+    /// Replace a loaded file's text.
+    pub fn set_text(&mut self, path: &Path, text: String) {
+        if path == Path::new(MANIFEST_FILE) {
+            self.manifest = text;
+        } else if path == Path::new(crate::materials::MATERIALS_FILE) {
+            self.materials = Some(text);
+        } else if let Some(slot) = [&mut self.scenes, &mut self.playtests, &mut self.data]
+            .into_iter()
+            .find_map(|files| files.get_mut(path))
+        {
+            *slot = text;
+        }
+    }
+}
+
+/// The scene a playtest route plays: its `scene`, or `scenes/` and the route's file name.
+pub(super) fn route_scene(route: &Path, scene: Option<PathBuf>) -> PathBuf {
+    scene.unwrap_or_else(|| {
+        Path::new(SCENE_FOLDER).join(route.file_name().unwrap_or(route.as_os_str()))
+    })
+}
+
+fn read(root: &Path, path: &Path) -> Result<String, String> {
+    let resolved = resolve_project_path(root, path).map_err(|error| error.to_string())?;
+    std::fs::read_to_string(&resolved).map_err(|error| format!("could not read: {error}"))
+}
+
+/// JSON files directly inside a registered data folder. A missing folder holds none.
+fn json_files(root: &Path, folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let entries = match std::fs::read_dir(root.join(folder)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("could not list: {error}")),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("could not list: {error}"))?;
+        let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
+        if is_file && entry.path().extension().is_some_and(|ext| ext == "json") {
+            files.push(folder.join(entry.file_name()));
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// JSON files in a scene folder. Subfolders are listed too, except at the project root.
+fn scene_candidates(root: &Path, folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut found = Vec::new();
+    let mut pending = vec![folder.to_owned()];
+    while let Some(folder) = pending.pop() {
+        let entries = match std::fs::read_dir(root.join(&folder)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("could not list: {error}")),
+        };
+        for entry in entries {
+            let entry = entry.map_err(|error| format!("could not list: {error}"))?;
+            let kind = entry
+                .file_type()
+                .map_err(|error| format!("could not list: {error}"))?;
+            let path = folder.join(entry.file_name());
+            if kind.is_dir() && !folder.as_os_str().is_empty() {
+                pending.push(path);
+            } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "json") {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}

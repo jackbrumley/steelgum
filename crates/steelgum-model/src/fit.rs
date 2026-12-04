@@ -192,7 +192,7 @@ pub fn fit(model: &Model, skeleton: &Skeleton, posed: &[Vec<Vec3>]) -> Result<Fi
 }
 
 /// The weighted rigid motion taking each rest point to its posed point (Horn's quaternion method).
-fn rigid(points: &[(Vec3, Vec3, f32)]) -> Mat4 {
+pub(crate) fn rigid(points: &[(Vec3, Vec3, f32)]) -> Mat4 {
     let total: f64 = points.iter().map(|(_, _, weight)| f64::from(*weight)).sum();
     let centroid = |pick: fn(&(Vec3, Vec3, f32)) -> Vec3| {
         points

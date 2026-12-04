@@ -10,10 +10,19 @@ use crate::load::Model;
 use crate::math::{round, rounded};
 use crate::{ModelError, Result};
 
+/// A flat rig's estimated tail must lie within this angle of the joint's bind +Y axis.
+const TAIL_CONE_DEGREES: f32 = 20.;
+
+pub const FLAT_RIG_WARNING: &str = "no hierarchy: local-space clips will not retarget. Every joint is a root, so a clip's joint rotations do not carry to the joints below. Re-rig the asset onto a hierarchical skeleton";
+const ESTIMATED_TAILS: &str = "Tails and lengths are estimated: each joint's tail is the nearest joint ahead along its bind +Y axis, within 20 degrees. Joints with none, such as fingertips, have no tail";
+
 #[derive(Debug, Serialize)]
 pub struct SkeletonReport {
     pub joint_count: usize,
     pub roots: Vec<String>,
+    /// Problems with the skeleton that do not stop it posing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
     pub joints: Vec<JointReport>,
 }
 
@@ -29,10 +38,14 @@ pub struct JointReport {
     pub head: [f64; 3],
     /// Model-space rotation, quaternion `[x, y, z, w]`.
     pub rotation: [f64; 4],
-    /// The mean of the child joints' heads; absent on a leaf joint.
+    /// The mean of the child joints' heads; absent on a leaf joint. On a
+    /// flat rig, estimated from the joints ahead along the bind +Y axis.
     pub tail: Option<[f64; 3]>,
     /// Head to tail in metres; absent on a leaf joint.
     pub length: Option<f64>,
+    /// The tail is estimated, because the rig has no hierarchy.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tail_estimated: bool,
     /// Vertices this joint weighs most on, across every skinned mesh.
     pub weighted_vertices: usize,
 }
@@ -60,11 +73,13 @@ pub fn report(
         return Ok(SkeletonReport {
             joint_count: 0,
             roots: Vec::new(),
+            warnings: Vec::new(),
             joints: Vec::new(),
         });
     };
     let joints = skeleton.joints();
     let world = skeleton.world(&skeleton.rest_pose());
+    let flat = joints.len() > 1 && joints.iter().all(|joint| joint.parent.is_none());
     let weighted = weighted_vertices(model);
     let children = |index: usize| -> Vec<usize> {
         (index + 1..joints.len())
@@ -100,13 +115,17 @@ pub fn report(
             let joint = &joints[index];
             let below = children(index);
             let (_, rotation, head) = world[index].to_scale_rotation_translation();
-            let tail = (!below.is_empty()).then(|| {
-                below
-                    .iter()
-                    .map(|&child| head_of(&world[child]))
-                    .sum::<Vec3>()
-                    / below.len() as f32
-            });
+            let tail = if flat {
+                estimated_tail(&world, index)
+            } else {
+                (!below.is_empty()).then(|| {
+                    below
+                        .iter()
+                        .map(|&child| head_of(&world[child]))
+                        .sum::<Vec3>()
+                        / below.len() as f32
+                })
+            };
             let unit_scale = (joint.rest.scale - Vec3::ONE).abs().max_element() < 1e-5;
             JointReport {
                 name: joint.name.clone(),
@@ -125,6 +144,7 @@ pub fn report(
                 rotation: rotation.to_array().map(round),
                 tail: tail.map(rounded),
                 length: tail.map(|tail| round(tail.distance(head))),
+                tail_estimated: flat && tail.is_some(),
                 weighted_vertices: weighted.get(&joint.name).copied().unwrap_or(0),
             }
         })
@@ -136,8 +156,33 @@ pub fn report(
             .filter(|joint| joint.parent.is_none())
             .map(|joint| joint.name.clone())
             .collect(),
+        warnings: if flat {
+            vec![FLAT_RIG_WARNING.to_owned(), ESTIMATED_TAILS.to_owned()]
+        } else {
+            Vec::new()
+        },
         joints: reports,
     })
+}
+
+/// On a flat rig, the head of the nearest joint ahead along `index`'s bind
+/// +Y axis, where glTF exporters point bones, within [`TAIL_CONE_DEGREES`].
+fn estimated_tail(world: &[Mat4], index: usize) -> Option<Vec3> {
+    let head = head_of(&world[index]);
+    let axis = world[index].transform_vector3(Vec3::Y).try_normalize()?;
+    let cone = TAIL_CONE_DEGREES.to_radians().cos();
+    world
+        .iter()
+        .enumerate()
+        .filter(|&(other, _)| other != index)
+        .map(|(_, matrix)| head_of(matrix))
+        .filter_map(|other| {
+            let offset = other - head;
+            let along = offset.dot(axis);
+            (along > 1e-5 && along >= offset.length() * cone).then_some((along, other))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, other)| other)
 }
 
 fn head_of(matrix: &Mat4) -> Vec3 {

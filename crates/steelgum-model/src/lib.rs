@@ -11,16 +11,20 @@
 //! - [`skinning`] skins meshes on the CPU, binding every skinned asset to
 //!   one skeleton by joint name.
 //! - [`clearance`] measures how close one posed mesh comes to another.
+//! - [`rerig`] rebuilds a skinned asset's joint hierarchy from a reference
+//!   skeleton, keeping its bind pose.
 //!
 //! The renderer draws the posed result as static geometry, so posing,
 //! binding and measuring stay testable without a GPU.
 
 pub mod clearance;
 pub mod fit;
+mod glb;
 pub mod inspect;
 mod load;
 mod math;
 pub mod pose;
+pub mod rerig;
 mod skeleton;
 pub mod skinning;
 
@@ -30,6 +34,8 @@ mod clearance_tests;
 mod clip_tests;
 #[cfg(test)]
 mod fixture;
+#[cfg(test)]
+mod rerig_tests;
 #[cfg(test)]
 mod tests;
 

@@ -47,6 +47,15 @@ pub enum PlayerBindingsError {
         "player bindings {path} have unsupported version {version}, expected {PLAYER_BINDINGS_VERSION}"
     )]
     UnsupportedVersion { path: PathBuf, version: u32 },
+    #[error(
+        "game ID {0:?} cannot name a bindings folder; use lower-case letters, digits and hyphens"
+    )]
+    GameId(String),
+    #[error("no configuration folder for {game}'s player bindings")]
+    Folder {
+        game: String,
+        source: steelgum_user_folders::FolderError,
+    },
     #[error("could not save player bindings {path}")]
     Write {
         path: PathBuf,
@@ -68,7 +77,26 @@ pub enum PlayerBindingIssue {
     },
 }
 
+/// The file that holds a player's bindings for one game.
+pub const PLAYER_BINDINGS_FILE: &str = "input.json";
+
 impl PlayerBindings {
+    /// Where a game keeps its player's bindings: `input.json` in the game's
+    /// own per-user configuration folder, such as
+    /// `~/.config/groundsector/input.json`. `game` is the game's ID, a file
+    /// stem of lower-case letters, digits and hyphens.
+    pub fn path_for_game(game: &str) -> Result<PathBuf, PlayerBindingsError> {
+        if !crate::identity::valid_file_stem(game) {
+            return Err(PlayerBindingsError::GameId(game.to_owned()));
+        }
+        steelgum_user_folders::game_config(game)
+            .map(|folder| folder.join(PLAYER_BINDINGS_FILE))
+            .map_err(|source| PlayerBindingsError::Folder {
+                game: game.to_owned(),
+                source,
+            })
+    }
+
     /// Read saved bindings, or `None` if the player has not changed any yet.
     pub fn load(path: &Path) -> Result<Option<Self>, PlayerBindingsError> {
         let text = match std::fs::read_to_string(path) {

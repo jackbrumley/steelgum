@@ -420,6 +420,19 @@ fn player_bindings_save_and_load_outside_the_project() {
 }
 
 #[test]
+fn a_game_keeps_its_player_bindings_in_its_own_config_folder() {
+    let path = PlayerBindings::path_for_game("groundsector").expect("a valid game ID");
+    assert!(path.ends_with("groundsector/input.json"), "{path:?}");
+    assert!(path.is_absolute(), "{path:?}");
+    for game in ["", "Ground Sector", "../escape", "steelgum"] {
+        assert!(
+            PlayerBindings::path_for_game(game).is_err(),
+            "{game:?} was accepted"
+        );
+    }
+}
+
+#[test]
 fn editing_default_bindings_checks_revision_and_conflicts() {
     let folder = tempfile::tempdir().expect("temporary folder");
     let manifest = format!(

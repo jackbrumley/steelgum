@@ -7,7 +7,11 @@
 //! `scripts/hygiene.py` enforces it. It depends on nothing else in
 //! Steelgum, so the engine tools, the updater and the apps can all use it.
 
-use std::{env, ffi::OsString, path::PathBuf};
+use std::{
+    env,
+    ffi::OsString,
+    path::{Component, Path, PathBuf},
+};
 
 use thiserror::Error;
 
@@ -20,6 +24,8 @@ pub enum FolderError {
     Missing(&'static str),
     #[error("{name} must be an absolute path, not {value:?}")]
     Relative { name: &'static str, value: OsString },
+    #[error("{0:?} cannot name a game's configuration folder")]
+    GameFolder(String),
 }
 
 /// The local state folder, for data such as playtest history and recent
@@ -44,11 +50,34 @@ pub fn state() -> Result<PathBuf, FolderError> {
 /// `%USERPROFILE%\.config\steelgum` on Windows, and `steelgum` inside
 /// `$XDG_CONFIG_HOME` (default `~/.config`) elsewhere.
 pub fn config() -> Result<PathBuf, FolderError> {
+    Ok(config_base()?.join(APP_FOLDER))
+}
+
+/// A game's own configuration folder, beside Steelgum's: `game` inside the
+/// same base folder, such as `~/.config/groundsector`. It holds the
+/// player's settings for that game, such as their key bindings.
+///
+/// `game` must be a single folder name other than Steelgum's own.
+pub fn game_config(game: &str) -> Result<PathBuf, FolderError> {
+    let mut components = Path::new(game).components();
+    let single = matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(name)), None) if name == game
+    );
+    if !single || game == APP_FOLDER {
+        return Err(FolderError::GameFolder(game.to_owned()));
+    }
+    Ok(config_base()?.join(game))
+}
+
+/// The base configuration folder: `%USERPROFILE%\.config` on Windows, and
+/// `$XDG_CONFIG_HOME` (default `~/.config`) elsewhere.
+fn config_base() -> Result<PathBuf, FolderError> {
     #[cfg(windows)]
     let base = home()?.join(".config");
     #[cfg(not(windows))]
     let base = xdg_base("XDG_CONFIG_HOME", ".config")?;
-    Ok(base.join(APP_FOLDER))
+    Ok(base)
 }
 
 /// The person's home folder: `%USERPROFILE%` on Windows, `$HOME` elsewhere.
@@ -117,6 +146,16 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_game_folder_is_one_name_other_than_steelgum() {
+        for game in ["", ".", "..", "a/b", "/games", APP_FOLDER] {
+            assert!(
+                matches!(game_config(game), Err(FolderError::GameFolder(_))),
+                "{game:?}"
+            );
+        }
     }
 
     #[test]

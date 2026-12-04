@@ -99,6 +99,35 @@ fn forget_editor_only(folder: &tempfile::TempDir) {
 }
 
 #[test]
+fn a_delete_refuses_to_leave_an_activate_trigger_without_its_mover() {
+    let folder = project();
+    let scene = SCENE.replace(
+        "\n  ]\n}",
+        r#",
+    {"id": "gate", "center": [0, 1, -2], "size": [2, 2, 0.2], "color": [9, 9, 9], "solid": true,
+     "mover": {"kind": "door", "axis": "y", "distance": 2, "speed": 4, "easing": "linear"}},
+    {"id": "gate-pad", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false,
+     "behavior": {"kind": "activate", "target": "gate", "on": "enter"}}
+  ]
+}"#,
+    )
+    .replace("\"version\": 2", "\"version\": 6");
+    std::fs::write(folder.path().join("room.json"), &scene).unwrap();
+    let error = apply(&folder, json!([{"op": "delete_object", "id": "gate"}]))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("deleting gate leaves gate-pad's trigger target missing"),
+        "{error}"
+    );
+    apply(
+        &folder,
+        json!([{"op": "delete_object", "id": "gate-pad"}, {"op": "delete_object", "id": "gate"}]),
+    )
+    .unwrap();
+}
+
+#[test]
 fn a_refused_delete_names_what_still_needs_the_object() {
     let folder = project();
     let root = folder.path();

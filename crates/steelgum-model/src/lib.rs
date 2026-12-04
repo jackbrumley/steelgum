@@ -13,6 +13,8 @@
 //! - [`clearance`] measures how close one posed mesh comes to another.
 //! - [`rerig`] rebuilds a skinned asset's joint hierarchy from a reference
 //!   skeleton, keeping its bind pose.
+//! - [`motion`] tracks joints over a clip, finds ground contacts and
+//!   measures how far a planted joint slides.
 //!
 //! The renderer draws the posed result as static geometry, so posing,
 //! binding and measuring stay testable without a GPU.
@@ -23,6 +25,7 @@ mod glb;
 pub mod inspect;
 mod load;
 mod math;
+pub mod motion;
 pub mod pose;
 pub mod rerig;
 mod skeleton;

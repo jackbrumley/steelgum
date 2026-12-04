@@ -6,8 +6,9 @@
 //! Rapier's `enhanced-determinism` feature keeps results identical across
 //! platforms, which headless playtests rely on.
 //!
-//! It covers static scene boxes, ray queries, capsule character movement and
-//! destructible structures of glued pieces that share the same collider set,
+//! It covers static scene boxes, ray queries, character bodies moving
+//! through filtered queries (loose debris included), and destructible
+//! structures of glued pieces that share the same collider set,
 //! so queries see pieces wherever they have moved.
 
 use std::collections::HashMap;
@@ -15,7 +16,7 @@ use std::collections::HashMap;
 mod character;
 mod structures;
 mod support;
-pub use character::{CharacterLimits, CharacterMove, CharacterShape};
+pub use character::{CharacterQueries, ColliderFilter};
 pub use structures::{Blast, BrokenBond, ImpulseError, PieceState, STEP_SECONDS};
 
 use rapier3d::math::Rotation;

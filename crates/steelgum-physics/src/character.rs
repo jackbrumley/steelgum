@@ -1,92 +1,83 @@
-//! Capsule character movement over scene colliders.
+//! Character bodies moving through scene colliders.
 //!
-//! The character's position is the bottom of its capsule (its feet), in world
-//! space. Each call moves it by the translation the game wants this tick,
-//! sliding along walls, climbing steps and short slopes, and snapping down
-//! onto the ground below. The game owns speed, gravity, jumping and stance;
-//! this module only resolves collisions, so the same rules run headless.
+//! A body is a `steelgum::character::Body`: a capsule or box shape, its
+//! feet in world space and its facing. Each query takes a
+//! [`ColliderFilter`], so a game can move through everything, test against
+//! loose structure pieces only, or pass through objects it names.
+//! [`CharacterQueries`] gives `steelgum::character::CharacterMotor` these
+//! queries; the motor owns speed, gravity, jumping, stances and traversal,
+//! and this module only resolves collisions, so the same rules run headless.
 
 use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
-use rapier3d::prelude::{Capsule, Pose, Vector};
+use rapier3d::math::Rotation;
+use rapier3d::parry::query::ShapeCastOptions;
+use rapier3d::prelude::{
+    Capsule, Collider, ColliderHandle, Cuboid, Pose, QueryFilter, Shape, Vector,
+};
+use steelgum::character::{Body, BodyMove, BodyShape, CharacterWorld, MoveLimits};
 
 use super::SceneColliders;
 
 /// Clearance ignored by [`SceneColliders::character_fits`], in metres.
 const FIT_SKIN: f32 = 0.01;
+/// How far below the feet the ground under a grounded body is looked for.
+const GROUND_PROBE: f32 = 0.05;
 
-/// A standing, crouching or prone body as an upright capsule.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CharacterShape {
-    /// Total height from feet to the top of the head, in metres.
-    pub height: f32,
-    /// Capsule radius, in metres. Must be less than half the height.
-    pub radius: f32,
-}
-
-/// Limits on what the character can climb.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CharacterLimits {
-    /// The tallest step the character walks up without jumping, in metres.
-    pub max_step: f32,
-    /// The steepest slope the character walks up, in degrees.
-    pub max_slope_degrees: f32,
-    /// How far the character drops to stay on the ground when walking off a
-    /// small ledge or down a slope, in metres.
-    pub snap_to_ground: f32,
-}
-
-impl Default for CharacterLimits {
-    fn default() -> Self {
-        Self {
-            max_step: 0.35,
-            max_slope_degrees: 45.,
-            snap_to_ground: 0.2,
-        }
-    }
-}
-
-/// Where the character ended up after one move.
-#[derive(Clone, Debug, PartialEq)]
-pub struct CharacterMove {
-    /// The new feet position.
-    pub feet: [f32; 3],
-    /// Whether the character stands on ground after the move.
-    pub grounded: bool,
-    /// Stable IDs of the objects the character touched while moving, in
-    /// contact order without repeats.
-    pub touched: Vec<String>,
+/// Which colliders a character query sees.
+#[derive(Clone, Copy)]
+pub enum ColliderFilter<'a> {
+    /// Every collider in the set.
+    All,
+    /// Only structure pieces that have broken loose: debris.
+    LoosePieces,
+    /// Every collider except the objects `skip` names, such as the
+    /// character's own object or a pass-through platform.
+    Skip(&'a dyn Fn(&str) -> bool),
 }
 
 impl SceneColliders {
-    /// Move a character by `desired` metres this tick, resolving collisions.
-    ///
-    /// Include gravity in `desired` when the character is airborne. `dt` is the
-    /// tick length in seconds, used for slope sliding.
+    /// Whether a collider passes the filter.
+    fn passes(&self, filter: ColliderFilter<'_>, handle: ColliderHandle) -> bool {
+        match filter {
+            ColliderFilter::All => true,
+            ColliderFilter::LoosePieces => self.is_loose_piece(handle),
+            ColliderFilter::Skip(skip) => !skip(&self.ids[&handle]),
+        }
+    }
+
+    /// Move a body by `desired` metres this tick, resolving collisions:
+    /// sliding along walls, walking up steps (loose debris included) and
+    /// slopes within `limits` and snapping down onto the ground below.
+    /// Include gravity in `desired` when the body is airborne. `seconds`
+    /// is the tick length, used for slope sliding.
     pub fn move_character(
         &self,
-        shape: CharacterShape,
-        limits: CharacterLimits,
-        feet: [f32; 3],
+        body: Body,
         desired: [f32; 3],
-        dt: f32,
-    ) -> CharacterMove {
+        limits: MoveLimits,
+        seconds: f32,
+        filter: ColliderFilter<'_>,
+    ) -> BodyMove {
+        let (shape, pose) = collision_shape(body);
+        let min_width = body.shape.half_extents()[0].min(body.shape.half_extents()[2]);
         let controller = KinematicCharacterController {
             autostep: Some(CharacterAutostep {
                 max_height: CharacterLength::Absolute(limits.max_step),
-                min_width: CharacterLength::Absolute(shape.radius),
-                include_dynamic_bodies: false,
+                min_width: CharacterLength::Absolute(min_width),
+                include_dynamic_bodies: true,
             }),
             max_slope_climb_angle: limits.max_slope_degrees.to_radians(),
             min_slope_slide_angle: limits.max_slope_degrees.to_radians(),
             snap_to_ground: Some(CharacterLength::Absolute(limits.snap_to_ground)),
             ..KinematicCharacterController::default()
         };
-        let (capsule, pose) = capsule(shape, feet);
+        let keep = |handle: ColliderHandle, _: &Collider| self.passes(filter, handle);
+        let query = QueryFilter::default().predicate(&keep);
         let mut touched = Vec::new();
         let movement = controller.move_shape(
-            dt,
-            &self.world.query_pipeline(),
-            &capsule,
+            seconds,
+            &self.world.query_pipeline_with_filter(query),
+            &*shape,
             &pose,
             Vector::from_array(desired),
             |collision| {
@@ -96,139 +87,151 @@ impl SceneColliders {
                 }
             },
         );
-        let moved = Vector::from_array(feet) + movement.translation;
-        CharacterMove {
-            feet: moved.to_array(),
+        let feet = (Vector::from_array(body.feet) + movement.translation).to_array();
+        let ground = if movement.grounded {
+            self.ground_under(body.at(feet), filter)
+        } else {
+            None
+        };
+        BodyMove {
+            feet,
             grounded: movement.grounded,
+            ground,
             touched,
         }
     }
 
-    /// Whether the character fits at `feet` without overlapping any collider.
-    ///
-    /// Use it for spawn clearance and before standing up from a crouch. A
-    /// 1 cm skin means resting on the floor or touching a wall still fits.
-    pub fn character_fits(&self, shape: CharacterShape, feet: [f32; 3]) -> bool {
-        let inner = CharacterShape {
-            height: shape.height - 2. * FIT_SKIN,
-            radius: shape.radius - FIT_SKIN,
+    /// The object right under a body's feet.
+    fn ground_under(&self, body: Body, filter: ColliderFilter<'_>) -> Option<String> {
+        let (shape, pose) = collision_shape(body);
+        let keep = |handle: ColliderHandle, _: &Collider| self.passes(filter, handle);
+        let query = QueryFilter::default().predicate(&keep);
+        let (handle, _) = self.world.query_pipeline_with_filter(query).cast_shape(
+            &pose,
+            Vector::NEG_Y,
+            &*shape,
+            ShapeCastOptions::with_max_time_of_impact(GROUND_PROBE),
+        )?;
+        Some(self.ids[&handle].clone())
+    }
+
+    /// Whether a body fits where it is without overlapping a collider the
+    /// filter keeps. Use it for spawn clearance and before changing stance.
+    /// A 1 cm skin means resting on the floor or touching a wall still fits.
+    pub fn character_fits(&self, body: Body, filter: ColliderFilter<'_>) -> bool {
+        self.character_overlaps(body, filter).is_empty()
+    }
+
+    /// The objects a body overlaps, ignoring the same 1 cm skin as
+    /// [`Self::character_fits`], sorted by ID. With
+    /// [`ColliderFilter::LoosePieces`] it lists the debris in the way.
+    pub fn character_overlaps(&self, body: Body, filter: ColliderFilter<'_>) -> Vec<String> {
+        let [x, y, z] = body.feet;
+        let inner = Body {
+            shape: body.shape.shrunk(FIT_SKIN),
+            feet: [x, y + FIT_SKIN, z],
+            yaw_degrees: body.yaw_degrees,
         };
-        let (capsule, pose) = capsule(inner, [feet[0], feet[1] + FIT_SKIN, feet[2]]);
-        self.world
-            .query_pipeline()
-            .intersect_shape(pose, &capsule)
-            .next()
-            .is_none()
+        let (shape, pose) = collision_shape(inner);
+        let keep = |handle: ColliderHandle, _: &Collider| self.passes(filter, handle);
+        let query = QueryFilter::default().predicate(&keep);
+        let mut overlaps: Vec<String> = self
+            .world
+            .query_pipeline_with_filter(query)
+            .intersect_shape(pose, &*shape)
+            .map(|(handle, _)| self.ids[&handle].clone())
+            .collect();
+        overlaps.sort();
+        overlaps
+    }
+
+    /// How far a body travels along `direction` before it touches a
+    /// collider the filter keeps, within `max_distance`. A body that starts
+    /// touching one returns zero; a zero direction returns `None`.
+    pub fn cast_character(
+        &self,
+        body: Body,
+        direction: [f32; 3],
+        max_distance: f32,
+        filter: ColliderFilter<'_>,
+    ) -> Option<f32> {
+        let direction = Vector::from_array(direction).normalize_or_zero();
+        if direction == Vector::ZERO {
+            return None;
+        }
+        let (shape, pose) = collision_shape(body);
+        let keep = |handle: ColliderHandle, _: &Collider| self.passes(filter, handle);
+        let query = QueryFilter::default().predicate(&keep);
+        let (_, hit) = self.world.query_pipeline_with_filter(query).cast_shape(
+            &pose,
+            direction,
+            &*shape,
+            ShapeCastOptions::with_max_time_of_impact(max_distance),
+        )?;
+        Some(hit.time_of_impact)
     }
 }
 
-fn capsule(shape: CharacterShape, feet: [f32; 3]) -> (Capsule, Pose) {
-    let half_height = (shape.height / 2. - shape.radius).max(0.);
-    let [x, y, z] = feet;
-    let centre = Vector::new(x, y + shape.height / 2., z);
-    (
-        Capsule::new_y(half_height, shape.radius),
-        Pose::from_translation(centre),
-    )
+/// A body's shape and pose in Rapier's terms: centred on the body and
+/// turned to its facing.
+fn collision_shape(body: Body) -> (Box<dyn Shape>, Pose) {
+    let [x, y, z] = body.center();
+    let rotation = Rotation::from_rotation_y(body.yaw_degrees.to_radians());
+    let pose = Pose::from_parts(Vector::new(x, y, z), rotation);
+    let shape: Box<dyn Shape> = match body.shape {
+        BodyShape::Capsule { height, radius } => {
+            Box::new(Capsule::new_y((height / 2. - radius).max(0.), radius))
+        }
+        BodyShape::Box { size } => Box::new(Cuboid::new(Vector::from_array(size) / 2.)),
+    };
+    (shape, pose)
+}
+
+/// The queries a `CharacterMotor` moves through: a collider set seen
+/// through a filter.
+#[derive(Clone, Copy)]
+pub struct CharacterQueries<'a> {
+    pub colliders: &'a SceneColliders,
+    pub filter: ColliderFilter<'a>,
+}
+
+impl CharacterWorld for CharacterQueries<'_> {
+    fn move_body(
+        &self,
+        body: Body,
+        desired: [f32; 3],
+        limits: MoveLimits,
+        seconds: f32,
+    ) -> BodyMove {
+        self.colliders
+            .move_character(body, desired, limits, seconds, self.filter)
+    }
+
+    fn body_fits(&self, body: Body) -> bool {
+        self.colliders.character_fits(body, self.filter)
+    }
+
+    fn cast_body(&self, body: Body, direction: [f32; 3], max_distance: f32) -> Option<f32> {
+        self.colliders
+            .cast_character(body, direction, max_distance, self.filter)
+    }
+
+    fn cast_ray(&self, origin: [f32; 3], direction: [f32; 3], max_distance: f32) -> Option<f32> {
+        let skip = |id: &str| match self.filter {
+            ColliderFilter::All => false,
+            ColliderFilter::LoosePieces => !self.colliders.is_loose_id(id),
+            ColliderFilter::Skip(skip) => skip(id),
+        };
+        self.colliders
+            .cast_ray(origin, direction, max_distance, skip)
+            .map(|hit| hit.distance)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use steelgum::Scene;
+#[path = "character_tests.rs"]
+mod tests;
 
-    use super::*;
-
-    const STANDING: CharacterShape = CharacterShape {
-        height: 1.78,
-        radius: 0.28,
-    };
-    const TICK: f32 = 1. / 60.;
-
-    const SCENE: &str = r#"{"version":1,"objects":[
-      {"id":"floor","center":[0,-0.5,0],"size":[40,1,40],"color":[1,1,1],"solid":true},
-      {"id":"wall","center":[0,1.5,-5],"size":[10,3,1],"color":[1,1,1],"solid":true},
-      {"id":"step","center":[5,0.15,0],"size":[2,0.3,4],"color":[1,1,1],"solid":true},
-      {"id":"ledge","center":[-5,0.6,0],"size":[2,1.2,4],"color":[1,1,1],"solid":true},
-      {"id":"low-cover","center":[0,1.6,5],"size":[4,0.8,2],"color":[1,1,1],"solid":true}
-    ]}"#;
-
-    fn colliders() -> SceneColliders {
-        SceneColliders::solids(&Scene::from_json(SCENE).unwrap())
-    }
-
-    /// Walk for a number of ticks at a fixed horizontal velocity with gravity.
-    fn walk(
-        colliders: &SceneColliders,
-        mut feet: [f32; 3],
-        velocity: [f32; 2],
-        ticks: usize,
-    ) -> CharacterMove {
-        let mut last = None;
-        for _ in 0..ticks {
-            let step = [
-                velocity[0] * TICK,
-                -9.81 * TICK * TICK * 4.,
-                velocity[1] * TICK,
-            ];
-            let moved =
-                colliders.move_character(STANDING, CharacterLimits::default(), feet, step, TICK);
-            feet = moved.feet;
-            last = Some(moved);
-        }
-        last.unwrap()
-    }
-
-    #[test]
-    fn walking_into_a_wall_stops_at_its_face() {
-        let moved = walk(&colliders(), [0., 0., 0.], [0., -4.], 120);
-        // The wall's near face is at z = -4.5; the capsule radius keeps the feet clear.
-        assert!(
-            moved.feet[2] > -4.5 + STANDING.radius - 0.05,
-            "{:?}",
-            moved.feet
-        );
-        assert!(
-            moved.feet[2] < -4.5 + STANDING.radius + 0.05,
-            "{:?}",
-            moved.feet
-        );
-        assert!(moved.grounded);
-        assert!(moved.touched.contains(&"wall".to_owned()));
-    }
-
-    #[test]
-    fn a_low_step_is_climbed_and_a_tall_ledge_blocks() {
-        let colliders = colliders();
-        let onto_step = walk(&colliders, [2., 0., 0.], [4., 0.], 60);
-        assert!(
-            onto_step.feet[1] > 0.25,
-            "climbed onto the step: {:?}",
-            onto_step.feet
-        );
-
-        let at_ledge = walk(&colliders, [-2., 0., 0.], [-4., 0.], 60);
-        assert!(
-            at_ledge.feet[1] < 0.05,
-            "stayed on the floor: {:?}",
-            at_ledge.feet
-        );
-        assert!(
-            at_ledge.feet[0] > -4. + STANDING.radius - 0.05,
-            "{:?}",
-            at_ledge.feet
-        );
-    }
-
-    #[test]
-    fn standing_room_is_checked_under_low_cover() {
-        let colliders = colliders();
-        let crouched = CharacterShape {
-            height: 1.18,
-            radius: 0.28,
-        };
-        // The cover's underside is at y = 1.2.
-        assert!(colliders.character_fits(crouched, [0., 0., 5.]));
-        assert!(!colliders.character_fits(STANDING, [0., 0., 5.]));
-        assert!(colliders.character_fits(STANDING, [0., 0., 0.]));
-    }
-}
+#[cfg(test)]
+#[path = "character_motor_tests.rs"]
+mod motor_tests;

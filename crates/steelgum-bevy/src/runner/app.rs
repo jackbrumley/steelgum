@@ -17,7 +17,9 @@ use super::logic::SceneLogic;
 use super::session::{Project, RunMode, RunOptions, Session};
 use super::setup::GameSetup;
 use super::state::GameState;
-use super::{GamePlugin, commands, events, lockstep, logic, prompt, state, surfaces};
+use super::{
+    GamePlugin, commands, environment, events, lockstep, logic, prompt, state, surfaces,
+};
 use crate::capture::OffscreenTargetPlugin;
 use crate::input::InputActionsPlugin;
 use crate::live_reload::LiveReloadPlugin;
@@ -64,6 +66,8 @@ pub(crate) struct Parts<'a> {
     pub declaration: Arc<GameDeclaration>,
     pub session: Session,
     pub options: RunOptions,
+    /// `--time-of-day`: a fixed hour for the scene's clock.
+    pub time_of_day: Option<f32>,
     pub display: Display,
     pub game: &'a dyn GamePlugin,
 }
@@ -74,6 +78,7 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         declaration,
         session,
         options,
+        time_of_day,
         display,
         game,
     } = parts;
@@ -88,6 +93,7 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     events::plugin(&mut app, project.map(|project| project.root.clone()));
     commands::plugin(&mut app);
     lockstep::clock_plugin(&mut app);
+    environment::plugin(&mut app, time_of_day);
     if session.scripted() {
         lockstep::plugin(&mut app, setup.step);
     }
@@ -102,6 +108,12 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         project.map(|project| project.root.as_path()),
         start,
     )?;
+    #[cfg(feature = "audio")]
+    crate::audio::SoundPlugin::new(
+        project.map(|project| project.root.clone()),
+        audibility(session.mode()),
+    )
+    .add_to(&mut app)?;
     // Playtests stay deterministic: no file edit lands halfway through a route.
     if let Some(project) = project
         && matches!(session.mode(), RunMode::Play | RunMode::Capture)
@@ -154,6 +166,19 @@ fn scene_logic(session: &Session) -> Result<Option<SceneLogic>, String> {
         }
     };
     SceneLogic::new(Arc::new(loaded), scene.project_path.clone()).map(Some)
+}
+
+/// Only a person playing hears the game. Captures run beside the person's
+/// own work, and headless runs and playtests have no one listening, so they
+/// play every sound at zero volume.
+#[cfg(feature = "audio")]
+pub(crate) fn audibility(mode: RunMode) -> crate::audio::Audibility {
+    match mode {
+        RunMode::Play => crate::audio::Audibility::Audible,
+        RunMode::Headless | RunMode::Playtest | RunMode::Capture => {
+            crate::audio::Audibility::Silent
+        }
+    }
 }
 
 fn add_bevy_plugins(
@@ -221,4 +246,18 @@ fn add_bevy_plugins(
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, feature = "audio"))]
+mod tests {
+    use super::*;
+    use crate::audio::Audibility;
+
+    #[test]
+    fn only_play_is_audible_and_captures_are_silent() {
+        assert_eq!(audibility(RunMode::Play), Audibility::Audible);
+        for mode in [RunMode::Capture, RunMode::Headless, RunMode::Playtest] {
+            assert_eq!(audibility(mode), Audibility::Silent, "{mode:?}");
+        }
+    }
 }

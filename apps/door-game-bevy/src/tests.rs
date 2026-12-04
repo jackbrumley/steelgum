@@ -56,6 +56,32 @@ fn the_door_room_route_passes_in_the_real_game() {
     assert_eq!(times.frames, 135);
 }
 
+/// The door game's WAV clips are tones Steelgum synthesises, so they carry
+/// no third-party licence and can be made again exactly.
+#[test]
+fn the_sound_bank_loads_and_its_clips_are_engine_tones() {
+    let root = root();
+    let banks = steelgum::audio::load_banks(&root).expect("the door game's sound bank");
+    let events: Vec<&str> = banks
+        .iter()
+        .flat_map(|(_, bank)| bank.events.iter().map(|event| event.id.as_str()))
+        .collect();
+    assert_eq!(events, ["plate.press", "door.open", "goal.reached"]);
+    for (name, seconds, frequency) in [
+        ("plate-press", 0.12, 660.),
+        ("door-open", 0.35, 220.),
+        ("goal-reached", 0.5, 880.),
+    ] {
+        let path = root.join(format!("examples/door-game/sounds/{name}.wav"));
+        let bytes = std::fs::read(&path).expect("a checked-in clip");
+        assert!(
+            bytes == steelgum::audio::wav::tone(8_000, seconds, frequency),
+            "{} is not the documented tone",
+            path.display()
+        );
+    }
+}
+
 #[test]
 fn analog_holds_walk_at_part_speed_in_the_real_game() {
     let report = play("playtests/door-room-analog.json");

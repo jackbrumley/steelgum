@@ -1,5 +1,16 @@
 {
   "version": 6,
+  "environment": {
+    "sun": {
+      "position": {"kind": "time_of_day", "hour": 15.5, "latitude_degrees": -37.8, "day_of_year": 300, "north_degrees": 20},
+      "color": [255, 238, 214],
+      "illuminance": 6000,
+      "shadows": true
+    },
+    "ambient": {"color": [196, 212, 255], "brightness": 140},
+    "sky": {"kind": "gradient", "zenith": [24, 44, 78], "horizon": [70, 92, 116]},
+    "fog": {"color": [48, 62, 78], "start": 14, "end": 40}
+  },
   "objects": [
     {"id": "floor", "center": [0, -0.15, 0], "size": [6, 0.3, 10], "color": [96, 106, 113], "solid": false},
     {"id": "west-wall", "center": [-3, 0.22, 0], "size": [0.3, 0.44, 10], "color": [47, 59, 70], "solid": true},
@@ -16,6 +27,8 @@
      "interactable": {"action": "interact", "prompt": "Open the door", "radius": 1, "cone_degrees": 60},
      "behavior": {"kind": "activate", "target": "door", "on": "interact"}},
     {"id": "goal", "center": [0, 0.035, -3.15], "size": [1.55, 0.07, 1.35], "color": [66, 200, 132], "solid": false},
-    {"id": "player", "center": [0, 0.3, 3.7], "size": [0.6, 0.6, 0.6], "color": [243, 231, 179], "solid": false}
+    {"id": "player", "center": [0, 0.3, 3.7], "size": [0.6, 0.6, 0.6], "color": [243, 231, 179], "solid": false},
+    {"id": "goal-lamp", "name": "Goal lamp", "center": [0, 2.2, -3.15], "size": [0.5, 0.08, 0.5], "color": [235, 245, 220], "solid": false,
+     "light": {"kind": "spot", "color": [170, 255, 200], "intensity": 4000, "range": 6, "cone_degrees": 70}}
   ]
 }

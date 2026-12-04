@@ -9,5 +9,8 @@
   "screens": [
     {"id": "play-hud", "title": "Play HUD", "kind": "hud",
      "interaction_prompt": {"anchor": "bottom-left"}}
+  ],
+  "data_documents": [
+    {"id": "door-sounds", "label": "Door game sounds", "path": "examples/door-game/sounds.json", "kind": "steelgum.sound-bank"}
   ]
 }

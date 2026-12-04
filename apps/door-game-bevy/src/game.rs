@@ -15,6 +15,7 @@ use door_game::{DEMO_SCENE, DoorGame, GOAL_ID, PLAYER_ID, STEP};
 use steelgum::Scene;
 use steelgum::declaration::StateKey;
 use steelgum::input::ActionId;
+use steelgum_bevy::audio::{PlaySound, SoundId};
 use steelgum_bevy::input::InputActions;
 use steelgum_bevy::runner::{
     GameEvents, GamePlugin, GameSetup, GameState, RunMode, RunOptions, RunnerApp, SceneLogic,
@@ -34,6 +35,9 @@ const PLAYER_POSITION: StateKey<[f32; 3]> = StateKey::new(
 );
 const GOAL_REACHED: StateKey<bool> =
     StateKey::new("goal.reached", "The player has reached the goal.");
+
+/// Played when the player reaches the goal, as the project's sound bank defines it.
+const GOAL_SOUND: SoundId = SoundId::new("goal.reached");
 
 pub struct DoorGamePlugin;
 
@@ -107,7 +111,6 @@ impl GamePlugin for DoorGamePlugin {
         let actions = Actions::resolve(app)?;
         app.insert_resource(Game(game))
             .insert_resource(actions)
-            .insert_resource(ClearColor(Color::srgb_u8(17, 23, 32)))
             .add_systems(Startup, setup_scene)
             .add_systems(FixedUpdate, (step_game, report_goal).chain())
             .add_systems(Update, (handle_controls, show_guidance).chain())
@@ -190,14 +193,6 @@ fn setup_scene(
         Camera3d::default(),
         Transform::from_xyz(0.0, 12.5, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 6000.0,
-            shadow_maps_enabled: true,
-            ..default()
-        },
-        Transform::from_xyz(-4.0, 8.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
 }
 
 /// One fixed step of the door game's rules, moving in world X and Z. The
@@ -223,14 +218,18 @@ fn step_game(
 }
 
 /// Report reaching the goal as a scene event for the editor's timeline and
-/// playtest expectations.
+/// playtest expectations, and sound it.
 fn report_goal(
     game: Res<Game>,
     session: Res<Session>,
     mut events: ResMut<GameEvents>,
+    mut sounds: MessageWriter<PlaySound>,
     mut reported: Local<bool>,
 ) {
     let won = game.0.status().won;
+    if won && !*reported {
+        sounds.write(PlaySound::global(GOAL_SOUND));
+    }
     let Some(scene) = session
         .scene()
         .and_then(|scene| scene.project_path.as_deref())

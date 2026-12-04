@@ -141,6 +141,7 @@ impl GameSetup {
             "--playtest",
             "--capture",
             "--capture-dir",
+            super::cli::TIME_OF_DAY_FLAG,
             "--help",
             "--version",
             steelgum::declaration::DESCRIBE_FLAG,

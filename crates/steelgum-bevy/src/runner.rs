@@ -36,6 +36,7 @@ mod app;
 mod capture;
 mod cli;
 mod commands;
+mod environment;
 mod events;
 mod lockstep;
 mod logic;
@@ -48,6 +49,7 @@ mod surfaces;
 
 pub use capture::ShotStage;
 pub use commands::GameCommand;
+pub use environment::{ClockState, EnvironmentClock, EnvironmentSun};
 pub use events::{FixedTick, GameEvents, TELEMETRY_VARIABLE};
 pub use logic::{Interacted, SceneLogic, Subject};
 pub use prompt::{PromptWidget, prompt_label};
@@ -216,11 +218,15 @@ impl Runner {
             scene,
             mode,
         };
+        if let Some(hour) = run.time_of_day {
+            warn_unused_time_of_day(&session, hour)?;
+        }
         let mut app = app::build(Parts {
             setup,
             declaration: Arc::clone(&declaration),
             session: session.clone(),
             options: RunOptions(run.options),
+            time_of_day: run.time_of_day,
             display,
             game,
         })?;
@@ -261,6 +267,32 @@ impl Runner {
             }
         }
     }
+}
+
+/// Tell the person when `--time-of-day` cannot change the starting scene,
+/// because its sun neither follows the time of day nor has a day cycle.
+fn warn_unused_time_of_day(session: &Session, hour: f32) -> Result<(), String> {
+    let Some(scene) = session.scene() else {
+        eprintln!("--time-of-day {hour}: there is no scene to light, so it has no effect");
+        return Ok(());
+    };
+    let text = read_text(&scene.file)?;
+    let loaded = steelgum::Scene::from_json(&text)
+        .map_err(|error| format!("{}: {error}", scene.file.display()))?;
+    let rendering = session
+        .project()
+        .and_then(|project| project.manifest.rendering.as_deref());
+    if !steelgum::environment::follows_clock(
+        loaded.environment(),
+        rendering,
+        scene.project_path.as_deref(),
+    ) {
+        eprintln!(
+            "--time-of-day {hour}: {} has a fixed sun and no day cycle, so the hour does not change its lighting",
+            scene.file.display()
+        );
+    }
+    Ok(())
 }
 
 fn read_text(path: &Path) -> Result<String, String> {
@@ -392,6 +424,7 @@ impl Runner {
             declaration,
             session: session.clone(),
             options: RunOptions::default(),
+            time_of_day: None,
             display: Display::Headless,
             game,
         })?;

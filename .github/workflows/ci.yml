@@ -50,7 +50,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libxcb1-dev libfreetype-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libxcb1-dev libfreetype-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev
 
       - name: Verify desktop build, headless game, and Bevy runner
         run: python scripts/verify.py

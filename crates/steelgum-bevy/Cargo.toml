@@ -22,6 +22,9 @@ fps-overlay = ["bevy/2d_bevy_render", "bevy/default_font"]
 scene-rendering = ["bevy/3d_bevy_render", "bevy/png", "dep:steelgum"]
 input-actions = ["bevy/keyboard", "bevy/mouse", "dep:steelgum"]
 offscreen-capture = ["bevy/bevy_render", "bevy/bevy_window"]
+# Play the project's sound banks when the game emits sound events. On Linux
+# it links ALSA (libasound2-dev to build, libasound2 to run).
+audio = ["dep:steelgum", "bevy/bevy_audio", "bevy/wav"]
 # Apply edits to registered documents and scenes while the game runs.
 live-reload = ["dep:steelgum", "dep:serde_json"]
 # The standard game binary: window, offscreen capture, headless playtests,

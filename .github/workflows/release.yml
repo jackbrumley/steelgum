@@ -85,7 +85,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends build-essential ca-certificates curl \
             desktop-file-utils file git libfontconfig1-dev libfreetype-dev libwayland-dev \
-            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config rpm
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev pkg-config rpm
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -186,7 +186,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxcb1 libxkbcommon-x11-0
+          sudo apt-get install -y --no-install-recommends libxcb1 libxkbcommon-x11-0 libasound2
       - name: Verify AppImage and apt install, migration and removal
         if: runner.os == 'Linux'
         shell: bash

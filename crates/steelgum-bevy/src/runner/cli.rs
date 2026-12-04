@@ -1,13 +1,16 @@
 //! The standard command line of a game binary built on the runner.
 //!
 //! ```text
-//! GAME [--scene PATH] [GAME OPTIONS]                   play in a window
+//! GAME [--scene PATH] [--time-of-day HOUR] [GAME OPTIONS]  play in a window
 //! GAME [--scene PATH] --headless                       load, run one tick, print state
 //! GAME [--scene PATH] --playtest ROUTE.json            play a route headless, print a report
 //! GAME [--scene PATH] --capture SHOTS.json --capture-dir DIR
 //! GAME --describe | --capture-interface | --version | --help
 //! GAME GAME-COMMAND [VALUE]
 //! ```
+//!
+//! `--time-of-day HOUR` works with every run mode: it fixes the scene's
+//! clock, for a sun that follows the time of day or a day cycle.
 //!
 //! A game adds its own commands and options through
 //! [`super::GameSetup::command`] and [`super::GameSetup::option`].
@@ -19,10 +22,13 @@ use std::path::PathBuf;
 use steelgum::capture::INTERFACE_FLAG;
 use steelgum::declaration::DESCRIBE_FLAG;
 
+/// Fixes the scene's clock at an hour from 0 to below 24.
+pub(crate) const TIME_OF_DAY_FLAG: &str = "--time-of-day";
+
 /// A game command or option on the command line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FlagSpec {
-    /// The flag with its dashes, such as `--time-of-day`.
+    /// The flag with its dashes, such as `--difficulty`.
     pub flag: String,
     /// The name of its value in help, such as `HOUR`, or `None` for a switch.
     pub value: Option<String>,
@@ -47,6 +53,8 @@ pub(crate) enum Command {
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct RunArgs {
     pub scene: Option<PathBuf>,
+    /// A fixed hour for the scene's clock.
+    pub time_of_day: Option<f32>,
     pub mode: ModeArgs,
     /// Game options by flag, with their value when they take one.
     pub options: BTreeMap<String, Option<OsString>>,
@@ -126,7 +134,18 @@ pub(crate) fn parse(
             "--capture" if shots.is_none() => shots = Some(value("a shot list path")?),
             "--capture-dir" if directory.is_none() => directory = Some(value("a directory")?),
             "--headless" if !headless => headless = true,
-            "--scene" | "--playtest" | "--capture" | "--capture-dir" | "--headless" => {
+            TIME_OF_DAY_FLAG if run.time_of_day.is_none() => {
+                let hour = value("an hour")?;
+                let hour = hour
+                    .to_str()
+                    .ok_or_else(|| format!("{flag} needs an hour"))?;
+                run.time_of_day = Some(
+                    steelgum::environment::parse_hour(hour)
+                        .map_err(|error| format!("{flag}: {error}"))?,
+                );
+            }
+            "--scene" | "--playtest" | "--capture" | "--capture-dir" | "--headless"
+            | TIME_OF_DAY_FLAG => {
                 return Err(repeated());
             }
             _ => {
@@ -166,7 +185,7 @@ pub(crate) fn parse(
 /// The help text, with the game's own commands and options.
 pub(crate) fn usage(program: &str, commands: &[FlagSpec], options: &[FlagSpec]) -> String {
     let mut text = format!(
-        "Usage: {program} [--scene PATH] [OPTIONS]\n\
+        "Usage: {program} [--scene PATH] [--time-of-day HOUR] [OPTIONS]\n\
          \x20      {program} [--scene PATH] --headless\n\
          \x20      {program} [--scene PATH] --playtest ROUTE.json\n\
          \x20      {program} [--scene PATH] --capture SHOTS.json --capture-dir DIRECTORY\n\
@@ -209,7 +228,7 @@ mod tests {
                 ("--export-models", Some("DIRECTORY")),
                 ("--check-updates", None),
             ]),
-            &specs(&[("--time-of-day", Some("HOUR")), ("--update-failed", None)]),
+            &specs(&[("--difficulty", Some("LEVEL")), ("--update-failed", None)]),
         )
     }
 
@@ -278,9 +297,25 @@ mod tests {
 
     #[test]
     fn game_options_keep_their_values() {
-        let options = run(&["--time-of-day", "6.5", "--update-failed"]).options;
-        assert_eq!(options["--time-of-day"], Some(OsString::from("6.5")));
+        let options = run(&["--difficulty", "hard", "--update-failed"]).options;
+        assert_eq!(options["--difficulty"], Some(OsString::from("hard")));
         assert_eq!(options["--update-failed"], None);
+    }
+
+    #[test]
+    fn the_runner_reads_a_time_of_day_for_every_mode() {
+        assert_eq!(run(&["--time-of-day", "6.5"]).time_of_day, Some(6.5));
+        let playtest = run(&["--playtest", "r.json", "--time-of-day", "18"]);
+        assert_eq!(playtest.time_of_day, Some(18.));
+        assert!(run(&[]).time_of_day.is_none());
+        for (arguments, expected) in [
+            (&["--time-of-day", "24"][..], "from 0 to below 24"),
+            (&["--time-of-day", "noon"], "from 0 to below 24"),
+            (&["--time-of-day", "1", "--time-of-day", "2"], "given twice"),
+        ] {
+            let error = read(arguments).unwrap_err();
+            assert!(error.contains(expected), "{expected:?} in {error:?}");
+        }
     }
 
     #[test]
@@ -303,7 +338,8 @@ mod tests {
                 ],
                 "Choose one of",
             ),
-            (&["--time-of-day"], "--time-of-day needs HOUR"),
+            (&["--difficulty"], "--difficulty needs LEVEL"),
+            (&["--time-of-day"], "--time-of-day needs an hour"),
             (&["--update-failed", "--update-failed"], "given twice"),
             (&["--fly"], "Unknown option \"--fly\""),
         ] {
@@ -317,10 +353,11 @@ mod tests {
         let text = usage(
             "door",
             &specs(&[("--check-updates", None)]),
-            &specs(&[("--time-of-day", Some("HOUR"))]),
+            &specs(&[("--difficulty", Some("LEVEL"))]),
         );
         assert!(text.contains("door --describe | --capture-interface"));
         assert!(text.contains("Commands:\n  --check-updates\n"));
-        assert!(text.contains("Options:\n  --time-of-day HOUR\n"));
+        assert!(text.contains("Options:\n  --difficulty LEVEL\n"));
+        assert!(text.contains("[--time-of-day HOUR]"));
     }
 }

@@ -56,7 +56,8 @@ Maintainer: Jack Brumley <82296582+jackbrumley@users.noreply.github.com>
 Depends: libc6 (>= 2.35), libgcc-s1, libxcb1, libfreetype6, libfontconfig1,
  libwayland-client0, libwayland-cursor0,
  libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1,
- libxi6, libxrandr2, libvulkan1, libegl1, curl, git, python3, procps, util-linux
+ libxi6, libxrandr2, libvulkan1, libegl1, libasound2 | libasound2t64,
+ curl, git, python3, procps, util-linux
 Section: devel
 Priority: optional
 Homepage: https://brumley.info/steelgum/
@@ -79,6 +80,7 @@ Requires: libxcb.so.1()(64bit), libfreetype.so.6()(64bit), libfontconfig.so.1()(
 Requires: libxkbcommon.so.0()(64bit), libxkbcommon-x11.so.0()(64bit)
 Requires: libX11.so.6()(64bit), libX11-xcb.so.1()(64bit), libXcursor.so.1()(64bit)
 Requires: libXi.so.6()(64bit), libXrandr.so.2()(64bit), libvulkan.so.1()(64bit), libEGL.so.1()(64bit)
+Requires: libasound.so.2()(64bit)
 Requires: /usr/bin/curl, /usr/bin/git, /usr/bin/python3, /usr/bin/pgrep, /usr/bin/setsid, /usr/bin/flock
 %global debug_package %{nil}
 %global __os_install_post %{nil}

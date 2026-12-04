@@ -1,0 +1,33 @@
+{
+  "kind": "steelgum.sound-bank",
+  "version": 1,
+  "events": [
+    {
+      "id": "plate.press",
+      "clips": ["examples/door-game/sounds/plate-press.wav"],
+      "choice": "random",
+      "volume": 0.6,
+      "pitch": [0.95, 1.05],
+      "playback": {"kind": "spatial", "max_distance": 20},
+      "max_seconds": 0.5
+    },
+    {
+      "id": "door.open",
+      "clips": ["examples/door-game/sounds/door-open.wav"],
+      "choice": "random",
+      "volume": 0.7,
+      "pitch": [0.9, 1.0],
+      "playback": {"kind": "spatial", "max_distance": 20},
+      "max_seconds": 1
+    },
+    {
+      "id": "goal.reached",
+      "clips": ["examples/door-game/sounds/goal-reached.wav"],
+      "choice": "sequential",
+      "volume": 0.5,
+      "pitch": [1, 1],
+      "playback": {"kind": "global"},
+      "max_seconds": 1
+    }
+  ]
+}

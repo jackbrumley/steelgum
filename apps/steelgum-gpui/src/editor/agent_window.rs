@@ -64,10 +64,7 @@ impl PanelBounds {
 }
 
 fn index(panel: EditorPanel) -> usize {
-    EditorPanel::ALL
-        .iter()
-        .position(|candidate| *candidate == panel)
-        .expect("ALL lists every panel")
+    panel.index()
 }
 
 /// Scale logical bounds to device pixels, or `None` when the panel is collapsed.

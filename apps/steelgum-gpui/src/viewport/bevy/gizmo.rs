@@ -222,10 +222,13 @@ impl Gesture {
                 object.center[axis] += f32::from(sign) * (object.size[axis] - old) * 0.5;
             }
             TransformHandle::Corner(signs) => {
-                let axis = (0..3)
+                let largest = (0..3)
                     .filter(|axis| signs[*axis] != 0)
-                    .max_by(|a, b| object.size[*a].total_cmp(&object.size[*b]))
-                    .unwrap();
+                    .max_by(|a, b| object.size[*a].total_cmp(&object.size[*b]));
+                // Every corner handle leans along at least one axis.
+                let Some(axis) = largest else {
+                    return object;
+                };
                 return self.scale(
                     1. + self.snapped_delta(axis, signs[axis], delta * object.size[axis])
                         / object.size[axis],

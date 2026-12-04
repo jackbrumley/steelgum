@@ -119,7 +119,9 @@ pub(super) fn describe(name: &str, arguments: &Value, result: &Result<Value>) ->
         Ok(value) => value,
         Err(error) => {
             let message = ErrorChain(error.as_ref()).to_string();
-            let first = message.lines().next().unwrap_or_default();
+            let first = message
+                .split_once('\n')
+                .map_or(message.as_str(), |(first, _)| first);
             return NewEntry {
                 tool: name.to_owned(),
                 summary: clip(&format!("Failed: {first}")),
@@ -235,8 +237,17 @@ pub(super) fn describe(name: &str, arguments: &Value, result: &Result<Value>) ->
     entry
 }
 
+/// A reply field as log text: a string as itself, and any other value as its
+/// JSON, so a missing field shows as `null` instead of vanishing.
+pub(super) fn shown(value: &Value) -> String {
+    match value.as_str() {
+        Some(text) => text.to_owned(),
+        None => value.to_string(),
+    }
+}
+
 fn summary(name: &str, arguments: &Value, value: &Value) -> String {
-    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let text = shown;
     let count = |value: &Value| value.as_array().map_or(0, Vec::len);
     match name {
         PROJECT_TOOL => "Read the project manifest".to_owned(),

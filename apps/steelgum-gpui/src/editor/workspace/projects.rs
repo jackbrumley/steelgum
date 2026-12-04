@@ -339,11 +339,9 @@ impl ReviewWindow {
 
     pub(super) fn starter_settings(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let available = door_game_available();
-        let name = self
-            .projects
-            .starter
-            .as_ref()
-            .expect("starter pane has a draft");
+        let Some(name) = self.projects.starter.as_ref() else {
+            return note("Choose New Project to set up a project.").into_any_element();
+        };
         let folder = starter::folder_name(name.text());
         let valid = folder.is_ok();
         div()

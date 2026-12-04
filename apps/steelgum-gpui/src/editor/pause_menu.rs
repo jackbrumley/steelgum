@@ -69,9 +69,8 @@ impl MenuDraft {
             original.sensitivity_max.to_string(),
             original.sensitivity_step.to_string(),
         ];
-        let mut values = fields.into_iter();
         let fields = std::array::from_fn(|index| {
-            let text = values.next().expect("one value per pause menu field");
+            let text = fields[index].clone();
             if FIELDS[index].1 {
                 LineInput::limited(text, 3, |ch| ch.is_ascii_digit())
             } else {

@@ -261,7 +261,15 @@ impl ReviewWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let command = find(id).expect("buttons and shortcuts name registered commands");
+        let command = match find(id) {
+            Ok(command) => command,
+            Err(error) => {
+                let message = ErrorChain(error.as_ref()).to_string();
+                steelgum::log::error(&message);
+                self.status = Some(message);
+                return false;
+            }
+        };
         if !command.is_enabled(self) {
             return false;
         }

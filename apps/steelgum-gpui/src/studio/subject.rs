@@ -77,14 +77,14 @@ fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
     let scene = &file.scene;
     check_references(MaterialLibrary::load(root)?.as_ref(), scene)?;
     // Keep the request's order but render each object once.
-    let mut ids = Vec::new();
+    let mut objects = Vec::new();
     let mut seen = BTreeSet::new();
     for id in &args.objects {
-        if scene.object(id).is_none() {
+        let Some(object) = scene.object(id) else {
             bail!("{} has no object {id:?}", scene_path.display());
-        }
+        };
         if seen.insert(id.as_str()) {
-            ids.push(id.as_str());
+            objects.push(object);
         }
     }
     for group in &args.groups {
@@ -93,22 +93,26 @@ fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
         }
         for object in scene.group_objects(group) {
             if seen.insert(object.id.as_str()) {
-                ids.push(object.id.as_str());
+                objects.push(object);
             }
         }
     }
-    if ids.is_empty() {
+    if objects.is_empty() {
         bail!("The requested groups contain no objects");
     }
-    let bindings = manifest
+    let profile = manifest
         .rendering
         .as_ref()
-        .and_then(|rendering| rendering.scene(&scene_path))
-        .map(|profile| profile.preview_models.as_slice())
-        .unwrap_or_default();
-    ids.into_iter()
-        .map(|id| {
-            let object = scene.object(id).expect("IDs were checked above");
+        .and_then(|rendering| rendering.scene(&scene_path));
+    // A scene without a rendering profile binds no preview models.
+    let bindings = match profile {
+        Some(profile) => profile.preview_models.as_slice(),
+        None => &[],
+    };
+    objects
+        .into_iter()
+        .map(|object| {
+            let id = object.id.as_str();
             match bindings
                 .iter()
                 .find(|binding| binding.objects.iter().any(|bound| bound == id))

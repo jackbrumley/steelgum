@@ -178,13 +178,13 @@ impl ReviewWindow {
         }
     }
 
-    /// The scene the Objects list shows, as the key for its fold state.
+    /// The scene the Objects list shows, as the key for its fold state. The
+    /// built-in demo scene has no file, so its folds live under the empty path.
     pub(in crate::editor) fn fold_scene(&self) -> PathBuf {
-        self.project
-            .source
-            .as_ref()
-            .map(|(repo, scene)| repo.join(scene))
-            .unwrap_or_default()
+        match &self.project.source {
+            Some((repo, scene)) => repo.join(scene),
+            None => PathBuf::new(),
+        }
     }
 
     /// Open the groups around a changed selection and scroll to it.

@@ -40,7 +40,7 @@ pub(super) fn call(name: &str, arguments: Value, root: Result<&Path>) -> Option<
 
 /// The activity log line for a successful material change.
 pub(in crate::live_bridge) fn summary(name: &str, value: &Value) -> Option<String> {
-    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let text = crate::live_bridge::activity::shown;
     match name {
         EDIT_MATERIAL_TOOL => Some(format!(
             "{} material {}",

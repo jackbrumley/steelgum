@@ -174,7 +174,7 @@ pub(super) fn file_diff(root: &Path, path: &Path, previous: Option<&Path>) -> Re
     let read = child
         .stdout
         .take()
-        .expect("Git stdout is piped")
+        .context("Git diff gave no output pipe")?
         .take(MAX_BYTES + 1)
         .read_to_end(&mut bytes);
     let truncated = bytes.len() as u64 > MAX_BYTES;

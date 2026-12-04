@@ -33,8 +33,8 @@ pub(super) fn summary(name: &str, value: &Value) -> Option<String> {
     (name == RENAME_ID_TOOL && value["written"] == true).then(|| {
         format!(
             "Renamed {} to {} in {} file(s)",
-            value["from"].as_str().unwrap_or_default(),
-            value["to"].as_str().unwrap_or_default(),
+            crate::live_bridge::activity::shown(&value["from"]),
+            crate::live_bridge::activity::shown(&value["to"]),
             value["files"].as_array().map_or(0, Vec::len)
         )
     })

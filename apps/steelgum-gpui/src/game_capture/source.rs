@@ -62,7 +62,8 @@ fn git_location(folder: &Path) -> Result<(PathBuf, String)> {
     let text = String::from_utf8(output.stdout).context("Git printed a path that is not UTF-8")?;
     let mut lines = text.lines();
     let common = lines.next().context("Git printed no repository folder")?;
-    let prefix = lines.next().unwrap_or_default();
+    // At the worktree's top, Git prints an empty prefix line.
+    let prefix = lines.next().context("Git printed no worktree prefix")?;
     let common = Path::new(common)
         .canonicalize()
         .with_context(|| format!("Could not open Git folder {common}"))?;

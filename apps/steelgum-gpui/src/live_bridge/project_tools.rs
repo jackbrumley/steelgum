@@ -207,12 +207,16 @@ fn scene(root: &Path, args: SceneArgs) -> Result<Value> {
         None => manifest(root)?.scene,
     };
     let file = read_scene(root, &path)?;
-    let prefix = args.id_prefix.unwrap_or_default();
+    // Without a prefix, every object matches.
     let objects: Vec<_> = file
         .scene
         .objects()
         .iter()
-        .filter(|object| object.id.starts_with(&prefix))
+        .filter(|object| {
+            args.id_prefix
+                .as_deref()
+                .is_none_or(|prefix| object.id.starts_with(prefix))
+        })
         .collect();
     Ok(json!({
         "scene": path,

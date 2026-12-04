@@ -232,7 +232,11 @@ impl ReviewWindow {
                     SceneEditReceipt {
                         before: receipt.before,
                         after: receipt.after,
-                        object_id: receipt.select.unwrap_or_default(),
+                        // A batch that selects nothing, such as a deletion,
+                        // is named by its scene in the history.
+                        object_id: receipt
+                            .select
+                            .unwrap_or_else(|| scene.display().to_string()),
                     },
                     "agent edit",
                 );

@@ -1,54 +1,8 @@
 {
   "version": 1,
   "rules": {
-    "backward-compatibility-forbidden": {
-      "apps/steelgum-gpui/src/editor.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule started covering pub(crate) aliases on 2026-12-04: scenes::discover is re-exported as discover_scenes. Import scenes::discover directly or rename it, then remove this entry."
-      },
-      "apps/steelgum-gpui/src/editor/scenes.rs": {
-        "count": 4,
-        "reason": "Recorded when the rule was added on 2026-12-04: code that still reads or names an older shape. Lower it as the old paths go."
-      }
-    },
     "silent-fallback": {
-      "apps/steelgum-gpui/src/editor/bridge.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "apps/steelgum-gpui/src/editor/object_groups/outline.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
       "apps/steelgum-gpui/src/editor/runner/playtest_view.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "apps/steelgum-gpui/src/game_capture/source.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "apps/steelgum-gpui/src/live_bridge/activity.rs": {
-        "count": 2,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "apps/steelgum-gpui/src/live_bridge/authoring_tools.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "apps/steelgum-gpui/src/live_bridge/project_tools.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "apps/steelgum-gpui/src/live_bridge/project_tools/material_tools.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "apps/steelgum-gpui/src/live_bridge/project_tools/reference_tools.rs": {
-        "count": 2,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "apps/steelgum-gpui/src/studio/subject.rs": {
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
       },
@@ -104,38 +58,6 @@
       }
     },
     "unwrap-ledger": {
-      "apps/steelgum-gpui/src/editor/agent_window.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "apps/steelgum-gpui/src/editor/pause_menu.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "apps/steelgum-gpui/src/editor/project_changes_git.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "apps/steelgum-gpui/src/editor/screen_draft.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "apps/steelgum-gpui/src/editor/workspace/commands.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "apps/steelgum-gpui/src/editor/workspace/projects.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "apps/steelgum-gpui/src/studio/subject.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "apps/steelgum-gpui/src/viewport/bevy/gizmo.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
       "crates/steelgum/src/scene_edit.rs": {
         "count": 2,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."

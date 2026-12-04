@@ -22,7 +22,9 @@ pub(super) struct SceneBrowser {
     scan_pending: bool,
     scanned: bool,
     issue: Option<String>,
-    legacy_start: Option<PathBuf>,
+    /// In a folder without steelgum.json, the first scene opened, which
+    /// stands in as the starting scene a manifest would name.
+    manifestless_start: Option<PathBuf>,
     file_draft: Option<form::SceneFileDraft>,
 }
 
@@ -39,7 +41,7 @@ impl ReviewWindow {
             .manifest
             .as_ref()
             .map(|m| m.scene.as_path())
-            .or(self.scenes.legacy_start.as_deref())
+            .or(self.scenes.manifestless_start.as_deref())
             .or_else(|| {
                 self.project
                     .source
@@ -92,7 +94,7 @@ impl ReviewWindow {
         cx.spawn(async move |entity, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { discover(&scanned_root, &start, &current) })
+                .spawn(async move { discover_scenes(&scanned_root, &start, &current) })
                 .await;
             let _ = entity.update(cx, |view, cx| {
                 if view
@@ -270,8 +272,10 @@ impl ReviewWindow {
                 match loaded {
                     Ok(loaded) => {
                         let path = loaded.path.clone();
-                        if view.project.manifest.is_none() && view.scenes.legacy_start.is_none() {
-                            view.scenes.legacy_start = Some(current);
+                        if view.project.manifest.is_none()
+                            && view.scenes.manifestless_start.is_none()
+                        {
+                            view.scenes.manifestless_start = Some(current);
                         }
                         view.project = loaded.into_project();
                         view.reset_scene_view();
@@ -376,7 +380,7 @@ fn scene_matches(path: &Path, query: &str) -> bool {
 }
 
 /// List the start and current scenes plus valid scene files in the project's scene folders.
-pub(crate) fn discover(root: &Path, start: &Path, current: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn discover_scenes(root: &Path, start: &Path, current: &Path) -> Result<Vec<PathBuf>> {
     let mut paths = vec![start.to_owned(), current.to_owned()];
     let mut folders = vec![PathBuf::from("scenes")];
     if let Some(folder) = start
@@ -486,7 +490,7 @@ mod tests {
         )?;
         let start = Path::new("scenes/first.json");
         assert_eq!(
-            discover(&root, start, start)?,
+            discover_scenes(&root, start, start)?,
             [PathBuf::from("scenes/bonus/second.json"), start.to_owned()]
         );
         Ok(())

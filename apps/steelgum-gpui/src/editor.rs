@@ -34,7 +34,7 @@ pub(crate) use bridge::scene_sha256;
 use live_refresh::SourceWatch;
 use review_request::ReviewDraft;
 pub(crate) use runner::{capture_directory, tail};
-pub(crate) use scenes::discover as discover_scenes;
+pub(crate) use scenes::discover_scenes;
 
 use runner::{Job, JobControl, RunState};
 use workspace::Tool;

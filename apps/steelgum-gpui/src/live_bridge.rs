@@ -111,6 +111,12 @@ impl EditorPanel {
         Self::AssetStudio,
     ];
 
+    /// The panel's position in [`Self::ALL`], which lists the panels in
+    /// declaration order.
+    pub(crate) const fn index(self) -> usize {
+        self as usize
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Toolbar => "toolbar",

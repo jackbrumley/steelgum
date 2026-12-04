@@ -268,8 +268,12 @@ impl ScreenDraft {
 }
 
 fn next_id<'a>(prefix: &str, current: impl Iterator<Item = &'a str> + Clone) -> String {
-    (1..)
-        .map(|number| format!("{prefix}-{number}"))
-        .find(|id| !current.clone().any(|value| value == id))
-        .expect("a finite list cannot occupy every ID")
+    let mut number = 1;
+    loop {
+        let id = format!("{prefix}-{number}");
+        if !current.clone().any(|value| value == id) {
+            return id;
+        }
+        number += 1;
+    }
 }

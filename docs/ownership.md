@@ -54,6 +54,7 @@ else uses, and what must never happen anywhere else.
 | Destructible structures | `steelgum/scene_structures.rs` (authored model), `crates/steelgum-physics/src/structures.rs` (simulation) | `Structure`, `SceneColliders::with_structures`, `apply_impulse`, `blast`, `step` | Break or support pieces in a game. |
 | Skeletal animation: skeletons, clips, poses, clip files | `steelgum/animation.rs` | `Skeleton`, `Clip`, `ClipBuilder`, `ClipFile`, `Pose`, `skinning_matrices` | Sample or skin a pose in a game or renderer. |
 | glTF reading, inspection, CPU skinning, pose fitting and clearance | `crates/steelgum-model` | `Model::load`, `Model::skeleton`, `Model::clip`, `inspect`, `skinning`, `fit`, `clearance` | Parse a `.glb` or `.gltf` file elsewhere. |
+| Ground contacts, contact height and foot slide over a clip | `crates/steelgum-model/src/motion.rs` | `motion::ground_height`, `motion::lowest_on`, `motion::below`, `motion::contacts`, `motion::ground_joints`, `Track::sample` | Measure contacts from joint positions alone, or sum slide in a tool or game. |
 | Static scene rendering in Bevy | `crates/steelgum-bevy/src/scene.rs` | `scene_mesh`, `box_mesh`, `static_model_parts`, `SceneAssets`, `SurfaceMaterials` | Build scene meshes or materials in a runner or the editor. |
 | Live reload of project data in a game | `steelgum/reload.rs`, `crates/steelgum-bevy/src/live_reload.rs` | `ProjectWatcher`, `LiveReloadPlugin`, `DocumentReloaded`, `SceneReloaded` | Poll project files in a game. |
 
@@ -67,6 +68,7 @@ else uses, and what must never happen anywhere else.
 | Offscreen capture in Bevy runners | `crates/steelgum-bevy/src/capture.rs` | `OffscreenPlugin`, `OffscreenTarget` | Render a runner capture into a private image target. |
 | Game captures for `steelgum_play` | `gpui/game_capture.rs` | `game_capture::play` | Drive a runner's capture mode from another tool. |
 | Isolated renders and asset inspection | `gpui/studio.rs` (with `studio/render.rs`, `studio/inspect.rs`) | `studio::render`, `studio::run_job`, `studio::inspect::run_cli` | Start another offscreen render app. |
+| Animation strips: clip frames from several views, overlays and contact measurements | `gpui/studio/animation.rs` (plan in `studio/animation/plan.rs`) | `studio::animation::strip`, `studio::animation::call`, `studio::animation::run_cli`, `studio::animation::run_job` | Render clip frames or lay out a labelled strip in another module; the MCP tool, the CLI and the Animation panel all call `strip`. |
 | Editor window capture | `gpui/window_capture.rs` | `NativeWindow::of`, `NativeWindow::capture_png` | Read the editor window back elsewhere. |
 | Game telemetry packets | `steelgum/telemetry.rs` | `Packet`, `SceneEvent` | Define another game-to-editor message format. |
 | Game verification | `steelgum/verify_game.rs` | `verify_game::verify`, `select_steps` | Sequence the verification steps in a front end. |
@@ -81,8 +83,8 @@ else uses, and what must never happen anywhere else.
 | Agent queries to the open editor window | `gpui/live_bridge.rs` (`Query`), `gpui/editor/bridge.rs` | `live_bridge::Query` | Reach into editor state from the MCP server. |
 | Agent activity log | `gpui/agent_activity.rs` | `agent_activity::record`, `read_log`, `log_path` | Write tool-call history elsewhere. |
 | Review flags | `gpui/review_flags.rs` | `review_flags::record`, `list`, `resolve` | Store flags in the project. |
-| Editor commands | `gpui/editor/workspace/commands.rs`, `gpui/editor/workspace/commands/table.rs` (`COMMANDS`) | Toolbar buttons, shortcuts, the command palette and `steelgum_run_command` all run commands from the table | Bind an editor action to a button or key without a command. |
-| `steelgum` command line | `gpui/main.rs` (flag dispatch and `--help`) | One module per flag: `references_cli::run`, `studio::inspect::run_cli`, `updates::handle_cli`, `live_bridge::run_cli`, `editor::agent::run`, `mcp_supervisor::run` | Parse a flag outside `main.rs` and its command module. |
+| Editor commands | `gpui/editor/workspace/commands.rs`, `gpui/editor/workspace/commands/table.rs` (`COMMANDS`), with one table per panel such as `commands/animation.rs` | Toolbar buttons, shortcuts, the command palette and `steelgum_run_command` all run commands from the table | Bind an editor action to a button or key without a command. |
+| `steelgum` command line | `gpui/main.rs` (flag dispatch and `--help`) | One module per flag: `references_cli::run`, `studio::inspect::run_cli`, `studio::animation::run_cli`, `updates::handle_cli`, `live_bridge::run_cli`, `editor::agent::run`, `mcp_supervisor::run` | Parse a flag outside `main.rs` and its command module. |
 | `cargo dev` | `tools/steelgum-dev/src/main.rs` | `--build-only`, `--playtest`, `verify-game` | Add a development entry point elsewhere. |
 
 ## Desktop application and machine state
@@ -93,6 +95,7 @@ else uses, and what must never happen anywhere else.
 | Per-user state folder | `steelgum/state.rs` | `steelgum::state::directory` | Read `XDG_STATE_HOME`, `LOCALAPPDATA` or `STEELGUM_STATE_DIR` elsewhere. |
 | Recent projects | `gpui/editor/recent.rs` | `recent_projects`, `Project::reopen`, `Project::remember`, `forget_active_project` | Track recent projects elsewhere. |
 | Update discovery, installer handoff and the update log | `crates/steelgum-update` | `check_for_updates`, `Installation`, `log_message`, `update_log_path`, `open_update_log`, `open_release_notes` | Contact the release site or write the update log elsewhere. |
+| Animation panel selection and playback | `gpui/editor/animation_viewer.rs` (with `actions.rs`, `catalog.rs`, `view.rs`) | The `animation.*` and `panel.animation` commands | Keep a second copy of the viewer's asset, clip or playhead state. |
 | Editor colours, spacing, radii and type sizes | `gpui/ui/tokens.rs` | `crate::ui::tokens::*` | Write a colour literal in editor code. `scripts/hygiene.py` enforces this. |
 | Editor icons | `gpui/ui/icon.rs` | `ui::Icon` | Call `svg()` elsewhere. `scripts/hygiene.py` enforces this. |
 

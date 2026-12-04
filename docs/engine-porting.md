@@ -211,6 +211,9 @@ change set, Groundsector:
    `CursorCapture::state()` instead and drive focus through the window.
    Tests that build a bare `App` add `steelgum_bevy::runner::CursorPlugin {
    play: true }` to get the real grab and `PointerClick` path.
+   The first focused frame grabs the cursor and reads that frame's mouse
+   motion as look input, so a test that feeds motion compares the view after
+   the grab, not zero.
 4. Update the ledger with `python3 scripts/game_audit.py GAME_PATH
    --update-baseline`; the game should shrink.
 

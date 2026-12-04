@@ -35,7 +35,7 @@ pub(crate) fn flat_column(turn: Mat4) -> Vec<u8> {
     for (index, node) in nodes.iter_mut().enumerate() {
         if joints.contains(&index) {
             node.as_object_mut().unwrap().remove("children");
-            set_transform(node, turn * world[index]);
+            set_transform(node, turn * world[index]).unwrap();
         } else if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
             children.retain(|child| !joints.contains(&(child.as_u64().unwrap() as usize)));
         }

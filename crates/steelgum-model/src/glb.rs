@@ -17,10 +17,11 @@ pub(crate) struct Glb {
 impl Glb {
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self> {
         let word = |at: usize| -> Result<u32> {
-            let slice = bytes
+            bytes
                 .get(at..at + 4)
-                .ok_or_else(|| ModelError::invalid("the GLB is truncated"))?;
-            Ok(u32::from_le_bytes(slice.try_into().expect("four bytes")))
+                .and_then(|slice| <[u8; 4]>::try_from(slice).ok())
+                .map(u32::from_le_bytes)
+                .ok_or_else(|| ModelError::invalid("the GLB is truncated"))
         };
         if bytes.get(..4) != Some(MAGIC) {
             return Err(ModelError::invalid(

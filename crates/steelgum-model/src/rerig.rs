@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{Mat4, Quat, Vec3};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use steelgum::animation::{Skeleton, Transform};
 
 use crate::glb::Glb;
@@ -306,9 +306,9 @@ fn rebuild_nodes(
                 nodes.len() - 1
             }
         };
-        set_transform(&mut nodes[node], joint.rest.matrix());
+        set_transform(&mut nodes[node], joint.rest.matrix())?;
         if let Some(parent) = joint.parent {
-            push_child(&mut nodes[node_of[parent]], node);
+            push_child(&mut nodes[node_of[parent]], node)?;
         }
         node_of.push(node);
     }
@@ -323,7 +323,7 @@ fn rebuild_nodes(
         Some(alignment) => {
             nodes.push(json!({"name": ALIGNMENT_NODE, "children": roots}));
             let node = nodes.len() - 1;
-            set_transform(&mut nodes[node], alignment);
+            set_transform(&mut nodes[node], alignment)?;
             vec![node]
         }
         None => roots,
@@ -335,7 +335,7 @@ fn rebuild_nodes(
         .filter(|node| !matched.iter().any(|&(_, placed)| placed == *node))
         .collect();
     for &node in &unmatched {
-        set_transform(&mut nodes[node], old_world[node]);
+        set_transform(&mut nodes[node], old_world[node])?;
     }
     // Other children of joints, such as a rigid attachment, keep their rest place.
     let new_world = world_of(nodes)?;
@@ -345,7 +345,7 @@ fn rebuild_nodes(
                 continue;
             }
             let local = new_world[joint].inverse() * old_world[child];
-            set_transform(&mut nodes[child], local);
+            set_transform(&mut nodes[child], local)?;
         }
     }
     let scenes = document["scenes"].as_array_mut();
@@ -416,9 +416,15 @@ fn local_of(node: &Value) -> Mat4 {
     Mat4::from_scale_rotation_translation(scale, rotation, translation)
 }
 
-pub(crate) fn set_transform(node: &mut Value, matrix: Mat4) {
+/// A glTF node as a JSON object, or an error naming the malformed node.
+fn node_object(node: &mut Value) -> Result<&mut Map<String, Value>> {
+    node.as_object_mut()
+        .ok_or_else(|| ModelError::invalid("a glTF node is not a JSON object"))
+}
+
+pub(crate) fn set_transform(node: &mut Value, matrix: Mat4) -> Result<()> {
     let transform = Transform::from_matrix(matrix);
-    let object = node.as_object_mut().expect("glTF nodes are objects");
+    let object = node_object(node)?;
     object.remove("matrix");
     object.insert(
         "translation".into(),
@@ -429,16 +435,17 @@ pub(crate) fn set_transform(node: &mut Value, matrix: Mat4) {
         json!(transform.rotation.normalize().to_array()),
     );
     object.insert("scale".into(), json!(transform.scale.to_array()));
+    Ok(())
 }
 
-fn push_child(node: &mut Value, child: usize) {
-    let object = node.as_object_mut().expect("glTF nodes are objects");
-    object
+fn push_child(node: &mut Value, child: usize) -> Result<()> {
+    node_object(node)?
         .entry("children")
         .or_insert_with(|| json!([]))
         .as_array_mut()
-        .expect("children is an array")
+        .ok_or_else(|| ModelError::invalid("a glTF node's children is not an array"))?
         .push(json!(child));
+    Ok(())
 }
 
 /// Store a skin's inverse bind matrices in a new accessor at the end of the binary chunk.

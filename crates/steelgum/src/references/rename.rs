@@ -133,7 +133,12 @@ pub fn rename_id(root: &Path, request: &RenameRequest) -> Result<RenamePlan, Ref
     let mut renamed = index.files.clone();
     let mut changes = Vec::new();
     for (file, references) in by_file {
-        let before = (index.files.text(&file)).expect("references come from loaded files");
+        let before = index.files.text(&file).ok_or_else(|| {
+            invalid(format!(
+                "{} holds a reference but was not loaded",
+                file.display()
+            ))
+        })?;
         let after = rewrite_file(&file, before, &references, &request.to)?;
         renamed.set_text(&file, after.clone());
         changes.push(FileChange {
@@ -309,26 +314,24 @@ fn rewrite_file(
 ) -> Result<String, ReferenceError> {
     let fail = |message: String| invalid(format!("{}: {message}", file.display()));
     let mut node = Node::parse(before).map_err(|error| fail(error.to_string()))?;
-    let ops: Vec<PatchOp> = references
+    let ops = references
         .iter()
         .map(|reference| {
-            if reference.key {
-                let (parent, _) = reference
-                    .pointer
-                    .rsplit_once('/')
-                    .expect("a key pointer has a parent");
-                PatchOp::Move {
-                    from: reference.pointer.clone(),
-                    path: format!("{parent}/{}", token(to)),
-                }
-            } else {
-                PatchOp::Replace {
+            if !reference.key {
+                return Ok(PatchOp::Replace {
                     path: reference.pointer.clone(),
                     value: serde_json::Value::String(to.to_owned()),
-                }
+                });
             }
+            let (parent, _) = reference.pointer.rsplit_once('/').ok_or_else(|| {
+                fail(format!("key pointer {:?} has no parent", reference.pointer))
+            })?;
+            Ok(PatchOp::Move {
+                from: reference.pointer.clone(),
+                path: format!("{parent}/{}", token(to)),
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, ReferenceError>>()?;
     json_patch::apply(&mut node, &ops).map_err(|error| fail(error.to_string()))?;
     rewrite(before, &node, Numbers::Exact).map_err(|error| fail(error.to_string()))
 }

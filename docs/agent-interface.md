@@ -287,7 +287,8 @@ audit counts (`code_paths` in `scripts/game_audit_scan.py`): `.rs` files under
 the top-level `src`, `tests`, `benches` and `examples` folders and a root
 `build.rs`, and `.py`, `.sh`, `.ps1`, `.js`, `.mjs`, `.cjs` and `.ts` scripts
 anywhere, skipping `target`, `.git`, `node_modules`, `__pycache__`, `.venv`,
-`venv` and `.claude`. The two rules are kept the same.
+`venv` and `.claude`. The two rules are kept the same. A code file that cannot be
+read as UTF-8 text is listed under `problems`.
 
 `steelgum_rename_id` renames an object or group (`kind: "object"`) or a
 surface material (`kind: "material"`), and rewrites every typed reference in

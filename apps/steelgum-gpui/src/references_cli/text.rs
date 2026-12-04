@@ -1,147 +1,134 @@
 //! Readable text for the reference commands. `--json` prints the full data.
 
-use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use steelgum::references::{CodeReference, IdKind, Problem, Reference, ReferenceReport, RenamePlan};
+use steelgum::references::{
+    CodeReference, IdKind, Problem, Reference, ReferenceReport, RenamePlan,
+};
 
 pub(super) fn report(report: &ReferenceReport) -> String {
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
+    let mut lines = vec![format!(
         "{}: {} definition(s), {} reference(s), {} untyped match(es), {} code warning(s)",
         report.id,
         report.definitions.len(),
         report.references.len(),
         report.untyped.len(),
         report.code.len()
-    );
-    references(&mut out, "Definitions", &report.definitions);
-    references(&mut out, "References", &report.references);
+    )];
+    references(&mut lines, "Definitions", &report.definitions);
+    references(&mut lines, "References", &report.references);
     references(
-        &mut out,
+        &mut lines,
         "Untyped matches in game data (may not mean this ID)",
         &report.untyped,
     );
-    code(&mut out, &report.code);
-    problems(&mut out, &report.problems);
+    code(&mut lines, &report.code);
+    problems(&mut lines, &report.problems);
     let searched = &report.searched;
-    let _ = write!(
-        out,
-        "\nSearched {} scene(s), {} playtest route(s), {} data document(s), {}materials.json and {} code file(s).",
+    let materials = if searched.materials { "" } else { "no " };
+    lines.push(String::new());
+    lines.push(format!(
+        "Searched {} scene(s), {} playtest route(s), {} data document(s), {materials}materials.json and {} code file(s).",
         searched.scenes.len(),
         searched.playtests.len(),
         searched.data_documents.len(),
-        if searched.materials { "" } else { "no " },
         searched.code.len()
-    );
-    out
+    ));
+    lines.join("\n")
 }
 
 pub(super) fn plan(plan: &RenamePlan) -> String {
-    let mut out = String::new();
     let kind = match plan.kind {
         IdKind::Material => "material",
         _ => "object",
     };
-    let place = plan
-        .scene
-        .as_ref()
-        .map(|scene| format!(" in {}", scene.display()))
-        .unwrap_or_default();
-    let _ = writeln!(
-        out,
-        "{} {kind} {:?} to {:?}{place}: {} file(s).",
-        if plan.written {
-            "Renamed"
-        } else {
-            "Dry run: would rename"
-        },
+    let place = match &plan.scene {
+        Some(scene) => format!(" in {}", scene.display()),
+        None => String::new(),
+    };
+    let action = if plan.written {
+        "Renamed"
+    } else {
+        "Dry run: would rename"
+    };
+    let mut lines = vec![format!(
+        "{action} {kind} {:?} to {:?}{place}: {} file(s).",
         plan.from,
         plan.to,
         plan.files.len()
-    );
+    )];
     for file in &plan.files {
-        let _ = writeln!(
-            out,
-            "\n{}  (sha256 {})",
+        lines.push(String::new());
+        lines.push(format!(
+            "{}  (sha256 {})",
             file.file.display(),
             file.sha256_before
-        );
+        ));
         for change in &file.changes {
             let what = if change.reference.key { "key " } else { "" };
-            let _ = writeln!(
-                out,
+            lines.push(format!(
                 "  {}: {what}{:?} → {:?}  ({})",
                 change.reference.pointer, change.old, change.new, change.reference.label
-            );
+            ));
         }
     }
     references(
-        &mut out,
+        &mut lines,
         "Untyped matches in game data, left unchanged",
         &plan.untyped,
     );
-    code(&mut out, &plan.code);
+    code(&mut lines, &plan.code);
     if !plan.written {
-        out.push_str("\nNothing was written. Run again without --dry-run to apply it.");
+        lines.push(String::new());
+        lines.push("Nothing was written. Run again without --dry-run to apply it.".into());
     }
-    out.trim_end().to_owned()
+    lines.join("\n")
 }
 
-fn references(out: &mut String, title: &str, references: &[Reference]) {
-    if references.is_empty() {
+/// A titled section, after a blank line, or nothing when `items` is empty.
+fn section<T>(lines: &mut Vec<String>, title: &str, items: &[T], line: impl Fn(&T) -> String) {
+    if items.is_empty() {
         return;
     }
-    let _ = writeln!(out, "\n{title}:");
-    for reference in references {
-        let _ = writeln!(
-            out,
-            "  {} {}  ({}{})",
+    lines.push(String::new());
+    lines.push(format!("{title}:"));
+    lines.extend(items.iter().map(|item| format!("  {}", line(item))));
+}
+
+fn references(lines: &mut Vec<String>, title: &str, references: &[Reference]) {
+    section(lines, title, references, |reference| {
+        format!(
+            "{} {}  ({}{})",
             reference.file.display(),
             reference.pointer,
             reference.label,
             scenes(&reference.scenes)
-        );
-    }
+        )
+    });
 }
 
 fn scenes(scenes: &[PathBuf]) -> String {
     if scenes.is_empty() {
         return String::new();
     }
-    let names: Vec<_> = scenes
-        .iter()
-        .map(|scene| scene.display().to_string())
-        .collect();
+    let names: Vec<_> = scenes.iter().map(|scene| scene.display().to_string()).collect();
     format!(" in {}", names.join(", "))
 }
 
-fn code(out: &mut String, code: &[CodeReference]) {
-    if code.is_empty() {
-        return;
-    }
-    let _ = writeln!(
-        out,
-        "\nCode warnings: game code spells the ID out, and a rename cannot change it. Port this code to Steelgum:"
-    );
-    for found in code {
-        let _ = writeln!(
-            out,
-            "  {}:{}: {}",
+fn code(lines: &mut Vec<String>, code: &[CodeReference]) {
+    let title = "Code warnings: game code spells the ID out, and a rename cannot change it. Port this code to Steelgum";
+    section(lines, title, code, |found| {
+        format!(
+            "{}:{}: {}",
             found.file.display(),
             found.line,
             found.text
-        );
-    }
+        )
+    });
 }
 
-fn problems(out: &mut String, problems: &[Problem]) {
-    if problems.is_empty() {
-        return;
-    }
-    let _ = writeln!(out, "\nNot searched:");
-    for problem in problems {
-        let _ = writeln!(out, "  {}: {}", problem.file.display(), problem.message);
-    }
+fn problems(lines: &mut Vec<String>, problems: &[Problem]) {
+    section(lines, "Not searched", problems, |problem| {
+        format!("{}: {}", problem.file.display(), problem.message)
+    });
 }

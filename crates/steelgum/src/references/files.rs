@@ -66,9 +66,8 @@ impl ProjectFiles {
             Err(message) => return self.problem(".", message),
         };
         for path in paths {
-            match std::fs::read(root.join(&path)) {
-                Ok(bytes) => {
-                    let text = String::from_utf8_lossy(&bytes).into_owned();
+            match std::fs::read_to_string(root.join(&path)) {
+                Ok(text) => {
                     self.code.insert(path, text);
                 }
                 Err(error) => self.problem(path, format!("could not read: {error}")),
@@ -146,12 +145,16 @@ impl ProjectFiles {
         if let Some(rendering) = &manifest.rendering {
             named.extend(rendering.scenes.iter().map(|scene| scene.scene.clone()));
         }
-        // A route that fails to parse is reported by the typed scan.
+        // The typed scan reports, once, a route that fails to parse or
+        // whose scenes cannot be named, so those are passed over here.
         for (route, text) in &self.playtests {
-            let info = serde_json::from_str::<RouteInfo>(text).ok();
-            if let Some(seeds) = info.and_then(|info| info.seeds(route).ok()) {
-                named.extend(seeds);
-            }
+            let Ok(info) = serde_json::from_str::<RouteInfo>(text) else {
+                continue;
+            };
+            let Ok(seeds) = info.seeds(route) else {
+                continue;
+            };
+            named.extend(seeds);
         }
         let mut folders = vec![PathBuf::from(SCENE_FOLDER)];
         if let Some(parent) = manifest.scene.parent()

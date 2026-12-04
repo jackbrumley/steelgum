@@ -168,6 +168,21 @@ pub(super) const OPERATIONS: &[Operation] = &[
         &["steelgum --rerig-asset"],
     ),
     op(
+        "animation.strip",
+        "studio::animation::strip",
+        &["steelgum_animation_strip"],
+        &[
+            "animation.select_asset",
+            "animation.toggle_extra_asset",
+            "animation.select_clip",
+            "animation.display",
+            "animation.toggle_overlay",
+            "animation.orbit",
+            "animation.set_joints",
+        ],
+        &["steelgum --animation-strip"],
+    ),
+    op(
         "asset.render",
         "studio::render, the offscreen render job",
         &["steelgum_render"],
@@ -307,6 +322,8 @@ pub(super) const MISSING_SURFACES: &[Exemption] = &[
 const NAVIGATION: &str = "Window navigation, not an operation on project data; agents run it through steelgum_run_command";
 const VIEW: &str = "Changes what the open window shows, not project data; agents run it through steelgum_run_command and see it with steelgum_capture";
 const PLAY_SESSION: &str = "Runs the game in the open window's play session; agents see the running game through steelgum_play and run routes through steelgum_run_playtest";
+const PLAYBACK: &str = "Plays back frames the Animation panel already rendered; agents render frames with steelgum_animation_strip";
+const SWITCH_PROJECT: &str = "Changes which project the open window holds, not project data; agents run it through steelgum_run_command when Settings -> Agent Access allows it";
 const UNDO: &str =
     "The open window's Undo history; agent edits to the scene it shows enter it as \"agent edit\"";
 
@@ -325,6 +342,21 @@ pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
     exempt("settings.environment", NAVIGATION),
     exempt("settings.game", NAVIGATION),
     exempt("settings.debug", NAVIGATION),
+    exempt("panel.animation", NAVIGATION),
+    exempt(
+        "animation.refresh",
+        "Lists the project's skinned models and clips again for the Animation panel's menus; agents find them with steelgum_inspect_asset",
+    ),
+    exempt("animation.toggle_play", PLAYBACK),
+    exempt("animation.play", PLAYBACK),
+    exempt("animation.pause", PLAYBACK),
+    exempt("animation.seek", PLAYBACK),
+    exempt("animation.step_forward", PLAYBACK),
+    exempt("animation.step_back", PLAYBACK),
+    exempt("animation.set_speed", PLAYBACK),
+    exempt("animation.toggle_loop", PLAYBACK),
+    exempt("project.open", SWITCH_PROJECT),
+    exempt("project.open_recent", SWITCH_PROJECT),
     exempt("history.undo", UNDO),
     exempt("history.redo", UNDO),
     exempt("object.select", VIEW),
@@ -354,6 +386,10 @@ pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
         "Internal: the short-lived renderer process that steelgum_render starts with a job file it wrote",
     ),
     exempt(
+        "steelgum --animation-strip-job",
+        "Internal: the short-lived renderer process that the animation strip operation starts with a job file it wrote",
+    ),
+    exempt(
         "steelgum --scene",
         "Forwards --scene and --capture to the bundled steelgum-player runner",
     ),
@@ -381,7 +417,10 @@ pub(super) const VERBS: &[(&str, &str)] = &[
     ("play", "build and run the game to take shots"),
     ("rename", "change an ID and every reference to it"),
     ("render", "draw project content offscreen"),
-    ("rerig", "rebuild one asset's skeleton to match a reference rig"),
+    (
+        "rerig",
+        "rebuild one asset's skeleton to match a reference rig",
+    ),
     ("resolve", "close a review flag"),
     (
         "run",

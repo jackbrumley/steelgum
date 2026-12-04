@@ -52,7 +52,7 @@ impl Registries {
                 "{name} is listed twice"
             );
         }
-        let editor = commands::all().iter().map(|command| command.id).collect();
+        let editor = commands::all().map(|command| command.id).collect();
         let cli = cli::COMMANDS
             .iter()
             .map(|command| format!("steelgum {}", command.name()))

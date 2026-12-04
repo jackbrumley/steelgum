@@ -269,7 +269,7 @@ impl AssetStudio {
         &self,
         quality: crate::settings::ViewportQuality,
     ) -> Option<crate::viewport::StudioView> {
-        let subject = self.ready()?.clone();
+        let subject = Arc::clone(self.ready()?);
         let joint = self
             .joint
             .as_deref()

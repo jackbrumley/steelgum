@@ -3,6 +3,7 @@
 //! Every control runs an editor command, the same ones agents use.
 
 use std::cell::Cell;
+use std::sync::Arc;
 use std::rc::Rc;
 
 use gpui::{
@@ -304,7 +305,7 @@ impl ReviewWindow {
             Inspection::Failed(error) => {
                 return panel.child(note(error.clone()).text_color(ERROR)).into_any_element();
             }
-            Inspection::Ready(report) => report.clone(),
+            Inspection::Ready(report) => Arc::clone(report),
         };
         if let Some(bounds) = report.get("bounds") {
             panel = panel

@@ -186,10 +186,6 @@
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
       },
-      "apps/steelgum-gpui/src/viewport/bevy/worker.rs": {
-        "count": 11,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
       "crates/steelgum-model/src/skeleton.rs": {
         "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."

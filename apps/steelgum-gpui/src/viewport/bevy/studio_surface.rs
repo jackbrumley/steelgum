@@ -98,12 +98,12 @@ impl StudioSurface {
                 .child(message)
                 .into_any_element();
         }
-        let worker = self.worker.clone();
-        let error = self.error.clone();
-        let camera = self.camera.clone();
+        let worker = Rc::clone(&self.worker);
+        let error = Rc::clone(&self.error);
+        let camera = Rc::clone(&self.camera);
         let ready = self.notifications.ready.clone();
-        let presented = self.presented.clone();
-        let size = self.size.clone();
+        let presented = Rc::clone(&self.presented);
+        let size = Rc::clone(&self.size);
         let canvas = gpu_canvas(move |gpu| {
             let Some(camera) = camera.get() else {
                 return;
@@ -136,9 +136,9 @@ impl StudioSurface {
         })
         .size_full()
         .into_any_element();
-        let camera = self.camera.clone();
-        let gesture = self.gesture.clone();
-        let size = self.size.clone();
+        let camera = Rc::clone(&self.camera);
+        let gesture = Rc::clone(&self.gesture);
+        let size = Rc::clone(&self.size);
         let interactive = surface_input(div().size_full().child(canvas), move |input: SurfaceInput| {
             let Some(mut current) = camera.get() else {
                 return;

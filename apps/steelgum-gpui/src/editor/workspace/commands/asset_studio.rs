@@ -93,7 +93,11 @@ pub(super) static COMMANDS: &[Command] = &[
         "Asset Studio: Search Models",
         studio_open,
         |view, arguments, _, cx| {
-            view.search = text(arguments, "text")?.unwrap_or_default().to_owned();
+            // Omitting the text clears the search, as the argument says.
+            view.search = match text(arguments, "text")? {
+                Some(search) => search.to_owned(),
+                None => String::new(),
+            };
             view.menu_open = true;
             cx.notify();
             Ok(())

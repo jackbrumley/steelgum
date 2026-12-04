@@ -3,6 +3,8 @@
 Start with [Architecture](docs/architecture.md) for the project goals and
 decisions. [Release and updates](docs/release.md) records the distribution
 plan and the remaining work before a public release.
+[Engine porting plan](docs/engine-porting.md) sets the goal that agents build
+whole games through MCP and authored data, and orders the work to get there.
 
 Steelgum follows the shared [App Standard](https://github.com/jackbrumley/jackbrumley.github.io/blob/main/APP_STANDARD.md)
 and [Release and Update Standard](https://github.com/jackbrumley/jackbrumley.github.io/blob/main/RELEASE_STANDARD.md).

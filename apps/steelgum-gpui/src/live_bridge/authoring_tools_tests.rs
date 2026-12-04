@@ -73,7 +73,7 @@ fn builds_a_shack_in_one_batch_and_logs_it() -> Result<()> {
 fn reads_and_patches_registered_documents() -> Result<()> {
     let (_folder, context) = project()?;
     let listed = run(&context, DOCUMENTS_TOOL, json!({}))?;
-    assert_eq!(listed["documents"][1]["document"], "arsenal");
+    assert_eq!(listed["documents"][2]["document"], "arsenal");
     let read = run(&context, DOCUMENTS_TOOL, json!({"document": "arsenal"}))?;
     assert_eq!(read["value"], json!({"weapons": []}));
     let edited = run(
@@ -122,5 +122,67 @@ fn reads_and_patches_registered_documents() -> Result<()> {
     .unwrap_err()
     .to_string();
     assert!(broken.contains("unsupported project version"), "{broken}");
+    Ok(())
+}
+
+#[test]
+fn dry_runs_check_without_writing() -> Result<()> {
+    let (_folder, context) = project()?;
+    let sha = run(&context, SCENE_TOOL, json!({}))?["working_sha256"].clone();
+    let planned = run(
+        &context,
+        EDIT_SCENE_TOOL,
+        json!({"scene": "scenes/room.json", "expected_sha256": sha, "dry_run": true,
+               "ops": [{"op": "set_object", "id": "floor", "color": [1, 2, 3]}]}),
+    )?;
+    assert_eq!(planned["dry_run"], true);
+    assert_eq!(planned["applied"], false);
+    assert_eq!(planned["working_sha256"], sha);
+    assert_ne!(planned["planned_sha256"], sha);
+    assert_eq!(planned["before"]["objects"][0]["color"], json!([9, 9, 9]));
+    assert_eq!(planned["objects"][0]["color"], json!([1, 2, 3]));
+    assert_eq!(run(&context, SCENE_TOOL, json!({}))?["working_sha256"], sha);
+
+    let material = json!({"id": "paint", "name": "Paint", "roughness": 0.5,
+                          "uv": {"projection": "world_box", "tile_size": 1}});
+    let planned = run(
+        &context,
+        EDIT_DOCUMENT_TOOL,
+        json!({"document": "materials.json", "dry_run": true,
+               "patch": [{"op": "add", "path": "/materials", "value": [material]}]}),
+    )?;
+    assert!(!context.root()?.join("materials.json").exists());
+    assert_eq!(planned["changes"][0]["pointer"], "/materials");
+    assert!(
+        planned["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("\"id\": \"paint\"")),
+        "{planned}"
+    );
+    Ok(())
+}
+
+#[test]
+fn lists_and_describes_document_kinds() -> Result<()> {
+    let (_folder, context) = project()?;
+    let listed = run(&context, DOCUMENTS_TOOL, json!({}))?;
+    assert_eq!(listed["kinds"][0]["id"], "steelgum.surface-materials");
+    assert_eq!(listed["documents"][1]["kind"], "steelgum.surface-materials");
+    assert_eq!(listed["documents"][1]["exists"], false);
+    let kind = run(
+        &context,
+        DOCUMENTS_TOOL,
+        json!({"kind": "steelgum.surface-materials"}),
+    )?;
+    assert_eq!(kind["schema"]["properties"]["version"]["const"], 1);
+    assert_eq!(kind["location"]["path"], "materials.json");
+    let unknown = run(
+        &context,
+        DOCUMENTS_TOOL,
+        json!({"kind": "steelgum.nothing"}),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(unknown.contains("No document kind"), "{unknown}");
     Ok(())
 }

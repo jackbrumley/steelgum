@@ -153,12 +153,23 @@ pub fn apply_scene_ops(
     expected: &str,
     ops: &[SceneOp],
 ) -> Result<SceneOpsReceipt, SceneEditError> {
-    let receipt = edit_scene(worktree, scene_path, expected, |source| {
-        let (after, select) = apply_text(source, ops)?;
-        let receipt = summarize(source, after, select)?;
-        validate(worktree, scene_path, &receipt)?;
+    edit_scene(worktree, scene_path, expected, |source| {
+        let receipt = plan_scene_ops(worktree, scene_path, source, ops)?;
         Ok((receipt.after.clone(), receipt))
-    })?;
+    })
+}
+
+/// Run every check of [`apply_scene_ops`] on the scene text and return the
+/// result without writing, for a dry run.
+pub fn plan_scene_ops(
+    worktree: &Path,
+    scene_path: &Path,
+    source: &str,
+    ops: &[SceneOp],
+) -> Result<SceneOpsReceipt, SceneEditError> {
+    let (after, select) = apply_text(source, ops)?;
+    let receipt = summarize(source, after, select)?;
+    validate(worktree, scene_path, &receipt)?;
     Ok(SceneOpsReceipt {
         warnings: manifest_references(worktree, &receipt.deleted),
         ..receipt

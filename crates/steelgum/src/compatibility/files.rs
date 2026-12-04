@@ -27,9 +27,15 @@ pub(super) fn check_documents(
             return;
         }
     };
-    for (name, path, _) in listed {
-        // Skip the manifest, checked first, and files already reported.
-        if path == Path::new(MANIFEST_FILE) || report.errors.iter().any(|item| item.file == path) {
+    for listing in listed {
+        let (name, path) = (listing.document, listing.path);
+        // Skip the manifest, checked first, engine documents at fixed paths
+        // such as materials.json, checked on their own, and files already reported.
+        let fixed = crate::kinds::engine().fixed(&path).is_some();
+        if fixed
+            || path == Path::new(MANIFEST_FILE)
+            || report.errors.iter().any(|item| item.file == path)
+        {
             continue;
         }
         match documents::schema_problems(root, &name) {

@@ -39,6 +39,33 @@ fn apply(
 }
 
 #[test]
+fn plans_a_batch_without_writing() {
+    let folder = project();
+    let batch = json!([
+        {"op": "set_object", "id": "ground", "center": [0, -0.2, 0]},
+        {"op": "set_object", "id": "north-wall", "properties": {"role": "wizard"}}
+    ]);
+    let error = plan_scene_ops(folder.path(), Path::new("room.json"), SCENE, &ops(batch))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("wizard"), "{error}");
+
+    let batch = ops(json!([{"op": "delete_object", "id": "north-wall"}]));
+    let planned = plan_scene_ops(folder.path(), Path::new("room.json"), SCENE, &batch).unwrap();
+    let on_disk = std::fs::read_to_string(folder.path().join("room.json")).unwrap();
+    assert_eq!(on_disk, SCENE, "a plan never writes");
+    assert_eq!(planned.deleted, ["north-wall"]);
+    assert!(
+        planned.warnings[0].contains("north-wall"),
+        "{:?}",
+        planned.warnings
+    );
+    let applied = apply_scene_ops(folder.path(), Path::new("room.json"), SCENE, &batch).unwrap();
+    assert_eq!(applied.after, planned.after);
+    assert_eq!(applied.warnings, planned.warnings);
+}
+
+#[test]
 fn builds_a_pitched_roof_and_groups_it_with_typed_properties() {
     let folder = project();
     let receipt = apply(

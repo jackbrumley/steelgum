@@ -17,6 +17,8 @@ use steelgum::scene_ops::{SceneOp, SceneOpsReceipt, apply_scene_ops};
 use super::{Query, WINDOW_PROTOCOL, query_window_at};
 use crate::editor::scene_sha256;
 
+mod dry_run;
+
 pub(super) const EDIT_SCENE_TOOL: &str = "steelgum_edit_scene";
 pub(super) const DOCUMENTS_TOOL: &str = "steelgum_documents";
 pub(super) const EDIT_DOCUMENT_TOOL: &str = "steelgum_edit_document";
@@ -30,6 +32,9 @@ pub(super) fn call(
 ) -> Option<Result<Value>> {
     Some(match name {
         EDIT_SCENE_TOOL => parse(arguments).and_then(|args: EditSceneArgs| {
+            if args.dry_run {
+                return dry_run::plan_scene(&root()?, &args.scene, &args.expected_sha256, args.ops);
+            }
             edit_scene(
                 &root()?,
                 &state()?,
@@ -42,6 +47,15 @@ pub(super) fn call(
             parse(arguments).and_then(|args: DocumentsArgs| read_documents(&root()?, args))
         }
         EDIT_DOCUMENT_TOOL => parse(arguments).and_then(|args: EditDocumentArgs| {
+            if args.dry_run {
+                return dry_run::plan_document(
+                    &root()?,
+                    &args.document,
+                    args.expected_sha256.as_deref(),
+                    args.initial.as_ref(),
+                    &args.patch,
+                );
+            }
             let receipt = documents::edit(
                 &root()?,
                 &args.document,
@@ -63,6 +77,9 @@ fn parse<T: for<'de> Deserialize<'de>>(arguments: Value) -> Result<T> {
 pub(super) fn summary(name: &str, value: &Value) -> Option<String> {
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let count = |value: &Value| value.as_array().map_or(0, Vec::len);
+    if value["dry_run"] == true {
+        return None;
+    }
     match name {
         EDIT_SCENE_TOOL => Some(format!(
             "Edited {}: {} created, {} changed, {} deleted{}",
@@ -95,6 +112,8 @@ struct EditSceneArgs {
     scene: PathBuf,
     expected_sha256: String,
     ops: Value,
+    #[serde(default)]
+    dry_run: bool,
 }
 
 #[derive(Deserialize)]
@@ -103,6 +122,8 @@ struct DocumentsArgs {
     document: Option<String>,
     #[serde(default)]
     pointer: String,
+    /// A registered kind ID, to describe that kind with its schema.
+    kind: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -113,6 +134,8 @@ struct EditDocumentArgs {
     initial: Option<Value>,
     #[serde(default)]
     patch: Vec<PatchOp>,
+    #[serde(default)]
+    dry_run: bool,
 }
 
 /// Apply a scene batch through the open window when it shows the scene, so
@@ -203,12 +226,22 @@ pub(crate) fn scene_ops_reply(
 }
 
 fn read_documents(root: &Path, args: DocumentsArgs) -> Result<Value> {
+    let kinds = steelgum::kinds::engine();
+    if let Some(id) = args.kind {
+        anyhow::ensure!(
+            args.document.is_none(),
+            "Pass either document or kind, not both"
+        );
+        return kinds
+            .get(&id)
+            .map(steelgum::kinds::Kind::describe)
+            .with_context(|| format!("No document kind {id:?}. Call steelgum_documents without arguments to list the kinds"));
+    }
     let Some(name) = args.document else {
-        let list: Vec<_> = documents::list(root)?
-            .into_iter()
-            .map(|(document, path, label)| json!({"document": document, "path": path, "kind": label}))
-            .collect();
-        return Ok(json!({"documents": list}));
+        return Ok(json!({
+            "documents": documents::list(root)?,
+            "kinds": kinds.iter().map(steelgum::kinds::Kind::summary).collect::<Vec<_>>(),
+        }));
     };
     let read = documents::read(root, &name)?;
     let value = read
@@ -219,6 +252,7 @@ fn read_documents(root: &Path, args: DocumentsArgs) -> Result<Value> {
     Ok(json!({
         "document": read.document,
         "path": read.path,
+        "kind": read.kind,
         "sha256": read.sha256,
         "pointer": args.pointer,
         "value": value,
@@ -283,33 +317,36 @@ pub(super) fn definitions() -> Vec<Value> {
                     "ops": {
                         "type": "array", "minItems": 1, "maxItems": steelgum::scene_ops::MAX_SCENE_OPS,
                         "items": op
-                    }
+                    },
+                    "dry_run": {"type": "boolean", "description": "Check the batch and return what it would change, with `before` beside the new `objects` and `groups`, without writing."}
                 }
             },
             "annotations": {"readOnlyHint": false, "idempotentHint": false, "openWorldHint": false},
         }),
         json!({
             "name": DOCUMENTS_TOOL,
-            "description": "List the project's editable JSON documents, or read one with its sha256. Documents are steelgum.json, playtests/NAME.json routes, and game data the game registers in steelgum.json data_documents (by ID for a file, or FOLDER/NAME.json for a folder). pointer is an RFC 6901 JSON Pointer; inside arrays a token KEY=VALUE selects the item whose KEY field equals VALUE, for example /weapons/id=m4a1.",
+            "description": "List the project's editable JSON documents and the registered document kinds, read one document with its sha256, or describe one kind with its JSON Schema. Documents are steelgum.json, playtests/NAME.json routes, engine data assets of a registered kind (such as materials.json), and data the game lists in steelgum.json data_documents (by ID for a file, or FOLDER/NAME.json for a folder); an entry there with `kind` makes its files documents of that kind. pointer is an RFC 6901 JSON Pointer; inside arrays a token KEY=VALUE selects the item whose KEY field equals VALUE, for example /weapons/id=m4a1.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "properties": {
                     "document": {"type": "string", "minLength": 1},
-                    "pointer": {"type": "string", "description": "Return only this part. Defaults to the whole document."}
+                    "pointer": {"type": "string", "description": "Return only this part. Defaults to the whole document."},
+                    "kind": {"type": "string", "minLength": 1, "description": "A kind ID from the list, such as steelgum.surface-materials: returns its version, location and schema, to author a new document."}
                 }
             },
             "annotations": {"readOnlyHint": true},
         }),
         json!({
             "name": EDIT_DOCUMENT_TOOL,
-            "description": "Patch a JSON document from steelgum_documents. Pass its sha256; a changed file is rejected. Omit expected_sha256 to create a new playtest route or folder document from initial, then patch. The result is checked with Steelgum's rules (steelgum.json must load, including input binding conflicts; a route's scene and objects must exist), then the game's JSON Schema, then the game's check command, before one write that keeps unchanged text. Patch operations are RFC 6902 (add, remove, replace, move, copy, test) plus upsert {path, key, value}, which replaces the array item whose key matches or appends, and merge {path, value}, an RFC 7396 merge where null removes a field.",
+            "description": "Patch a JSON document from steelgum_documents. Pass its sha256; a changed file is rejected. Omit expected_sha256 to create a new playtest route or folder document from initial, then patch. The result is checked with Steelgum's rules (steelgum.json must load, including input binding conflicts; a route's scene and objects must exist), then the game's JSON Schema, then the game's check command, before one write that keeps unchanged text. A document of a registered kind is checked against its kind's schema and rules, and an older version is upgraded. Patch operations are RFC 6902 (add, remove, replace, move, copy, test) plus upsert {path, key, value}, which replaces the array item whose key matches or appends, and merge {path, value}, an RFC 7396 merge where null removes a field. The result lists each written value before and after in `changes`.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["document"],
                 "properties": {
                     "document": {"type": "string", "minLength": 1},
                     "expected_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-                    "initial": {"description": "The starting content of a new document. Defaults to {}."},
+                    "initial": {"description": "The starting content of a new document. Defaults to {}, or {\"version\": N} for a registered kind."},
+                    "dry_run": {"type": "boolean", "description": "Run every check and return `changes`, the planned text and planned_sha256 without writing."},
                     "patch": {
                         "type": "array",
                         "items": {

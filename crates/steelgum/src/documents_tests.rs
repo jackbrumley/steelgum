@@ -216,9 +216,17 @@ fn creates_playtests_that_name_real_objects() {
     let names: Vec<String> = list(root)
         .unwrap()
         .into_iter()
-        .map(|(name, _, _)| name)
+        .map(|listing| listing.document)
         .collect();
-    assert_eq!(names, ["steelgum.json", "arsenal", "playtests/walk.json"]);
+    assert_eq!(
+        names,
+        [
+            "steelgum.json",
+            "materials.json",
+            "arsenal",
+            "playtests/walk.json"
+        ]
+    );
     for bad in [
         "../x.json",
         "playtests/Up.json",
@@ -299,8 +307,107 @@ fn rejects_bad_declarations() {
             json!({"id": "a", "label": "A", "path": "steelgum.json"}),
             "cannot register",
         ),
+        (
+            json!({"id": "a", "label": "A", "path": "a.json", "kind": "steelgum.nothing"}),
+            "unknown kind \"steelgum.nothing\". Registered kinds: steelgum.surface-materials",
+        ),
+        (
+            json!({"id": "a", "label": "A", "path": "a.json", "kind": "steelgum.surface-materials"}),
+            "lives at materials.json",
+        ),
     ] {
         let error = validate_declarations(&[document(bad)]).unwrap_err();
         assert!(error.contains(fragment), "{error}");
     }
+}
+
+#[test]
+fn edits_a_registered_kind_with_its_schema_and_rules() {
+    let folder = project();
+    let root = folder.path();
+    let paint = json!({"id": "paint", "name": "Paint", "roughness": 0.5,
+                       "uv": {"projection": "world_box", "tile_size": 1}});
+    let add = |material: serde_json::Value| {
+        ops(json!([{"op": "add", "path": "/materials", "value": [material]}]))
+    };
+
+    // A new document of a kind starts at the kind's version.
+    let mut rough = paint.clone();
+    rough["roughness"] = json!(3);
+    let error = edit(root, "materials.json", None, None, &add(rough))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("/materials/0/roughness: 3 is above the maximum 1"),
+        "{error}"
+    );
+    assert!(!root.join("materials.json").exists());
+
+    let planned = plan(root, "materials.json", None, None, &add(paint.clone())).unwrap();
+    assert!(!root.join("materials.json").exists(), "a plan never writes");
+    assert_eq!(planned.kind.as_deref(), Some("steelgum.surface-materials"));
+    assert!(
+        planned.after.starts_with("{\n  \"version\": 1,"),
+        "{}",
+        planned.after
+    );
+    let receipt = edit(root, "materials.json", None, None, &add(paint)).unwrap();
+    assert_eq!(receipt.after, planned.after);
+    assert_eq!(receipt.sha256, planned.sha256);
+
+    let read = read(root, "materials.json").unwrap();
+    assert_eq!(read.kind.as_deref(), Some("steelgum.surface-materials"));
+    let renamed =
+        ops(json!([{"op": "replace", "path": "/materials/id=paint/name", "value": "Gloss"}]));
+    let receipt = plan(root, "materials.json", Some(&read.sha256), None, &renamed).unwrap();
+    assert_eq!(
+        receipt.changes,
+        [ValueChange {
+            pointer: "/materials/id=paint/name".into(),
+            before: Some(json!("Paint")),
+            after: Some(json!("Gloss")),
+        }]
+    );
+    let duplicate = ops(json!([{"op": "copy", "from": "/materials/0", "path": "/materials/-"}]));
+    let error = edit(root, "materials.json", Some(&read.sha256), None, &duplicate)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("/materials/1/id: material ID \"paint\""),
+        "{error}"
+    );
+}
+
+#[test]
+fn lists_fixed_kinds_and_refuses_declaring_them() {
+    let folder = project();
+    let root = folder.path();
+    let manifest = read(root, "steelgum.json").unwrap();
+    let declare = ops(json!([{"op": "add", "path": "/data_documents/-",
+        "value": {"id": "looks", "label": "Looks", "path": "looks.json",
+                  "kind": "steelgum.surface-materials"}}]));
+    let error = edit(
+        root,
+        "steelgum.json",
+        Some(&manifest.sha256),
+        None,
+        &declare,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("lives at materials.json"), "{error}");
+    let listed = list(root).unwrap();
+    let materials = listed
+        .iter()
+        .find(|listing| listing.document == "materials.json")
+        .unwrap();
+    assert_eq!(materials.kind, "steelgum.surface-materials");
+    assert!(!materials.exists);
+    assert_eq!(
+        registered(root).unwrap(),
+        [(
+            PathBuf::from("materials.json"),
+            "steelgum.surface-materials".to_owned()
+        )]
+    );
 }

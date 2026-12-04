@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 import hygiene_comments
+import hygiene_error_display
 import hygiene_errors
 import hygiene_ledger
 import hygiene_output
@@ -24,6 +25,7 @@ LEDGERED_RULES = (
     hygiene_rust.BACKWARD_COMPATIBILITY,
     hygiene_rust.SILENT_FALLBACK,
     hygiene_rust.UNWRAP,
+    hygiene_error_display.ERROR_SHOWN_WITHOUT_CHAIN,
 )
 RUST_RULES = (
     hygiene_rust.lint_bypasses,
@@ -33,6 +35,7 @@ RUST_RULES = (
     hygiene_rust.user_folder_owner,
     hygiene_output.diagnostic_output,
     hygiene_errors.repeated_sources,
+    hygiene_error_display.errors_shown_without_chain,
     hygiene_owners.staged_writes,
     hygiene_owners.name_character_rules,
 )

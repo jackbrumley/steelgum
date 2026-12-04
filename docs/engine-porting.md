@@ -51,6 +51,88 @@ into the profile assets above as each system ports.
 2. The game switches to the engine module and deletes its own code, keeping
    its playtests passing and its captures unchanged.
 
+## Game code audit
+
+Every line of code in a game repository is a Steelgum gap. The audit lists
+that code, flags what Steelgum should own and stops it from growing:
+
+```sh
+python3 scripts/game_audit.py GAME_PATH
+python3 scripts/game_audit.py GAME_PATH --json
+python3 scripts/game_audit.py GAME_PATH --list-flags
+```
+
+It counts lines of code (non-blank, non-comment lines) in `src/`, `tests/`,
+`benches/`, `examples/` and `build.rs`, and in scripts (`.py`, `.sh`, `.ps1`,
+`.js`, `.mjs`, `.cjs`, `.ts`) anywhere outside `target/` and `.git/`.
+`#[cfg(test)]` items, test modules kept in their own files, `*_tests.rs` and
+`tests/` count as test code. Test code is still debt. Each flag gives a file,
+line, category and reason:
+
+| Category | What it flags |
+|---|---|
+| `engine-domain` | Bevy rendering, UI, audio, input, camera, asset and window APIs; skinning and particles; App, Plugin and system registration beyond the crate root's `App::new` and `add_plugins`; collision queries and velocity stepping outside `steelgum_physics` calls |
+| `tuning-constant` | Numeric `const` and `static` items, and literals other than 0 and 1 assigned to tunable names such as speed, height, fov, gravity, ticks, radius or damage |
+| `embedded-data` | `include_str!`, `include_bytes!`, `json!` blocks of eight lines or more, and hard-coded asset paths |
+| `raw-input` | `KeyCode`, `MouseButton` and `GamepadButton` use instead of authored input actions |
+| `external-tooling` | Scripts that run Blender, download files, or bake and process content outside Steelgum |
+
+The rules are text heuristics, documented in `scripts/game_audit_scan.py`.
+They over-report a little: an identifier such as `penetration` counts as
+physics even in a data struct.
+
+### The ledger
+
+The game root holds `steelgum-game-ledger.json`:
+
+```json
+{
+  "version": 1,
+  "baseline": {
+    "lines": 19648,
+    "test_lines": 3861,
+    "flags": {"engine-domain": 409, "tuning-constant": 263, "embedded-data": 57,
+              "raw-input": 43, "external-tooling": 10}
+  },
+  "files": {
+    "src/main.rs": {"port_item": 1, "note": "Runner kit."},
+    "src/training.rs": {"port_item": "game-rule", "note": "Drill rules."}
+  },
+  "approved_growth": [
+    {"date": "2026-12-04", "files": ["src/hud.rs"], "lines": 40,
+     "flags": {"engine-domain": 2}, "approved_by": "Jack Brumley",
+     "tool_request": "docs/agent-interface.md: HUD widgets bound to state"}
+  ]
+}
+```
+
+`port_item` is a number from the queue above, `"game-rule"` for rules that
+become scenario data, or `"unmapped"`, which the audit reports as a warning
+to fix by hand. The audit reads the valid numbers from this document's
+table.
+
+### The ratchet
+
+The audit exits non-zero when:
+
+- a code file is missing from the ledger;
+- the ledger lists a file that no longer exists or a port item not in the
+  table;
+- total lines, test lines or any flag count exceed the baseline plus the
+  `approved_growth` entries;
+- the ledger does not match the schema. Every growth entry needs a date, the
+  files, the lines, `approved_by` and a `tool_request`. `flags` is optional.
+
+`--init` writes a first ledger. It maps each file to a port item by matching
+its path against the table's source column; test files follow the file they
+test. `--update-baseline` lowers the baseline to the current counts and
+removes deleted files. It never raises a number or adds a file, and refuses
+to write when the code has grown. It drops a growth entry once the counts it
+covered are back within the baseline. Both take `--output PATH` to write the
+ledger somewhere other than the game. Growth is the exception: add the
+missing capability to Steelgum, and record a tool request in
+[Agent interface](agent-interface.md) when that cannot happen first.
+
 ## MCP coverage roadmap
 
 These are the capabilities an agent still lacks, ranked by how often each one

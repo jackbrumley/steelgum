@@ -20,10 +20,15 @@ bevy = { version = "=0.20.1", default-features = false, features = [
     "wayland",
 ] }
 door-game = { path = "../../examples/door-game" }
+steelgum = { path = "../../crates/steelgum" }
+steelgum-bevy = { path = "../../crates/steelgum-bevy", default-features = false, features = ["runner"] }
 steelgum-update = { path = "../../crates/steelgum-update" }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rfd = "0.17"
+
+[dev-dependencies]
+tempfile = "3"
 
 [target.'cfg(all(windows, target_env = "msvc"))'.dependencies]
 rfd = { version = "0.17", features = ["common-controls-v6"] }

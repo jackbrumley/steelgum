@@ -5,15 +5,16 @@ use std::time::Duration;
 use std::{fs, io};
 
 use serde::Serialize;
+use steelgum::input::InputConfig;
 use steelgum::{Scene, SceneError, SceneObject};
 use thiserror::Error;
 
 pub const STEP: Duration = Duration::from_millis(20);
 pub const DOOR_ID: &str = "door";
 pub const PLAYER_ID: &str = "player";
+pub const PLATE_ID: &str = "plate";
+pub const GOAL_ID: &str = "goal";
 
-const PLATE_ID: &str = "plate";
-const GOAL_ID: &str = "goal";
 const DOOR_HOLD: Duration = Duration::from_secs(3);
 const WALK_SPEED: f32 = 2.8;
 const DEMO_STEPS: usize = 200;
@@ -32,6 +33,14 @@ pub enum GameError {
     InvalidPlayer,
     #[error("the scripted playthrough did not reach the goal")]
     GoalNotReached,
+    #[error("the door game's input actions are invalid: {0}")]
+    Input(serde_json::Error),
+}
+
+/// The door game's input actions, for projects that declare none, such as
+/// starter projects that play the bundled door game.
+pub fn input() -> Result<InputConfig, GameError> {
+    serde_json::from_str(include_str!("../input.json")).map_err(GameError::Input)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -148,6 +157,14 @@ impl DoorGame {
         self.update_triggers();
     }
 
+    /// Put the player's feet at world X and Z, as a capture shot does, and
+    /// update the plate, door and goal for the new position.
+    pub fn place_player(&mut self, position: [f32; 2]) {
+        let [x, z] = position;
+        self.status.player = [x, self.start[1], z];
+        self.update_triggers();
+    }
+
     pub fn run_demo(&mut self) -> Result<(), GameError> {
         self.restart();
         for _ in 0..DEMO_STEPS {
@@ -226,6 +243,21 @@ mod tests {
         game.restart();
         assert!(!game.status().door_open);
         assert!(!game.status().won);
+    }
+
+    #[test]
+    fn the_shipped_input_actions_are_valid() {
+        let input = input().expect("input.json parses");
+        steelgum::input::InputMap::new(input).expect("input.json is a valid input map");
+    }
+
+    #[test]
+    fn placing_the_player_updates_the_triggers() {
+        let mut game = DoorGame::demo_scene().expect("valid demo scene");
+        game.place_player([0.0, 1.48]);
+        assert!(game.status().plate_pressed);
+        assert!(game.status().door_open);
+        assert_eq!(game.status().player, [0.0, 0.3, 1.48]);
     }
 
     #[test]

@@ -91,15 +91,26 @@ Use WASD or the arrow keys to step on the blue plate and reach the green goal
 through the orange door. The door stays open for three seconds after you leave
 the plate. Press R to restart and Esc to quit.
 
-The capture command plays the scripted demo and saves the final frame to a
-PNG. It requires a graphics adapter and runs without opening a window.
+The Bevy game is built on Steelgum's runner kit, so it takes the standard
+game command line (see `--help`). Capture renders listed shots offscreen,
+with no window, and needs a graphics adapter. It writes each PNG and
+`capture-results.json` with the game's state and frame times:
 
 ```sh
-cargo run --manifest-path apps/door-game-bevy/Cargo.toml -- --capture door-game.png
+echo '{"version": 2, "offscreen": true, "shots": [{"name": "room", "position": [0, 1.5]}]}' > shots.json
+cargo run --manifest-path apps/door-game-bevy/Cargo.toml -- --capture shots.json --capture-dir captures
 ```
 
-Pass `--scene path/to/room.json` to the runner to play or capture an edited
-scene. The headless demo accepts the path after `--demo`.
+The playtest route in `playtests/door-room.json` walks through the door and
+checks the game's published state. It runs headless, without a GPU:
+
+```sh
+cargo run --manifest-path apps/door-game-bevy/Cargo.toml -- --playtest playtests/door-room.json
+cargo run --manifest-path apps/door-game-bevy/Cargo.toml -- --describe
+```
+
+Pass `--scene path/to/room.json` to the runner to play, capture or test an
+edited scene. The headless demo accepts the path after `--demo`.
 
 Press F6 in the installed workspace to check for updates. Packaged
 installations also check in the background at startup. Source builds use

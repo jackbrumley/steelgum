@@ -16,7 +16,7 @@ use steelgum::input::{ContextId, InputMap};
 use super::session::{Project, RunMode, RunOptions, Session};
 use super::setup::GameSetup;
 use super::state::GameState;
-use super::{GamePlugin, events, lockstep, state, surfaces};
+use super::{GamePlugin, commands, events, lockstep, state, surfaces};
 use crate::capture::OffscreenTargetPlugin;
 use crate::input::InputActionsPlugin;
 use crate::live_reload::LiveReloadPlugin;
@@ -83,6 +83,7 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         .insert_resource(GameState::new(declaration));
     state::configure(&mut app);
     events::plugin(&mut app, project.map(|project| project.root.clone()));
+    commands::plugin(&mut app);
     lockstep::clock_plugin(&mut app);
     if session.scripted() {
         lockstep::plugin(&mut app, setup.step);

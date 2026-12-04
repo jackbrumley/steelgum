@@ -1,5 +1,6 @@
-//! Scripted routes: input actions held for fixed ticks, then expectations
-//! on the game's declared state and the scene events it reported.
+//! Scripted routes: input actions held for fixed ticks, view turns and
+//! game commands, then expectations on the game's declared state and the
+//! scene events it reported.
 //!
 //! A runner built with `steelgum_bevy::runner` plays these routes in the
 //! real game, headless, one fixed simulation tick per frame:
@@ -13,8 +14,12 @@
 //! ```
 //!
 //! A step's `expect` is tested once its last tick has run, the route's own
-//! `expect` once every step has. Game rules live in the game; these routes
-//! only press its input actions and read what it publishes.
+//! `expect` once every step has. A step can also hold actions at an analog
+//! strength, turn the view and issue the game's declared commands (see
+//! `step`). Game rules live in the game; these routes only drive its input,
+//! issue its declared commands and read what it publishes. Every problem
+//! names its place in the route as a JSON Pointer, such as
+//! `/steps/0/analog/move-forward`.
 
 use std::path::{Path, PathBuf};
 
@@ -24,8 +29,12 @@ use serde_json::{Map, Value, json};
 
 use super::report::{Assertion, SceneTransition};
 use crate::declaration::GameDeclaration;
-use crate::json_schema::validate;
+use crate::json_schema::{Problem, validate};
 use crate::telemetry::SceneEvent;
+
+mod step;
+
+pub use step::{RouteStep, StepCommand};
 
 /// The longest route, in fixed ticks: ten minutes at 60 ticks a second.
 pub const MAX_ROUTE_TICKS: u32 = 36_000;
@@ -46,19 +55,6 @@ pub struct ScriptedRoute {
     /// When present, the scene transitions the route must make, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_transitions: Option<Vec<ExpectedTransition>>,
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RouteStep {
-    /// Fixed simulation ticks to hold the actions for.
-    pub ticks: u32,
-    /// Input action IDs from the project's `input` section. Empty waits.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub actions: Vec<String>,
-    /// Tested once the step's last tick has run.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub expect: Vec<Expectation>,
 }
 
 /// One test of a declared state value, or of the scene events the game reported.
@@ -111,54 +107,82 @@ pub struct ExpectedTransition {
 
 impl ScriptedRoute {
     /// Read a route and check its shape. [`Self::check`] then checks it
-    /// against the game.
+    /// against the game. The error lists every problem, one per line.
     pub fn parse(text: &str) -> Result<Self, String> {
         let route: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
-        if route.steps.is_empty() {
-            return Err("the route has no steps".into());
+        let problems = route.shape_problems();
+        if problems.is_empty() {
+            Ok(route)
+        } else {
+            let lines: Vec<_> = problems.iter().map(Problem::to_string).collect();
+            Err(lines.join("\n"))
         }
-        let mut total = 0_u32;
-        for (index, step) in route.steps.iter().enumerate() {
-            total = total.saturating_add(step.ticks);
-            if step.ticks == 0 {
-                return Err(format!("step {} needs at least one tick", index + 1));
-            }
-        }
-        if total > MAX_ROUTE_TICKS {
-            return Err(format!(
-                "the route runs {total} ticks; the limit is {MAX_ROUTE_TICKS}"
-            ));
-        }
-        if route.expectations().next().is_none() && route.expected_transitions.is_none() {
-            return Err("the route expects nothing; add expect entries".into());
-        }
-        for (at, expectation) in route.located_expectations() {
-            expectation
-                .check_shape()
-                .map_err(|error| format!("{at}: {error}"))?;
-        }
-        Ok(route)
     }
 
-    /// Every rule the route breaks for this game: undeclared state keys,
-    /// tests that do not fit a key's schema, and unknown input actions.
+    fn shape_problems(&self) -> Vec<Problem> {
+        let at_route = |message: String| Problem {
+            pointer: String::new(),
+            message,
+        };
+        if self.steps.is_empty() {
+            return vec![Problem {
+                pointer: "/steps".into(),
+                message: "the route has no steps".into(),
+            }];
+        }
+        let mut problems: Vec<_> = self
+            .steps
+            .iter()
+            .enumerate()
+            .flat_map(|(index, step)| step.shape_problems(&format!("/steps/{index}")))
+            .collect();
+        let total = self
+            .steps
+            .iter()
+            .fold(0_u32, |total, step| total.saturating_add(step.ticks));
+        if total > MAX_ROUTE_TICKS {
+            problems.push(at_route(format!(
+                "the route runs {total} ticks; the limit is {MAX_ROUTE_TICKS}"
+            )));
+        }
+        if self.expectations().next().is_none() && self.expected_transitions.is_none() {
+            problems.push(at_route(
+                "the route expects nothing; add expect entries".into(),
+            ));
+        }
+        for (at, expectation) in self.located_expectations() {
+            if let Err(message) = expectation.check_shape() {
+                problems.push(Problem {
+                    pointer: at,
+                    message,
+                });
+            }
+        }
+        problems
+    }
+
+    /// Every rule the route breaks for this game: unknown input actions,
+    /// undeclared commands or arguments that break their schema, undeclared
+    /// state keys and tests that do not fit a key's schema.
     pub fn check(
         &self,
         declaration: &GameDeclaration,
         known_action: impl Fn(&str) -> bool,
-    ) -> Vec<String> {
-        let mut problems = Vec::new();
-        for (index, step) in self.steps.iter().enumerate() {
-            for action in step.actions.iter().filter(|action| !known_action(action)) {
-                problems.push(format!(
-                    "step {}: {action:?} is not an input action in the project's input section",
-                    index + 1
-                ));
-            }
-        }
+    ) -> Vec<Problem> {
+        let mut problems: Vec<_> = self
+            .steps
+            .iter()
+            .enumerate()
+            .flat_map(|(index, step)| {
+                step.game_problems(&format!("/steps/{index}"), declaration, &known_action)
+            })
+            .collect();
         for (at, expectation) in self.located_expectations() {
-            if let Err(error) = expectation.check_against(declaration) {
-                problems.push(format!("{at}: {error}"));
+            if let Err(message) = expectation.check_against(declaration) {
+                problems.push(Problem {
+                    pointer: at,
+                    message,
+                });
             }
         }
         problems
@@ -175,15 +199,16 @@ impl ScriptedRoute {
     }
 
     fn located_expectations(&self) -> impl Iterator<Item = (String, &Expectation)> {
-        let steps = self.steps.iter().enumerate().flat_map(|(index, step)| {
-            step.expect
-                .iter()
-                .map(move |expectation| (format!("step {} expect", index + 1), expectation))
+        let steps = self.steps.iter().enumerate().flat_map(|(step, entry)| {
+            entry.expect.iter().enumerate().map(move |(index, expectation)| {
+                (format!("/steps/{step}/expect/{index}"), expectation)
+            })
         });
         steps.chain(
             self.expect
                 .iter()
-                .map(|expectation| ("expect".to_owned(), expectation)),
+                .enumerate()
+                .map(|(index, expectation)| (format!("/expect/{index}"), expectation)),
         )
     }
 }

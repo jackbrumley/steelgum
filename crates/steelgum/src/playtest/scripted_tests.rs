@@ -110,10 +110,12 @@ fn routes_are_checked_against_the_declaration_and_input_actions() {
     );
     assert_eq!(route.ticks(), 10);
     let problems = route.check(&declaration(), |action| action == "move-forward");
-    let joined = problems.join("\n");
+    let joined: Vec<_> = problems.iter().map(ToString::to_string).collect();
+    let joined = joined.join("\n");
     assert_eq!(problems.len(), 5, "{joined}");
-    assert!(joined.contains("step 1: \"fly\" is not an input action"));
-    assert!(joined.contains("step 1 expect: equals 1 does not fit door.open"));
+    assert!(joined.contains("/steps/0/actions/1: \"fly\" is not an input action"));
+    assert!(joined.contains("/steps/0/expect/0: equals 1 does not fit door.open"));
+    assert!(joined.contains("/expect/0: \"player.speed\""));
     assert!(joined.contains("\"player.speed\" is not a state key this game declares; it declares door.open, doors-opened, player.position"));
     assert!(joined.contains("at_least and at_most need a number, but door.open"));
     assert!(joined.contains("near [1,2] must be a number or numbers in the shape"));
@@ -125,7 +127,7 @@ fn route_shapes_are_rejected_before_the_game_runs() {
         (r#"{"steps": []}"#, "no steps"),
         (
             r#"{"steps": [{"ticks": 0}], "expect": [{"event": "x"}]}"#,
-            "step 1 needs at least one tick",
+            "/steps/0/ticks: needs at least one tick",
         ),
         (
             r#"{"steps": [{"ticks": 36001}], "expect": [{"event": "x"}]}"#,
@@ -134,7 +136,7 @@ fn route_shapes_are_rejected_before_the_game_runs() {
         (r#"{"steps": [{"ticks": 1}]}"#, "expects nothing"),
         (
             r#"{"steps": [{"ticks": 1}], "expect": [{"state": "a", "equals": 1, "at_least": 0}]}"#,
-            "a state test takes one of",
+            "/expect/0: a state test takes one of",
         ),
         (
             r#"{"steps": [{"ticks": 1}], "expect": [{"state": "a", "near": 1}]}"#,

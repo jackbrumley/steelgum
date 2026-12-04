@@ -12,10 +12,12 @@ use bevy::app::PluginsState;
 use bevy::prelude::*;
 use serde_json::json;
 use steelgum::frame_times::FrameTimes;
+use steelgum::input::{ActionId, Input};
 use steelgum::playtest::Report;
 use steelgum::playtest::report::Assertion;
 use steelgum::playtest::scripted::{Expectation, ScriptedRoute, transition_assertion};
 
+use super::commands::GameCommand;
 use super::events::{FixedTick, GameEvents};
 use super::lockstep::{ScriptedInput, resolve};
 use super::state::GameState;
@@ -54,27 +56,23 @@ pub(crate) fn play(
     scene: &Path,
     scene_sha256: &str,
 ) -> Result<Report, String> {
-    let map = app
-        .world()
-        .get_resource::<InputActions>()
-        .map(|actions| actions.map().clone());
-    let mut inputs = Vec::new();
-    for step in &route.steps {
-        inputs.push(match (&map, step.actions.is_empty()) {
-            (_, true) => Vec::new(),
-            (Some(map), false) => resolve(map, &step.actions)?,
-            (None, false) => {
-                return Err(
-                    "The route presses input actions, but the project declares none".into(),
-                );
-            }
-        });
-    }
+    let inputs = resolve_steps(app, route)?;
     let mut assertions = Vec::new();
     let mut samples = Vec::new();
-    for (step, pressed) in route.steps.iter().zip(inputs) {
-        app.world_mut().resource_mut::<ScriptedInput>().pressed = pressed;
-        for _ in 0..step.ticks {
+    for (step, (pressed, analog)) in route.steps.iter().zip(inputs) {
+        let mut scripted = app.world_mut().resource_mut::<ScriptedInput>();
+        scripted.pressed = pressed;
+        scripted.analog = analog;
+        scripted.commands = step
+            .commands
+            .iter()
+            .map(|command| GameCommand {
+                name: command.command.clone(),
+                arguments: command.arguments.clone(),
+            })
+            .collect();
+        for index in 0..step.ticks {
+            app.world_mut().resource_mut::<ScriptedInput>().turn = step.turn_at(index);
             let before = tick(app);
             let started = Instant::now();
             update(app)?;
@@ -89,10 +87,7 @@ pub(crate) fn play(
         let at = tick(app);
         assertions.extend(expect(app, &step.expect, Some(at)));
     }
-    app.world_mut()
-        .resource_mut::<ScriptedInput>()
-        .pressed
-        .clear();
+    app.world_mut().resource_mut::<ScriptedInput>().clear();
     assertions.extend(expect(app, &route.expect, None));
     let events = app.world().resource::<GameEvents>();
     if let Some(expected) = &route.expected_transitions {
@@ -118,6 +113,44 @@ pub(crate) fn play(
         "frame_times": FrameTimes::from_samples(&samples),
     });
     serde_json::from_value(report).map_err(|error| format!("Could not build the report: {error}"))
+}
+
+/// Each step's full-strength bindings and analog holds, from the game's
+/// input map. A route that holds or turns needs input actions.
+fn resolve_steps(
+    app: &App,
+    route: &ScriptedRoute,
+) -> Result<Vec<(Vec<Input>, Vec<(ActionId, f32)>)>, String> {
+    let map = app
+        .world()
+        .get_resource::<InputActions>()
+        .map(|actions| actions.map().clone());
+    let mut inputs = Vec::new();
+    for step in &route.steps {
+        let drives_input =
+            !step.actions.is_empty() || !step.analog.is_empty() || step.turn_degrees.is_some();
+        let Some(map) = &map else {
+            if drives_input {
+                return Err(
+                    "The route drives input actions or turns the view, but the project declares no input actions"
+                        .into(),
+                );
+            }
+            inputs.push((Vec::new(), Vec::new()));
+            continue;
+        };
+        let analog = step
+            .analog
+            .iter()
+            .map(|(id, strength)| {
+                map.action(id)
+                    .map(|action| (action, *strength))
+                    .map_err(|error| format!("Input action {id:?}: {error}"))
+            })
+            .collect::<Result<_, _>>()?;
+        inputs.push((resolve(map, &step.actions)?, analog));
+    }
+    Ok(inputs)
 }
 
 fn tick(app: &App) -> u32 {
@@ -149,3 +182,7 @@ pub(crate) fn describe(report: &Report) -> String {
         }
     )
 }
+
+#[cfg(test)]
+#[path = "playtest_tests.rs"]
+mod tests;

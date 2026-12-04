@@ -13,7 +13,8 @@
 //! The runner owns the command line (see `cli`), finding the project and
 //! scene, the window or offscreen or headless app, capture of shot lists
 //! through the runner capture interface, scripted playtests with state
-//! assertions in fixed ticks, telemetry to the editor and live reload. The
+//! assertions in fixed ticks, delivery of the game's declared commands,
+//! telemetry to the editor and live reload. The
 //! game supplies a [`GamePlugin`]: its declaration and settings in
 //! [`GamePlugin::setup`], and its systems, state publisher, shot staging and
 //! scene draw rule (a `DisplayedScene`) in [`GamePlugin::build`]. See
@@ -33,6 +34,7 @@ use steelgum::playtest::scripted::ScriptedRoute;
 mod app;
 mod capture;
 mod cli;
+mod commands;
 mod events;
 mod lockstep;
 mod playtest;
@@ -42,6 +44,7 @@ mod state;
 mod surfaces;
 
 pub use capture::ShotStage;
+pub use commands::GameCommand;
 pub use events::{FixedTick, GameEvents, TELEMETRY_VARIABLE};
 pub use session::{Project, RunMode, RunOptions, ScenePath, Session};
 pub use setup::{CommandHandler, GameSetup};
@@ -257,10 +260,11 @@ fn read_route(
             .is_some_and(|(map, _)| map.action(action).is_ok())
     });
     if !problems.is_empty() {
+        let lines: Vec<_> = problems.iter().map(ToString::to_string).collect();
         return Err(format!(
             "Route {} does not fit this game:\n{}",
             path.display(),
-            problems.join("\n")
+            lines.join("\n")
         ));
     }
     Ok(route)

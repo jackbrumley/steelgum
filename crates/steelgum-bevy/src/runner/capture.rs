@@ -144,7 +144,7 @@ fn resolve_inputs(
 /// Hold the inputs of the step playing this frame.
 fn choose_input(run: Res<CaptureRun>, mut scripted: ResMut<ScriptedInput>) {
     let Progress::Shooting { index, frame } = run.progress else {
-        scripted.pressed.clear();
+        scripted.clear();
         return;
     };
     let shot = &run.list.shots[index];
@@ -154,7 +154,7 @@ fn choose_input(run: Res<CaptureRun>, mut scripted: ResMut<ScriptedInput>) {
     match playing {
         Some(pressed) => scripted.pressed.clone_from(pressed),
         // Placing the player, or waiting after the script: hold nothing.
-        None => scripted.pressed.clear(),
+        None => scripted.clear(),
     }
 }
 

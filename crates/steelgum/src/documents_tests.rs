@@ -334,13 +334,14 @@ fn edits_a_registered_kind_with_its_schema_and_rules() {
     // A new document of a kind starts at the kind's version.
     let mut rough = paint.clone();
     rough["roughness"] = json!(3);
-    let error = edit(root, "materials.json", None, None, &add(rough))
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("/materials/0/roughness: 3 is above the maximum 1"),
-        "{error}"
-    );
+    let failure = edit(root, "materials.json", None, None, &add(rough)).unwrap_err();
+    // The message holds the problems once, and no source repeats them in
+    // an error chain such as the MCP reply's `{:#}`.
+    assert!(std::error::Error::source(&failure).is_none());
+    let error = failure.to_string();
+    let problem = "/materials/0/roughness: 3 is above the maximum 1";
+    assert!(error.contains(problem), "{error}");
+    assert_eq!(error.matches("not a valid").count(), 1, "{error}");
     assert!(!root.join("materials.json").exists());
 
     let planned = plan(root, "materials.json", None, None, &add(paint.clone())).unwrap();

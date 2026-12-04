@@ -105,9 +105,9 @@ pub(super) fn check_kind(
         document: &document.path,
     };
     kind.load(value, &context)
-        .map_err(|source| DocumentError::Kind {
+        .map_err(|error| DocumentError::Kind {
             path: document.path.clone(),
-            source,
+            error,
         })
 }
 

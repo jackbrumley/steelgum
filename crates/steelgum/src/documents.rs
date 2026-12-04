@@ -95,8 +95,10 @@ pub enum DocumentError {
     Invalid(String),
     #[error("{path} does not match its schema:\n{problems}")]
     Schema { path: PathBuf, problems: String },
-    #[error("{path} is {source}")]
-    Kind { path: PathBuf, source: KindError },
+    /// The message already holds the kind's problems, so `error` is not
+    /// named `source`: a source would print them a second time in a chain.
+    #[error("{path} is {error}")]
+    Kind { path: PathBuf, error: KindError },
     #[error("the game's check rejected {path}:\n{output}")]
     Check { path: PathBuf, output: String },
     #[error(transparent)]

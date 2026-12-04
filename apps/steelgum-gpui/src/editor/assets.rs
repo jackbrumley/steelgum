@@ -1,4 +1,6 @@
-use crate::ui::tokens::{RADIUS_CONTROL, SHELL, SPACE_1, SPACE_2, TYPE_CONTROL};
+use crate::ui::tokens::{
+    MUTED, RADIUS_CONTROL, SHELL, SPACE_1, SPACE_2, TYPE_CAPTION, TYPE_CONTROL,
+};
 use crate::ui::{
     note, sidebar_command, sidebar_create_row, sidebar_item, sidebar_list, sidebar_note,
     sidebar_scroll_list,
@@ -10,7 +12,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, ensure};
 use gpui::{
-    AnyElement, Context, Image, ImageFormat, ObjectFit, SharedString, div, img, prelude::*, px,
+    AnyElement, Context, Div, Image, ImageFormat, ObjectFit, SharedString, div, img, prelude::*, px,
 };
 use image::{ImageReader, Limits};
 
@@ -214,22 +216,15 @@ impl ReviewWindow {
                                     let active = self.tool == Some(Tool::Assets)
                                         && assets.selected.as_ref() == Some(path);
                                     let path = path.clone();
-                                    sidebar_item(
-                                        id,
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(path.display().to_string()),
-                                        active,
-                                    )
-                                    .tooltip(crate::ui::text_tooltip(path.display().to_string()))
-                                    .tab_stop(self.menu_open)
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
+                                    sidebar_item(id, asset_row_label(&path), active)
+                                        .tooltip(crate::ui::text_tooltip(
+                                            path.display().to_string(),
+                                        ))
+                                        .tab_stop(self.menu_open)
+                                        .on_click(cx.listener(move |view, _, _, cx| {
                                             view.show_tool(Tool::Assets);
                                             view.preview_asset(path.clone(), cx);
-                                        },
-                                    ))
+                                        }))
                                 }),
                         )
                     }),
@@ -446,9 +441,62 @@ impl Preview {
     }
 }
 
+/// An asset row: its file name, then its folder in muted text. Many assets
+/// share a long folder, so the name leads and the folder truncates first.
+fn asset_row_label(path: &Path) -> Div {
+    let (name, folder) = asset_name_and_folder(path);
+    div()
+        .flex()
+        .items_baseline()
+        .gap(SPACE_1)
+        .min_w_0()
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_ellipsis_middle()
+                .child(name),
+        )
+        .when_some(folder, |row, folder| {
+            row.child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .text_size(TYPE_CAPTION)
+                    .text_color(MUTED)
+                    .child(folder),
+            )
+        })
+}
+
+fn asset_name_and_folder(path: &Path) -> (String, Option<String>) {
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let folder = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .map(|folder| folder.display().to_string());
+    (name, folder)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asset_rows_lead_with_the_file_name() {
+        assert_eq!(
+            asset_name_and_folder(Path::new("arsenal/icons/ammo.png")),
+            ("ammo.png".to_owned(), Some("arsenal/icons".to_owned()))
+        );
+        assert_eq!(
+            asset_name_and_folder(Path::new("crate.glb")),
+            ("crate.glb".to_owned(), None)
+        );
+    }
 
     #[test]
     fn lists_and_previews_nested_project_textures() -> Result<()> {

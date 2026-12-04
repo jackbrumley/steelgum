@@ -136,7 +136,9 @@ impl ReviewWindow {
                         .flex()
                         .flex_col()
                         .min_w_0()
-                        .child(div().truncate().child(label))
+                        // Many models share a prefix such as base-male, so
+                        // keep both ends of the name.
+                        .child(div().truncate().text_ellipsis_middle().child(label))
                         // A plain caption: a sidebar note's inset would wrap
                         // the word in this narrow column.
                         .child(
@@ -248,7 +250,11 @@ impl ReviewWindow {
     ) -> AnyElement {
         sidebar_item(
             SharedString::from(id),
-            div().min_w_0().truncate().child(label.clone()),
+            div()
+                .min_w_0()
+                .truncate()
+                .text_ellipsis_middle()
+                .child(label.clone()),
             selected,
         )
         .tooltip(text_tooltip(label))

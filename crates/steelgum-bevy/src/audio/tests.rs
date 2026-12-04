@@ -39,10 +39,15 @@ fn project() -> tempfile::TempDir {
     folder
 }
 
+/// What the test game declares it emits: one exact event and one pattern.
+fn declared() -> Vec<String> {
+    vec!["door.open".to_owned(), "ui.*".to_owned()]
+}
+
 fn app(root: &Path, audibility: Audibility) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()));
-    SoundPlugin::new(Some(root.to_owned()), audibility)
+    SoundPlugin::new(Some(root.to_owned()), audibility, declared())
         .add_to(&mut app)
         .expect("the sound banks load");
     app
@@ -128,6 +133,49 @@ fn unknown_events_and_spatial_events_without_a_place_do_not_play() {
 }
 
 #[test]
+fn only_declared_game_sounds_play_and_scene_events_need_no_declaration() {
+    let folder = project();
+    let mut app = app(folder.path(), Audibility::Audible);
+    // Built from data, as a catalogue would; it fits the `ui.*` pattern.
+    app.world_mut()
+        .write_message(PlaySound::global(SoundId::owned(format!("ui.{}", "click"))));
+    app.world_mut().write_message(PlaySound::scene_event(
+        SoundId::owned("door.open"),
+        Some([0., 0., 0.]),
+    ));
+    app.update();
+    assert_eq!(played(&mut app).len(), 2);
+
+    let mut strict = App::new();
+    strict.add_plugins((MinimalPlugins, AssetPlugin::default()));
+    SoundPlugin::new(
+        Some(folder.path().to_owned()),
+        Audibility::Audible,
+        vec!["door.open".to_owned()],
+    )
+    .add_to(&mut strict)
+    .expect("the sound banks load");
+    strict.world_mut().write_message(PlaySound::global(CLICK));
+    strict.update();
+    assert!(played(&mut strict).is_empty(), "ui.click is not declared");
+}
+
+#[test]
+fn a_declared_sound_no_bank_defines_stops_the_game() {
+    let folder = project();
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+    let error = SoundPlugin::new(
+        Some(folder.path().to_owned()),
+        Audibility::Audible,
+        vec!["weapon.*.shot".to_owned()],
+    )
+    .add_to(&mut app)
+    .expect_err("nothing defines weapon.*.shot");
+    assert!(error.contains("weapon.*.shot"), "{error}");
+}
+
+#[test]
 fn a_silent_run_still_dispatches_at_zero_volume() {
     let folder = project();
     let mut app = app(folder.path(), Audibility::Silent);
@@ -146,9 +194,13 @@ fn a_broken_bank_stops_the_game_before_it_plays() {
     std::fs::remove_file(folder.path().join("sounds/b.wav")).expect("remove a clip");
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()));
-    let error = SoundPlugin::new(Some(folder.path().to_owned()), Audibility::Audible)
-        .add_to(&mut app)
-        .expect_err("a missing clip");
+    let error = SoundPlugin::new(
+        Some(folder.path().to_owned()),
+        Audibility::Audible,
+        declared(),
+    )
+    .add_to(&mut app)
+    .expect_err("a missing clip");
     assert!(error.contains("/events/0/clips/1"), "{error}");
 }
 
@@ -166,9 +218,13 @@ fn an_edited_bank_reloads_through_its_hook() {
             .enabled(true)
             .poll_every(std::time::Duration::ZERO),
     ));
-    SoundPlugin::new(Some(folder.path().to_owned()), Audibility::Silent)
-        .add_to(&mut app)
-        .expect("the sound banks load");
+    SoundPlugin::new(
+        Some(folder.path().to_owned()),
+        Audibility::Silent,
+        declared(),
+    )
+    .add_to(&mut app)
+    .expect("the sound banks load");
     app.update();
     let bank = std::fs::read_to_string(folder.path().join("sounds.json"))
         .expect("the bank")

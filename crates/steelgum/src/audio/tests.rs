@@ -154,6 +154,23 @@ fn validation_reports_an_event_two_banks_share() {
 }
 
 #[test]
+fn declared_patterns_must_fit_a_bank_event() {
+    assert!(valid_sound_pattern("weapon.*.shot"));
+    assert!(!valid_sound_pattern("weapon.**"));
+    assert!(matches_pattern("weapon.*.shot", "weapon.m4a1.shot"));
+    assert!(!matches_pattern("weapon.*.shot", "weapon.m4a1.reload"));
+    assert!(!matches_pattern("weapon.*", "weapon.m4a1.shot"));
+    assert!(matches_pattern("door.open", "door.open"));
+    let folder = project();
+    let bank = check(folder.path(), bank(json!(["sounds/click.wav"]))).expect("a bank");
+    let banks = [(PathBuf::from("sounds.json"), bank)];
+    let declared = ["door.*".to_owned(), "weapon.*.shot".to_owned()];
+    let problems = undefined_sounds(&declared, &banks);
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].contains("weapon.*.shot"));
+}
+
+#[test]
 fn sequential_choice_plays_each_clip_in_turn() {
     let mut event: SoundEvent =
         serde_json::from_value(bank(json!(["a.wav", "b.wav", "c.wav"]))["events"][0].clone())

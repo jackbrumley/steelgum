@@ -147,6 +147,45 @@ pub fn valid_event_id(id: &str) -> bool {
     id.len() <= 128 && id.split('.').all(crate::identity::valid_label)
 }
 
+/// Whether a declared sound pattern is an event ID in which `*` may stand
+/// for any one of its stable IDs, as in `weapon.*.shot`.
+pub fn valid_sound_pattern(pattern: &str) -> bool {
+    pattern.len() <= 128
+        && pattern
+            .split('.')
+            .all(|part| part == "*" || crate::identity::valid_label(part))
+}
+
+/// Whether an event ID fits a declared pattern.
+pub fn matches_pattern(pattern: &str, id: &str) -> bool {
+    let (mut parts, mut ids) = (pattern.split('.'), id.split('.'));
+    loop {
+        match (parts.next(), ids.next()) {
+            (None, None) => return true,
+            (Some("*"), Some(_)) => {}
+            (Some(part), Some(segment)) if part == segment => {}
+            _ => return false,
+        }
+    }
+}
+
+/// The declared sound patterns that no bank event fits, each with the
+/// problem: a game that emits them would play nothing.
+pub fn undefined_sounds(declared: &[String], banks: &[(PathBuf, SoundBank)]) -> Vec<String> {
+    declared
+        .iter()
+        .filter(|pattern| {
+            !banks
+                .iter()
+                .flat_map(|(_, bank)| &bank.events)
+                .any(|event| matches_pattern(pattern, &event.id))
+        })
+        .map(|pattern| {
+            format!("the game declares sound {pattern:?}, but no sound bank defines an event that fits it")
+        })
+        .collect()
+}
+
 /// Read a clip's WAV header and check its length against the event's limit.
 fn check_clip(root: &Path, path: &Path, max_seconds: f32) -> Result<(), String> {
     let info = read_clip(root, path)?.1;

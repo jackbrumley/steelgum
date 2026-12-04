@@ -9,6 +9,8 @@
 //!   which capture results and playtest reports return and routes assert on;
 //! - `commands`: the game's own commands a playtest route step can issue,
 //!   such as `equip`, each with a JSON Schema for its arguments;
+//! - `sounds`: the sound events it emits, as exact IDs or patterns such as
+//!   `weapon.*.shot`, which the project's sound banks must define;
 //! - `clip_parameters`: reserved for the planned clip export;
 //! - `tools`: reserved for game tools, the escape hatch for work no engine
 //!   tool covers yet.
@@ -65,6 +67,10 @@ pub struct GameDeclaration {
     /// Commands a playtest route step can issue to the game, by name, such as `equip`.
     #[serde(default)]
     pub commands: BTreeMap<String, CommandDeclaration>,
+    /// Sound events the game emits: exact IDs such as `door.open`, or
+    /// patterns where `*` stands for one stable ID, such as `weapon.*.shot`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sounds: Vec<String>,
     /// Reserved for the planned clip export: the parameters a clip request takes.
     #[serde(default)]
     pub clip_parameters: Vec<ParameterDeclaration>,
@@ -271,6 +277,17 @@ impl GameDeclaration {
         }
         self.state_problems(&mut problems);
         self.command_problems(&mut problems);
+        let mut sounds = BTreeSet::new();
+        for (index, pattern) in self.sounds.iter().enumerate() {
+            if !crate::audio::valid_sound_pattern(pattern) || !sounds.insert(pattern) {
+                problems.push(problem(
+                    format!("/sounds/{index}"),
+                    format!(
+                        "{pattern:?} must be a unique sound event ID, stable IDs joined by dots, where * may stand for one of them"
+                    ),
+                ));
+            }
+        }
         let ids = |entries: &mut dyn Iterator<Item = (&str, &str)>, list: &str| {
             let mut seen = BTreeSet::new();
             let mut found = Vec::new();

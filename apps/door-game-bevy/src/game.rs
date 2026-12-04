@@ -36,7 +36,9 @@ const PLAYER_POSITION: StateKey<[f32; 3]> = StateKey::new(
 const GOAL_REACHED: StateKey<bool> =
     StateKey::new("goal.reached", "The player has reached the goal.");
 
-/// Played when the player reaches the goal, as the project's sound bank defines it.
+/// Played when the player reaches the goal, as the project's sound bank
+/// defines it. The plate and door sound through their scene events
+/// (`trigger-activated.plate`, `mover-opened.door`), with no game code.
 const GOAL_SOUND: SoundId = SoundId::new("goal.reached");
 
 pub struct DoorGamePlugin;
@@ -77,7 +79,10 @@ impl GamePlugin for DoorGamePlugin {
                 None,
                 "Reserved for the updater's relaunch after a failed install.",
             );
-        game.declare().state(PLAYER_POSITION).state(GOAL_REACHED);
+        game.declare()
+            .state(PLAYER_POSITION)
+            .state(GOAL_REACHED)
+            .sound(GOAL_SOUND.as_str());
         Ok(())
     }
 

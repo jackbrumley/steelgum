@@ -41,7 +41,7 @@ pub(super) fn definition() -> Value {
     let step = json!({"type": "string", "enum": STEPS});
     json!({
         "name": VERIFY_GAME_TOOL,
-        "description": "Verify the game against the Steelgum checkout this server was built from, as `cargo dev verify-game` does. Steps, in order: compatibility (the steelgum_validate report), steelgum-dependency (the game's steelgum path dependencies point at that checkout, with its branch and commit), format (cargo fmt --check), clippy (cargo clippy --all-targets -- -D warnings) and test (cargo test), with --locked when the game has a Cargo.lock. Every selected step runs; each returns passed and a summary. A failed Cargo step also returns location (the first error's file:line) and errors (the error lines and compiler errors); with verbose it also returns its last output lines. Builds can take minutes.",
+        "description": "Verify the game against the Steelgum checkout this server was built from, as `cargo dev verify-game` does. Steps, in order: compatibility (the steelgum_validate report), steelgum-dependency (the game's steelgum path dependencies point at that checkout, with its branch and commit), format (cargo fmt --check), clippy (cargo clippy --all-targets -- -D warnings), test (cargo test) and sounds (the sound events the game's runner declares with --describe, each of which a project sound bank must define), with --locked when the game has a Cargo.lock. Every selected step runs; each returns passed and a summary. A failed Cargo step also returns location (the first error's file:line) and errors (the error lines and compiler errors); with verbose it also returns its last output lines. Builds can take minutes.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -81,7 +81,7 @@ mod tests {
         assert_eq!(result["steps"].as_array().map(Vec::len), Some(1));
         assert_eq!(
             result["skipped"],
-            json!(["steelgum-dependency", "format", "clippy", "test"])
+            json!(["steelgum-dependency", "format", "clippy", "test", "sounds"])
         );
         assert_eq!(result["compatibility"]["valid"], true);
         let error = run(root, args(json!({"skip": ["lint"]}))).unwrap_err();

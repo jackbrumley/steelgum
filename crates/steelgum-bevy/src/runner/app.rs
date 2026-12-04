@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::app::ScheduleRunnerPlugin;
+use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::settings::WgpuSettings;
@@ -17,9 +18,7 @@ use super::logic::SceneLogic;
 use super::session::{Project, RunMode, RunOptions, Session};
 use super::setup::GameSetup;
 use super::state::GameState;
-use super::{
-    GamePlugin, commands, environment, events, lockstep, logic, prompt, state, surfaces,
-};
+use super::{GamePlugin, commands, environment, events, lockstep, logic, prompt, state, surfaces};
 use crate::capture::OffscreenTargetPlugin;
 use crate::input::InputActionsPlugin;
 use crate::live_reload::LiveReloadPlugin;
@@ -72,6 +71,13 @@ pub(crate) struct Parts<'a> {
     pub game: &'a dyn GamePlugin,
 }
 
+/// Appended to Bevy's default log filter, which ends with a comma, in
+/// headless runs. A render plugin
+/// with no backend, Bevy's own headless setup, has no render world, so
+/// Bevy's camera plugin logs that it cannot extract `ClearColor` into one on
+/// every headless run. Nothing is wrong: there is nothing to render.
+const HEADLESS_LOG_DIRECTIVE: &str = "bevy_extract::extract_resource=off";
+
 pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     let Parts {
         setup,
@@ -83,6 +89,9 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         game,
     } = parts;
     let project = session.project();
+    // The sound events the game declares, checked against its banks below.
+    #[cfg(feature = "audio")]
+    let declared_sounds = declaration.sounds.clone();
     let mut app = App::new();
     add_bevy_plugins(&mut app, setup, &session, display)?;
     app.insert_resource(Time::<Fixed>::from_duration(setup.step))
@@ -93,7 +102,12 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     events::plugin(&mut app, project.map(|project| project.root.clone()));
     commands::plugin(&mut app);
     lockstep::clock_plugin(&mut app);
-    environment::plugin(&mut app, time_of_day);
+    environment::plugin(
+        &mut app,
+        time_of_day,
+        display != Display::Headless,
+        &setup.sun_layers,
+    );
     if session.scripted() {
         lockstep::plugin(&mut app, setup.step);
     }
@@ -109,11 +123,15 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         start,
     )?;
     #[cfg(feature = "audio")]
-    crate::audio::SoundPlugin::new(
-        project.map(|project| project.root.clone()),
-        audibility(session.mode()),
-    )
-    .add_to(&mut app)?;
+    {
+        crate::audio::SoundPlugin::new(
+            project.map(|project| project.root.clone()),
+            audibility(session.mode()),
+            declared_sounds,
+        )
+        .add_to(&mut app)?;
+        super::scene_sounds::plugin(&mut app);
+    }
     // Playtests stay deterministic: no file edit lands halfway through a route.
     if let Some(project) = project
         && matches!(session.mode(), RunMode::Play | RunMode::Capture)
@@ -234,14 +252,20 @@ fn add_bevy_plugins(
         }
         Display::Headless => {
             app.add_plugins(
-                plugins.disable::<WinitPlugin>().set(RenderPlugin {
-                    render_creation: WgpuSettings {
-                        backends: None,
+                plugins
+                    .disable::<WinitPlugin>()
+                    .set(RenderPlugin {
+                        render_creation: WgpuSettings {
+                            backends: None,
+                            ..default()
+                        }
+                        .into(),
                         ..default()
-                    }
-                    .into(),
-                    ..default()
-                }),
+                    })
+                    .set(LogPlugin {
+                        filter: format!("{}{HEADLESS_LOG_DIRECTIVE}", bevy::log::DEFAULT_FILTER),
+                        ..default()
+                    }),
             );
         }
     }

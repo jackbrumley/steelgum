@@ -14,7 +14,7 @@ use steelgum::verify_game::{
 };
 
 pub const USAGE: &str = "       cargo dev verify-game GAME_FOLDER [--json] [--verbose] [--only STEP[,STEP]] [--skip STEP[,STEP]]
-         steps: compatibility, steelgum-dependency, format, clippy, test";
+         steps: compatibility, steelgum-dependency, format, clippy, test, sounds";
 
 #[derive(Debug, PartialEq)]
 struct Options {
@@ -196,7 +196,7 @@ mod tests {
         let skip = parse(&args(&["game", "--skip", "test", "--skip", "clippy"])).unwrap();
         assert_eq!(
             skip.verify.steps,
-            ["compatibility", "steelgum-dependency", "format"]
+            ["compatibility", "steelgum-dependency", "format", "sounds"]
         );
         let unknown = parse(&args(&["game", "--only", "lint"])).unwrap_err();
         assert!(unknown.contains("unknown step \"lint\""), "{unknown}");

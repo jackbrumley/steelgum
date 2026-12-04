@@ -3,7 +3,7 @@
   "version": 1,
   "events": [
     {
-      "id": "plate.press",
+      "id": "trigger-activated.plate",
       "clips": ["examples/door-game/sounds/plate-press.wav"],
       "choice": "random",
       "volume": 0.6,
@@ -12,7 +12,7 @@
       "max_seconds": 0.5
     },
     {
-      "id": "door.open",
+      "id": "mover-opened.door",
       "clips": ["examples/door-game/sounds/door-open.wav"],
       "choice": "random",
       "volume": 0.7,

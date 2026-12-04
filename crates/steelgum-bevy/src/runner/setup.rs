@@ -30,6 +30,8 @@ pub struct GameSetup {
     pub(crate) default_input: Option<InputConfig>,
     pub(crate) input_context: Option<String>,
     pub(crate) commands: Vec<(FlagSpec, CommandHandler)>,
+    /// The render layers the runner's sun lights.
+    pub(crate) sun_layers: Vec<usize>,
     pub(crate) options: Vec<FlagSpec>,
 }
 
@@ -54,6 +56,7 @@ impl Default for GameSetup {
             default_input: None,
             input_context: None,
             commands: Vec::new(),
+            sun_layers: vec![0],
             options: Vec::new(),
         }
     }
@@ -101,6 +104,13 @@ impl GameSetup {
     /// The input context live at the start. The default is the first declared one.
     pub fn input_context(&mut self, context: &str) -> &mut Self {
         self.input_context = Some(context.to_owned());
+        self
+    }
+
+    /// The render layers the scene's sun lights. The default is layer 0,
+    /// where scenes draw; add a layer such as a shadow-only one.
+    pub fn sun_layers(&mut self, layers: &[usize]) -> &mut Self {
+        self.sun_layers = layers.to_vec();
         self
     }
 

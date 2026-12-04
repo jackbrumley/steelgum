@@ -195,6 +195,13 @@ impl DeclarationBuilder {
         self
     }
 
+    /// A sound event the game emits, or a pattern of them such as
+    /// `weapon.*.shot`. The project's sound banks must define each one.
+    pub fn sound(&mut self, pattern: &str) -> &mut Self {
+        self.declaration.sounds.push(pattern.to_owned());
+        self
+    }
+
     /// Reserved for the planned clip export: a parameter of type `T`.
     pub fn clip_parameter<T: JsonSchema>(
         &mut self,

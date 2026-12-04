@@ -12,13 +12,17 @@
 //! Every play also spawns its [`PlayedSound`] record, so tests and tools can
 //! see what was dispatched even when nothing is audible.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy::audio::{AudioSource, GlobalVolume, PlaybackSettings, SpatialListener, Volume};
 use bevy::prelude::*;
-use steelgum::audio::{Playback, SoundBank, SoundEvent, SoundPicker, check_unique_events};
+use steelgum::audio::{
+    Playback, SoundBank, SoundEvent, SoundPicker, check_unique_events, matches_pattern,
+    undefined_sounds,
+};
 
 #[cfg(feature = "live-reload")]
 use crate::live_reload::{LiveReloadApp, ReloadRejected, Reloaded};
@@ -28,19 +32,34 @@ const PICKER_SEED: u64 = 0x5EE1_6A3D;
 /// Ears apart when Steelgum adds a listener to a camera, in metres.
 const EAR_GAP: f32 = 0.2;
 
-/// A sound event's ID, as a game names it once in a constant:
-/// `const DOOR_OPEN: SoundId = SoundId::new("door.open");`
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SoundId(&'static str);
+/// A sound event's ID. A game names a fixed event once in a constant,
+/// `const DOOR_OPEN: SoundId = SoundId::new("door.open");`, and builds one
+/// from data with [`SoundId::owned`], such as `weapon.m4a1.shot` from a
+/// catalogue entry.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SoundId(Cow<'static, str>);
 
 impl SoundId {
     pub const fn new(id: &'static str) -> Self {
-        Self(id)
+        Self(Cow::Borrowed(id))
     }
 
-    pub fn as_str(&self) -> &'static str {
-        self.0
+    /// An ID made at run time, such as from a catalogue's item IDs.
+    pub fn owned(id: impl Into<String>) -> Self {
+        Self(Cow::Owned(id.into()))
     }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Who asked for a sound: the game, which declares what it emits, or the
+/// runner, which sounds scene events the banks define.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    Game,
+    SceneEvent,
 }
 
 /// Play a sound event. The project's sound banks decide what it sounds like.
@@ -49,6 +68,7 @@ pub struct PlaySound {
     pub event: SoundId,
     /// Where it happened. A spatial event needs one; a global event ignores it.
     pub position: Option<[f32; 3]>,
+    origin: Origin,
 }
 
 impl PlaySound {
@@ -57,6 +77,7 @@ impl PlaySound {
         Self {
             event,
             position: None,
+            origin: Origin::Game,
         }
     }
 
@@ -65,6 +86,16 @@ impl PlaySound {
         Self {
             event,
             position: Some(position),
+            origin: Origin::Game,
+        }
+    }
+
+    /// The runner sounding a scene event, which no game declares.
+    pub(crate) fn scene_event(event: SoundId, position: Option<[f32; 3]>) -> Self {
+        Self {
+            event,
+            position,
+            origin: Origin::SceneEvent,
         }
     }
 }
@@ -108,6 +139,11 @@ impl SoundBanks {
         self.events.keys().map(String::as_str)
     }
 
+    /// Whether a bank defines this event.
+    pub fn defines(&self, id: &str) -> bool {
+        self.events.contains_key(id)
+    }
+
     /// Replace the banks and read their clips.
     fn set(
         &mut self,
@@ -148,22 +184,33 @@ impl SoundBanks {
 pub struct SoundPlugin {
     root: Option<PathBuf>,
     audibility: Audibility,
+    declared: Vec<String>,
 }
 
 impl SoundPlugin {
     /// `root` is the project folder, or `None` outside a project, where no
-    /// event is defined.
-    pub fn new(root: Option<PathBuf>, audibility: Audibility) -> Self {
-        Self { root, audibility }
+    /// event is defined. `declared` is the game declaration's `sounds`: the
+    /// events, or patterns of them, the game may emit.
+    pub fn new(root: Option<PathBuf>, audibility: Audibility, declared: Vec<String>) -> Self {
+        Self {
+            root,
+            audibility,
+            declared,
+        }
     }
 
     /// Load and check the banks and add the plugin. A bank that fails its
-    /// checks stops the game with the problems, before anything plays.
+    /// checks, or a declared sound no bank defines, stops the game with the
+    /// problems before anything plays.
     pub fn add_to(self, app: &mut App) -> Result<(), String> {
         let banks = match &self.root {
             Some(root) => steelgum::audio::load_banks(root)?,
             None => Vec::new(),
         };
+        let undefined = undefined_sounds(&self.declared, &banks);
+        if !undefined.is_empty() {
+            return Err(undefined.join("; "));
+        }
         // Bevy's AudioPlugin registers clips when the app has one; a test
         // or headless app without it still needs the store.
         if !app.world().contains_resource::<Assets<AudioSource>>() {
@@ -183,6 +230,7 @@ impl SoundPlugin {
         }
         app.insert_resource(sounds)
             .insert_resource(SoundRoot(self.root.clone()))
+            .insert_resource(DeclaredSounds(self.declared))
             .add_message::<PlaySound>()
             .add_systems(PostUpdate, (listen_from_camera, play).chain());
         #[cfg(feature = "live-reload")]
@@ -194,6 +242,10 @@ impl SoundPlugin {
 /// The project folder clips are read from.
 #[derive(Resource)]
 struct SoundRoot(Option<PathBuf>);
+
+/// The sound events the game declared it emits.
+#[derive(Resource)]
+struct DeclaredSounds(Vec<String>);
 
 /// Give the first 3D camera ears when nothing else listens.
 fn listen_from_camera(
@@ -215,15 +267,31 @@ fn play(
     mut commands: Commands,
     mut messages: MessageReader<PlaySound>,
     mut banks: ResMut<SoundBanks>,
+    declared: Res<DeclaredSounds>,
     listeners: Query<&GlobalTransform, With<SpatialListener>>,
     mut reported: Local<std::collections::BTreeSet<String>>,
 ) {
     let banks = &mut *banks;
     for message in messages.read() {
         let id = message.event.as_str();
+        if message.origin == Origin::Game
+            && !declared
+                .0
+                .iter()
+                .any(|pattern| matches_pattern(pattern, id))
+        {
+            if reported.insert(id.to_owned()) {
+                steelgum::log::error(format_args!(
+                    "Sound event {id:?} is not among the sounds the game declares, so it does not play"
+                ));
+            }
+            continue;
+        }
         let Some(loaded) = banks.events.get(id) else {
             if reported.insert(id.to_owned()) {
-                error!("Sound event {id:?} is not defined in any of the project's sound banks");
+                steelgum::log::error(format_args!(
+                    "Sound event {id:?} is not defined in any of the project's sound banks"
+                ));
             }
             continue;
         };
@@ -232,7 +300,9 @@ fn play(
             (Playback::Global, _) => None,
             (Playback::Spatial { .. }, Some(position)) => Some(position),
             (Playback::Spatial { .. }, None) => {
-                error!("Sound event {id:?} is spatial, so it needs a position");
+                steelgum::log::error(format_args!(
+                    "Sound event {id:?} is spatial, so it needs a position"
+                ));
                 continue;
             }
         };
@@ -286,16 +356,19 @@ fn reload_bank(
             None => next.push((reload.path.clone(), SoundBank::clone(&reload.document))),
         }
         if let Err(reason) = banks.set(root, next, &mut sources) {
-            warn!(
+            steelgum::log::warn(format_args!(
                 "Steelgum live reload kept the last valid sound banks: {}: {reason}",
                 reload.path.display()
-            );
+            ));
             rejected.write(ReloadRejected {
                 path: reload.path.clone(),
                 reason,
             });
         } else {
-            info!("Steelgum reloaded sound bank {}", reload.path.display());
+            steelgum::log::info(format_args!(
+                "Steelgum reloaded sound bank {}",
+                reload.path.display()
+            ));
         }
     }
 }

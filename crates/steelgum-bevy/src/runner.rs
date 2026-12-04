@@ -42,6 +42,8 @@ mod lockstep;
 mod logic;
 mod playtest;
 mod prompt;
+#[cfg(feature = "audio")]
+mod scene_sounds;
 mod session;
 mod setup;
 mod state;

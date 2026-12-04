@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use steelgum::environment::{self, Clock, Lighting, SkyColors};
 
@@ -66,14 +67,28 @@ impl EnvironmentClock {
 #[derive(Component)]
 pub struct EnvironmentSun;
 
-pub(crate) fn plugin(app: &mut App, hour: Option<f32>) {
+/// The render layers the sun lights, from `GameSetup::sun_layers`.
+#[derive(Resource)]
+struct SunLayers(RenderLayers);
+
+/// `renders` is false in a headless run, which has no renderer to light:
+/// it keeps only the clock, so nothing renderer-bound changes.
+pub(crate) fn plugin(app: &mut App, hour: Option<f32>, renders: bool, sun_layers: &[usize]) {
     app.insert_resource(EnvironmentClock::new(hour))
         .add_systems(
             PostUpdate,
-            (advance_clock, light_scene, draw_object_lights)
-                .chain()
-                .before(TransformSystems::Propagate),
+            advance_clock.before(TransformSystems::Propagate),
         );
+    if renders {
+        app.insert_resource(SunLayers(RenderLayers::from_layers(sun_layers)))
+            .add_systems(
+                PostUpdate,
+                (light_scene, draw_object_lights)
+                    .chain()
+                    .after(advance_clock)
+                    .before(TransformSystems::Propagate),
+            );
+    }
 }
 
 /// Restart the clock in a new scene; otherwise advance it with game time.
@@ -109,6 +124,7 @@ fn light_scene(
     displayed: Option<Res<DisplayedScene>>,
     mut images: ResMut<Assets<Image>>,
     suns: Query<Entity, With<EnvironmentSun>>,
+    sun_layers: Res<SunLayers>,
     cameras: Query<Entity, With<Camera3d>>,
     new_cameras: Query<(), Added<Camera3d>>,
     mut lit: Local<Lit>,
@@ -135,7 +151,7 @@ fn light_scene(
             commands.entity(sun).insert(parts.sun);
         }
         None => {
-            commands.spawn((EnvironmentSun, parts.sun));
+            commands.spawn((EnvironmentSun, parts.sun, sun_layers.0.clone()));
         }
     }
     let sky = match lit.sky.take() {

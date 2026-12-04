@@ -2,8 +2,9 @@
 //!
 //! The sequence is the one a game's CI needs: the compatibility check of every
 //! authored file, a check that the game's Steelgum path dependencies point at
-//! this checkout, then `cargo fmt --check`, Clippy with warnings denied and
-//! the tests. Cargo steps pass `--locked` when the game has a `Cargo.lock`.
+//! this checkout, then `cargo fmt --check`, Clippy with warnings denied,
+//! the tests, and the sound events the game declares against its sound
+//! banks. Cargo steps pass `--locked` when the game has a `Cargo.lock`.
 //! Every selected step runs even after a failure, so one run reports
 //! everything. `cargo dev verify-game` and the `steelgum_verify_game` MCP tool
 //! both call [`select_steps`] and [`verify`].
@@ -23,6 +24,7 @@ use crate::job::{JobControl, spawn, take_pipe, wait};
 
 mod cargo_output;
 mod dependency;
+mod sounds;
 
 use cargo_output::{Findings, OutputReader};
 pub use dependency::EngineCheckout;
@@ -31,12 +33,13 @@ pub use dependency::EngineCheckout;
 const OUTPUT_TAIL: usize = 60;
 
 /// Names of every step, in the order [`verify`] runs them.
-pub const STEPS: [&str; 5] = [
+pub const STEPS: [&str; 6] = [
     "compatibility",
     "steelgum-dependency",
     "format",
     "clippy",
     "test",
+    "sounds",
 ];
 
 /// What to run and how much output to keep.
@@ -214,6 +217,10 @@ pub fn verify(
                     control,
                 )
             }),
+            "sounds" => step(name, &mut || {
+                let (passed, summary) = sounds::check(&game, locked, control);
+                result(name, passed, summary)
+            }),
             unknown => step(unknown, &mut || {
                 result(
                     unknown,
@@ -376,7 +383,7 @@ mod tests {
         );
         assert_eq!(
             select_steps(&none, &["clippy", "test"]).unwrap(),
-            ["compatibility", "steelgum-dependency", "format"]
+            ["compatibility", "steelgum-dependency", "format", "sounds"]
         );
         let unknown = select_steps(&["lint"], &none).unwrap_err();
         assert!(unknown.contains("unknown step \"lint\""), "{unknown}");

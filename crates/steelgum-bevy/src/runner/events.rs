@@ -39,6 +39,8 @@ pub struct GameEvents {
     fingerprints: HashMap<PathBuf, Option<String>>,
     /// Events not yet written as telemetry.
     unsent: usize,
+    /// Every scene event reported so far, including any dropped from `events`.
+    reported: u64,
 }
 
 impl GameEvents {
@@ -51,6 +53,7 @@ impl GameEvents {
             visited: Vec::new(),
             fingerprints: HashMap::new(),
             unsent: 0,
+            reported: 0,
         }
     }
 
@@ -86,6 +89,7 @@ impl GameEvents {
         }
         self.events.push(event);
         self.unsent += 1;
+        self.reported += 1;
         Ok(())
     }
 
@@ -109,6 +113,14 @@ impl GameEvents {
 
     pub fn events(&self) -> &[SceneEvent] {
         &self.events
+    }
+
+    /// The events reported after the first `seen`, and the count to pass next time.
+    #[cfg(feature = "audio")]
+    pub(crate) fn since(&self, seen: u64) -> (&[SceneEvent], u64) {
+        let new = usize::try_from(self.reported.saturating_sub(seen))
+            .map_or(self.events.len(), |new| new.min(self.events.len()));
+        (&self.events[self.events.len() - new..], self.reported)
     }
 
     pub fn transitions(&self) -> &[SceneTransition] {

@@ -66,7 +66,14 @@ fn the_sound_bank_loads_and_its_clips_are_engine_tones() {
         .iter()
         .flat_map(|(_, bank)| bank.events.iter().map(|event| event.id.as_str()))
         .collect();
-    assert_eq!(events, ["plate.press", "door.open", "goal.reached"]);
+    assert_eq!(
+        events,
+        [
+            "trigger-activated.plate",
+            "mover-opened.door",
+            "goal.reached"
+        ]
+    );
     for (name, seconds, frequency) in [
         ("plate-press", 0.12, 660.),
         ("door-open", 0.35, 220.),

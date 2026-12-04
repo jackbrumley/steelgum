@@ -164,10 +164,15 @@ impl ReviewWindow {
             return div().into_any_element();
         };
         let mut rows = sidebar_list();
-        let base_skinned = catalog.model(&look.base).is_some_and(|entry| entry.skinned);
-        if base_skinned {
+        if let Some(base) = catalog.model(&look.base).filter(|entry| entry.skinned) {
             rows = rows.child(sidebar_heading("Wear on this skeleton"));
-            for entry in catalog.skinned().filter(|entry| entry.path != look.base) {
+            let mut wearables = catalog.wearables_for(base).peekable();
+            if wearables.peek().is_none() {
+                rows = rows.child(sidebar_note(
+                    "No other skinned model uses only this skeleton's joints.",
+                ));
+            }
+            for entry in wearables {
                 let worn = look.layers.iter().any(|layer| layer.path == entry.path);
                 rows = rows.child(self.studio_command_row(
                     format!("studio-layer-{}", entry.path.display()),

@@ -123,6 +123,17 @@ impl Catalog {
         self.models.iter().filter(|model| model.skinned)
     }
 
+    /// The skinned models `base` can wear: each readable layer whose skin
+    /// uses only joints the base's skeleton has, since a layer binds to the
+    /// base by joint name.
+    pub(in crate::editor) fn wearables_for<'a>(
+        &'a self,
+        base: &'a ModelEntry,
+    ) -> impl Iterator<Item = &'a ModelEntry> + 'a {
+        self.skinned()
+            .filter(move |layer| layer.path != base.path && fits_skeleton(layer, base).is_ok())
+    }
+
     /// The models a browser shows: those `filter` admits whose path
     /// contains `query`, ignoring case.
     pub(in crate::editor) fn browse<'a>(
@@ -199,6 +210,46 @@ fn same_skeleton(one: &ModelEntry, other: &ModelEntry) -> bool {
         && one.error.is_none()
         && other.error.is_none()
         && one.joints == other.joints
+}
+
+/// Whether `layer` can be worn on `base`: both are skinned and read, and
+/// every joint the layer's skin uses is on the base. Otherwise the reason,
+/// naming a few missing joints.
+pub(in crate::editor) fn fits_skeleton(
+    layer: &ModelEntry,
+    base: &ModelEntry,
+) -> std::result::Result<(), String> {
+    for entry in [layer, base] {
+        if let Some(problem) = &entry.error {
+            return Err(format!(
+                "{} could not be read: {problem}",
+                entry.path.display()
+            ));
+        }
+        if !entry.skinned {
+            return Err(format!(
+                "{} has no skin, so it cannot be worn as a layer. Attach it to a joint instead.",
+                entry.path.display()
+            ));
+        }
+    }
+    let missing: Vec<&str> = layer
+        .joints
+        .iter()
+        .filter(|joint| base.joints.binary_search(joint).is_err())
+        .map(String::as_str)
+        .collect();
+    match missing.as_slice() {
+        [] => Ok(()),
+        _ => Err(format!(
+            "{} uses {} joint(s) that {} does not have: {}{}",
+            layer.path.display(),
+            missing.len(),
+            base.path.display(),
+            missing[..missing.len().min(4)].join(", "),
+            if missing.len() > 4 { ", …" } else { "" }
+        )),
+    }
 }
 
 fn model_entry(root: &Path, path: PathBuf) -> ModelEntry {
@@ -357,7 +408,48 @@ mod tests {
         }
         assert!(catalog.clips_for(Path::new("missing.glb")).is_empty());
         assert_eq!(ModelFilter::parse("rigid")?, ModelFilter::Rigid);
+        assert!(
+            catalog
+                .wearables_for(column)
+                .all(|layer| layer.path != column.path)
+        );
         assert!(ModelFilter::parse("props").is_err());
         Ok(())
+    }
+
+    fn skinned(path: &str, joints: &[&str]) -> ModelEntry {
+        let mut joints: Vec<String> = joints.iter().map(|joint| (*joint).to_owned()).collect();
+        joints.sort();
+        ModelEntry {
+            path: path.into(),
+            skinned: true,
+            animations: Vec::new(),
+            ground_joints: Vec::new(),
+            joints,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn layers_fit_a_base_with_every_joint_they_use() {
+        let body = skinned("body.glb", &["hips", "spine", "hand_r", "foot_l"]);
+        let shirt = skinned("shirt.glb", &["hips", "spine"]);
+        let wolf = skinned("wolf.glb", &["hips", "tail_1", "tail_2"]);
+        let mut broken = skinned("broken.glb", &["hips"]);
+        broken.error = Some("bad skin".into());
+        assert_eq!(fits_skeleton(&shirt, &body), Ok(()));
+        let refusal = fits_skeleton(&wolf, &body).unwrap_err();
+        assert!(refusal.contains("tail_1, tail_2"), "{refusal}");
+        assert!(fits_skeleton(&broken, &body).is_err());
+        assert!(fits_skeleton(&body, &shirt).is_err());
+        let catalog = Catalog {
+            models: vec![body.clone(), shirt, wolf, broken],
+            ..Catalog::default()
+        };
+        let worn: Vec<&Path> = catalog
+            .wearables_for(&body)
+            .map(|layer| layer.path.as_path())
+            .collect();
+        assert_eq!(worn, [Path::new("shirt.glb")]);
     }
 }

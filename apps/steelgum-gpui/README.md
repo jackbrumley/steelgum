@@ -127,7 +127,8 @@ sudo apt install libxkbcommon-x11-dev
   model and the centre shows it in a live 3D view: drag to orbit,
   middle-drag or Shift-drag to pan, scroll to zoom and press **F** to
   frame it. A skinned model can wear other skinned models bound to its
-  skeleton by joint name (**Wear on this skeleton**), carry rigid models
+  skeleton by joint name (**Wear on this skeleton** lists the ones whose
+  joints the base all has), carry rigid models
   on its joints (`studio.attach`, for example a prop on `hand_r` with an
   offset), and play its own GLB animations or any `.clip.json` file:
   **Turntable** (the camera circles it as it plays, on the spot),

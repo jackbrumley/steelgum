@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use gpui::Context;
 use steelgum::look::{self, LookAttachment, LookLayer, LookOffset};
 
+use super::catalog::fits_skeleton;
 use super::{Display, GAP_RANGE, Overlay, Placement};
 use crate::editor::ReviewWindow;
 
@@ -46,21 +47,26 @@ impl ReviewWindow {
         asset: &Path,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        let catalog = self.studio_catalog()?;
-        let entry = catalog
-            .model(asset)
-            .with_context(|| format!("{} is not a model in this project.", asset.display()))?;
-        ensure!(
-            entry.skinned && entry.error.is_none(),
-            "{} has no readable skin, so it cannot be worn as a layer. Attach it to a joint instead.",
-            asset.display()
-        );
-        let look = self.studio_look()?;
+        let look = self
+            .studio
+            .look
+            .as_ref()
+            .context("Choose an asset in the Asset Studio first.")?;
         ensure!(
             look.base != asset,
             "{} is the base already.",
             asset.display()
         );
+        if !look.layers.iter().any(|layer| layer.path == asset) {
+            let catalog = self.studio_catalog()?;
+            let model = |path: &Path| {
+                catalog
+                    .model(path)
+                    .with_context(|| format!("{} is not a model in this project.", path.display()))
+            };
+            fits_skeleton(model(asset)?, model(&look.base)?).map_err(anyhow::Error::msg)?;
+        }
+        let look = self.studio_look()?;
         if toggle(&mut look.layers, asset) {
             ensure!(
                 look.layers.len() <= look::MAX_LAYERS,

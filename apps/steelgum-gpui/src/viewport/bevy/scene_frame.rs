@@ -33,6 +33,7 @@ impl Request for FrameRequest {
             && self.view.preview == other.view.preview
             && self.view.active_handle == other.view.active_handle
             && self.view.event_position == other.view.event_position
+            && self.view.covered_right == other.view.covered_right
     }
 }
 
@@ -48,6 +49,7 @@ pub(super) fn visible_request<'a>(
         && displayed.view.quality.hide_editor_overlays == view.quality.hide_editor_overlays
         && displayed.view.before == view.before
         && displayed.view.top_down == view.top_down
-        && displayed.view.focus == view.focus)
+        && displayed.view.focus == view.focus
+        && displayed.view.covered_right == view.covered_right)
         .then_some(displayed)
 }

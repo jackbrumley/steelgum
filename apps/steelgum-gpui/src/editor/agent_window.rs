@@ -24,10 +24,16 @@ pub(super) struct PanelBounds {
 }
 
 impl PanelBounds {
-    /// Forget the last frame's panels; the next prepaint records the visible ones.
-    pub(super) fn clear(&self) {
-        self.covered_right.set(self.scene_covered_right());
+    /// Forget the last frame's panels; the next prepaint records the visible
+    /// ones. Returns whether the share Properties covers changed, so the
+    /// caller draws once more with it: nothing else redraws the viewport
+    /// after the pane's last animation frame.
+    #[must_use]
+    pub(super) fn clear(&self) -> bool {
+        let covered = self.scene_covered_right();
+        let changed = covered != self.covered_right.replace(covered);
         *self.panels.borrow_mut() = Default::default();
+        changed
     }
 
     pub(super) fn record(&self, panel: EditorPanel, bounds: Option<Bounds<Pixels>>) {
@@ -228,7 +234,7 @@ mod tests {
         let store = PanelBounds::default();
         store.record(EditorPanel::Properties, Some(bounds));
         assert_eq!(store.get(EditorPanel::Properties), Some(bounds));
-        store.clear();
+        assert!(!store.clear());
         assert_eq!(store.get(EditorPanel::Properties), None);
     }
 
@@ -246,9 +252,10 @@ mod tests {
         assert_eq!(store.visible(EditorPanel::Properties), Some(properties));
         // The viewport frames around the covered strip from the next frame.
         assert_eq!(store.covered_right(), 0.);
-        store.clear();
+        assert!(store.clear());
         assert!((store.covered_right() - 258. / 768.).abs() < 1e-6);
-        store.clear();
+        assert!(store.clear());
         assert_eq!(store.covered_right(), 0.);
+        assert!(!store.clear());
     }
 }

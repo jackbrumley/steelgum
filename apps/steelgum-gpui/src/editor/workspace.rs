@@ -450,7 +450,10 @@ impl Render for ReviewWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let play_panel_visible = self.play_panel_visible();
         let studio_visible = !play_panel_visible && self.asset_studio_visible();
-        self.panel_bounds.clear();
+        if self.panel_bounds.clear() {
+            // Draw the viewport again around the pane's new width.
+            window.request_animation_frame();
+        }
         div()
             // The toolbar is always the first child.
             .on_children_prepainted(self.panel_bounds.child_recorder(EditorPanel::Toolbar, 0))

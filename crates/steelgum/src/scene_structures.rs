@@ -285,29 +285,34 @@ fn bonds(
 
 /// The structure with piece IDs renamed, for a duplicated group. Glue set
 /// on an anchor is left out, because the copy sits beside the original and
-/// may no longer touch that anchor.
+/// may no longer touch that anchor. `None` when a piece with its own
+/// density has no new ID.
 pub(crate) fn rename_pieces(
     structure: &Structure,
     rename: impl Fn(&str) -> Option<String>,
-) -> Structure {
-    let renamed = |id: &String| rename(id).expect("every piece of a duplicated group is renamed");
-    Structure {
-        densities: structure
-            .densities
-            .iter()
-            .map(|(id, density)| (renamed(id), *density))
-            .collect(),
-        bonds: structure
-            .bonds
-            .iter()
-            .filter(|bond| bond.between.iter().all(|end| rename(end).is_some()))
-            .map(|bond| BondStrength {
-                between: bond.between.each_ref().map(renamed),
+) -> Option<Structure> {
+    let densities = structure
+        .densities
+        .iter()
+        .map(|(id, density)| Some((rename(id)?, *density)))
+        .collect::<Option<_>>()?;
+    // A bond to an object outside the group is glue on an anchor.
+    let bonds = structure
+        .bonds
+        .iter()
+        .filter_map(|bond| {
+            let [a, b] = &bond.between;
+            Some(BondStrength {
+                between: [rename(a)?, rename(b)?],
                 glue: bond.glue,
             })
-            .collect(),
+        })
+        .collect();
+    Some(Structure {
+        densities,
+        bonds,
         ..structure.clone()
-    }
+    })
 }
 
 /// Drop the glue settings that name a deleted object.

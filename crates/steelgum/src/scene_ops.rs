@@ -345,10 +345,7 @@ fn validate(
                 .is_some_and(|group| !group.properties.is_empty())
     });
     if has_properties {
-        let definitions = crate::project::ProjectManifest::discover(worktree)
-            .map_err(|error| SceneEditError::Manifest(ErrorChain(&error).to_string()))?
-            .map(|manifest| manifest.object_properties)
-            .unwrap_or_default();
+        let definitions = crate::scene_edit::property_definitions(worktree)?;
         for id in touched() {
             if let Some(object) = scene.object(id) {
                 crate::object_properties::validate_object(&definitions, object)?;

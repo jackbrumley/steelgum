@@ -1,31 +1,9 @@
 {
   "version": 1,
   "rules": {
-    "silent-fallback": {
-      "crates/steelgum/src/scene_edit.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "crates/steelgum/src/scene_ops.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      },
-      "crates/steelgum/src/scene_ops/apply.rs": {
-        "count": 1,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each fallback becomes a reported error, or raise it with a reason for a reviewed one."
-      }
-    },
     "unwrap-ledger": {
-      "crates/steelgum/src/scene_edit.rs": {
-        "count": 2,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
-      "crates/steelgum/src/scene_groups.rs": {
-        "count": 2,
-        "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
-      },
       "crates/steelgum/src/scene_structures.rs": {
-        "count": 2,
+        "count": 1,
         "reason": "Recorded when the rule was added on 2026-12-04, before review. Lower it as each panic becomes a returned or reported error."
       }
     }

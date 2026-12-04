@@ -65,7 +65,10 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                 .object(&id)
                 .cloned()
                 .ok_or_else(|| SceneEditError::MissingObject(id.clone()))?;
-            copy.id = new_id.unwrap_or_else(|| unique_id(&scene, &format!("{id}-copy")));
+            copy.id = match new_id {
+                Some(new_id) => new_id,
+                None => unique_id(&scene, &format!("{id}-copy"))?,
+            };
             // Without an offset the copy sits beside the original, as in the editor.
             let offset = offset.unwrap_or([copy.size[0] + 0.25, 0., 0.]);
             add(&mut copy.center, offset);
@@ -296,7 +299,8 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                     .filter(|object| turned.contains(&object.id))
                 {
                     object.center = yaw_about(object.center, pivot, yaw_degrees).map(tidy);
-                    let [pitch, yaw, roll] = object.rotation.unwrap_or_default();
+                    // No rotation is the unrotated pose, all three angles zero.
+                    let [pitch, yaw, roll] = object.rotation.unwrap_or([0.; 3]);
                     object.rotation = Some([pitch, wrap_degrees(yaw + yaw_degrees), roll]);
                 }
                 Ok(ids[0].clone())

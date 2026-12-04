@@ -39,6 +39,8 @@ pub enum SceneEditError {
     InvalidLink(#[from] crate::scene_links::LinkError),
     #[error(transparent)]
     InvalidProperty(#[from] crate::object_properties::PropertyError),
+    #[error("every ID from {0}-1 up is taken")]
+    NoFreeId(String),
     #[error("could not read the project's object property declarations: {0}")]
     Manifest(String),
     #[error("{0}")]
@@ -159,10 +161,7 @@ pub fn apply_scene_edit(
     let (after, object_id) = edit_scene(worktree, scene_path, expected, |source| {
         let (changed, id) = edit_text(source, command)?;
         if let Some(object_id) = &checked_properties {
-            let definitions = crate::project::ProjectManifest::discover(worktree)
-                .map_err(|error| SceneEditError::Manifest(ErrorChain(&error).to_string()))?
-                .map(|manifest| manifest.object_properties)
-                .unwrap_or_default();
+            let definitions = property_definitions(worktree)?;
             let scene = Scene::from_json(&changed)?;
             let object = scene
                 .object(object_id)
@@ -267,7 +266,7 @@ pub(crate) fn edit_text(
         }
         SceneEdit::AddBox { target } => {
             let object = SceneObject {
-                id: unique_id(&scene, "box"),
+                id: unique_id(&scene, "box")?,
                 name: Some("Box".into()),
                 center: box_center(&scene, target).ok_or(SceneEditError::NoSpace)?,
                 size: [1.; 3],
@@ -301,7 +300,7 @@ pub(crate) fn edit_text(
                 .object(&id)
                 .cloned()
                 .ok_or(SceneEditError::MissingObject(id.clone()))?;
-            object.id = unique_id(&scene, &format!("{id}-copy"));
+            object.id = unique_id(&scene, &format!("{id}-copy"))?;
             let x = object.size[0];
             object.center[0] += x + 0.25;
             let changed = append_object(source, &object)?;
@@ -316,7 +315,10 @@ pub(crate) fn edit_text(
         }
         SceneEdit::Properties { id, properties } => {
             let (start, end) = object_range(source, &scene, &id)?;
-            let mut object = scene.object(&id).expect("validated object range").clone();
+            let mut object = scene
+                .object(&id)
+                .ok_or_else(|| SceneEditError::MissingObject(id.clone()))?
+                .clone();
             let ObjectProperties {
                 center,
                 size,
@@ -415,11 +417,34 @@ pub(crate) fn raise_version(source: &str, minimum: u32) -> Result<String, SceneE
 }
 
 /// The first free `prefix-N` ID. Objects and groups share one ID space.
-pub(crate) fn unique_id(scene: &Scene, prefix: &str) -> String {
-    (1..)
+pub(crate) fn unique_id(scene: &Scene, prefix: &str) -> Result<String, SceneEditError> {
+    free_id(prefix, |id| {
+        scene.object(id).is_none() && scene.group(id).is_none()
+    })
+}
+
+/// The first `prefix-N` ID that `free` accepts.
+pub(crate) fn free_id(prefix: &str, free: impl Fn(&str) -> bool) -> Result<String, SceneEditError> {
+    (1..=u32::MAX)
         .map(|number| format!("{prefix}-{number}"))
-        .find(|id| scene.object(id).is_none() && scene.group(id).is_none())
-        .expect("a finite scene cannot occupy all IDs")
+        .find(|id| free(id))
+        .ok_or_else(|| SceneEditError::NoFreeId(prefix.to_owned()))
+}
+
+/// The project's typed property declarations. A scene that carries typed
+/// properties needs a `steelgum.json` that declares them.
+pub(crate) fn property_definitions(
+    worktree: &Path,
+) -> Result<Vec<crate::object_properties::PropertyDefinition>, SceneEditError> {
+    crate::project::ProjectManifest::discover(worktree)
+        .map_err(|error| SceneEditError::Manifest(ErrorChain(&error).to_string()))?
+        .map(|manifest| manifest.object_properties)
+        .ok_or_else(|| {
+            SceneEditError::Manifest(
+                "the scene sets typed properties, but the project has no steelgum.json to declare them"
+                    .into(),
+            )
+        })
 }
 
 pub(crate) fn append_object(source: &str, object: &SceneObject) -> Result<String, SceneEditError> {

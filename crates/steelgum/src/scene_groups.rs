@@ -139,7 +139,7 @@ pub(crate) fn edit(
                 .then(|| parents.into_iter().next().flatten())
                 .flatten();
             let group = SceneGroup {
-                id: unique_id(scene, "group"),
+                id: unique_id(scene, "group")?,
                 name: if valid_name(&name) {
                     name
                 } else {
@@ -228,15 +228,14 @@ pub(crate) fn edit(
                 .position(|candidate| candidate.id == group)
                 .ok_or_else(|| missing_group(&group))?;
             let removed = groups.remove(index);
-            if let Some(parent) = groups
-                .iter_mut()
-                .find(|candidate| candidate.members.contains(&group))
-            {
-                let at = parent
+            let parent = groups.iter_mut().find_map(|candidate| {
+                let at = candidate
                     .members
                     .iter()
-                    .position(|member| *member == group)
-                    .expect("parent lists the group");
+                    .position(|member| *member == group)?;
+                Some((candidate, at))
+            });
+            if let Some((parent, at)) = parent {
                 parent.members.splice(at..=at, removed.members);
             }
             Ok((write_groups(source, &groups)?, group))
@@ -280,15 +279,12 @@ fn duplicate(
     shift: f32,
 ) -> Result<(String, String), SceneEditError> {
     let mut taken: HashSet<String> = HashSet::new();
-    let mut fresh = |prefix: String| {
-        let id = (1..)
-            .map(|number| format!("{prefix}-{number}"))
-            .find(|id| {
-                scene.object(id).is_none() && scene.group(id).is_none() && !taken.contains(id)
-            })
-            .expect("a finite scene cannot occupy all IDs");
+    let mut fresh = |prefix: String| -> Result<String, SceneEditError> {
+        let id = crate::scene_edit::free_id(&prefix, |id| {
+            scene.object(id).is_none() && scene.group(id).is_none() && !taken.contains(id)
+        })?;
         taken.insert(id.clone());
-        id
+        Ok(id)
     };
     let mut nested = Vec::new();
     let mut pending = vec![group];
@@ -308,10 +304,10 @@ fn duplicate(
     let objects = scene.group_objects(group);
     let mut renamed: HashMap<&str, String> = HashMap::new();
     for object in &objects {
-        renamed.insert(object.id.as_str(), fresh(format!("{}-copy", object.id)));
+        renamed.insert(object.id.as_str(), fresh(format!("{}-copy", object.id))?);
     }
     for original in &nested {
-        renamed.insert(original.id.as_str(), fresh("group".into()));
+        renamed.insert(original.id.as_str(), fresh("group".into())?);
     }
     let mut changed = source.to_owned();
     for object in objects {
@@ -340,9 +336,18 @@ fn duplicate(
                 .map(|member| renamed[member.as_str()].clone())
                 .collect(),
             properties: original.properties.clone(),
-            structure: original.structure.as_ref().map(|structure| {
-                crate::scene_structures::rename_pieces(structure, |id| renamed.get(id).cloned())
-            }),
+            structure: match &original.structure {
+                Some(structure) => Some(
+                    crate::scene_structures::rename_pieces(structure, |id| {
+                        renamed.get(id).cloned()
+                    })
+                    .ok_or_else(|| crate::SceneError::InvalidStructure {
+                        group: original.id.clone(),
+                        reason: "a piece with its own density was not copied".into(),
+                    })?,
+                ),
+                None => None,
+            },
         });
     }
     let id = renamed[group].clone();

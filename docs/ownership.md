@@ -32,7 +32,7 @@ else uses, and what must never happen anywhere else.
 | Single scene edits | `steelgum/scene_edit.rs` | `apply_scene_edit`, `restore_scene`, `rename_object`, `add_box` | Rewrite scene text outside this module. |
 | Batches of scene edits | `steelgum/scene_ops.rs` | `apply_scene_ops`, `plan_scene_ops` | Apply a list of scene changes one write at a time. |
 | Creating scene files | `steelgum/scene_create.rs` | `scene_create::create_scene`, `scene_create::scene_path` | Write a new scene file directly. |
-| Stale-checked atomic replacement of an authored file | `steelgum/file_edit.rs` | `file_edit::replace_unchanged` | Replace an authored file with `fs::write` or a private temporary file. |
+| Writing authored files: stale-checked atomic replacement, all-or-nothing replacement of several files, and creating a file without overwriting | `steelgum/file_edit.rs` | `file_edit::replace_unchanged`, `file_edit::replace_many`, `file_edit::create_new` | Replace or create an authored file with `fs::write` or a private temporary file, or roll back a multi-file write by hand. |
 | Layout-preserving JSON edits | `steelgum/json_text.rs`, `steelgum/json_patch.rs` | `json_text::rewrite`, `json_patch::apply` | Reserialise a whole authored file for a small change. |
 | Data documents and patch edits | `steelgum/documents.rs` | `documents::list`, `documents::read`, `documents::edit`, `documents::plan` | Patch a project JSON document outside this module. |
 | Registered document kinds, versions and migrations | `steelgum/kinds.rs` | `KindRegistry::register`, `kinds::engine`, `kinds::engine_kind`, `kinds::load`, `Kind::upgrade` | Upgrade or validate a kind's data by hand. |
@@ -113,13 +113,10 @@ Each of these concerns has more than one owner today. New code uses the
 first owner listed. The fix moves every caller to one owner and deletes the
 other copies.
 
-- **Stale-checked atomic writes of authored files.**
-  `steelgum/file_edit.rs` (`replace_unchanged`) serves scenes, documents,
-  manifest edits and ID renames. `steelgum/materials/edit.rs`
-  (`write_unchanged`) repeats the temporary file, stale check and persist.
-  Creating a new authored file without overwriting is also written four
-  times: `steelgum/scene_create.rs`, `steelgum/documents/files.rs`,
-  `steelgum/materials/edit.rs` and `gpui/editor/assets.rs`.
+- **Creating an imported asset without overwriting.**
+  `steelgum/file_edit.rs` (`create_new`) owns creating authored files.
+  `gpui/editor/assets.rs` still stages and persists imported asset files
+  with its own temporary file.
 - **Edits of `materials.json`.** `steelgum/documents.rs` (`documents::edit`,
   through the registered material kind) and `steelgum/materials/edit.rs`
   (`save_material`) both validate and write the library.

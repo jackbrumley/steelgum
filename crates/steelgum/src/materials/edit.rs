@@ -1,9 +1,10 @@
 //! Validated, stale-checked writes of the material library.
 
-use std::io::{self, Write as _};
+use std::io;
 use std::path::Path;
 
-use tempfile::NamedTempFile;
+use crate::file_edit;
+use crate::project::{ProjectError, resolve_project_path};
 
 use super::{LIBRARY_VERSION, MATERIALS_FILE, MaterialError, MaterialLibrary, SurfaceMaterial};
 
@@ -61,7 +62,7 @@ pub fn save_material(
         })?;
     after.push('\n');
     if current.as_deref() != Some(after.as_str()) {
-        write_unchanged(&path, current.as_deref(), &after)?;
+        write_library(root, current.as_deref(), &after)?;
     }
     Ok(MaterialEditReceipt {
         before: current,
@@ -81,36 +82,39 @@ fn read_current(path: &Path) -> Result<Option<String>, MaterialError> {
     }
 }
 
-/// Replace the file atomically, only if it still holds `expected`.
-fn write_unchanged(path: &Path, expected: Option<&str>, text: &str) -> Result<(), MaterialError> {
+/// Replace the library if it still holds `expected`, or create it when the
+/// caller saw none and none exists yet.
+fn write_library(root: &Path, expected: Option<&str>, text: &str) -> Result<(), MaterialError> {
+    let path = root.join(MATERIALS_FILE);
     let failed = |source| MaterialError::Write {
-        path: path.to_owned(),
+        path: path.clone(),
         source,
     };
-    let parent = path
-        .parent()
-        .ok_or_else(|| failed(io::ErrorKind::InvalidInput.into()))?;
-    let mut temporary = NamedTempFile::new_in(parent).map_err(failed)?;
-    temporary.write_all(text.as_bytes()).map_err(failed)?;
-    temporary.as_file().sync_all().map_err(failed)?;
-    match expected {
+    let written = match expected {
         Some(expected) => {
-            if read_current(path)?.as_deref() != Some(expected) {
-                return Err(MaterialError::Stale);
-            }
-            temporary
-                .persist(path)
-                .map_err(|error| failed(error.error))?;
+            let target = resolve_project_path(root, Path::new(MATERIALS_FILE)).map_err(
+                |error| match error {
+                    ProjectError::Read { source, .. }
+                        if source.kind() == io::ErrorKind::NotFound =>
+                    {
+                        MaterialError::Stale
+                    }
+                    other => failed(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        other.to_string(),
+                    )),
+                },
+            )?;
+            file_edit::replace_unchanged(&path, &target, expected.as_bytes(), text.as_bytes())
         }
         None => {
-            temporary.persist_noclobber(path).map_err(|error| {
-                if error.error.kind() == io::ErrorKind::AlreadyExists {
-                    MaterialError::Stale
-                } else {
-                    failed(error.error)
-                }
-            })?;
+            let folder = root.canonicalize().map_err(failed)?;
+            file_edit::create_new(&folder.join(MATERIALS_FILE), text.as_bytes())
         }
+    };
+    if written.map_err(failed)? {
+        Ok(())
+    } else {
+        Err(MaterialError::Stale)
     }
-    Ok(())
 }

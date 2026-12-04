@@ -2,8 +2,9 @@
 //! viewer's camera in a game without one.
 //!
 //! A runner reads it from the game each fixed tick. Triggers test whether
-//! it is inside them, doors stay open while it stands in their way, and
-//! interactions measure their reach and facing from it.
+//! its box is inside them, doors stay open while it stands in their way,
+//! and interactions measure their reach from its box and their facing from
+//! its centre.
 
 use glam::Vec3;
 
@@ -15,7 +16,8 @@ use crate::logic::Pose;
 pub struct Subject {
     /// The centre of the body in world space, in metres.
     pub center: [f32; 3],
-    /// Half the body's width, height and depth, in metres. Zero is a point.
+    /// Half the body's width, height and depth along the world axes, in
+    /// metres. Zero is a point.
     pub half_extents: [f32; 3],
     /// The direction the subject looks. It need not be normalised; a zero
     /// vector faces nowhere, and only interactions without a facing cone
@@ -34,15 +36,23 @@ impl Subject {
         })
     }
 
-    /// The distance from the body's centre to the nearest point of an
-    /// object's box in `pose`, along its own rotated axes. Zero inside the box.
+    /// The gap between the body's box and an object's box in `pose`, in
+    /// metres: zero when they touch or overlap. It is measured along the
+    /// object's own rotated axes, with the body's box enclosed along each
+    /// of them, so a standing and a prone body beside a floor pad reach it
+    /// from the same floor distance. For an object on the world axes it is
+    /// the exact distance between the two boxes; for a rotated one it can
+    /// read a little short near the corners.
     pub fn distance_to(&self, object: &SceneObject, pose: Pose) -> f32 {
         let offset = Vec3::from_array(self.center) - Vec3::from_array(pose.center);
         let matrix = pose.rotation_matrix();
+        let half = Vec3::from_array(self.half_extents);
         let outside = (0..3).map(|local| {
             // The rotation matrix's columns are the object's axes in world space.
             let axis = Vec3::new(matrix[0][local], matrix[1][local], matrix[2][local]);
-            (offset.dot(axis).abs() - object.size[local] / 2.).max(0.)
+            // How far the body's box reaches along this axis from its centre.
+            let reach = axis.abs().dot(half);
+            (offset.dot(axis).abs() - object.size[local] / 2. - reach).max(0.)
         });
         outside
             .map(|distance| distance * distance)

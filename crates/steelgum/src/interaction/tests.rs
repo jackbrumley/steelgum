@@ -211,6 +211,66 @@ fn the_schemas_and_engine_state_keys_fit_steelgum_s_schema_checker() {
         .unwrap();
 }
 
+/// A thin floor pad with 0.35 m of reach across the floor.
+fn floor_pad() -> Scene {
+    Scene::from_json(
+        r#"{"version": 6, "objects": [
+          {"id": "pad", "center": [0, 0.035, 0], "size": [1, 0.07, 1], "color": [1, 1, 1], "solid": false,
+            "interactable": {"action": "use", "prompt": "Open arsenal", "radius": 0.35}}
+        ]}"#,
+    )
+    .unwrap()
+}
+
+fn body(center: [f32; 3], half_extents: [f32; 3]) -> Subject {
+    Subject {
+        center,
+        half_extents,
+        facing: [-1., 0., 0.],
+    }
+}
+
+#[test]
+fn reach_runs_from_the_body_s_box_whatever_its_stance() {
+    let scene = floor_pad();
+    let mut run = Run::new(&scene);
+    let none = json!({});
+    let standing = |x: f32| body([x, 0.9, 0.], [0.3, 0.9, 0.3]);
+    let prone = |x: f32| body([x, 0.15, 0.], [0.9, 0.15, 0.3]);
+    // The standing body's side is 0.3 m of floor from the pad's edge.
+    run.step(&standing(1.1), &[], &none);
+    assert_eq!(run.available(), Some("pad"));
+    run.step(&standing(1.2), &[], &none);
+    assert_eq!(run.available(), None, "0.4 m of floor is out of reach");
+    // Lying along X, the prone body's feet reach the same floor distance.
+    run.step(&prone(1.7), &[], &none);
+    assert_eq!(run.available(), Some("pad"));
+    run.step(&prone(1.8), &[], &none);
+    assert_eq!(run.available(), None);
+    let pad = scene.object("pad").unwrap();
+    let pose = crate::logic::Pose::authored(pad);
+    assert!((standing(1.1).distance_to(pad, pose) - 0.3).abs() < 1e-5);
+    assert!((prone(1.7).distance_to(pad, pose) - 0.3).abs() < 1e-5);
+    assert_eq!(standing(0.).distance_to(pad, pose), 0.);
+}
+
+#[test]
+fn an_interactable_follows_the_object_the_game_moves() {
+    let scene = floor_pad();
+    let mut run = Run::new(&scene);
+    let none = json!({});
+    let player = body([10.9, 0.9, 0.], [0.3, 0.9, 0.3]);
+    run.step(&player, &[], &none);
+    assert_eq!(run.available(), None);
+    let driven = crate::logic::Pose {
+        center: [10., 0.035, 0.],
+        rotation: Some([0., 45., 0.]),
+    };
+    run.logic.place("pad", driven).unwrap();
+    run.step(&player, &[], &none);
+    assert_eq!(run.available(), Some("pad"));
+}
+
 #[test]
 fn prompts_name_the_key_and_a_hold() {
     use crate::project::prompt_text;

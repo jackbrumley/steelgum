@@ -172,8 +172,8 @@ impl Interactions {
     }
 }
 
-/// Whether the subject faces the object closely enough. A subject inside
-/// the object's box always does.
+/// Whether the subject faces the object closely enough. A subject whose
+/// box touches the object's box always does.
 fn faces(subject: &Subject, interactable: &Interactable, center: [f32; 3], distance: f32) -> bool {
     let Some(cone) = interactable.cone_degrees else {
         return true;

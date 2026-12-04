@@ -1105,10 +1105,14 @@ An object carries an `interactable`:
   section; a project without one plays its game's default input, so the
   runner checks it at start against the input in effect and refuses to run.
 - `prompt` is what using it does, up to 48 characters on one line.
-- `radius` is the furthest the subject's centre may be from the object's
-  box, in metres. `cone_degrees`, optional, is the widest angle between the
-  subject's facing and the direction to the object; without it any
-  direction works. `hold_seconds`, optional, makes it a hold instead of a
+- `radius` is the furthest the subject's box may be from the object's box,
+  in metres; touching is zero. Reach runs from the body's box, not its
+  centre, so a floor pad's `radius` is a distance across the floor whether
+  the subject stands, crouches or lies prone. It is measured along the
+  object's own axes, exact for an unrotated object and a little generous
+  near a rotated one's corners. `cone_degrees`, optional, is the widest
+  angle between the subject's facing (from its centre) and the direction
+  to the object's centre; without it any direction works. `hold_seconds`, optional, makes it a hold instead of a
   press.
 - `requires`, optional, is a declared state key and the value it must
   equal; the runner checks the key and the value against the game's

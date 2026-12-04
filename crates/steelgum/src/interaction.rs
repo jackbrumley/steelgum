@@ -9,8 +9,8 @@
 //!                  "requires": {"state": "power.on", "equals": true}}
 //! ```
 //!
-//! The nearest interactable whose box is within `radius` of the subject,
-//! inside its facing cone and whose required state holds is available.
+//! The nearest interactable whose box is within `radius` of the subject's
+//! box, inside its facing cone and whose required state holds is available.
 //! Pressing its action uses it, or holding the action for `hold_seconds`
 //! does. An object whose `behavior` is `activate` with `"on": "interact"`
 //! also activates its target's mover when used (see [`crate::logic`]).
@@ -59,7 +59,9 @@ pub struct Interactable {
     pub action: String,
     /// What using it does, as the prompt shows it, such as "Pull lever".
     pub prompt: String,
-    /// The furthest the subject's centre may be from the object's box, in metres.
+    /// The furthest the subject's box may be from the object's box, in
+    /// metres. Zero is touching, so a floor pad's radius is a distance
+    /// across the floor whatever the subject's height.
     #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub radius: f32,
     /// The widest angle, in degrees, between the subject's facing and the

@@ -24,7 +24,7 @@ pub enum AssetError {
     Invalid(String),
     #[error("{0} already exists in the assets folder")]
     Exists(PathBuf),
-    #[error("could not {action}: {source}")]
+    #[error("could not {action}")]
     Io { action: String, source: io::Error },
 }
 

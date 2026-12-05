@@ -6,13 +6,16 @@
       "id": "stand",
       "shape": {"kind": "box", "size": [0.6, 0.6, 0.6]},
       "eye_height": 0.5,
-      "speeds": {"walk": 2.8},
+      "speeds": {"walk": 2.8, "sprint": 4.2},
       "acceleration": 1000,
       "can_jump": false
     }
   ],
   "start_stance": "stand",
-  "tiers": [{"id": "walk", "stamina_per_second": 0, "directions": {"kind": "any"}}],
+  "tiers": [
+    {"id": "walk", "stamina_per_second": 5, "directions": {"kind": "any"}},
+    {"id": "sprint", "stamina_per_second": -25, "directions": {"kind": "cone", "max_degrees": 60}}
+  ],
   "base_tier": "walk",
   "controls": {
     "forward": "move-forward",
@@ -20,8 +23,8 @@
     "left": "move-left",
     "right": "move-right",
     "stances": {},
-    "tiers": {},
-    "tier_locks": {}
+    "tiers": {"sprint": "sprint"},
+    "tier_locks": {"sprint": ["aim"]}
   },
   "gravity": 9.81,
   "step_height": 0.1,
@@ -32,7 +35,15 @@
   "jump": {"kind": "none"},
   "climb": {"kind": "none"},
   "vault": {"kind": "none"},
-  "stamina": {"kind": "none"},
-  "drains": [],
+  "stamina": {
+    "kind": "pool",
+    "pool": 100,
+    "idle_per_second": 20,
+    "recovery_delay_seconds": 0.5,
+    "ready_at": 30
+  },
+  "drains": [
+    {"id": "breath", "actions": ["aim", "sprint"], "stamina_per_second": 40, "max_seconds": 1.5}
+  ],
   "look": {"kind": "fixed"}
 }

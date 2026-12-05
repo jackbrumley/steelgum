@@ -265,5 +265,14 @@ fn the_runner_moves_the_player_by_its_character_profile() {
     let report = play("playtests/door-character.json");
     assert!(report.goal_reached);
     assert_eq!(report.state["character.motion"], "grounded");
-    assert_eq!(report.state["character.stamina"], serde_json::Value::Null);
+    // Walking recovers, so the pool stays full.
+    assert_eq!(report.state["character.stamina"], 100.);
+}
+
+#[test]
+fn the_profile_limits_locks_drains_and_suspends_the_player() {
+    let report = play("playtests/door-character-rules.json");
+    assert_eq!(report.state["character.tier"], "sprint");
+    assert_eq!(report.state["character.motion"], "grounded");
+    assert_eq!(report.state["character.draining"], serde_json::json!([]));
 }

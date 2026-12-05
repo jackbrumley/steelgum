@@ -1,0 +1,80 @@
+{
+  "scene": "examples/door-game/scenes/room.json",
+  "steps": [
+    {
+      "ticks": 10,
+      "actions": ["move-forward", "sprint"],
+      "expect": [
+        {"state": "character.tier", "equals": "sprint", "label": "Sprint works moving forward"},
+        {"state": "character.speed", "at_least": 4.19, "at_most": 4.21, "label": "At the profile's sprint speed"},
+        {"state": "character.locked-tiers", "equals": [], "label": "Nothing locks the sprint"}
+      ]
+    },
+    {
+      "ticks": 5,
+      "actions": ["move-left", "sprint"],
+      "expect": [
+        {"state": "character.tier", "equals": "walk", "label": "A strafe with sprint held walks"},
+        {"state": "character.speed", "at_least": 2.79, "at_most": 2.81, "label": "At walking speed"}
+      ]
+    },
+    {
+      "ticks": 5,
+      "actions": ["move-back", "sprint"],
+      "expect": [
+        {"state": "character.tier", "equals": "walk", "label": "A backpedal with sprint held walks"}
+      ]
+    },
+    {
+      "ticks": 5,
+      "actions": ["move-forward", "move-right", "sprint"],
+      "expect": [
+        {"state": "character.tier", "equals": "sprint", "label": "A forward diagonal sprints"},
+        {"state": "character.speed", "at_least": 4.19, "at_most": 4.21, "label": "Diagonal sprint is no faster"}
+      ]
+    },
+    {
+      "ticks": 5,
+      "actions": ["move-forward", "sprint", "aim"],
+      "expect": [
+        {"state": "character.locked-tiers", "equals": ["sprint"], "label": "Aiming locks the sprint"},
+        {"state": "character.tier", "equals": "walk", "label": "A locked sprint walks"},
+        {"state": "character.draining", "equals": ["breath"], "label": "Aim and sprint hold the breath"}
+      ]
+    },
+    {
+      "ticks": 72,
+      "actions": ["sprint", "aim"],
+      "expect": [
+        {"state": "character.draining", "equals": [], "label": "The breath stops at its 1.5 s limit while held"},
+        {"state": "character.stamina", "at_least": 32, "at_most": 33, "label": "The breath drained 60 stamina at 40 a second"}
+      ]
+    },
+    {
+      "ticks": 10,
+      "actions": ["move-forward"],
+      "commands": [{"command": "character-suspend", "arguments": {}}],
+      "expect": [
+        {"state": "character.motion", "equals": "suspended", "label": "Suspended, as in a vehicle seat"},
+        {"state": "character.speed", "equals": 0, "label": "A suspended character does not walk"},
+        {"state": "player.position", "near": [0.02, 0.3, 2.56], "within": 0.05, "label": "It stays where it was suspended"}
+      ]
+    },
+    {
+      "ticks": 5,
+      "commands": [{"command": "character-resume", "arguments": {"feet": [1.5, 0, 3.5]}}],
+      "expect": [
+        {"state": "character.motion", "equals": "grounded", "label": "Resumed on the ground"},
+        {"state": "player.position", "near": [1.5, 0.3, 3.5], "within": 0.03, "label": "At the exit point"},
+        {"state": "character.stamina", "at_least": 32, "at_most": 33, "label": "Stamina survives the suspension"}
+      ]
+    },
+    {
+      "ticks": 10,
+      "actions": ["move-forward", "sprint"],
+      "expect": [
+        {"state": "character.tier", "equals": "sprint", "label": "It sprints again after resuming"}
+      ]
+    }
+  ]
+}

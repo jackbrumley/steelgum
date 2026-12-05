@@ -117,6 +117,89 @@ pub struct Shoulder {
     /// marks what the subject aims at.
     #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub converge_metres: [f32; 2],
+    /// What the camera does when its own offset has no room: only pull in,
+    /// or move to the best of other spots round the eye.
+    pub fallback: ShoulderFallback,
+}
+
+/// The most fallback spots one shoulder rig may hold. Each costs a sphere
+/// cast in a frame where the rig's own offset is blocked.
+pub const MAX_SHOULDER_SPOTS: usize = 16;
+
+/// What a shoulder camera does when a surface blocks its own offset.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ShoulderFallback {
+    /// Stay on the rig's own offset and pull in along the sphere cast.
+    PullIn,
+    /// Score the rig's own offset and the spots and move to the best one.
+    Spots(ShoulderSpots),
+}
+
+/// Other spots round the eye a shoulder camera may take, and how it picks
+/// and moves between them.
+///
+/// While the whole of the rig's own offset is clear the camera stays on it
+/// and casts nothing more. Otherwise each spot is cast like the offset and
+/// scored by the distance it keeps from the eye, how well it frames the
+/// subject and its bonus; the camera moves to the highest score, the
+/// earlier spot on a tie.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShoulderSpots {
+    /// The candidate spots, in order of preference on a tie.
+    #[schemars(length(min = 1, max = MAX_SHOULDER_SPOTS))]
+    pub spots: Vec<ShoulderSpot>,
+    /// Added to the score of the rig's own offset, so it wins whenever it
+    /// keeps nearly as much room as a spot.
+    #[schemars(range(min = 0, max = 10))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub own_bonus: f32,
+    /// Added to the score of the spot in use, so nearly equal spots do
+    /// not flicker.
+    #[schemars(range(min = 0, max = 10))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub stay_bonus: f32,
+    /// Below this distance from the eye the camera sits inside the
+    /// subject's body: a spot that keeps less scores below any spot that
+    /// keeps more.
+    #[schemars(range(min = 0, max = 5))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub inside_metres: f32,
+    /// The direction, right, up and back in the view's frame, a spot
+    /// frames the subject best from. A spot scores the dot product of its
+    /// direction with this axis, from 0 to 1, times `framing_weight`.
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
+    pub framing_axis: [f32; 3],
+    /// How much framing counts against the distance kept, which scores
+    /// from -1 (at the eye) to 1 (the rig's full offset).
+    #[schemars(range(min = 0, max = 10))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub framing_weight: f32,
+    /// The time constant of the move from one spot to another: after this
+    /// long the camera has covered about two thirds of the way.
+    #[schemars(range(min = 0, max = 5))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub move_seconds: f32,
+}
+
+/// One fallback spot of a shoulder camera.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShoulderSpot {
+    /// A stable ID, unique in the rig, such as `left` or `overhead`.
+    #[schemars(length(min = 1, max = 64))]
+    pub id: String,
+    /// Right, up and back from the eye in the view's frame, in metres.
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
+    pub offset: [f32; 3],
+    /// The offset in the aim and zoom view modes.
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
+    pub aim_offset: [f32; 3],
+    /// Added to the spot's score, to favour or disfavour it.
+    #[schemars(range(min = -10, max = 10))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub bonus: f32,
 }
 
 /// A camera circling a centre.

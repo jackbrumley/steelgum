@@ -10,7 +10,7 @@ use glam::{Mat3, Quat, Vec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::rig::{EyePoint, FirstPerson, FovMode, Orbit, OrbitCenter, Shoulder};
+use super::rig::{EyePoint, FirstPerson, FovMode, Orbit, OrbitCenter};
 
 /// Where the camera's subject is: its origin and its eye, both in world
 /// space. A client builds it from the predicted or interpolated subject,
@@ -147,55 +147,4 @@ pub fn orbit(rig: &Orbit, subject: &SubjectPose, view: Quat) -> (Vec3, Quat) {
     let rotation = view_rotation(yaw, -pitch.clamp(low, high));
     let position = center - rotation * Vec3::NEG_Z * rig.distance;
     (position, rotation)
-}
-
-/// The state a shoulder camera carries from frame to frame: how far from
-/// the eye it was, so it eases back out after a wall pulled it in.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ShoulderState {
-    pub distance: f32,
-}
-
-/// A shoulder camera for an aim blend from 0 at the default offset to 1 at
-/// the aim offset. A surface between the eye and the camera pulls it in at
-/// once; once clear it eases back out from `previous`. It turns so its
-/// centre ray meets the subject's aim where the aim first meets a surface.
-pub fn shoulder(
-    rig: &Shoulder,
-    subject: &SubjectPose,
-    view: Quat,
-    aim: f32,
-    previous: Option<ShoulderState>,
-    probe: &dyn CollisionProbe,
-    seconds: f32,
-) -> (Vec3, Quat, ShoulderState) {
-    let [yaw, pitch] = yaw_pitch(view);
-    let [low, high] = rig.pitch_limits_degrees;
-    let frame = view_rotation(yaw, pitch.clamp(low, high));
-    let offset = Vec3::from_array(rig.offset).lerp(Vec3::from_array(rig.aim_offset), aim);
-    let wanted = frame * offset;
-    let length = wanted.length();
-    let allowed = if length > f32::EPSILON {
-        probe
-            .clear_fraction(subject.eye, subject.eye + wanted, rig.probe_radius)
-            .clamp(0., 1.)
-            * length
-    } else {
-        0.
-    };
-    let distance = match previous {
-        Some(previous) if allowed > previous.distance && rig.ease_out_seconds > 0. => {
-            let share = 1. - (-seconds.max(0.) / rig.ease_out_seconds).exp();
-            previous.distance + (allowed - previous.distance) * share
-        }
-        _ => allowed,
-    };
-    let position = subject.eye + wanted.normalize_or_zero() * distance;
-    let aim_direction = view * Vec3::NEG_Z;
-    let [nearest, reach] = rig.converge_metres;
-    let hit = probe.clear_fraction(subject.eye, subject.eye + aim_direction * reach, 0.);
-    let focus = (hit.clamp(0., 1.) * reach).max(nearest);
-    let target = subject.eye + aim_direction * focus;
-    let rotation = look_rotation(target - position, view * Vec3::Y);
-    (position, rotation, ShoulderState { distance })
 }

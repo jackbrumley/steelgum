@@ -282,7 +282,7 @@ from Groundsector `365ac68`.
 | `looks/*.json` | `steelgum/look.rs` | `steelgum.asset-look` | 1 (headed) | 2 (file references become file UUIDs) | `None` | 0 | F3 |
 | `data_documents` of a registered kind | that kind | its own ID | its own | its own | its own | 0 | with the kind |
 | Sound banks | the audio port | `steelgum.sound-bank` | new | 1 | `None` | 0 | lands before F1 to F4 (see the work plan) |
-| Camera profiles | the camera port (`steelgum/camera.rs`) | `steelgum.camera-profile` | new | 1 | `None` | 0 | born headed at version 1, with `schemas/steelgum.camera-profile/` |
+| Camera profiles | the camera port (`steelgum/camera.rs`) | `steelgum.camera-profile` | new | 2 (shoulder rigs gain `fallback`; version 1 shoulder rigs upgrade to `{"kind": "pull_in"}`) | `None` | 0 | born headed at version 1, with `schemas/steelgum.camera-profile/` |
 | `steelgum-game-ledger.json` | `scripts/game_audit_ledger.py` | `steelgum.game-ledger` | 2 | 3 | `VersionOnly { through: 2 }` | 1 | F4 |
 | `examples/door-game/input.json` | `examples/door-game/src/lib.rs` | none: moves into the example's `steelgum.json` `input` block and is deleted | none | removed | n/a | 0 | F2 |
 

@@ -1,0 +1,774 @@
+{
+  "$defs": {
+    "EyePoint": {
+      "description": "Where a first-person camera's eye is.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The subject's eye height above its origin, as its body reports it\neach tick (for example per stance).",
+          "properties": {
+            "kind": {
+              "const": "subject",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A named joint of the subject's skeleton, such as `head`.",
+          "properties": {
+            "joint": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "const": "joint",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "joint"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FovMode": {
+      "description": "A view mode a game switches, which picks the field of view.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "The rig's ordinary view.",
+          "type": "string"
+        },
+        {
+          "const": "aim",
+          "description": "Aiming, such as raising sights; a shoulder rig also tightens in.",
+          "type": "string"
+        },
+        {
+          "const": "zoom",
+          "description": "Zoomed, such as a magnified optic; a shoulder rig tightens in.",
+          "type": "string"
+        }
+      ]
+    },
+    "FovModes": {
+      "additionalProperties": false,
+      "description": "The field of view in each view mode, and how long a change takes.",
+      "properties": {
+        "aim_degrees": {
+          "description": "In the aim mode, such as raising a sight.",
+          "format": "float",
+          "maximum": 170,
+          "minimum": 1,
+          "type": "number"
+        },
+        "blend_seconds": {
+          "description": "How long a change between modes or rigs takes.",
+          "format": "float",
+          "maximum": 5,
+          "minimum": 0,
+          "type": "number"
+        },
+        "default_degrees": {
+          "description": "Vertical field of view in the default mode, in degrees.",
+          "format": "float",
+          "maximum": 170,
+          "minimum": 1,
+          "type": "number"
+        },
+        "zoom_degrees": {
+          "description": "In the zoom mode, such as looking through a magnified optic.",
+          "format": "float",
+          "maximum": 170,
+          "minimum": 1,
+          "type": "number"
+        }
+      },
+      "required": [
+        "default_degrees",
+        "aim_degrees",
+        "zoom_degrees",
+        "blend_seconds"
+      ],
+      "type": "object"
+    },
+    "HiddenParts": {
+      "additionalProperties": false,
+      "description": "Parts of the subject's own meshes one camera does not draw. Other\ncameras and the lights still see them, so the body keeps its shadow.",
+      "properties": {
+        "joint_weight": {
+          "description": "A vertex bound to the hidden joints by at least this weight in all\nis hidden; a triangle with any hidden vertex is left out.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0.01,
+          "type": "number"
+        },
+        "joints": {
+          "description": "Skeleton joints whose skinned geometry is left out, such as `head`\nand `neck`.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "regions": {
+          "description": "Named regions the game marks on meshes, such as `head`.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        }
+      },
+      "required": [
+        "regions",
+        "joints",
+        "joint_weight"
+      ],
+      "type": "object"
+    },
+    "Lens": {
+      "additionalProperties": false,
+      "description": "One lens.",
+      "properties": {
+        "display": {
+          "$ref": "#/$defs/LensDisplay",
+          "description": "Which surface shows the image."
+        },
+        "fov_degrees": {
+          "description": "The field of view before magnification, in degrees.",
+          "format": "float",
+          "maximum": 170,
+          "minimum": 1,
+          "type": "number"
+        },
+        "id": {
+          "description": "A stable ID, unique in the profile.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "magnification": {
+          "description": "How many times the lens enlarges: 1 for a mirror or a screen, 4 for\na 4× optic. It narrows the field of view to match.",
+          "format": "float",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "number"
+        },
+        "near_clip": {
+          "description": "The near clipping plane, in metres.",
+          "format": "float",
+          "maximum": 10,
+          "minimum": 0.001,
+          "type": "number"
+        },
+        "shown": {
+          "$ref": "#/$defs/LensShown",
+          "description": "When the lens draws."
+        },
+        "target_size": {
+          "description": "The image the lens draws into, as width and height in pixels.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "view": {
+          "$ref": "#/$defs/LensView",
+          "description": "Where the lens looks from."
+        }
+      },
+      "required": [
+        "id",
+        "view",
+        "fov_degrees",
+        "magnification",
+        "near_clip",
+        "target_size",
+        "display",
+        "shown"
+      ],
+      "type": "object"
+    },
+    "LensDisplay": {
+      "description": "Which surface shows a lens's image.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A square picture in the middle of the screen, `screen_fraction` of\nthe screen's shorter side across, as a scope's eyepiece.",
+          "properties": {
+            "kind": {
+              "const": "overlay",
+              "type": "string"
+            },
+            "screen_fraction": {
+              "format": "float",
+              "maximum": 1,
+              "minimum": 0.05,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "screen_fraction"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A scene object's faces, such as a screen or a mirror's glass.",
+          "properties": {
+            "kind": {
+              "const": "object",
+              "type": "string"
+            },
+            "object": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "object"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "LensShown": {
+      "description": "When a lens draws.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "always",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Only while the camera is in one view mode, such as an optic in `zoom`.",
+          "properties": {
+            "kind": {
+              "const": "fov_mode",
+              "type": "string"
+            },
+            "mode": {
+              "$ref": "#/$defs/FovMode"
+            }
+          },
+          "required": [
+            "kind",
+            "mode"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "LensView": {
+      "description": "Where a lens looks from.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "From the active camera, along its view, as an optic in front of the eye.",
+          "properties": {
+            "kind": {
+              "const": "active_camera",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "From a scene object's centre, along its facing (its local -Z), such as\na security camera or a mirror.",
+          "properties": {
+            "kind": {
+              "const": "object",
+              "type": "string"
+            },
+            "object": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "object"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OrbitCenter": {
+      "description": "What an orbit circles.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The subject's origin, raised by `height` metres.",
+          "properties": {
+            "height": {
+              "format": "float",
+              "maximum": 100,
+              "minimum": -100,
+              "type": "number"
+            },
+            "kind": {
+              "const": "subject",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "height"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A fixed point in the world.",
+          "properties": {
+            "kind": {
+              "const": "point",
+              "type": "string"
+            },
+            "position": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "position"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Rig": {
+      "additionalProperties": false,
+      "description": "One named camera rig.",
+      "properties": {
+        "fov": {
+          "$ref": "#/$defs/FovModes",
+          "description": "The field of view in each view mode."
+        },
+        "id": {
+          "description": "A stable ID, unique in the profile. Games and capture shots pick\nthe rig by it.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "near_clip": {
+          "description": "The near clipping plane, in metres. Small for a camera at the eye,\nso held items close to it are not cut.",
+          "format": "float",
+          "maximum": 10,
+          "minimum": 0.001,
+          "type": "number"
+        },
+        "view": {
+          "$ref": "#/$defs/RigView",
+          "description": "Where the camera sits and what it looks at."
+        }
+      },
+      "required": [
+        "id",
+        "view",
+        "fov",
+        "near_clip"
+      ],
+      "type": "object"
+    },
+    "RigView": {
+      "description": "Where a rig's camera sits.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "At the subject's eye, looking where the subject looks.",
+          "properties": {
+            "eye": {
+              "$ref": "#/$defs/EyePoint",
+              "description": "The point the camera sits at."
+            },
+            "hidden": {
+              "$ref": "#/$defs/HiddenParts",
+              "description": "What this camera leaves out of the subject's own body, such as the\ninside of its head."
+            },
+            "kind": {
+              "const": "first_person",
+              "type": "string"
+            },
+            "offset": {
+              "description": "Right, up and back from the eye point in the view's frame, in metres.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "eye",
+            "offset",
+            "hidden"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Behind and beside the subject's eye, pulled in by walls.",
+          "properties": {
+            "aim_blend_seconds": {
+              "description": "How long the camera takes to move between the two offsets.",
+              "format": "float",
+              "maximum": 5,
+              "minimum": 0,
+              "type": "number"
+            },
+            "aim_offset": {
+              "description": "The offset in the aim and zoom view modes, usually tighter.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "converge_metres": {
+              "description": "The nearest and farthest distance along the aim at which the camera\nconverges on the first surface the aim meets, so the screen centre\nmarks what the subject aims at.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "ease_out_seconds": {
+              "description": "Walls pull the camera in at once; once clear it eases back out with\nthis time constant.",
+              "format": "float",
+              "maximum": 5,
+              "minimum": 0,
+              "type": "number"
+            },
+            "fallback": {
+              "$ref": "#/$defs/ShoulderFallback",
+              "description": "What the camera does when its own offset has no room: only pull in,\nor move to the best of other spots round the eye."
+            },
+            "kind": {
+              "const": "shoulder",
+              "type": "string"
+            },
+            "offset": {
+              "description": "Right, up and back from the eye in the view's frame, in metres.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "pitch_limits_degrees": {
+              "description": "The lowest and highest view pitch the camera follows round the\nhead, in degrees, up positive. Looking further turns the camera\nwithout moving it.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "probe_radius": {
+              "description": "The radius of the sphere cast from the eye to the camera, in metres.\nThe camera stops where the sphere first touches a surface, so the\nnear plane never cuts into it.",
+              "format": "float",
+              "maximum": 2,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "offset",
+            "aim_offset",
+            "aim_blend_seconds",
+            "pitch_limits_degrees",
+            "probe_radius",
+            "ease_out_seconds",
+            "converge_metres",
+            "fallback"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Circling a centre at a distance, such as an overview of a room.",
+          "properties": {
+            "center": {
+              "$ref": "#/$defs/OrbitCenter",
+              "description": "The point the camera circles and looks at."
+            },
+            "distance": {
+              "description": "From the centre to the camera, in metres.",
+              "format": "float",
+              "maximum": 10000,
+              "minimum": 0.1,
+              "type": "number"
+            },
+            "follows_view": {
+              "description": "Add the subject's view yaw and pitch, so the orbit turns as the\nsubject looks around.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "orbit",
+              "type": "string"
+            },
+            "pitch_degrees": {
+              "description": "How far above the centre the camera looks down from, in degrees.",
+              "format": "float",
+              "type": "number"
+            },
+            "pitch_limits_degrees": {
+              "description": "The lowest and highest pitch the orbit reaches, in degrees.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "yaw_degrees": {
+              "description": "Where the camera looks from round the centre: 0 looks towards -Z,\n90 towards -X, as a shot's `yaw_degrees`.",
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "center",
+            "distance",
+            "yaw_degrees",
+            "pitch_degrees",
+            "follows_view",
+            "pitch_limits_degrees"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ShoulderFallback": {
+      "description": "What a shoulder camera does when a surface blocks its own offset.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Stay on the rig's own offset and pull in along the sphere cast.",
+          "properties": {
+            "kind": {
+              "const": "pull_in",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Score the rig's own offset and the spots and move to the best one.",
+          "properties": {
+            "framing_axis": {
+              "description": "The direction, right, up and back in the view's frame, a spot\nframes the subject best from. A spot scores the dot product of its\ndirection with this axis, from 0 to 1, times `framing_weight`.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "framing_weight": {
+              "description": "How much framing counts against the distance kept, which scores\nfrom -1 (at the eye) to 1 (the rig's full offset).",
+              "format": "float",
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            "inside_metres": {
+              "description": "Below this distance from the eye the camera sits inside the\nsubject's body: a spot that keeps less scores below any spot that\nkeeps more.",
+              "format": "float",
+              "maximum": 5,
+              "minimum": 0,
+              "type": "number"
+            },
+            "kind": {
+              "const": "spots",
+              "type": "string"
+            },
+            "move_seconds": {
+              "description": "The time constant of the move from one spot to another: after this\nlong the camera has covered about two thirds of the way.",
+              "format": "float",
+              "maximum": 5,
+              "minimum": 0,
+              "type": "number"
+            },
+            "own_bonus": {
+              "description": "Added to the score of the rig's own offset, so it wins whenever it\nkeeps nearly as much room as a spot.",
+              "format": "float",
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            "spots": {
+              "description": "The candidate spots, in order of preference on a tie.",
+              "items": {
+                "$ref": "#/$defs/ShoulderSpot"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "type": "array"
+            },
+            "stay_bonus": {
+              "description": "Added to the score of the spot in use, so nearly equal spots do\nnot flicker.",
+              "format": "float",
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "spots",
+            "own_bonus",
+            "stay_bonus",
+            "inside_metres",
+            "framing_axis",
+            "framing_weight",
+            "move_seconds"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ShoulderSpot": {
+      "additionalProperties": false,
+      "description": "One fallback spot of a shoulder camera.",
+      "properties": {
+        "aim_offset": {
+          "description": "The offset in the aim and zoom view modes.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "bonus": {
+          "description": "Added to the spot's score, to favour or disfavour it.",
+          "format": "float",
+          "maximum": 10,
+          "minimum": -10,
+          "type": "number"
+        },
+        "id": {
+          "description": "A stable ID, unique in the rig, such as `left` or `overhead`.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "offset": {
+          "description": "Right, up and back from the eye in the view's frame, in metres.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "offset",
+        "aim_offset",
+        "bonus"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A project's camera rigs and lenses.",
+  "properties": {
+    "default_rig": {
+      "description": "The rig the camera starts on, and the one a capture shot without a\n`rig` uses.",
+      "type": "string"
+    },
+    "kind": {
+      "const": "steelgum.camera-profile",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "lenses": {
+      "items": {
+        "$ref": "#/$defs/Lens"
+      },
+      "maxItems": 8,
+      "type": "array"
+    },
+    "rigs": {
+      "items": {
+        "$ref": "#/$defs/Rig"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array"
+    },
+    "version": {
+      "const": 2,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "default_rig",
+    "rigs",
+    "lenses"
+  ],
+  "title": "CameraProfile",
+  "type": "object"
+}

@@ -22,7 +22,9 @@ use serde::{Deserialize, Serialize};
 use crate::declaration::StateKey;
 use crate::error_chain::ErrorChain;
 use crate::identity::valid_label;
-use crate::kinds::{EngineKind, KindContext, Location, NamedFiles, Problem, Scope, Unheaded};
+use crate::kinds::{
+    EngineKind, KindContext, Location, Migration, NamedFiles, Problem, Scope, Unheaded,
+};
 
 mod blend;
 pub mod hidden;
@@ -30,24 +32,26 @@ mod lens;
 mod probe;
 mod rig;
 mod runtime;
+mod shoulder;
 mod solve;
 
 pub use blend::Blend;
 pub use lens::{Lens, LensDisplay, LensShown, LensView, TARGET_SIDE};
 pub use probe::{BoxProbe, SolidBox};
 pub use rig::{
-    EyePoint, FirstPerson, FovMode, FovModes, HiddenParts, Orbit, OrbitCenter, Rig, RigView,
-    Shoulder,
+    EyePoint, FirstPerson, FovMode, FovModes, HiddenParts, MAX_SHOULDER_SPOTS, Orbit, OrbitCenter,
+    Rig, RigView, Shoulder, ShoulderFallback, ShoulderSpot, ShoulderSpots,
 };
 pub use runtime::{CameraRuntime, UnknownRig, subject_pose};
+pub use shoulder::{ShoulderPlace, ShoulderState};
 pub use solve::{
-    CameraInput, CameraPose, CollisionProbe, NoCollision, ShoulderState, SubjectPose,
-    look_rotation, resolve_eye, view_rotation, yaw_pitch,
+    CameraInput, CameraPose, CollisionProbe, NoCollision, SubjectPose, look_rotation, resolve_eye,
+    view_rotation, yaw_pitch,
 };
 
 /// The registered kind ID, also written at the top of every profile.
 pub const CAMERA_PROFILE_KIND: &str = "steelgum.camera-profile";
-const CAMERA_PROFILE_VERSION: u32 = 1;
+const CAMERA_PROFILE_VERSION: u32 = 2;
 /// The most rigs one profile may hold.
 pub const MAX_RIGS: usize = 32;
 /// The most lenses one profile may hold.
@@ -94,6 +98,33 @@ impl EngineKind for CameraProfile {
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::None;
+
+    fn migrations() -> Vec<Migration> {
+        vec![
+            // Version 2 gave shoulder rigs fallback spots. A version 1
+            // shoulder rig only pulled in, which `pull_in` keeps.
+            Migration {
+                from: 1,
+                upgrade: |value, _| {
+                    let rigs = value
+                        .get_mut("rigs")
+                        .and_then(serde_json::Value::as_array_mut)
+                        .ok_or("expected a rigs list")?;
+                    for rig in rigs {
+                        let view = rig
+                            .get_mut("view")
+                            .and_then(serde_json::Value::as_object_mut)
+                            .ok_or("expected each rig to have a view object")?;
+                        if view.get("kind").and_then(serde_json::Value::as_str) == Some("shoulder")
+                        {
+                            view.insert("fallback".into(), serde_json::json!({"kind": "pull_in"}));
+                        }
+                    }
+                    Ok(())
+                },
+            },
+        ]
+    }
 
     fn check(&self, _context: &KindContext<'_>) -> Vec<Problem> {
         let mut problems = Vec::new();
@@ -173,13 +204,13 @@ impl EngineKind for CameraProfile {
 }
 
 /// Rules a rig's view breaks, as pointers below `/view` and messages.
-fn check_view(view: &RigView) -> Vec<(&'static str, String)> {
+fn check_view(view: &RigView) -> Vec<(String, String)> {
     let mut problems = Vec::new();
-    let limits = |pointer: &'static str, [low, high]: [f32; 2], problems: &mut Vec<_>| {
+    let limits = |pointer: &str, [low, high]: [f32; 2], problems: &mut Vec<_>| {
         let range = -MAX_PITCH_DEGREES..=MAX_PITCH_DEGREES;
         if !(range.contains(&low) && range.contains(&high) && low <= high) {
             problems.push((
-                pointer,
+                pointer.to_owned(),
                 format!(
                     "needs the lowest and highest pitch within ±{MAX_PITCH_DEGREES}°, lowest first"
                 ),
@@ -191,10 +222,13 @@ fn check_view(view: &RigView) -> Vec<(&'static str, String)> {
             if let EyePoint::Joint { joint } = &rig.eye
                 && joint.trim().is_empty()
             {
-                problems.push(("/eye/joint", "must name a joint".into()));
+                problems.push(("/eye/joint".into(), "must name a joint".into()));
             }
             if let Some(region) = rig.hidden.regions.iter().find(|name| !valid_label(name)) {
-                problems.push(("/hidden/regions", format!("{region:?} must be a stable ID")));
+                problems.push((
+                    "/hidden/regions".into(),
+                    format!("{region:?} must be a stable ID"),
+                ));
             }
             if rig
                 .hidden
@@ -202,7 +236,10 @@ fn check_view(view: &RigView) -> Vec<(&'static str, String)> {
                 .iter()
                 .any(|joint| joint.trim().is_empty())
             {
-                problems.push(("/hidden/joints", "joint names must not be empty".into()));
+                problems.push((
+                    "/hidden/joints".into(),
+                    "joint names must not be empty".into(),
+                ));
             }
         }
         RigView::Shoulder(rig) => {
@@ -214,9 +251,12 @@ fn check_view(view: &RigView) -> Vec<(&'static str, String)> {
             let [nearest, reach] = rig.converge_metres;
             if !(nearest > 0. && nearest <= reach && reach <= 100_000.) {
                 problems.push((
-                    "/converge_metres",
+                    "/converge_metres".into(),
                     "needs the nearest and farthest distance, above 0, nearest first".into(),
                 ));
+            }
+            if let ShoulderFallback::Spots(spots) = &rig.fallback {
+                problems.extend(check_spots(spots));
             }
         }
         RigView::Orbit(rig) => {
@@ -228,8 +268,36 @@ fn check_view(view: &RigView) -> Vec<(&'static str, String)> {
             let [low, high] = rig.pitch_limits_degrees;
             if !(low..=high).contains(&rig.pitch_degrees) {
                 problems.push((
-                    "/pitch_degrees",
+                    "/pitch_degrees".into(),
                     format!("{} is outside the pitch limits", rig.pitch_degrees),
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// The shortest offset a fallback spot may have, in metres: a spot needs a
+/// direction from the eye to be cast along and scored.
+const MIN_SPOT_OFFSET: f32 = 0.05;
+
+/// Rules a shoulder rig's fallback spots break, as pointers below the
+/// view and messages.
+fn check_spots(spots: &ShoulderSpots) -> Vec<(String, String)> {
+    let mut problems = Vec::new();
+    let mut ids = BTreeSet::new();
+    for (index, spot) in spots.spots.iter().enumerate() {
+        let at = |field: &str| format!("/fallback/spots/{index}{field}");
+        if !valid_label(&spot.id) {
+            problems.push((at("/id"), format!("{:?} must be a stable ID", spot.id)));
+        } else if !ids.insert(spot.id.as_str()) {
+            problems.push((at("/id"), format!("{:?} names two spots", spot.id)));
+        }
+        for (field, offset) in [("/offset", spot.offset), ("/aim_offset", spot.aim_offset)] {
+            if glam::Vec3::from_array(offset).length() < MIN_SPOT_OFFSET {
+                problems.push((
+                    at(field),
+                    format!("must reach at least {MIN_SPOT_OFFSET} m from the eye"),
                 ));
             }
         }
@@ -371,6 +439,8 @@ pub fn rig_names(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
+#[cfg(test)]
+mod shoulder_tests;
 #[cfg(test)]
 mod solve_tests;
 #[cfg(test)]

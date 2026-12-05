@@ -9,7 +9,7 @@ use crate::kinds::{self, KindContext};
 pub(super) fn profile_json() -> Value {
     json!({
         "kind": "steelgum.camera-profile",
-        "version": 1,
+        "version": 2,
         "default_rig": "eyes",
         "rigs": [
             {
@@ -33,7 +33,8 @@ pub(super) fn profile_json() -> Value {
                     "pitch_limits_degrees": [-60, 0],
                     "probe_radius": 0.2,
                     "ease_out_seconds": 0.2,
-                    "converge_metres": [1, 300]
+                    "converge_metres": [1, 300],
+                    "fallback": {"kind": "pull_in"}
                 },
                 "fov": {"default_degrees": 60, "aim_degrees": 45, "zoom_degrees": 45, "blend_seconds": 0.2},
                 "near_clip": 0.05
@@ -120,6 +121,51 @@ fn rule_breaks_are_reported_at_their_pointers() {
             "/lenses/0/target_size",
         ]
     );
+}
+
+#[test]
+fn fallback_spot_breaks_are_reported_at_their_pointers() {
+    let mut value = profile_json();
+    let spot = |id: &str, offset: [f32; 3]| json!({"id": id, "offset": offset, "aim_offset": [-0.6, 0.1, 1.5], "bonus": 0});
+    value["rigs"][1]["view"]["fallback"] = json!({
+        "kind": "spots",
+        "spots": [spot("left", [-0.6, 0.2, 2.3]), spot("left", [0.01, 0., 0.]), spot("Up", [0., 1., 0.])],
+        "own_bonus": 0.1,
+        "stay_bonus": 0.05,
+        "inside_metres": 0.45,
+        "framing_axis": [0, 0.5, 1],
+        "framing_weight": 0.5,
+        "move_seconds": 0.2
+    });
+    assert_eq!(
+        pointers(value),
+        [
+            "/rigs/1/view/fallback/spots/1/id",
+            "/rigs/1/view/fallback/spots/1/offset",
+            "/rigs/1/view/fallback/spots/2/id",
+        ]
+    );
+}
+
+#[test]
+fn a_version_1_shoulder_rig_upgrades_to_pull_in() {
+    let mut value = profile_json();
+    value["version"] = json!(1);
+    value["rigs"][1]["view"]
+        .as_object_mut()
+        .expect("a view")
+        .remove("fallback");
+    let kind = kinds::engine_kind::<CameraProfile>().expect("a registered kind");
+    let upgraded = kind
+        .upgrade(
+            value,
+            &kinds::MigrationContext {
+                document: Path::new("camera.json"),
+            },
+        )
+        .expect("an upgrade");
+    assert_eq!(upgraded.migrated_from, Some(1));
+    assert_eq!(upgraded.value, profile_json());
 }
 
 #[test]

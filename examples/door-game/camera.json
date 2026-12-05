@@ -1,6 +1,6 @@
 {
   "kind": "steelgum.camera-profile",
-  "version": 1,
+  "version": 2,
   "default_rig": "overview",
   "rigs": [
     {

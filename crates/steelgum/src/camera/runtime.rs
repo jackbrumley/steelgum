@@ -8,10 +8,10 @@ use glam::Vec3;
 
 use super::CameraProfile;
 use super::blend::Blend;
-use super::rig::{EyePoint, FovMode, OrbitCenter, Rig, RigView};
+use super::rig::{EyePoint, FovMode, OrbitCenter, Rig, RigView, ShoulderFallback};
+use super::shoulder::{ShoulderPlace, ShoulderState, shoulder};
 use super::solve::{
-    CameraInput, CameraPose, CollisionProbe, ShoulderState, SubjectPose, first_person, orbit,
-    resolve_eye, shoulder,
+    CameraInput, CameraPose, CollisionProbe, SubjectPose, first_person, orbit, resolve_eye,
 };
 
 /// A rig ID the profile does not have.
@@ -52,6 +52,24 @@ impl CameraRuntime {
 
     pub fn profile(&self) -> &CameraProfile {
         &self.profile
+    }
+
+    /// The ID of the fallback spot a shoulder rig is on or heading for:
+    /// `None` on its own offset, on another kind of rig and before the
+    /// first frame.
+    pub fn shoulder_spot(&self) -> Option<&str> {
+        let ShoulderPlace::Spot(index) = self.shoulder?.place else {
+            return None;
+        };
+        match &self.profile.rigs[self.rig].view {
+            RigView::Shoulder(rig) => match &rig.fallback {
+                ShoulderFallback::Spots(spots) => {
+                    spots.spots.get(index).map(|spot| spot.id.as_str())
+                }
+                ShoulderFallback::PullIn => None,
+            },
+            RigView::FirstPerson(_) | RigView::Orbit(_) => None,
+        }
     }
 
     /// The input of a camera that has not been told anything: the default

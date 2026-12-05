@@ -1636,8 +1636,12 @@ Each rig has a `view`, a field of view per view mode and a `near_clip`:
 
 - `first_person` sits at the subject's eye (`{"kind": "subject"}`, the eye
   height the subject reports) or a named joint (`{"kind": "joint",
-  "joint": "head"}`), plus an `offset` right, up and back in the view's
-  frame, and looks where the subject looks. `hidden` lists what its camera
+  "joint": "head", "when_missing": "subject_eye"}`), plus an `offset`
+  right, up and back in the view's frame, and looks where the subject
+  looks. `when_missing` says what a joint eye does while the subject has no
+  such joint, such as in a scene without a posed body: `error` reports it
+  and leaves the camera, and `subject_eye` uses the eye height, which the
+  runner publishes as `camera.eye` `missing_joint`. `hidden` lists what its camera
   leaves out of the subject's own body: `regions` the game marks on meshes,
   and skeleton `joints` whose skinned triangles it trims, with the
   `joint_weight` that hides a vertex.
@@ -1770,8 +1774,9 @@ keeps its own camera. With a profile:
   camera input, and reads `Res<ActiveCamera>`: `rig()`, `mode()`, the
   whole `input()` and this frame's `pose()`. The input's look follows the
   subject's transform each frame. An unknown rig is logged and refused.
-- The runner publishes `camera.rig` and `camera.fov_mode` as declared
-  state, so playtests, captures and the HUD can read them.
+- The runner publishes `camera.rig`, `camera.fov_mode` and `camera.eye`
+  (`subject`, `joint` or `missing_joint`) as declared state, so
+  playtests, captures and the HUD can read them.
 - A capture shot's `rig` shows the shot through that rig while the shot is
   placed, settled at once on its first frame; a shot without one shows the
   default rig. The capture interface lists the profile's rigs as `rigs`.

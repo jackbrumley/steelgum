@@ -7,7 +7,7 @@
       "id": "first_person",
       "view": {
         "kind": "first_person",
-        "eye": {"kind": "joint", "joint": "head"},
+        "eye": {"kind": "joint", "joint": "head", "when_missing": "subject_eye"},
         "offset": [0.0, 0.06, -0.1],
         "hidden": {"regions": ["head"], "joints": ["head", "neck"], "joint_weight": 0.5}
       },

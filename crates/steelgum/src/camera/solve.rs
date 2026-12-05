@@ -10,7 +10,7 @@ use glam::{Mat3, Quat, Vec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::rig::{EyePoint, FirstPerson, FovMode, Orbit, OrbitCenter};
+use super::rig::{EyePoint, EyeSource, FirstPerson, FovMode, MissingJoint, Orbit, OrbitCenter};
 
 /// Where the camera's subject is: its origin and its eye, both in world
 /// space. A client builds it from the predicted or interpolated subject,
@@ -108,19 +108,26 @@ pub fn look_rotation(forward: Vec3, up: Vec3) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(right, up, -forward)).normalize()
 }
 
-/// The subject's eye: its origin raised by `eye_height`, or the named
-/// joint's world position from `joint`.
+/// The subject's eye and where it came from: its origin raised by
+/// `eye_height`, or the named joint's world position from `joint`. A
+/// missing joint is an error, or the raised origin when the eye says so.
 pub fn resolve_eye(
     eye: &EyePoint,
     origin: Vec3,
     eye_height: f32,
     joint: impl Fn(&str) -> Option<Vec3>,
-) -> Result<Vec3, String> {
+) -> Result<(Vec3, EyeSource), String> {
+    let raised = origin + Vec3::Y * eye_height;
     match eye {
-        EyePoint::Subject => Ok(origin + Vec3::Y * eye_height),
-        EyePoint::Joint { joint: name } => {
-            joint(name).ok_or_else(|| format!("the subject has no joint named {name:?}"))
-        }
+        EyePoint::Subject => Ok((raised, EyeSource::Subject)),
+        EyePoint::Joint {
+            joint: name,
+            when_missing,
+        } => match (joint(name), when_missing) {
+            (Some(position), _) => Ok((position, EyeSource::Joint)),
+            (None, MissingJoint::SubjectEye) => Ok((raised, EyeSource::MissingJoint)),
+            (None, MissingJoint::Error) => Err(format!("the subject has no joint named {name:?}")),
+        },
     }
 }
 

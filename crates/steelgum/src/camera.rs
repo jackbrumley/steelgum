@@ -29,6 +29,7 @@ use crate::kinds::{
 mod blend;
 pub mod hidden;
 mod lens;
+mod migration;
 mod probe;
 mod rig;
 mod runtime;
@@ -39,8 +40,9 @@ pub use blend::Blend;
 pub use lens::{Lens, LensDisplay, LensShown, LensView, TARGET_SIDE};
 pub use probe::{BoxProbe, SolidBox};
 pub use rig::{
-    EyePoint, FirstPerson, FovMode, FovModes, HiddenParts, MAX_SHOULDER_SPOTS, Orbit, OrbitCenter,
-    Rig, RigView, Shoulder, ShoulderFallback, ShoulderSpot, ShoulderSpots,
+    EyePoint, EyeSource, FirstPerson, FovMode, FovModes, HiddenParts, MAX_SHOULDER_SPOTS,
+    MissingJoint, Orbit, OrbitCenter, Rig, RigView, Shoulder, ShoulderFallback, ShoulderSpot,
+    ShoulderSpots,
 };
 pub use runtime::{CameraRuntime, UnknownRig, subject_pose};
 pub use shoulder::{ShoulderPlace, ShoulderState};
@@ -73,6 +75,12 @@ pub const FOV_MODE_STATE: StateKey<FovMode> = StateKey::new(
     "The camera's view mode, which picks its field of view: default, aim or zoom.",
 );
 
+/// Where the camera's eye came from, as runners publish it.
+pub const EYE_STATE: StateKey<EyeSource> = StateKey::new(
+    "camera.eye",
+    "Where the camera's eye is: subject (the subject's eye height), joint, or missing_joint (the eye height, because the subject lacks the joint the rig names).",
+);
+
 /// A project's camera rigs and lenses.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -101,21 +109,13 @@ impl EngineKind for CameraProfile {
 
     fn migrations() -> Vec<Migration> {
         vec![
-            // Version 2 gave shoulder rigs fallback spots. A version 1
-            // shoulder rig only pulled in, which `pull_in` keeps.
             Migration {
                 from: 1,
-                upgrade: |value, _| {
-                    add_to_shoulder_views(value, "fallback", serde_json::json!({"kind": "pull_in"}))
-                },
+                upgrade: |value, _| migration::to_version_2(value),
             },
-            // Version 3 eased the converge distance. A version 2 shoulder
-            // rig followed the aim's hit at once, which 0 seconds keeps.
             Migration {
                 from: 2,
-                upgrade: |value, _| {
-                    add_to_shoulder_views(value, "converge_seconds", serde_json::json!(0.0))
-                },
+                upgrade: |value, _| migration::to_version_3(value),
             },
         ]
     }
@@ -197,29 +197,6 @@ impl EngineKind for CameraProfile {
     }
 }
 
-/// Add `field` with `value` to the view of every shoulder rig in a stored
-/// profile, as a migration step.
-fn add_to_shoulder_views(
-    value: &mut serde_json::Value,
-    field: &str,
-    added: serde_json::Value,
-) -> Result<(), String> {
-    let rigs = value
-        .get_mut("rigs")
-        .and_then(serde_json::Value::as_array_mut)
-        .ok_or("expected a rigs list")?;
-    for rig in rigs {
-        let view = rig
-            .get_mut("view")
-            .and_then(serde_json::Value::as_object_mut)
-            .ok_or("expected each rig to have a view object")?;
-        if view.get("kind").and_then(serde_json::Value::as_str) == Some("shoulder") {
-            view.insert(field.into(), added.clone());
-        }
-    }
-    Ok(())
-}
-
 /// Rules a rig's view breaks, as pointers below `/view` and messages.
 fn check_view(view: &RigView) -> Vec<(String, String)> {
     let mut problems = Vec::new();
@@ -236,7 +213,7 @@ fn check_view(view: &RigView) -> Vec<(String, String)> {
     };
     match view {
         RigView::FirstPerson(rig) => {
-            if let EyePoint::Joint { joint } = &rig.eye
+            if let EyePoint::Joint { joint, .. } = &rig.eye
                 && joint.trim().is_empty()
             {
                 problems.push(("/eye/joint".into(), "must name a joint".into()));

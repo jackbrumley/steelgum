@@ -29,11 +29,16 @@
             "kind": {
               "const": "joint",
               "type": "string"
+            },
+            "when_missing": {
+              "$ref": "#/$defs/MissingJoint",
+              "description": "What the camera does while the subject has no such joint, such\nas in a scene without a posed body."
             }
           },
           "required": [
             "kind",
-            "joint"
+            "joint",
+            "when_missing"
           ],
           "type": "object"
         }
@@ -320,6 +325,21 @@
             "object"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "MissingJoint": {
+      "description": "What a joint eye does while the subject has no joint of that name.",
+      "oneOf": [
+        {
+          "const": "error",
+          "description": "Report the missing joint and leave the camera where it was.",
+          "type": "string"
+        },
+        {
+          "const": "subject_eye",
+          "description": "Use the subject's eye height instead, and report that it does\n(`camera.eye` is `missing_joint`).",
+          "type": "string"
         }
       ]
     },

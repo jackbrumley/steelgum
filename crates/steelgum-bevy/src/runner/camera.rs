@@ -32,14 +32,11 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use steelgum::camera::{
-    BoxProbe, CameraInput, CameraPose, CameraProfile, CameraRuntime, CollisionProbe,
-    FOV_MODE_STATE, FovMode, NoCollision, RIG_STATE, Rig, SubjectPose, UnknownRig, subject_pose,
-    yaw_pitch,
+    CameraInput, CameraPose, CameraProfile, CameraRuntime, CollisionProbe, EYE_STATE, EyeSource,
+    FOV_MODE_STATE, FovMode, RIG_STATE, Rig, UnknownRig,
 };
 use steelgum::error_chain::ErrorChain;
 
-use super::capture::ShotStage;
-use super::logic::SceneLogic;
 use super::session::Project;
 use super::setup::GameSetup;
 use super::state::{GameState, RunnerApp, RunnerSystems};
@@ -48,6 +45,8 @@ use crate::live_reload::{LiveReloadApp, ReloadRejected, Reloaded};
 mod clip;
 pub mod layers;
 mod lens;
+mod place;
+mod requests;
 mod trim;
 
 pub use layers::LayerPlan;
@@ -131,6 +130,8 @@ pub struct ActiveCamera {
     /// the game's default profile.
     path: Option<PathBuf>,
     pose: Option<CameraPose>,
+    /// Where this frame's eye came from.
+    eye: EyeSource,
 }
 
 impl ActiveCamera {
@@ -159,6 +160,12 @@ impl ActiveCamera {
 
     pub fn runtime(&self) -> &CameraRuntime {
         &self.runtime
+    }
+
+    /// Where this frame's eye came from: the subject's eye height, a
+    /// joint, or the eye height for a missing joint.
+    pub fn eye(&self) -> EyeSource {
+        self.eye
     }
 
     /// Where the camera is this frame, once it has been placed.
@@ -221,6 +228,7 @@ impl Plugin for CameraPlugin {
             runtime,
             path: path.clone(),
             pose: None,
+            eye: EyeSource::Subject,
         })
         .insert_resource(LayerPlan::new(profile))
         .configure_sets(
@@ -233,9 +241,9 @@ impl Plugin for CameraPlugin {
         .add_systems(
             PostUpdate,
             (
-                stage_rig,
-                apply_requests,
-                solve,
+                requests::stage_rig,
+                requests::apply_requests,
+                place::solve,
                 clip::clip_far,
                 show_layers,
             )
@@ -282,40 +290,6 @@ fn spawn_camera(mut commands: Commands, plan: Res<LayerPlan>) {
     ));
 }
 
-/// While a capture shot is placed, show it through its rig, or the
-/// default rig, settled at once on its first frame.
-fn stage_rig(stage: Option<Res<ShotStage>>, mut active: ResMut<ActiveCamera>) {
-    let Some(stage) = stage else {
-        return;
-    };
-    if !stage.placing() {
-        return;
-    }
-    // The shot list was checked against the profile's rigs before the run.
-    active.input.rig = match &stage.shot.rig {
-        Some(rig) => rig.clone(),
-        None => active.runtime.profile().default_rig.clone(),
-    };
-    if stage.starting() {
-        active.runtime.settle();
-    }
-}
-
-fn apply_requests(mut requests: MessageReader<CameraRequest>, mut active: ResMut<ActiveCamera>) {
-    for request in requests.read() {
-        match request {
-            CameraRequest::UseRig(rig) => match active.runtime.profile().rig_index(rig) {
-                Ok(_) => active.input.rig.clone_from(rig),
-                Err(error) => steelgum::log::error(format_args!(
-                    "Steelgum runner: the game asked for a camera rig: {}",
-                    ErrorChain(&error)
-                )),
-            },
-            CameraRequest::UseMode(mode) => active.input.mode = *mode,
-        }
-    }
-}
-
 /// Problems reported once each, so a missing subject does not fill the log.
 #[derive(Default)]
 struct Reported(Vec<String>);
@@ -327,97 +301,6 @@ impl Reported {
             self.0.push(message);
         }
     }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a Bevy system takes each query and resource it reads as a parameter"
-)]
-fn solve(
-    time: Res<Time>,
-    mut active: ResMut<ActiveCamera>,
-    collision: Option<Res<CameraCollision>>,
-    logic: Option<Res<SceneLogic>>,
-    subjects: Query<(Entity, &Transform, &CameraSubject), Without<RigCamera>>,
-    joints: Query<(&Name, &GlobalTransform)>,
-    children: Query<&Children>,
-    mut cameras: Query<(&mut Transform, &mut Projection), With<RigCamera>>,
-    mut reported: Local<Reported>,
-) {
-    let rig = match active.active_rig() {
-        Ok(rig) => rig.clone(),
-        Err(error) => {
-            reported.once(ErrorChain(&error).to_string());
-            return;
-        }
-    };
-    let subject = if rig.needs_subject() {
-        let Ok((entity, transform, subject)) = subjects.single() else {
-            reported.once(format!(
-                "camera rig {:?} follows the entity marked CameraSubject, and there are {} of them; the game must keep exactly one",
-                active.rig(),
-                subjects.iter().count()
-            ));
-            return;
-        };
-        let root = match subject.joints {
-            JointSearch::Subject => entity,
-            JointSearch::Under(body) => body,
-        };
-        let joint = |name: &str| {
-            children
-                .iter_descendants(root)
-                .filter_map(|child| joints.get(child).ok())
-                .find(|(joint, _)| joint.as_str() == name)
-                .map(|(_, global)| global.translation())
-        };
-        active.input.look_degrees = match subject.look {
-            SubjectLook::Facing => yaw_pitch(transform.rotation),
-            SubjectLook::Degrees(look) => look,
-        };
-        match subject_pose(&rig, transform.translation, subject.eye_height, joint) {
-            Ok(pose) => pose,
-            Err(message) => {
-                reported.once(format!("camera rig {:?}: {message}", active.rig()));
-                return;
-            }
-        }
-    } else {
-        // An orbit round a fixed point reads nothing from a subject.
-        SubjectPose {
-            origin: Vec3::ZERO,
-            eye: Vec3::ZERO,
-        }
-    };
-    let scene_solids;
-    let probe: &dyn CollisionProbe = match (&collision, &logic) {
-        (Some(collision), _) => collision.0.as_ref(),
-        (None, Some(logic)) => {
-            scene_solids = BoxProbe::camera_blockers(logic.scene(), logic.logic());
-            &scene_solids
-        }
-        // No scene and no game geometry: nothing to collide with.
-        (None, None) => &NoCollision,
-    };
-    let input = active.input.clone();
-    let pose = match active
-        .runtime
-        .solve(&subject, &input, probe, time.delta_secs())
-    {
-        Ok(pose) => pose,
-        Err(error) => {
-            reported.once(ErrorChain(&error).to_string());
-            return;
-        }
-    };
-    for (mut transform, mut projection) in &mut cameras {
-        *transform = Transform::from_translation(pose.position).with_rotation(pose.rotation);
-        if let Projection::Perspective(perspective) = &mut *projection {
-            perspective.fov = pose.fov_degrees.to_radians();
-            perspective.near = pose.near_clip;
-        }
-    }
-    active.pose = Some(pose);
 }
 
 /// Give the rig camera the layers of the active rig.
@@ -462,6 +345,7 @@ fn place_regions(
 fn publish(active: Res<ActiveCamera>, mut state: ResMut<GameState>) {
     state.set(RIG_STATE, &active.rig().to_owned());
     state.set(FOV_MODE_STATE, &active.mode());
+    state.set(EYE_STATE, &active.eye);
 }
 
 /// An edited profile replaces the running one. The input keeps its rig

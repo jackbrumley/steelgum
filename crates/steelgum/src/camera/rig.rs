@@ -60,7 +60,33 @@ pub enum EyePoint {
     Joint {
         #[schemars(length(min = 1, max = 128))]
         joint: String,
+        /// What the camera does while the subject has no such joint, such
+        /// as in a scene without a posed body.
+        when_missing: MissingJoint,
     },
+}
+
+/// What a joint eye does while the subject has no joint of that name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MissingJoint {
+    /// Report the missing joint and leave the camera where it was.
+    Error,
+    /// Use the subject's eye height instead, and report that it does
+    /// (`camera.eye` is `missing_joint`).
+    SubjectEye,
+}
+
+/// Where the camera's eye came from this frame, as runners publish it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EyeSource {
+    /// The subject's origin raised by its eye height.
+    Subject,
+    /// A joint of the subject.
+    Joint,
+    /// The subject's eye height, because the joint a rig names is missing.
+    MissingJoint,
 }
 
 /// Parts of the subject's own meshes one camera does not draw. Other

@@ -12,6 +12,7 @@ use steelgum::capture::{CaptureInterface, ShotList};
 use steelgum::declaration::DeclarationBuilder;
 
 use super::*;
+use crate::runner::capture::ShotStage;
 use crate::runner::state::{self, GameState};
 
 fn profile() -> CameraProfile {
@@ -35,7 +36,7 @@ fn profile() -> CameraProfile {
                 "id": "head",
                 "view": {
                     "kind": "first_person",
-                    "eye": {"kind": "joint", "joint": "head"},
+                    "eye": {"kind": "joint", "joint": "head", "when_missing": "subject_eye"},
                     "offset": [0, 0, 0],
                     "hidden": {"regions": [], "joints": [], "joint_weight": 0.5}
                 },
@@ -82,6 +83,7 @@ fn app(renders: bool) -> App {
     let declaration = DeclarationBuilder::default()
         .state(steelgum::camera::RIG_STATE)
         .state(steelgum::camera::FOV_MODE_STATE)
+        .state(steelgum::camera::EYE_STATE)
         .build()
         .expect("a declaration");
     app.insert_resource(GameState::new(Arc::new(declaration)));
@@ -360,4 +362,17 @@ fn a_subject_looks_by_its_own_angles_and_finds_joints_on_its_body() {
     );
     let [yaw, pitch] = steelgum::camera::yaw_pitch(transform.rotation);
     assert!((yaw - 30.).abs() < 1e-3 && (pitch + 10.).abs() < 1e-3);
+    assert_eq!(published(&app, "camera.eye"), Some(json!("joint")));
+}
+
+#[test]
+fn a_missing_joint_falls_back_to_the_eye_height_and_says_so() {
+    let mut app = app(false);
+    app.world_mut()
+        .write_message(CameraRequest::UseRig("head".into()));
+    app.update();
+    // The subject has no head joint: its eye is 1.5 m above its origin.
+    let (transform, _, _) = camera(&mut app);
+    assert!(transform.translation.distance(Vec3::new(1., 1.5, 2.)) < 1e-4);
+    assert_eq!(published(&app, "camera.eye"), Some(json!("missing_joint")));
 }

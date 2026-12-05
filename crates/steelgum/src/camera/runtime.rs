@@ -8,7 +8,7 @@ use glam::Vec3;
 
 use super::CameraProfile;
 use super::blend::Blend;
-use super::rig::{EyePoint, FovMode, OrbitCenter, Rig, RigView, ShoulderFallback};
+use super::rig::{EyePoint, EyeSource, FovMode, OrbitCenter, Rig, RigView, ShoulderFallback};
 use super::shoulder::{ShoulderPlace, ShoulderState, shoulder};
 use super::solve::{
     CameraInput, CameraPose, CollisionProbe, SubjectPose, first_person, orbit, resolve_eye,
@@ -176,13 +176,14 @@ impl Rig {
 }
 
 /// A subject's pose at `origin`, with its eye resolved for `rig`: raised by
-/// `eye_height`, or at the joint `joint` finds by name.
+/// `eye_height`, or at the joint `joint` finds by name; and where the eye
+/// came from.
 pub fn subject_pose(
     rig: &Rig,
     origin: Vec3,
     eye_height: f32,
     joint: impl Fn(&str) -> Option<Vec3>,
-) -> Result<SubjectPose, String> {
-    let eye = resolve_eye(rig.eye_point(), origin, eye_height, joint)?;
-    Ok(SubjectPose { origin, eye })
+) -> Result<(SubjectPose, EyeSource), String> {
+    let (eye, source) = resolve_eye(rig.eye_point(), origin, eye_height, joint)?;
+    Ok((SubjectPose { origin, eye }, source))
 }

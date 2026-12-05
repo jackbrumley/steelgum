@@ -53,7 +53,8 @@ impl Default for GameSetup {
             .state(steelgum::interaction::AVAILABLE_STATE)
             .state(steelgum::interaction::PROGRESS_STATE)
             .state(steelgum::camera::RIG_STATE)
-            .state(steelgum::camera::FOV_MODE_STATE);
+            .state(steelgum::camera::FOV_MODE_STATE)
+            .state(steelgum::camera::EYE_STATE);
         Self {
             declaration,
             version: None,

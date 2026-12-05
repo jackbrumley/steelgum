@@ -1,0 +1,60 @@
+//! The steps that raise stored camera profiles to the current version.
+//! Each writes the behaviour the older version had, explicitly.
+
+use serde_json::{Map, Value, json};
+
+/// Version 2 gave shoulder rigs fallback spots. A version 1 shoulder rig
+/// only pulled in, which `pull_in` keeps.
+pub(super) fn to_version_2(profile: &mut Value) -> Result<(), String> {
+    for view in views(profile)? {
+        if kind(view) == Some("shoulder") {
+            view.insert("fallback".into(), json!({"kind": "pull_in"}));
+        }
+    }
+    Ok(())
+}
+
+/// Version 3 added, each with the value that keeps version 2's behaviour:
+///
+/// - shoulder rigs: `converge_seconds` 0, which follows the aim's hit at
+///   once;
+/// - joint eyes: `when_missing` `error`, as a missing joint was before.
+pub(super) fn to_version_3(profile: &mut Value) -> Result<(), String> {
+    for view in views(profile)? {
+        match kind(view) {
+            Some("shoulder") => {
+                view.insert("converge_seconds".into(), json!(0.0));
+            }
+            Some("first_person") => {
+                let eye = view
+                    .get_mut("eye")
+                    .and_then(Value::as_object_mut)
+                    .ok_or("expected a first-person view to have an eye object")?;
+                if kind(eye) == Some("joint") {
+                    eye.insert("when_missing".into(), json!("error"));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The `view` object of every rig.
+fn views(profile: &mut Value) -> Result<Vec<&mut Map<String, Value>>, String> {
+    profile
+        .get_mut("rigs")
+        .and_then(Value::as_array_mut)
+        .ok_or("expected a rigs list")?
+        .iter_mut()
+        .map(|rig| {
+            rig.get_mut("view")
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| "expected each rig to have a view object".to_owned())
+        })
+        .collect()
+}
+
+fn kind(object: &Map<String, Value>) -> Option<&str> {
+    object.get("kind").and_then(Value::as_str)
+}

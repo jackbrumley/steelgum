@@ -92,17 +92,35 @@ fn first_person_sits_at_the_eye_and_looks_with_the_subject() {
 fn a_joint_eye_is_found_by_name_or_reported() {
     let joint = EyePoint::Joint {
         joint: "head".into(),
+        when_missing: MissingJoint::Error,
     };
     let head = Vec3::new(0.1, 1.7, 0.);
     let found = resolve_eye(&joint, Vec3::ZERO, 1.6, |name| {
         (name == "head").then_some(head)
     });
-    assert_eq!(found, Ok(head));
+    assert_eq!(found, Ok((head, EyeSource::Joint)));
     let missing = resolve_eye(&joint, Vec3::ZERO, 1.6, |_| None).expect_err("no joint");
     assert!(missing.contains("\"head\""), "{missing}");
     assert_eq!(
         resolve_eye(&EyePoint::Subject, Vec3::X, 1.5, |_| None),
-        Ok(Vec3::new(1., 1.5, 0.))
+        Ok((Vec3::new(1., 1.5, 0.), EyeSource::Subject))
+    );
+}
+
+#[test]
+fn a_joint_eye_may_fall_back_to_the_eye_height_and_says_so() {
+    let joint = EyePoint::Joint {
+        joint: "head".into(),
+        when_missing: MissingJoint::SubjectEye,
+    };
+    assert_eq!(
+        resolve_eye(&joint, Vec3::X, 1.5, |_| None),
+        Ok((Vec3::new(1., 1.5, 0.), EyeSource::MissingJoint))
+    );
+    let head = Vec3::new(0.1, 1.7, 0.);
+    assert_eq!(
+        resolve_eye(&joint, Vec3::X, 1.5, |_| Some(head)),
+        Ok((head, EyeSource::Joint))
     );
 }
 

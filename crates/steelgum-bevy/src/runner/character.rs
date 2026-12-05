@@ -9,7 +9,8 @@
 //! through them. The entity's `Transform` follows: its translation is the
 //! body's centre and its rotation the facing. The runner makes the
 //! character the scene logic's `Subject`, carries it on the lift or
-//! platform it stands on, places it for capture shots, publishes its
+//! platform it stands on, places it for capture shots in the shot's
+//! stance (or the profile's start stance), publishes its
 //! state and reloads its profile live. Games read [`CharacterMotion`] for
 //! the eye, stance, pitch and ground point, and run rules that depend on
 //! where the character is after [`CharacterSystems`].
@@ -38,16 +39,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
+use steelgum::capture::Shot;
 use steelgum::character::{
     CharacterMotor, CharacterProfile, DRAINING_STATE, GROUNDED_STATE, HOLD_INPUT_COMMAND,
     INPUT_HOLDS_STATE, InputHolds, LOCK_TIER_COMMAND, LOCKED_TIERS_STATE, MOTION_STATE, MotorEvent,
     RELEASE_INPUT_COMMAND, RESUME_COMMAND, SPEED_STATE, STAMINA_STATE, STANCE_STATE,
-    START_DRAIN_COMMAND, STOP_DRAIN_COMMAND, SUSPEND_COMMAND, TIER_STATE, TierLocks,
+    START_DRAIN_COMMAND, STOP_DRAIN_COMMAND, SUSPEND_COMMAND, StanceError, TIER_STATE, TierLocks,
     UNLOCK_TIER_COMMAND, VIEW_STATE,
 };
 use steelgum::declaration::DeclarationBuilder;
 use steelgum::input::ActionId;
-use steelgum_physics::{CharacterQueries, ColliderFilter};
+use steelgum_physics::{CharacterQueries, ColliderFilter, SceneColliders};
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::camera::{CameraSubject, SubjectLook};
 use super::capture::ShotStage;
@@ -446,15 +449,24 @@ fn subject(profile: &CharacterProfile, motor: &CharacterMotor) -> Subject {
     }
 }
 
-/// Put the character where the capture shot stands it, facing its view.
+/// Put the character where the capture shot stands it, in its stance,
+/// facing its view. A stance the profile lacks, or one that does not fit
+/// there, fails the capture with the reason.
 fn place_for_shots(
     stage: Res<ShotStage>,
     profiles: Res<CharacterProfiles>,
+    collision: Option<Res<SceneCollision>>,
     mut characters: Query<(&Character, &mut CharacterMotion, &mut Transform)>,
+    mut exit: MessageWriter<AppExit>,
 ) {
     if !stage.placing() {
         return;
     }
+    // The colliders are built on the first fixed tick, before which no
+    // character has a motor to place either.
+    let Some(collision) = collision else {
+        return;
+    };
     let [x, z] = stage.shot.position;
     let [yaw, pitch] = stage.view_degrees();
     for (character, mut motion, mut transform) in &mut characters {
@@ -463,8 +475,37 @@ fn place_for_shots(
         };
         let feet = [x, motion.motor.feet()[1], z];
         motion.place(feet, yaw, pitch);
+        if let Err(error) = place_stance(&mut motion, profile, &stage.shot, collision.colliders()) {
+            steelgum_platform::log::error(format_args!(
+                "Steelgum runner: shot {:?}: {}",
+                stage.shot.name,
+                ErrorChain(&error)
+            ));
+            exit.write(AppExit::error());
+        }
         place_transform(&motion.motor, profile, &mut transform);
     }
+}
+
+/// Put a placed character in the shot's stance, or the profile's start
+/// stance when the shot names none, so each shot starts the same way
+/// whatever the one before it left.
+fn place_stance(
+    motion: &mut CharacterMotion,
+    profile: &CharacterProfile,
+    shot: &Shot,
+    colliders: &SceneColliders,
+) -> Result<(), StanceError> {
+    let stance = match &shot.stance {
+        Some(stance) => stance,
+        None => &profile.start_stance,
+    };
+    let world = CharacterQueries {
+        colliders,
+        filter: ColliderFilter::All,
+    };
+    motion.motor.set_stance(profile, stance, &world)?;
+    Ok(())
 }
 
 fn publish(

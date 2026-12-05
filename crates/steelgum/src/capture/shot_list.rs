@@ -2,10 +2,11 @@
 //! each shot.
 //!
 //! Steelgum owns every field a runner times or places: the shot's name,
-//! the player's `position`, the view's yaw and pitch, `wait_frames`, the
-//! `input` script, the camera `rig` and its `rig_orbit`. All other fields, such as `aim`, `stance`, `orbit`,
-//! `pose` and the game's declared shot fields, are checked against the
-//! runner's interface and handed to the game in [`Shot::fields`].
+//! the player's `position` and `stance`, the view's yaw and pitch,
+//! `wait_frames`, the `input` script, the camera `rig` and its
+//! `rig_orbit`. All other fields, such as `aim`, `orbit`, `pose` and the
+//! game's declared shot fields, are checked against the runner's interface
+//! and handed to the game in [`Shot::fields`].
 
 use std::collections::BTreeSet;
 
@@ -45,6 +46,12 @@ pub struct Shot {
     /// Up is positive, within ±88°.
     #[serde(default)]
     pub pitch_degrees: f32,
+    /// A stance ID from the player's character profile, such as `crouch`,
+    /// to place the player in. Without one the runner places the player in
+    /// the profile's start stance. The runner refuses a stance the profile
+    /// lacks or that does not fit where the player stands.
+    #[serde(default)]
+    pub stance: Option<String>,
     /// Frames to show the view before the screenshot. With `input`, these
     /// frames follow the script.
     #[serde(default = "default_wait")]
@@ -200,6 +207,9 @@ impl Shot {
             || !(-MAX_PITCH_DEGREES..=MAX_PITCH_DEGREES).contains(&self.pitch_degrees)
         {
             return Err("needs a finite position and yaw, and pitch within ±88°");
+        }
+        if self.stance.as_ref().is_some_and(String::is_empty) {
+            return Err("stance must name a stance of the character profile");
         }
         Ok(())
     }

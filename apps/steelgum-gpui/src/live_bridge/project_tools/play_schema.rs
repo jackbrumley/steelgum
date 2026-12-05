@@ -40,7 +40,7 @@ fn shot() -> Value {
             "pitch_degrees": {"type": "number", "minimum": -88, "maximum": 88},
             "aim": {"type": "boolean", "description": "Raise the weapon to the sights."},
             "weapon": {"type": "string", "minLength": 1, "description": "Game catalogue weapon to equip for this shot, such as m4a1."},
-            "stance": {"type": "string", "enum": ["stand", "crouch", "prone"], "description": "The player's stance for this shot. Default stand."},
+            "stance": {"type": "string", "minLength": 1, "description": "A stance ID from the player's character profile, such as crouch, to place the player in for this shot. Default the profile's start stance. A stance that is not in the profile, or does not fit where the player stands, fails the capture with the reason."},
             "orbit": orbit(),
             "rig": {"type": "string", "minLength": 1, "description": "A camera rig from the project's camera profile to show the shot through. See describe's rigs."},
             "rig_orbit": rig_orbit(),

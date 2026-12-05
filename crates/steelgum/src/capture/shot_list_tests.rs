@@ -98,6 +98,18 @@ fn the_rig_is_read_as_its_own_field() {
 }
 
 #[test]
+fn the_stance_is_read_as_its_own_field() {
+    let list = parse(
+        r#"[{"name": "low", "position": [0, 0], "stance": "crouch"},
+            {"name": "up", "position": [0, 0]}]"#,
+    )
+    .unwrap();
+    assert_eq!(list.shots[0].stance.as_deref(), Some("crouch"));
+    assert!(list.shots[0].field("stance").is_none());
+    assert_eq!(list.shots[1].stance, None);
+}
+
+#[test]
 fn rejects_bad_shots_by_name() {
     for (shots, expected) in [
         (
@@ -128,6 +140,14 @@ fn rejects_bad_shots_by_name() {
         (
             r#"[{"name": "a", "position": [0, 0], "orbit": {"yaw_degrees": 0, "distance": 1, "target": "elbow"}}]"#,
             "is not one of this game's targets: feet",
+        ),
+        (
+            r#"[{"name": "a", "position": [0, 0], "stance": ""}]"#,
+            "stance must name a stance",
+        ),
+        (
+            r#"[{"name": "a", "position": [0, 0], "stance": true}]"#,
+            "expected a string",
         ),
         (r#"[]"#, "no shots"),
     ] {

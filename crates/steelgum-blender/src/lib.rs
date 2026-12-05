@@ -83,10 +83,10 @@ pub enum RunError {
     Recipe(#[from] recipe::RecipeError),
     #[error("{path} ({pointer}) already exists; pass overwrite to replace it")]
     OutputExists { path: PathBuf, pointer: String },
-    #[error("could not read the existing output {path}")]
-    ReadOutput {
+    #[error("could not read the project file {path}")]
+    ReadFile {
         path: PathBuf,
-        source: steelgum::project::ProjectError,
+        source: Box<steelgum::project::ProjectError>,
     },
     #[error(transparent)]
     Locate(#[from] LocateError),
@@ -149,9 +149,9 @@ pub fn plan(root: &Path, recipe_path: &Path, overwrite: bool) -> Result<Plan, Ru
         let previous = match steelgum::project::resolve_project_path(root, &file.path) {
             Err(_) if !root.join(&file.path).exists() => None,
             Err(source) => {
-                return Err(RunError::ReadOutput {
+                return Err(RunError::ReadFile {
                     path: file.path,
-                    source,
+                    source: Box::new(source),
                 });
             }
             Ok(_) if !overwrite => {
@@ -160,17 +160,15 @@ pub fn plan(root: &Path, recipe_path: &Path, overwrite: bool) -> Result<Plan, Ru
                     pointer: file.pointer,
                 });
             }
-            Ok(existing) => {
-                Some(
-                    std::fs::read(&existing).map_err(|error| RunError::ReadOutput {
-                        path: file.path.clone(),
-                        source: steelgum::project::ProjectError::Read {
-                            path: existing.clone(),
-                            source: error,
-                        },
-                    })?,
-                )
-            }
+            Ok(existing) => Some(
+                std::fs::read(&existing).map_err(|error| RunError::ReadFile {
+                    path: file.path.clone(),
+                    source: Box::new(steelgum::project::ProjectError::Read {
+                        path: existing.clone(),
+                        source: error,
+                    }),
+                })?,
+            ),
         };
         planned.push(PlannedOutput {
             action: match previous {

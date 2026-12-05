@@ -112,9 +112,9 @@ fn write_job(
     for input in &plan.inputs {
         let resolved =
             steelgum::project::resolve_project_path(root, &input.path).map_err(|source| {
-                RunError::ReadOutput {
+                RunError::ReadFile {
                     path: input.path.clone(),
-                    source,
+                    source: Box::new(source),
                 }
             })?;
         files.insert(input.path.to_string_lossy().into_owned(), resolved);

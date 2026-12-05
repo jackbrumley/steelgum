@@ -127,6 +127,13 @@ def open_log(path):
     return path.open("x", encoding="utf-8")
 
 
+def coverage_checks(headless_only):
+    """Line coverage per crate against scripts/coverage_ledger.json. Opt-in: it
+    builds and tests every workspace again with instrumentation."""
+    workspaces = ["--workspace", "."] if headless_only else []
+    yield ROOT, [sys.executable, "scripts/coverage.py", *workspaces]
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
@@ -186,6 +193,8 @@ def main():
     slots.add_argument(
         "--no-slot", action="store_true",
         help="Skip the machine-wide limit. Only for CI, where runners do not share a machine.")
+    parser.add_argument("--coverage", action="store_true",
+                        help="Also check line coverage per crate against its ledger (slow).")
     args = parser.parse_args()
     slot_count = machine_slot_count(args)
 
@@ -206,6 +215,8 @@ def main():
                 "-p", "test_verify_changed.py"]),
         (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                 "-p", "test_verify_slots.py"]),
+        (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
+                "-p", "test_coverage*.py"]),
         *dependency_checks(args.offline),
         *workspace_checks(ROOT, ["--locked"]),
         DEMO_CHECK,
@@ -215,6 +226,8 @@ def main():
         checks.extend(workspace_checks(RENDERER, []))
         checks.extend(workspace_checks(DESKTOP, ["--locked"]))
         checks.extend(bevy_feature_checks())
+    if args.coverage:
+        checks.extend(coverage_checks(args.headless_only))
 
     if args.changed is not None:
         checks = changed_checks(checks, args.changed, args.offline, args.headless_only)

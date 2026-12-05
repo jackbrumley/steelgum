@@ -6,6 +6,7 @@ maintainer wants from it and why games are data. Then read
 plan and the remaining work before a public release.
 [Engine porting plan](docs/engine-porting.md) sets the goal that agents build
 whole games through MCP and authored data, and orders the work to get there.
+[Registries](docs/registries.md) plans the operation, command, owner and hygiene rule registries that tables and docs are generated from.
 
 Steelgum follows the shared [App Standard](https://github.com/jackbrumley/jackbrumley.github.io/blob/main/APP_STANDARD.md)
 and [Release and Update Standard](https://github.com/jackbrumley/jackbrumley.github.io/blob/main/RELEASE_STANDARD.md).

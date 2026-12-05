@@ -25,6 +25,9 @@ else uses, and what must never happen anywhere else.
   deleting the other copy.
 - Paths are relative to the repository root. `steelgum/` means
   `crates/steelgum/src/` and `gpui/` means `apps/steelgum-gpui/src/`.
+- [Registries](registries.md) plans generating this page from
+  `docs/registry/ownership.json`, with each concern linked to the hygiene
+  rules that enforce it.
 
 Steps G1 to G4 and V1 of [Data formats](data-formats.md) are built: the
 `identity` module and project index, `file_edit::replace_many`, the record

@@ -3,7 +3,8 @@
 `python3 scripts/hygiene.py` checks the repository's mechanical rules.
 `python3 scripts/verify.py` runs it first, together with the rules' unit tests
 (`scripts/test_hygiene_*.py`), the dependency checks below, and the format,
-Clippy and test checks of every Cargo workspace.
+Clippy and test checks of every Cargo workspace. `verify.py --coverage` also
+checks [coverage](#coverage).
 
 Each finding prints as `rule-id: path:line: message`. The rule ID is stable,
 so search this page for it.
@@ -97,6 +98,48 @@ The counts only fall.
   Run `python3 scripts/hygiene.py --update-ledger` to lower the counts and
   remove entries that reach zero, then commit the ledger with the fix. The
   option never raises a count or adds an entry.
+
+## Coverage
+
+Line coverage per crate may only rise.
+[`scripts/coverage.py`](../scripts/coverage.py) runs each workspace's tests
+under [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), with the
+flags `verify.py` tests that workspace with, and compares every crate with
+[`scripts/coverage_ledger.json`](../scripts/coverage_ledger.json):
+
+```json
+"steelgum": { "workspace": ".", "lines": 81.23 }
+```
+
+A crate's coverage is the share of its own instrumented lines, the files
+under its folder, that its workspace's tests run. Test files (`tests/` and
+`benches/` folders, `tests.rs` and `*_tests.rs`) are not counted, and tests
+that need Vulkan are ignored, so they run nothing.
+
+- **A crate more than 0.1 percentage points below its ledger fails.** Add
+  tests for the new or changed code. Nothing lowers a recorded number.
+- **A crate more than 0.1 points above its ledger also fails**, so the ledger
+  keeps up. Run `python3 scripts/coverage.py --update-ledger` and commit the
+  ledger with the tests. The option only raises crates and adds new ones.
+- **A new crate fails** until `--update-ledger` adds it. A recorded crate its
+  workspace no longer has fails until you remove its entry by hand.
+
+The 0.1-point tolerance absorbs run-to-run noise: tests that take
+timing-dependent branches (thread scheduling, retries, timeouts) cover a few
+lines more or less each run. It is 10 lines of a 10,000-line crate, so any
+untested addition of real size still shows.
+
+Coverage is slow: it builds and tests every workspace again with
+instrumentation. `python3 scripts/verify.py --coverage` adds it to a full
+run, and `--workspace FOLDER` (repeatable) measures one workspace, for
+example `python3 scripts/coverage.py --workspace .`. With `--headless-only`,
+`verify.py --coverage` measures the root workspace alone. CI runs it as its
+own Linux job. Install the tools once:
+
+```sh
+rustup component add llvm-tools-preview --toolchain 1.99.1
+cargo +1.99.1 install --locked cargo-llvm-cov
+```
 
 ## Dependency checks
 

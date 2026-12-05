@@ -250,6 +250,8 @@ is useful when developing the simulation or when graphics dependencies are
 unavailable. Report any checks the environment prevented you from running.
 `verify.py` waits for one of 4 machine-wide slots before it builds, so at most
 4 runs build at once; see [Hygiene checks](docs/hygiene.md#verify-slots).
+Line coverage per crate may only rise: `python3 scripts/coverage.py` checks it
+against its ledger ([Coverage](docs/hygiene.md#coverage)).
 
 `python3 scripts/hygiene.py` enforces many of the rules in this file
 mechanically. [Hygiene checks](docs/hygiene.md) lists them. When you add a

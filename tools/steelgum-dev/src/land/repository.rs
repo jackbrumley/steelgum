@@ -125,7 +125,13 @@ impl Checks for Verifier<'_> {
             self.session.worktree.display()
         ));
         let python = if cfg!(windows) { "python" } else { "python3" };
-        let status = Command::new(python)
+        let mut command = Command::new(python);
+        for (name, _) in std::env::vars_os() {
+            if is_cargo_run_variable(&name.to_string_lossy()) {
+                command.env_remove(name);
+            }
+        }
+        let status = command
             .args(["scripts/verify.py", "--log"])
             .arg(&log)
             .current_dir(&self.session.worktree)
@@ -149,6 +155,18 @@ impl Checks for Verifier<'_> {
         ));
         Ok(crate::build(&self.session.main.join(DESKTOP_APP))?.is_some())
     }
+}
+
+/// Variables `cargo run` sets for this binary's own package. Passed on, they
+/// describe steelgum-dev to the checks' Cargo commands; cargo-machete, for
+/// one, then scans the wrong folder.
+fn is_cargo_run_variable(name: &str) -> bool {
+    name.starts_with("CARGO_PKG_")
+        || name.starts_with("CARGO_MANIFEST_")
+        || matches!(
+            name,
+            "CARGO_CRATE_NAME" | "CARGO_BIN_NAME" | "CARGO_PRIMARY_PACKAGE"
+        )
 }
 
 /// A log path no other run uses: the branch, the commit, the time and this process.
@@ -180,6 +198,27 @@ pub fn short(commit: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removes_only_the_variables_cargo_run_adds() {
+        for name in [
+            "CARGO_PKG_NAME",
+            "CARGO_MANIFEST_DIR",
+            "CARGO_CRATE_NAME",
+            "CARGO_BIN_NAME",
+        ] {
+            assert!(is_cargo_run_variable(name), "{name}");
+        }
+        for name in [
+            "CARGO",
+            "CARGO_HOME",
+            "CARGO_TARGET_DIR",
+            "CARGO_BUILD_JOBS",
+            "PATH",
+        ] {
+            assert!(!is_cargo_run_variable(name), "{name}");
+        }
+    }
 
     #[test]
     fn log_names_are_safe_and_distinct_per_branch() {

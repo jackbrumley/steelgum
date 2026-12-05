@@ -1213,7 +1213,10 @@ Loading the library checks its IDs, factors, tile sizes and every texture
 file. `steelgum_validate` also reports objects that name a missing material.
 The renderer (`steelgum_bevy::scene::SurfaceMaterials`) decodes each texture
 once, builds its mip levels, and gives each textured object a unit cube with
-UVs and tangents from its size. The game runner, the editor viewport and
+UVs and tangents from its size. It describes each material as a
+`PbrMaterial`, with the ORM map in both the occlusion and the
+metallic-roughness slot, and builds it with `standard_material`, the
+builder previews use. The game runner, the editor viewport and
 `steelgum_render` all draw through `scene_mesh`. An object whose material
 is missing at draw time is magenta; games should reject such scenes at load
 with `steelgum::materials::check_references`.
@@ -1672,7 +1675,9 @@ as fractions of the object's size. The default is bottom center
 picking, selection, and editing bounds.
 
 The Bevy viewport loads these baked meshes as indexed triangles with positions,
-normals, linear vertex colours, roughness, and metallic values. Groundsector bakes its
+normals, linear vertex colours, roughness, and metallic values, and
+optionally UV sets, tangents and a full `material` with textures, drawn
+through the preview material chain below. Groundsector bakes its
 Training Lane soldier uniforms, gear, and initial poses from the running game's
 mesh and pose code, and keeps animation and hit reactions in the game.
 
@@ -1775,9 +1780,47 @@ times the attachment's offset), colours clearance with
 amber within the gap) and decorates with `Plan::decorate`, the same ground,
 skeleton, trail and contact overlays strips draw. The painter respawns the
 geometry only when the subject or staging changed; camera moves render
-again with the same meshes. Because posing is CPU skinning of
-`steelgum-model` geometry, the live view shows vertex colours, as posed
-renders do, not glTF textures.
+again with the same meshes. Posed parts keep their UV sets, tangents and
+glTF material, so the live view shows the model's textures, as posed
+renders, strips and thumbnails do (see below).
+
+**Preview materials.** One chain draws every preview's materials:
+
+1. `steelgum-model` reads each glTF material in full (base colour,
+   metallic-roughness, normal, occlusion and emissive slots with their UV
+   set, sampler and `KHR_texture_transform`, alpha mode and cutoff,
+   double-sided, `KHR_materials_unlit` and emissive strength), every
+   `TEXCOORD` set and `TANGENT`. When a normal-mapped primitive has no
+   tangents it generates MikkTSpace ones, as glTF asks. Images stay encoded
+   until a renderer asks; a missing external image fails the load and an
+   image that is not a decodable PNG or JPEG fails its decode, both naming
+   the image. CPU skinning keeps the UVs and turns the tangents.
+2. A posed part carries a renderer-free `steelgum::rendering::material::
+   PbrMaterial` whose texture slots name their image as a glTF file and
+   index (`ImageRef::Gltf`) or an image file (`ImageRef::File`). The
+   material colour stays in the vertex colours, so clearance colouring
+   still replaces it.
+3. `steelgum_bevy::scene::standard_material` is the one function that turns
+   a `PbrMaterial` into a Bevy `StandardMaterial`, after
+   `SlotImages::resolve` finds an image for each slot. Bevy's material reads
+   UV sets 0 and 1 and applies one UV transform, so a texture on another
+   set, or transforms that differ within a material, are errors.
+   `PreviewMaterials` makes each distinct material and image once per
+   Bevy world and reads pixels through the editor's
+   `studio::preview_images`, which decodes with `steelgum-model`'s
+   `ImageReader`. Surface materials (`SurfaceMaterials`) and flat-coloured
+   objects go through the same builder.
+
+Isolated renders draw a glTF asset in its rest pose through this chain
+rather than Bevy's glTF loader, so an asset, a posed asset, a strip frame
+and the live view are drawn alike.
+
+**Studio lighting.** `studio::render::studio_lighting` lights isolated
+renders, strips, thumbnails and the live view the same way: a key light
+high on the left, a fill low on the right and a rim behind the subject,
+all following the camera without shadows, plus a hemispherical gradient
+environment (pale sky, neutral horizon, darker ground) in place of flat
+ambient light, so metal and gloss have something to reflect.
 
 `OrbitCamera` is Bevy-free: its yaw and pitch are `steelgum_render`'s
 orbit angles, and framing uses the render's own fit. A new subject opens at

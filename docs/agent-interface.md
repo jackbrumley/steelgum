@@ -467,8 +467,14 @@ project has no folder of looks yet.
 `steelgum_render` shows one thing with nothing around it: a model asset
 by `path`, a few scene objects or groups by stable ID, or a row of surface material
 swatches (`"materials": ["concrete", "gravel"]`, 1 m cubes reading left to right from the front). It draws on a plain background
-with a key, fill and rim light that follow the camera, and no scene, HUD or
-motion. Scene objects use the preview model `steelgum.json` binds to them,
+with the studio lighting (a key, fill and rim light that follow the camera
+and a sky-to-ground environment), and no scene, HUD or motion. glTF models
+are drawn with their materials and textures: base colour,
+metallic-roughness, normal, occlusion and emissive maps, alpha mask or
+blend, double-sided faces, UV sets 0 and 1 and one UV transform per
+material. A texture that is missing or cannot be decoded fails the render
+with the image's name; so does a texture on UV set 2 or later, or
+transforms that differ between one material's textures. Scene objects use the preview model `steelgum.json` binds to them,
 or their box with its surface material. Posed bodies work through preview
 model JSON, such as Groundsector's `groundsector --export-body-previews DIR` output.
 
@@ -562,7 +568,7 @@ first asset with a skin. A single `path` with a `pose`, `clearance` or a
 The MCP server samples the pose and skins every asset on the CPU, writes the
 posed geometry beside the job and reports the pose, joint views, hidden
 triangles, attachments and clearance under `posed`. Posed assets are drawn
-with their material colours and vertex colours, not textures.
+with their glTF materials and textures, times their vertex colours.
 
 ### Rebuilding a flat skeleton
 
@@ -692,7 +698,7 @@ travelled while in contact), `contact_seconds` and `intervals` with `start`,
 `end` and `slide`. Contacts and slide are measured over the whole clip at 60
 samples per second with root motion applied, whatever the travel or the
 drawn times, so a planted foot shows a slide near 0. Posed assets are drawn
-with material colours, not textures.
+with their glTF materials and textures, as in `steelgum_render`.
 
 ### Game declaration and scripted playtests
 
@@ -1064,7 +1070,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-05 | Swapping a Groundsector door's `open_door_on_enter` trigger for a `mover` and an `activate` trigger | `steelgum_edit_scene` checked the scene rules after every operation, so no order of the two changes could pass and the swap took three calls | Done: `steelgum_edit_scene` checks the scene rules once, on the batch's result |
 | 2026-12-05 | Sweeping every editor menu as an agent (QA pass) | No command reaches the new-project starter, the Environment pane's day-cycle preview (Play, speed, scrub), Flag for Review without writing the clipboard, or a review flag's resolution from the window. Rename and the Properties form's fields run outside the command registry | `project.new {parent, name}`, `environment.preview {time?, playing?, speed?}`, a `review.save_flag` option that skips the clipboard, and `object.rename {object_id, name}` through the same operation as the Properties form |
 | 2026-12-05 | Checking the Asset Studio's clip list and Play button for a GLB without animations | The window state's `asset_studio` did not list the clips offered for the chosen asset, and no command scrolls the sidebar, so a window capture could not show the Clips rows below the model list | Done: `clips` and `wearables` in the `asset_studio` state. Still needed: a `workspace.scroll_sidebar` command or a `navigation` capture target that renders the whole sidebar |
-| 2026-12-04 | Building the Asset Studio | The live view cannot pick a joint by clicking the model, place an attachment with a gizmo, or show glTF textures, because it draws CPU-posed vertex colours; a look's joint names are only checked when the studio loads it | Joint picking in the live view, an attachment gizmo whose drag runs `studio.attach`, textured live parts, and a `steelgum_validate` check of look joint names |
+| 2026-12-04 | Building the Asset Studio | The live view cannot pick a joint by clicking the model or place an attachment with a gizmo; a look's joint names are only checked when the studio loads it | Joint picking in the live view, an attachment gizmo whose drag runs `studio.attach`, and a `steelgum_validate` check of look joint names. Textured live parts are done: CPU-posed parts keep their UVs, tangents and glTF material, and the live view, strips, `steelgum_render` and thumbnails draw them through one material builder |
 | 2026-11-22 | Reviewing Groundsector's engine gaps | No way to see the game's own view through MCP | Done: `steelgum_play` |
 | 2026-12-05 | Porting sound banks (porting item 5) | The editor has no audio output, so nothing can audition a sound event's clips, pitch range or distance without playing the game | An editor audition of a sound bank event, at a scene position for a spatial one, through an editor command so MCP can run it |
 | 2026-12-05 | Porting the scene environment (porting item 4) | `steelgum_play` shows the sun at the scene's own time only; checking a time-of-day sun at dawn and dusk needs a hand-run `--time-of-day` | A `time_of_day` shot field in the runner capture interface, so a shot list captures the same scene at several hours |

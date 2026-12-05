@@ -173,7 +173,7 @@ fn tier_rules_keep_the_base_tier_unrestricted_and_name_known_tiers() {
         problems(|value| {
             value["tiers"][1]["directions"] = json!({"kind": "cone", "max_degrees": 200});
         }),
-        ["/tiers/1/directions"]
+        ["/tiers/1/directions/max_degrees"]
     );
 }
 

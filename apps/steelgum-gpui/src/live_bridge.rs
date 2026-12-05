@@ -264,14 +264,11 @@ pub(crate) fn query_window_at(state: &Path, query: Query) -> Result<Option<Value
     let Some(directory) = open_window(state)? else {
         return Ok(None);
     };
-    let timeout = if matches!(query, Query::Capture { .. } | Query::CaptureWindow { .. }) {
-        Duration::from_secs(20)
-    } else {
-        Duration::from_secs(5)
-    };
     let request = private_directory(&directory, REQUEST_PREFIX).context(NOT_RUNNING)?;
     write_json(&request.path().join(REQUEST), &query)?;
-    let started = Instant::now();
+    let mut wait = Wait::Queued {
+        since: Instant::now(),
+    };
     loop {
         let path = request.path().join(RESPONSE);
         match read_json::<Response>(&path, MAX_RESPONSE_BYTES) {
@@ -286,11 +283,54 @@ pub(crate) fn query_window_at(state: &Path, query: Query) -> Result<Option<Value
             directory.is_dir(),
             "The Steelgum window closed before responding."
         );
-        ensure!(
-            started.elapsed() < timeout,
-            "The Steelgum window did not respond in time."
-        );
+        wait = wait.advance(request.path())?;
         thread::sleep(POLL_INTERVAL);
+    }
+}
+
+/// How long an open window may leave a request untaken. The window takes
+/// requests every [`EDITOR_POLL_INTERVAL`], so this many seconds without a
+/// pickup means its event loop is stalled, not merely slow on a loaded machine.
+const PICKUP_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a window that took a request may work on it before the client
+/// stops waiting. Only a frozen window reaches it: a capture waits a few
+/// seconds for the viewport to settle, and an edit writes one scene file.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Where a sent request is, judged by the window's own progress: the window
+/// renames `request.json` to `processing.json` when it takes the request.
+#[derive(Clone, Copy, Debug)]
+enum Wait {
+    Queued { since: Instant },
+    Processing { since: Instant },
+}
+
+impl Wait {
+    /// Move to `Processing` once the window takes the request, and fail with
+    /// the stalled step when a deadline passes.
+    fn advance(self, request: &Path) -> Result<Self> {
+        match self {
+            // The window took the request; the answer clock starts now.
+            Self::Queued { .. } if !request.join(REQUEST).exists() => Ok(Self::Processing {
+                since: Instant::now(),
+            }),
+            Self::Queued { since } => {
+                ensure!(
+                    since.elapsed() < PICKUP_TIMEOUT,
+                    "The Steelgum window did not take the request within {} seconds. Its window may be frozen: check it, or close and reopen it.",
+                    PICKUP_TIMEOUT.as_secs()
+                );
+                Ok(self)
+            }
+            Self::Processing { since } => {
+                ensure!(
+                    since.elapsed() < ANSWER_TIMEOUT,
+                    "The Steelgum window took the request but did not answer within {} seconds. Its window may be frozen: check it, or close and reopen it.",
+                    ANSWER_TIMEOUT.as_secs()
+                );
+                Ok(self)
+            }
+        }
     }
 }
 
@@ -482,22 +522,70 @@ mod tests {
         let editor = Session::start(state.path())?;
         thread::scope(|scope| -> Result<()> {
             let client = scope.spawn(|| query_at(state.path(), Query::Status));
-            let started = Instant::now();
-            loop {
+            // Answer once the request arrives. A client that gives up first
+            // ends with its own error, which the join below reports.
+            while !client.is_finished() {
                 if let Some(request) = take_requests(editor.path())?.pop() {
                     assert!(matches!(request.query, Query::Status));
                     request.respond(Ok(json!({"project": "Groundsector"})))?;
                     break;
                 }
-                ensure!(
-                    started.elapsed() < Duration::from_secs(2),
-                    "Client never sent its request"
-                );
                 thread::sleep(Duration::from_millis(10));
             }
             assert_eq!(client.join().unwrap()?, json!({"project": "Groundsector"}));
             Ok(())
         })
+    }
+
+    /// A moment `elapsed` ago, for driving a wait past its deadline.
+    fn ago(elapsed: Duration) -> Instant {
+        Instant::now()
+            .checked_sub(elapsed)
+            .expect("the clock reaches back past the deadline")
+    }
+
+    #[test]
+    fn a_wait_starts_the_answer_clock_when_the_window_takes_the_request() -> Result<()> {
+        let request = tempfile::tempdir()?;
+        fs::write(request.path().join(REQUEST), "{}")?;
+        let queued = Wait::Queued {
+            since: ago(PICKUP_TIMEOUT - Duration::from_secs(1)),
+        };
+        assert!(matches!(
+            queued.advance(request.path())?,
+            Wait::Queued { .. }
+        ));
+
+        fs::rename(
+            request.path().join(REQUEST),
+            request.path().join(PROCESSING),
+        )?;
+        let Wait::Processing { since } = queued.advance(request.path())? else {
+            panic!("a taken request is processing");
+        };
+        assert!(since.elapsed() < PICKUP_TIMEOUT);
+        Ok(())
+    }
+
+    #[test]
+    fn a_stalled_wait_names_the_step_that_stalled() -> Result<()> {
+        let request = tempfile::tempdir()?;
+        fs::write(request.path().join(REQUEST), "{}")?;
+        let untaken = Wait::Queued {
+            since: ago(PICKUP_TIMEOUT),
+        };
+        let problem = untaken.advance(request.path()).unwrap_err().to_string();
+        assert!(problem.contains("did not take the request"), "{problem}");
+
+        let unanswered = Wait::Processing {
+            since: ago(ANSWER_TIMEOUT),
+        };
+        let problem = unanswered.advance(request.path()).unwrap_err().to_string();
+        assert!(
+            problem.contains("took the request but did not answer"),
+            "{problem}"
+        );
+        Ok(())
     }
 
     #[test]

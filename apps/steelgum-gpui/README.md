@@ -252,6 +252,13 @@ steelgum --live list-commands
 steelgum --live run object.select '{"object_id": "divider"}'
 ```
 
+A live call waits on the window's progress, not a fixed time, so a busy or
+heavily loaded machine only makes it slower. The window takes each request
+on its next poll, a few times a second. A call fails only when the window
+leaves the request untaken for 30 seconds, or takes it and gives no answer
+for 120 seconds. Either means the window is frozen, and the error names
+which step stalled.
+
 Add a local stdio MCP server in your coding agent with command
 `/full/path/to/steelgum` and arguments `["--mcp"]`. For a source build, use
 the full path to `apps/steelgum-gpui/target/debug/steelgum-gpui`. The project

@@ -32,6 +32,10 @@ pub(super) struct Controls {
     pub stances: Vec<(String, ActionId)>,
     /// Each held tier with its action, in the profile's tier order.
     pub tiers: Vec<(String, ActionId)>,
+    /// Each lockable tier with the actions that lock it while any is held.
+    pub tier_locks: Vec<(String, Vec<ActionId>)>,
+    /// Each stamina drain with the actions that hold it while all are held.
+    pub drains: Vec<(String, Vec<ActionId>)>,
 }
 
 impl Controls {
@@ -143,6 +147,28 @@ fn resolve(
         .map(|stance| stance.id.as_str())
         .collect();
     let tier_order = profile.tiers.iter().map(|tier| tier.id.as_str()).collect();
+    let all = |pointer: String, ids: &[String]| {
+        ids.iter()
+            .enumerate()
+            .map(|(index, id)| action(&format!("{pointer}/{index}"), id))
+            .collect::<Result<Vec<_>, String>>()
+    };
+    let tier_locks = controls
+        .tier_locks
+        .iter()
+        .map(|(tier, ids)| {
+            all(format!("/controls/tier_locks/{tier}"), ids).map(|actions| (tier.clone(), actions))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let drains = profile
+        .drains
+        .iter()
+        .enumerate()
+        .map(|(index, drain)| {
+            all(format!("/drains/{index}/actions"), &drain.actions)
+                .map(|actions| (drain.id.clone(), actions))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let resolved = Controls {
         forward: action("/controls/forward", &controls.forward)?,
         back: action("/controls/back", &controls.back)?,
@@ -154,6 +180,8 @@ fn resolve(
         },
         stances: named("stances", &controls.stances, stance_order)?,
         tiers: named("tiers", &controls.tiers, tier_order)?,
+        tier_locks,
+        drains,
     };
     Ok(LoadedProfile {
         profile: Arc::new(profile),

@@ -11,17 +11,29 @@
 //! character the scene logic's `Subject`, carries it on the lift or
 //! platform it stands on, places it for capture shots, publishes its
 //! state and reloads its profile live. Games read [`CharacterMotion`] for
-//! the eye, stance and pitch, and run rules that depend on where the
-//! character is after [`CharacterSystems`].
+//! the eye, stance, pitch and ground point, and run rules that depend on
+//! where the character is after [`CharacterSystems`].
+//!
+//! The profile's `controls.tier_locks` lock tiers while their actions are
+//! held, and its drains run while their actions are held. A game locks a
+//! tier from its own source with [`Character::tier_locks`], holds a drain
+//! from its own rules with [`Character::held_drains`], and suspends
+//! the character while it sits in a vehicle with
+//! [`CharacterMotion::suspend`]. The runner declares the same operations
+//! as commands (`character-lock-tier`, `character-unlock-tier`,
+//! `character-start-drain`, `character-stop-drain`, `character-suspend`,
+//! `character-resume`), so routes and agents reach them too.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use steelgum::character::{
-    CharacterMotor, CharacterProfile, GROUNDED_STATE, Intent, MOTION_STATE, MotorEvent,
-    SPEED_STATE, STAMINA_STATE, STANCE_STATE, TIER_STATE,
+    CharacterMotor, CharacterProfile, DRAINING_STATE, GROUNDED_STATE, Intent, LOCK_TIER_COMMAND,
+    LOCKED_TIERS_STATE, MOTION_STATE, MotorEvent, RESUME_COMMAND, SPEED_STATE, STAMINA_STATE,
+    STANCE_STATE, START_DRAIN_COMMAND, STOP_DRAIN_COMMAND, SUSPEND_COMMAND, TIER_STATE, TierLocks,
+    UNLOCK_TIER_COMMAND,
 };
 use steelgum::declaration::DeclarationBuilder;
 use steelgum::input::ActionId;
@@ -37,6 +49,7 @@ use crate::live_reload::{LiveReloadApp, ReloadRejected, Reloaded};
 
 mod collision;
 mod profiles;
+mod requests;
 
 pub use collision::SceneCollision;
 pub use profiles::CharacterProfiles;
@@ -57,7 +70,15 @@ pub(crate) fn declare(declaration: &mut DeclarationBuilder) {
         .state(TIER_STATE)
         .state(SPEED_STATE)
         .state(STAMINA_STATE)
-        .state(GROUNDED_STATE);
+        .state(GROUNDED_STATE)
+        .state(DRAINING_STATE)
+        .state(LOCKED_TIERS_STATE)
+        .command(LOCK_TIER_COMMAND)
+        .command(UNLOCK_TIER_COMMAND)
+        .command(START_DRAIN_COMMAND)
+        .command(STOP_DRAIN_COMMAND)
+        .command(SUSPEND_COMMAND)
+        .command(RESUME_COMMAND);
 }
 
 /// Marks the game's player: the runner moves it by the named profile.
@@ -70,6 +91,12 @@ pub struct Character {
     /// The player's own look sensitivity, multiplying the profile's: 1 is
     /// as authored, lower while aiming down a sight.
     pub look_scale: f32,
+    /// Tiers the game locks from its own sources, such as a carried load.
+    /// The profile's `controls.tier_locks` add locks from held actions.
+    pub tier_locks: TierLocks,
+    /// Stamina drains the game holds from its own rules, by drain ID,
+    /// beside those the profile's actions hold.
+    pub held_drains: BTreeSet<String>,
 }
 
 impl Character {
@@ -77,6 +104,8 @@ impl Character {
         Self {
             profile: profile.to_owned(),
             look_scale: 1.,
+            tier_locks: TierLocks::default(),
+            held_drains: BTreeSet::new(),
         }
     }
 }
@@ -89,6 +118,8 @@ pub struct CharacterMotion {
     start: ([f32; 3], f32),
     /// What it stood on and where that was, to carry it on a moving lift.
     platform: Option<(String, [f32; 3])>,
+    /// The tiers locked on the last tick, by actions and the game's sources.
+    locked_tiers: BTreeSet<String>,
 }
 
 impl CharacterMotion {
@@ -106,6 +137,28 @@ impl CharacterMotion {
     /// and looking `pitch_degrees` up.
     pub fn place(&mut self, feet: [f32; 3], yaw_degrees: f32, pitch_degrees: f32) {
         self.motor.place(feet, yaw_degrees, pitch_degrees);
+        self.platform = None;
+    }
+
+    /// Where the feet meet the ground, for posing a visible body: the
+    /// motor's feet rest a small gap above it while grounded.
+    pub fn ground_point(&self) -> [f32; 3] {
+        self.motor.ground_point()
+    }
+
+    /// Take the character out of the world, as when it sits in a vehicle.
+    /// The motor keeps its stance, look and stamina, and the runner stops
+    /// moving the entity's `Transform`, so the game can seat it. Returns
+    /// what happened, such as a drain stopping.
+    pub fn suspend(&mut self) -> Vec<MotorEvent> {
+        self.platform = None;
+        self.motor.suspend()
+    }
+
+    /// Bring the character back at rest with its feet at `feet`, such as
+    /// a vehicle's exit point, keeping its look.
+    pub fn resume(&mut self, feet: [f32; 3]) {
+        self.motor.resume(feet);
         self.platform = None;
     }
 }
@@ -149,7 +202,7 @@ pub(crate) fn plugin(
         .add_systems(PreUpdate, gather_input.after(InputActionsSystems))
         .add_systems(
             FixedUpdate,
-            (collision::follow_logic, attach, drive)
+            (collision::follow_logic, attach, requests::apply, drive)
                 .chain()
                 .in_set(CharacterSystems),
         )
@@ -225,6 +278,7 @@ fn attach(
                 motor,
                 start: (feet, yaw.to_degrees()),
                 platform: None,
+                locked_tiers: BTreeSet::new(),
             },
             subject,
         ));
@@ -281,6 +335,11 @@ fn drive(
         &pending,
     );
     intent.look_scale = character.look_scale;
+    intent
+        .locked_tiers
+        .extend(character.tier_locks.tiers().map(str::to_owned));
+    motion.locked_tiers.clone_from(&intent.locked_tiers);
+    intent.drains.extend(character.held_drains.iter().cloned());
     intent.carry = carry(&mut motion, tick.logic.as_deref());
     let world = CharacterQueries {
         colliders: collision.colliders(),
@@ -293,8 +352,11 @@ fn drive(
             .into_iter()
             .map(|event| CharacterEvent { entity, event }),
     );
-    place_transform(&motion.motor, profile, &mut transform);
-    *subject = self::subject(profile, &motion.motor);
+    // A suspended character's entity is the game's to place, as in a seat.
+    if !motion.motor.suspended() {
+        place_transform(&motion.motor, profile, &mut transform);
+        *subject = self::subject(profile, &motion.motor);
+    }
 }
 
 /// The intent from the profile's actions, when play input is live.
@@ -329,6 +391,18 @@ fn intent(
         .iter()
         .find(|(_, action)| input.pressed(*action))
         .map(|(tier, _)| tier.clone());
+    intent.locked_tiers = controls
+        .tier_locks
+        .iter()
+        .filter(|(_, actions)| actions.iter().any(|action| input.pressed(*action)))
+        .map(|(tier, _)| tier.clone())
+        .collect();
+    intent.drains = controls
+        .drains
+        .iter()
+        .filter(|(_, actions)| actions.iter().all(|action| input.pressed(*action)))
+        .map(|(drain, _)| drain.clone())
+        .collect();
     intent
 }
 
@@ -422,6 +496,14 @@ fn publish(
     state.set(SPEED_STATE, &motor.speed());
     state.set(STAMINA_STATE, &motor.stamina(profile));
     state.set(GROUNDED_STATE, &motor.grounded());
+    state.set(
+        DRAINING_STATE,
+        &motor.draining().map(str::to_owned).collect::<Vec<_>>(),
+    );
+    state.set(
+        LOCKED_TIERS_STATE,
+        &motion.locked_tiers.iter().cloned().collect::<Vec<_>>(),
+    );
 }
 
 /// Apply an edited profile to every character that uses it. A profile

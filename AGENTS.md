@@ -29,6 +29,10 @@ implementation details do not apply.
   go, in small commits. Every commit must build. If your change depends on
   another agent's uncommitted work, say so and commit after that work lands.
   Push, tag, or promote only when requested.
+- Land a finished branch with `cargo dev land BRANCH` (add `--push` when
+  pushing is requested). It rebases, verifies outside the repository,
+  fast-forwards `dev` and builds. `cargo dev land --check BRANCH` verifies a
+  branch without moving `dev`.
 - The weekly Dependency refresh pull request from `deps/weekly` is merged
   only by Jack or a coordinator. Fix its failures on `dev`, because the
   workflow replaces that branch. Upgrade a crate past its `Cargo.toml`

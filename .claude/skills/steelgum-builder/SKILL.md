@@ -49,17 +49,24 @@ working method, not a replacement for those rules.
 
 ## 3. Verify
 
-Nested worktrees under `.claude/worktrees` break the `cargo dev` alias. Run
-the full check from a worktree outside the repository:
+While working, run the fast check from your worktree. It checks only the
+packages your changes reach:
 
 ```sh
-git worktree add ../steelgum-<branch> <branch>
-cd ../steelgum-<branch>
-python3 scripts/verify.py > <scratchpad>/verify-<branch>-<sha>.log 2>&1
-cd - && git worktree remove ../steelgum-<branch>
+python3 scripts/verify.py --changed --log <scratchpad>/verify-<branch>-<sha>.log
 ```
 
-Use a uniquely named log; scratchpads are shared. Use isolated
+Before reporting, commit and run the full check on the branch, rebased onto
+`dev`, in a temporary worktree outside the repository:
+
+```sh
+cargo dev land --check <branch>
+```
+
+It prints the commits, the result and its log path, and never moves `dev`.
+`cargo dev` works in worktrees under `.claude/worktrees`. Give every log you
+name a unique path; scratchpads are shared, and `--log` refuses an existing
+file. Use isolated
 `XDG_STATE_HOME` and `XDG_CONFIG_HOME` temp folders for any binary you run,
 and never write to the person's real Steelgum state. Fix every failure at its
 source. If the person has paused CPU-heavy work, write code only and mark the
@@ -69,7 +76,8 @@ report UNVERIFIED with the checks still to run.
 
 Small Conventional Commits, each one building. No AI attribution,
 Co-Authored-By or session lines. Never push and never touch the main
-checkout's working tree: the coordinator lands branches.
+checkout's working tree: the coordinator lands branches with
+`cargo dev land <branch>`.
 
 ## 5. Report
 

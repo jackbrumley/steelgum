@@ -22,6 +22,33 @@ The workspace loads the scene and runner declared in `steelgum.json`.
 See the [desktop workspace guide](apps/steelgum-gpui/README.md) for review,
 project setup, and the local agent interface.
 
+## Land a branch on dev
+
+```sh
+cargo dev land BRANCH              # rebase, verify, fast-forward dev, build
+cargo dev land BRANCH --push       # and push dev to origin
+cargo dev land --check BRANCH      # rebase and verify only; dev stays put
+cargo dev land BRANCH --skip-verify
+```
+
+`land` refuses a main checkout with uncommitted changes to tracked files;
+untracked files are fine. It fetches `origin`, catches the local `dev` up
+with `origin/dev` when that is a fast-forward, and rebases a detached copy of
+`BRANCH` onto `dev` in a temporary worktree beside the main checkout
+(`../steelgum-land`). A conflict aborts the rebase and lists each file and
+how it conflicts. Next it runs `python3 scripts/verify.py --log` there, with
+a log in the system temporary folder under `steelgum-land/`. It then
+fast-forwards `dev` in the main checkout, builds the desktop app and pushes
+only with `--push`. `land` never force-pushes or rewrites `dev`, and leaves
+`BRANCH` itself untouched. If `dev` moves while the checks run, it stops and
+asks for another run. The worktree is removed at the end. Its Cargo target
+folders move to `../steelgum-land-cache`, so the next landing builds
+incrementally. A lock in the Git folder keeps two landings apart.
+
+`cargo dev` works from worktrees under `.claude/worktrees` too: Cargo joins
+the alias from both `.cargo/config.toml` files there, and `steelgum-dev`
+drops the repeated words.
+
 ## Verify a game against this checkout
 
 ```sh
@@ -126,7 +153,12 @@ AppImage. To switch from the AppImage, run the System Install command again.
 
 Run `python3 scripts/verify.py` for local verification, or add
 `--headless-only --offline` to verify the headless components using cached
-dependencies. Verification needs `cargo install --locked cargo-deny
+dependencies. `--changed [BASE]` is the fast inner loop: it runs hygiene and
+the script tests, then formats, lints and tests only the packages that the
+files changed since `BASE` (default: the merge base with `dev`) contain or
+reach through path dependencies. It builds the desktop app only when
+`apps/steelgum-gpui` changed. `--log PATH` writes the checks' output to a new
+file and shows only progress. Verification needs `cargo install --locked cargo-deny
 cargo-machete`, and `python3 scripts/install_hooks.py` runs it before each
 push to `dev` or `main`; [hygiene](docs/hygiene.md) lists its rules. See
 [agent guidelines](AGENTS.md) for development rules and [release and

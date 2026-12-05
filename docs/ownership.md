@@ -120,7 +120,8 @@ checks. That page plans the rest.
 | Review flags | `gpui/review_flags.rs` | `review_flags::record`, `list`, `resolve` | Store flags in the project. |
 | Editor commands | `gpui/editor/workspace/commands.rs` (`COMMANDS`, read only through `commands::all`), joining `commands/table.rs`, `commands/project.rs` and one table per panel such as `commands/asset_studio.rs` | Toolbar buttons, shortcuts, the command palette and `steelgum_run_command` all run commands from the registry | Bind an editor action to a button or key without a command. |
 | `steelgum` command line | `gpui/main.rs` (flag dispatch and `--help`) | One module per flag: `references_cli::run`, `studio::inspect::run_cli`, `studio::animation::run_cli`, `updates::handle_cli`, `live_bridge::run_cli`, `editor::agent::run`, `mcp_supervisor::run` | Parse a flag outside `main.rs` and its command module. |
-| `cargo dev` | `tools/steelgum-dev/src/main.rs` | `--build-only`, `--playtest`, `verify-game` | Add a development entry point elsewhere. |
+| `cargo dev` | `tools/steelgum-dev/src/main.rs` | `--build-only`, `--playtest`, `verify-game`, `land` | Add a development entry point elsewhere. |
+| Landing a branch on `dev` | `tools/steelgum-dev/src/land/flow.rs` (the state machine), with `land/repository.rs` and `land/session.rs` | `cargo dev land` | Move `dev` with `update-ref`, a force push or a hand-run rebase in the main checkout. |
 
 ## Desktop application and machine state
 

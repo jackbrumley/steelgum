@@ -21,7 +21,7 @@ use super::setup::GameSetup;
 use super::state::GameState;
 use super::{
     GamePlugin, commands, cursor, environment, events, lockstep, logic, player_bindings, prompt,
-    rules_only, state, surfaces,
+    rules_only, scene_models, state, surfaces,
 };
 use crate::capture::OffscreenTargetPlugin;
 use crate::input::InputActionsPlugin;
@@ -138,6 +138,7 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         start,
         session.loads_assets(),
     )?;
+    scene_models::plugin(&mut app, project, session.loads_assets())?;
     #[cfg(feature = "audio")]
     {
         crate::audio::SoundPlugin::new(

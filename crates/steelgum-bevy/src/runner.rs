@@ -50,6 +50,7 @@ mod player_bindings;
 mod playtest;
 mod prompt;
 mod rules_only;
+mod scene_models;
 #[cfg(feature = "audio")]
 mod scene_sounds;
 mod session;
@@ -74,6 +75,7 @@ pub use logic::{Interacted, SceneLogic, Subject};
 pub use placement::GamePlaced;
 pub use player_bindings::PlayerBindingsFile;
 pub use prompt::{PromptWidget, prompt_label};
+pub use scene_models::{BoundModelRoot, BoundModels};
 pub use session::{Project, RunMode, RunOptions, ScenePath, Session};
 pub use setup::{CommandHandler, GameSetup};
 pub use state::{GameState, RunnerApp, RunnerSystems};

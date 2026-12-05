@@ -10,7 +10,7 @@ use crate::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope,
 
 /// The registered kind ID, also written at the top of every profile.
 pub const CHARACTER_PROFILE_KIND: &str = "steelgum.character-profile";
-const CHARACTER_PROFILE_VERSION: u32 = 2;
+const CHARACTER_PROFILE_VERSION: u32 = 3;
 /// The most stances or speed tiers one profile may hold.
 pub const MAX_STANCES: usize = 16;
 /// The fastest speed a tier may set, in metres per second.
@@ -324,6 +324,35 @@ pub enum Look {
         /// The lowest and highest pitch, in degrees: up is positive.
         #[serde(serialize_with = "crate::json_text::stored_f32::array")]
         pitch_degrees: [f32; 2],
+        free_look: FreeLook,
+    },
+}
+
+/// Turning only the head while an action is held, keeping the body's
+/// facing, as when glancing around while walking on.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FreeLook {
+    /// Look always turns the body.
+    None,
+    /// While `action` is held, look turns the head within its limits; once
+    /// released, the head eases back to the body's facing.
+    Held {
+        action: String,
+        /// The furthest the head turns left or right of the body, in degrees.
+        #[schemars(range(min = 0, max = 180))]
+        #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+        yaw_degrees: f32,
+        /// The lowest and highest head pitch from the body's, in degrees:
+        /// up is positive. The view's total pitch stays within the look's
+        /// `pitch_degrees`.
+        #[serde(serialize_with = "crate::json_text::stored_f32::array")]
+        pitch_degrees: [f32; 2],
+        /// How fast the head eases back once released: the share of the
+        /// remaining angle left after a second is `exp(-return_per_second)`.
+        #[schemars(range(min = 0.01, max = 1000))]
+        #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+        return_per_second: f32,
     },
 }
 
@@ -375,6 +404,13 @@ impl CharacterProfile {
         if let Jump::Impulse { action, .. } = &self.jump {
             actions.push(("/jump/action".to_owned(), action.as_str()));
         }
+        if let Look::Free {
+            free_look: FreeLook::Held { action, .. },
+            ..
+        } = &self.look
+        {
+            actions.push(("/look/free_look/action".to_owned(), action.as_str()));
+        }
         for (index, drain) in self.drains.iter().enumerate() {
             actions.extend(drain.actions.iter().enumerate().map(|(held, action)| {
                 (format!("/drains/{index}/actions/{held}"), action.as_str())
@@ -388,16 +424,22 @@ impl EngineKind for CharacterProfile {
     const ID: &'static str = CHARACTER_PROFILE_KIND;
     const VERSION: u32 = CHARACTER_PROFILE_VERSION;
     const LABEL: &'static str = "Character profile";
-    const DESCRIPTION: &'static str = "How a character moves: stances with a capsule or box shape, eye height, speeds per tier and acceleration; speed tiers such as walk and sprint with their stamina drain or recovery and the directions they apply in; input actions, including actions that lock a tier; timed stamina drains held by actions; gravity, step height, slope and reach; jump, climb and vault limits; a stamina pool with exhaustion lockout; and look limits and sensitivity.";
+    const DESCRIPTION: &'static str = "How a character moves: stances with a capsule or box shape, eye height, speeds per tier and acceleration; speed tiers such as walk and sprint with their stamina drain or recovery and the directions they apply in; input actions, including actions that lock a tier; timed stamina drains held by actions; gravity, step height, slope and reach; jump, climb and vault limits; a stamina pool with exhaustion lockout; and look limits, sensitivity and free look that turns only the head.";
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::None;
 
     fn migrations() -> Vec<Migration> {
-        vec![Migration {
-            from: 1,
-            upgrade: super::migrations::tier_rules_and_drains,
-        }]
+        vec![
+            Migration {
+                from: 1,
+                upgrade: super::migrations::tier_rules_and_drains,
+            },
+            Migration {
+                from: 2,
+                upgrade: super::migrations::free_look,
+            },
+        ]
     }
 
     fn check(&self, _context: &KindContext<'_>) -> Vec<Problem> {

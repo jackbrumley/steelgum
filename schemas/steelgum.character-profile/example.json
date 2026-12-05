@@ -1,6 +1,6 @@
 {
   "kind": "steelgum.character-profile",
-  "version": 2,
+  "version": 3,
   "stances": [
     {
       "id": "stand",
@@ -77,5 +77,10 @@
   "drains": [
     {"id": "breath", "actions": ["aim", "sprint"], "stamina_per_second": 13.333, "max_seconds": 3}
   ],
-  "look": {"kind": "free", "degrees_per_pixel": 0.1432, "pitch_degrees": [-88.85, 88.85]}
+  "look": {
+    "kind": "free",
+    "degrees_per_pixel": 0.1432,
+    "pitch_degrees": [-88.85, 88.85],
+    "free_look": {"kind": "held", "action": "free-look", "yaw_degrees": 80.21, "pitch_degrees": [-37.24, 37.24], "return_per_second": 17}
+  }
 }

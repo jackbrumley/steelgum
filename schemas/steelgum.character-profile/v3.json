@@ -1,0 +1,825 @@
+{
+  "$defs": {
+    "BodyShape": {
+      "description": "The collision shape of a stance, standing on its feet.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "An upright capsule: a person standing or crouching.",
+          "properties": {
+            "height": {
+              "description": "From the feet to the top of the head, in metres.",
+              "format": "float",
+              "maximum": 20,
+              "minimum": 0.05,
+              "type": "number"
+            },
+            "kind": {
+              "const": "capsule",
+              "type": "string"
+            },
+            "radius": {
+              "description": "Must be less than half the height, in metres.",
+              "format": "float",
+              "maximum": 10,
+              "minimum": 0.01,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "height",
+            "radius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A box that turns with the character: a prone body, a crate, a vehicle.",
+          "properties": {
+            "kind": {
+              "const": "box",
+              "type": "string"
+            },
+            "size": {
+              "description": "Width, height and depth along the facing, in metres.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "size"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Climb": {
+      "description": "Climbing onto a ledge: the jump action pressed while standing still in\nfront of an obstacle whose top is within reach.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "clearance": {
+              "description": "The gap kept above the top while crossing it, in metres.",
+              "format": "float",
+              "maximum": 2,
+              "minimum": 0,
+              "type": "number"
+            },
+            "forward": {
+              "description": "How far past the obstacle's face the body ends up, in metres.",
+              "format": "float",
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            "kind": {
+              "const": "ledge",
+              "type": "string"
+            },
+            "max_height": {
+              "description": "The highest top climbed, above the feet, in metres. The lowest is\nthe step height.",
+              "format": "float",
+              "maximum": 20,
+              "minimum": 0,
+              "type": "number"
+            },
+            "seconds": {
+              "$ref": "#/$defs/TraversalSeconds"
+            },
+            "stamina_cost": {
+              "format": "float",
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "max_height",
+            "forward",
+            "clearance",
+            "seconds",
+            "stamina_cost"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Controls": {
+      "additionalProperties": false,
+      "description": "Input action IDs from the project's input map.",
+      "properties": {
+        "back": {
+          "type": "string"
+        },
+        "forward": {
+          "type": "string"
+        },
+        "left": {
+          "type": "string"
+        },
+        "right": {
+          "type": "string"
+        },
+        "stances": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The action that toggles each stance other than the start stance,\nby stance ID. Pressing it again returns to the start stance.",
+          "type": "object"
+        },
+        "tier_locks": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "Input actions that lock a tier while any is held, by tier ID, such\nas aiming locking a sprint. The base tier cannot be locked.",
+          "type": "object"
+        },
+        "tiers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The action held for each tier other than the base tier, by tier ID.\nWhen several are held, the first tier in `tiers` wins.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "forward",
+        "back",
+        "left",
+        "right",
+        "stances",
+        "tiers",
+        "tier_locks"
+      ],
+      "type": "object"
+    },
+    "FreeLook": {
+      "description": "Turning only the head while an action is held, keeping the body's\nfacing, as when glancing around while walking on.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Look always turns the body.",
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "While `action` is held, look turns the head within its limits; once\nreleased, the head eases back to the body's facing.",
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "held",
+              "type": "string"
+            },
+            "pitch_degrees": {
+              "description": "The lowest and highest head pitch from the body's, in degrees:\nup is positive. The view's total pitch stays within the look's\n`pitch_degrees`.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "return_per_second": {
+              "description": "How fast the head eases back once released: the share of the\nremaining angle left after a second is `exp(-return_per_second)`.",
+              "format": "float",
+              "maximum": 1000,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "yaw_degrees": {
+              "description": "The furthest the head turns left or right of the body, in degrees.",
+              "format": "float",
+              "maximum": 180,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "action",
+            "yaw_degrees",
+            "pitch_degrees",
+            "return_per_second"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Jump": {
+      "description": "Leaving the ground under the character's own power.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Pressing `action` on the ground launches the body upwards at `speed`.\nWith a climb or vault, the same action climbs or vaults instead\nwhen an obstacle allows it.",
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "impulse",
+              "type": "string"
+            },
+            "speed": {
+              "description": "Take-off speed, in metres per second.",
+              "format": "float",
+              "maximum": 100,
+              "minimum": 0.1,
+              "type": "number"
+            },
+            "stamina_cost": {
+              "format": "float",
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "action",
+            "speed",
+            "stamina_cost"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Look": {
+      "description": "How the view turns.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The character keeps its facing, as under a fixed overhead camera.",
+          "properties": {
+            "kind": {
+              "const": "fixed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mouse motion and scripted turns turn the body and tilt the view.",
+          "properties": {
+            "degrees_per_pixel": {
+              "description": "Degrees turned per pixel of mouse motion, before the player's\nown sensitivity.",
+              "format": "float",
+              "maximum": 10,
+              "minimum": 0.0001,
+              "type": "number"
+            },
+            "free_look": {
+              "$ref": "#/$defs/FreeLook"
+            },
+            "kind": {
+              "const": "free",
+              "type": "string"
+            },
+            "pitch_degrees": {
+              "description": "The lowest and highest pitch, in degrees: up is positive.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "degrees_per_pixel",
+            "pitch_degrees",
+            "free_look"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SpeedTier": {
+      "additionalProperties": false,
+      "description": "A pace and what it does to stamina.",
+      "properties": {
+        "directions": {
+          "$ref": "#/$defs/TierDirections",
+          "description": "The movement directions the tier applies to. Outside them the body\nmoves at the base tier, as a sprint works only moving forward."
+        },
+        "id": {
+          "description": "A stable ID, such as `walk`, `run` or `sprint`.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "stamina_per_second": {
+          "description": "Stamina gained per second while moving at this pace; a negative\nvalue drains it. A draining tier needs stamina in reserve. Zero\nwithout a stamina pool.",
+          "format": "float",
+          "maximum": 10000,
+          "minimum": -10000,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "stamina_per_second",
+        "directions"
+      ],
+      "type": "object"
+    },
+    "StaminaDrain": {
+      "additionalProperties": false,
+      "description": "Stamina spent for as long as some input actions are held, up to a\ntime limit, such as holding a breath.",
+      "properties": {
+        "actions": {
+          "description": "The input actions that hold the drain: it runs while every one is\nheld. It starts only with stamina in reserve.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        },
+        "id": {
+          "description": "A stable ID, such as `breath`, published while the drain runs.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "max_seconds": {
+          "description": "The longest the drain runs at once, in seconds. After it, or once\nstamina runs dry, the actions must be released before it runs again.",
+          "format": "float",
+          "maximum": 3600,
+          "minimum": 0.001,
+          "type": "number"
+        },
+        "stamina_per_second": {
+          "description": "Stamina spent per second while the drain runs. Nothing recovers\nuntil it stops and the recovery delay passes.",
+          "format": "float",
+          "maximum": 100000,
+          "minimum": 0.001,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "actions",
+        "stamina_per_second",
+        "max_seconds"
+      ],
+      "type": "object"
+    },
+    "StaminaModel": {
+      "description": "Effort spent on draining tiers, jumps, climbs and vaults.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Effort is free: every tier rate and cost is zero.",
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "idle_per_second": {
+              "description": "Gained per second while standing still on the ground.",
+              "format": "float",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            "kind": {
+              "const": "pool",
+              "type": "string"
+            },
+            "pool": {
+              "description": "The full amount; the character starts full.",
+              "format": "float",
+              "maximum": 100000,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "ready_at": {
+              "description": "After the pool runs dry, draining tiers stay locked until it\nrecovers to this amount.",
+              "format": "float",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            "recovery_delay_seconds": {
+              "description": "After any drain or cost, nothing recovers for this long.",
+              "format": "float",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "pool",
+            "idle_per_second",
+            "recovery_delay_seconds",
+            "ready_at"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Stance": {
+      "additionalProperties": false,
+      "description": "One posture of the body.",
+      "properties": {
+        "acceleration": {
+          "description": "How quickly the body reaches its speed and stops, in metres per\nsecond squared. A value of at least the speed divided by the tick\nlength is instant.",
+          "format": "float",
+          "maximum": 100000,
+          "minimum": 0.1,
+          "type": "number"
+        },
+        "can_jump": {
+          "description": "Whether the jump action jumps, climbs and vaults in this stance.",
+          "type": "boolean"
+        },
+        "eye_height": {
+          "description": "The eye above the feet, in metres, within the shape's height.",
+          "format": "float",
+          "maximum": 20,
+          "minimum": 0,
+          "type": "number"
+        },
+        "id": {
+          "description": "A stable ID, such as `stand`, `crouch` or `prone`.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "shape": {
+          "$ref": "#/$defs/BodyShape"
+        },
+        "speeds": {
+          "additionalProperties": {
+            "format": "float",
+            "type": "number"
+          },
+          "description": "Metres per second for each tier this stance moves at, by tier ID.\nEvery stance has the base tier; a tier it lacks falls back to the\nbase tier, as a crouching body cannot sprint.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "shape",
+        "eye_height",
+        "speeds",
+        "acceleration",
+        "can_jump"
+      ],
+      "type": "object"
+    },
+    "TierDirections": {
+      "description": "Which way the body must move for a tier to apply.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Every direction, and standing still.",
+          "properties": {
+            "kind": {
+              "const": "any",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Movement within `max_degrees` of the facing, either side. Standing\nstill is outside the cone.",
+          "properties": {
+            "kind": {
+              "const": "cone",
+              "type": "string"
+            },
+            "max_degrees": {
+              "description": "The widest angle between the movement input and straight ahead,\nin degrees: 45 allows a forward diagonal, 90 a strafe.",
+              "format": "float",
+              "maximum": 180,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "max_degrees"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TraversalSeconds": {
+      "additionalProperties": false,
+      "description": "How long each part of a climb or vault takes, in seconds.",
+      "properties": {
+        "cross": {
+          "description": "Moving across the top.",
+          "format": "float",
+          "maximum": 10,
+          "minimum": 0.001,
+          "type": "number"
+        },
+        "drop": {
+          "description": "Settling onto the landing.",
+          "format": "float",
+          "maximum": 10,
+          "minimum": 0.001,
+          "type": "number"
+        },
+        "rise": {
+          "description": "Rising from the feet to clear the obstacle's top.",
+          "format": "float",
+          "maximum": 10,
+          "minimum": 0.001,
+          "type": "number"
+        }
+      },
+      "required": [
+        "rise",
+        "cross",
+        "drop"
+      ],
+      "type": "object"
+    },
+    "Vault": {
+      "description": "Vaulting over an obstacle: the jump action pressed while moving forward\nat an obstacle with lower ground beyond it.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "beyond": {
+              "description": "How far past the far face the body lands, in metres.",
+              "format": "float",
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            "clearance": {
+              "description": "The gap kept above the top while crossing it, in metres.",
+              "format": "float",
+              "maximum": 2,
+              "minimum": 0,
+              "type": "number"
+            },
+            "kind": {
+              "const": "over",
+              "type": "string"
+            },
+            "max_depth": {
+              "description": "The deepest obstacle vaulted, from its near face to its far face, in metres.",
+              "format": "float",
+              "maximum": 20,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "max_drop": {
+              "description": "The furthest the landing may lie below the take-off, in metres.",
+              "format": "float",
+              "maximum": 20,
+              "minimum": 0,
+              "type": "number"
+            },
+            "max_height": {
+              "description": "The highest top vaulted, above the feet, in metres.",
+              "format": "float",
+              "maximum": 20,
+              "minimum": 0,
+              "type": "number"
+            },
+            "seconds": {
+              "$ref": "#/$defs/TraversalSeconds"
+            },
+            "stamina_cost": {
+              "format": "float",
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "max_height",
+            "max_depth",
+            "max_drop",
+            "beyond",
+            "clearance",
+            "seconds",
+            "stamina_cost"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How one character moves: its stances, speeds, jump, traversal,\nstamina and look.",
+  "properties": {
+    "air_control": {
+      "description": "The share of a stance's acceleration available while airborne: 0\nkeeps the take-off velocity, 1 steers as on the ground.",
+      "format": "float",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "base_tier": {
+      "description": "The pace used when no other tier's action is held.",
+      "type": "string"
+    },
+    "climb": {
+      "$ref": "#/$defs/Climb"
+    },
+    "controls": {
+      "$ref": "#/$defs/Controls",
+      "description": "The input actions that drive the character when a player controls it."
+    },
+    "drains": {
+      "description": "Named, timed stamina drains held by input actions, such as holding\na breath to steady an aim.",
+      "items": {
+        "$ref": "#/$defs/StaminaDrain"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
+    "gravity": {
+      "description": "Downward acceleration while airborne, in metres per second squared.",
+      "format": "float",
+      "maximum": 100,
+      "minimum": 0.1,
+      "type": "number"
+    },
+    "jump": {
+      "$ref": "#/$defs/Jump"
+    },
+    "kind": {
+      "const": "steelgum.character-profile",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "look": {
+      "$ref": "#/$defs/Look"
+    },
+    "max_slope_degrees": {
+      "description": "The steepest slope walked up, in degrees.",
+      "format": "float",
+      "maximum": 89,
+      "minimum": 0,
+      "type": "number"
+    },
+    "reach": {
+      "description": "How far ahead of the body an obstacle may be to climb or vault it,\nin metres.",
+      "format": "float",
+      "maximum": 10,
+      "minimum": 0,
+      "type": "number"
+    },
+    "snap_to_ground": {
+      "description": "How far the body drops to stay on the ground over a small ledge or\ndown a slope, in metres.",
+      "format": "float",
+      "maximum": 5,
+      "minimum": 0,
+      "type": "number"
+    },
+    "stamina": {
+      "$ref": "#/$defs/StaminaModel"
+    },
+    "stances": {
+      "description": "The body's postures, each with its own shape, eye height and speeds.",
+      "items": {
+        "$ref": "#/$defs/Stance"
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "type": "array"
+    },
+    "start_stance": {
+      "description": "The stance the character starts in, and returns to when a toggled\nstance is toggled off.",
+      "type": "string"
+    },
+    "step_height": {
+      "description": "The tallest step walked up without jumping, in metres. Anything\ntaller is an obstacle to climb or vault.",
+      "format": "float",
+      "maximum": 5,
+      "minimum": 0,
+      "type": "number"
+    },
+    "tiers": {
+      "description": "The paces a character moves at, such as walk, run and sprint.",
+      "items": {
+        "$ref": "#/$defs/SpeedTier"
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "type": "array"
+    },
+    "vault": {
+      "$ref": "#/$defs/Vault"
+    },
+    "version": {
+      "const": 3,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "stances",
+    "start_stance",
+    "tiers",
+    "base_tier",
+    "controls",
+    "gravity",
+    "step_height",
+    "max_slope_degrees",
+    "snap_to_ground",
+    "air_control",
+    "reach",
+    "jump",
+    "climb",
+    "vault",
+    "stamina",
+    "drains",
+    "look"
+  ],
+  "title": "CharacterProfile",
+  "type": "object"
+}

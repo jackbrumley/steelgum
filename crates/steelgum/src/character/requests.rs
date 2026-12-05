@@ -4,6 +4,7 @@
 //!
 //! ```json
 //! {"command": "character-lock-tier", "arguments": {"tier": "sprint", "source": "carry"}}
+//! {"command": "character-hold-input", "arguments": {"source": "overview"}}
 //! {"command": "character-suspend", "arguments": {}}
 //! {"command": "character-resume", "arguments": {"feet": [4, 0, -2]}}
 //! ```
@@ -22,6 +23,16 @@ pub struct TierLockRequest {
     pub tier: String,
     /// Who holds the lock, such as `carry` or an item ID. The tier stays
     /// locked until every source that locked it unlocks it.
+    #[schemars(length(min = 1, max = 64))]
+    pub source: String,
+}
+
+/// An input hold by a named source.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InputHoldRequest {
+    /// Who holds the input, such as `overview` or `knockdown`. Input stays
+    /// held until every source that held it releases it.
     #[schemars(length(min = 1, max = 64))]
     pub source: String,
 }
@@ -62,6 +73,14 @@ pub const START_DRAIN_COMMAND: CommandKey<DrainRequest> = CommandKey::new(
 pub const STOP_DRAIN_COMMAND: CommandKey<DrainRequest> = CommandKey::new(
     "character-stop-drain",
     "Release a stamina drain held by character-start-drain.",
+);
+pub const HOLD_INPUT_COMMAND: CommandKey<InputHoldRequest> = CommandKey::new(
+    "character-hold-input",
+    "Stop the player's movement, look, jump and stance input reaching the player character on behalf of a named source; it still falls, collides and rides platforms until every source releases it.",
+);
+pub const RELEASE_INPUT_COMMAND: CommandKey<InputHoldRequest> = CommandKey::new(
+    "character-release-input",
+    "Release a source's hold on the player character's input.",
 );
 pub const SUSPEND_COMMAND: CommandKey<NoArguments> = CommandKey::new(
     "character-suspend",

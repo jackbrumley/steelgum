@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::drains::Drains;
 use super::launch::Launch;
-use super::profile::{CharacterProfile, Look, Stance};
+use super::look::View;
+use super::profile::{CharacterProfile, Stance};
 use super::stamina::{Effort, Reserve, Stamina};
 use super::traversal::{Advance, Traversal};
 use super::world::{Body, BodyShape, CharacterWorld, GroundContact, POSITION_QUANTUM};
@@ -63,6 +64,8 @@ pub struct Intent {
     pub look_pixels: [f32; 2],
     /// The player's own sensitivity, multiplying the profile's: 1 is as authored.
     pub look_scale: f32,
+    /// The profile's free look action is held: look turns only the head.
+    pub free_look: bool,
     /// The jump action was pressed this tick.
     pub jump: bool,
     /// The tier whose action is held, if any.
@@ -122,7 +125,9 @@ pub struct CharacterMotor {
     feet: [f32; 3],
     yaw_degrees: f32,
     pitch_degrees: f32,
-    /// World X and Z, metres per second.
+    /// The head's `[yaw left, pitch up]` from the body, in degrees.
+    head_degrees: [f32; 2],
+    /// The steered world X and Z, metres per second.
     velocity: [f32; 2],
     motion: Motion,
     stance: String,
@@ -130,8 +135,9 @@ pub struct CharacterMotor {
     stamina: Stamina,
     drains: Drains,
     ground: Option<GroundContact>,
-    /// Horizontal distance covered in the last step, per second.
-    speed: f32,
+    /// World X, Y and Z covered in the last step, per second, besides
+    /// what a moving platform carried.
+    moved: [f32; 3],
 }
 
 impl CharacterMotor {
@@ -141,6 +147,7 @@ impl CharacterMotor {
             feet,
             yaw_degrees,
             pitch_degrees: 0.,
+            head_degrees: [0.; 2],
             velocity: [0.; 2],
             motion: Motion::Grounded,
             stance: profile.start_stance.clone(),
@@ -148,22 +155,24 @@ impl CharacterMotor {
             stamina: Stamina::full(&profile.stamina),
             drains: Drains::default(),
             ground: None,
-            speed: 0.,
+            moved: [0.; 3],
         }
     }
 
     /// Put the character somewhere at rest, as a capture shot or a restart
-    /// does. It keeps its stance and stamina, and stays suspended if it is.
+    /// does, with the head facing ahead. It keeps its stance and stamina,
+    /// and stays suspended if it is.
     pub fn place(&mut self, feet: [f32; 3], yaw_degrees: f32, pitch_degrees: f32) {
         self.feet = feet;
         self.yaw_degrees = yaw_degrees;
         self.pitch_degrees = pitch_degrees;
+        self.head_degrees = [0.; 2];
         self.velocity = [0.; 2];
         if self.motion != Motion::Suspended {
             self.motion = Motion::Grounded;
         }
         self.ground = None;
-        self.speed = 0.;
+        self.moved = [0.; 3];
     }
 
     /// Take the character out of the world, as when it sits in a vehicle.
@@ -176,13 +185,13 @@ impl CharacterMotor {
         self.motion = Motion::Suspended;
         self.velocity = [0.; 2];
         self.ground = None;
-        self.speed = 0.;
+        self.moved = [0.; 3];
         events
     }
 
     /// Bring a suspended character back at rest with its feet at `feet`,
-    /// such as a vehicle's exit point, keeping its look. A character that
-    /// is not suspended only moves there.
+    /// such as a vehicle's exit point, keeping the body's look. A character
+    /// that is not suspended only moves there.
     pub fn resume(&mut self, feet: [f32; 3]) {
         self.motion = Motion::Grounded;
         self.place(feet, self.yaw_degrees, self.pitch_degrees);
@@ -225,6 +234,22 @@ impl CharacterMotor {
         self.pitch_degrees
     }
 
+    /// The head's `[yaw left, pitch up]` from the body in degrees, for
+    /// posing the head. It is zero unless free look turned it.
+    pub fn head_degrees(&self) -> [f32; 2] {
+        self.head_degrees
+    }
+
+    /// Where the character looks: `[yaw, pitch]` in degrees, the body's
+    /// facing and pitch plus the head's turn. Cameras and aim read this.
+    pub fn view_angles(&self) -> [f32; 2] {
+        let [head_yaw, head_pitch] = self.head_degrees;
+        [
+            (self.yaw_degrees + head_yaw).rem_euclid(360.),
+            self.pitch_degrees + head_pitch,
+        ]
+    }
+
     /// The horizontal facing in world X and Z, unit length.
     pub fn heading(&self) -> [f32; 2] {
         let (sin, cos) = self.yaw_degrees.to_radians().sin_cos();
@@ -257,9 +282,17 @@ impl CharacterMotor {
         self.motion == Motion::Grounded
     }
 
-    /// Horizontal metres per second over the last step.
+    /// Horizontal metres per second over the last step, besides what a
+    /// moving platform carried.
     pub fn speed(&self) -> f32 {
-        self.speed
+        self.moved[0].hypot(self.moved[2])
+    }
+
+    /// World `[x, y, z]` metres per second over the last step, besides what
+    /// a moving platform carried: what a walk cycle follows. Zero while
+    /// suspended.
+    pub fn velocity(&self) -> [f32; 3] {
+        self.moved
     }
 
     /// The stamina left, or `None` when the profile has no pool.
@@ -306,6 +339,7 @@ impl CharacterMotor {
     ) -> Vec<MotorEvent> {
         let mut events = Vec::new();
         let start = self.feet;
+        let mut carried = [0.; 3];
         match self.motion.clone() {
             // Out of the world, the body only rests.
             Motion::Suspended => {
@@ -314,22 +348,23 @@ impl CharacterMotor {
                 return events;
             }
             Motion::Climbing(path) | Motion::Vaulting(path) => {
-                self.turn(profile, intent);
+                self.turn(profile, intent, seconds);
                 self.traverse(path, world, profile, &mut events);
             }
             Motion::Grounded | Motion::Airborne { .. } => {
-                self.turn(profile, intent);
+                self.turn(profile, intent, seconds);
                 self.toggle_stance(profile, intent, world, &mut events);
                 let launched = self.launch(profile, intent, world, seconds, &mut events);
                 if !launched {
                     self.walk(profile, intent, world, seconds, &mut events);
+                    carried = intent.carry;
                 }
             }
         }
-        let moved = [self.feet[0] - start[0], self.feet[2] - start[2]];
-        self.speed = moved[0].hypot(moved[1]) / seconds;
+        self.moved =
+            std::array::from_fn(|axis| (self.feet[axis] - start[axis] - carried[axis]) / seconds);
         let effort = match self.motion {
-            Motion::Grounded if self.speed * seconds > STILL_DISTANCE => Effort::Moving {
+            Motion::Grounded if self.speed() * seconds > STILL_DISTANCE => Effort::Moving {
                 rate: profile
                     .tier(&self.tier)
                     .map_or(0., |tier| tier.stamina_per_second),
@@ -359,19 +394,16 @@ impl CharacterMotor {
         }
     }
 
-    fn turn(&mut self, profile: &CharacterProfile, intent: &Intent) {
-        let Look::Free {
-            degrees_per_pixel,
-            pitch_degrees: [low, high],
-        } = profile.look
-        else {
-            return;
+    fn turn(&mut self, profile: &CharacterProfile, intent: &Intent, seconds: f32) {
+        let mut view = View {
+            yaw: self.yaw_degrees,
+            pitch: self.pitch_degrees,
+            head: self.head_degrees,
         };
-        let scale = degrees_per_pixel * intent.look_scale;
-        let [yaw, pitch] = intent.look_degrees;
-        let [right, down] = intent.look_pixels;
-        self.yaw_degrees = (self.yaw_degrees + yaw - right * scale).rem_euclid(360.);
-        self.pitch_degrees = (self.pitch_degrees + pitch - down * scale).clamp(low, high);
+        super::look::turn(&profile.look, intent, seconds, &mut view);
+        self.yaw_degrees = view.yaw;
+        self.pitch_degrees = view.pitch;
+        self.head_degrees = view.head;
     }
 
     fn toggle_stance(

@@ -39,7 +39,7 @@ fn colliders() -> SceneColliders {
 
 /// A script that walks, sprints in every direction, turns and jumps.
 /// With `rules`, aiming also locks the sprint and holds the breath drain
-/// on every other second.
+/// on every other second, and free look is held on every other two seconds.
 fn script(rules: bool) -> Vec<Intent> {
     (0..TICKS)
         .map(|tick| Intent {
@@ -57,6 +57,7 @@ fn script(rules: bool) -> Vec<Intent> {
             look_pixels: [((tick % 11) as f32) - 5., 0.],
             look_scale: 1.,
             jump: tick % 45 == 0,
+            free_look: rules && tick % 240 < 120,
             tier: (tick % 100 < 60).then(|| "sprint".to_owned()),
             ..Intent::default()
         })
@@ -69,7 +70,7 @@ fn character_cost_per_tick() {
     for rules in [false, true] {
         let micros = best_mean_micros(&script(rules));
         println!(
-            "character motor tick, locks and drains {}: {micros:.2} µs (best of 5 runs of {TICKS} ticks)",
+            "character motor tick, locks, drains and free look {}: {micros:.2} µs (best of 5 runs of {TICKS} ticks)",
             if rules { "held" } else { "idle" }
         );
     }

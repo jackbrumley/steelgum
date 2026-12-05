@@ -27,6 +27,18 @@ pub(super) fn tier_rules_and_drains(
     Ok(())
 }
 
+/// Version 3 added free look. A version 2 profile's look always turned
+/// the body, so a free `look` gets `free_look: none`.
+pub(super) fn free_look(value: &mut Value, _: &MigrationContext<'_>) -> Result<(), String> {
+    let profile = object(value, "the profile")?;
+    let look = profile.get_mut("look").ok_or("the profile has no look")?;
+    let look = object(look, "the look")?;
+    if look.get("kind").and_then(Value::as_str) == Some("free") {
+        look.insert("free_look".into(), json!({"kind": "none"}));
+    }
+    Ok(())
+}
+
 fn object<'a>(value: &'a mut Value, what: &str) -> Result<&'a mut Map<String, Value>, String> {
     value
         .as_object_mut()

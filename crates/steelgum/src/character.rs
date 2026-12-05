@@ -26,7 +26,9 @@ use crate::kinds::{KindContext, NamedFiles};
 
 mod checks;
 mod drains;
+mod input_holds;
 mod launch;
+mod look;
 mod migrations;
 mod motor;
 mod profile;
@@ -37,14 +39,17 @@ mod tiers;
 mod traversal;
 mod world;
 
+pub use input_holds::InputHolds;
 pub use motor::{CharacterMotor, Intent, MotionPhase, MotorEvent};
 pub use profile::{
-    CHARACTER_PROFILE_KIND, CharacterProfile, Climb, Controls, Jump, Look, MAX_SPEED, MAX_STANCES,
-    SpeedTier, StaminaDrain, StaminaModel, Stance, TierDirections, TraversalSeconds, Vault,
+    CHARACTER_PROFILE_KIND, CharacterProfile, Climb, Controls, FreeLook, Jump, Look, MAX_SPEED,
+    MAX_STANCES, SpeedTier, StaminaDrain, StaminaModel, Stance, TierDirections, TraversalSeconds,
+    Vault,
 };
 pub use requests::{
-    DrainRequest, LOCK_TIER_COMMAND, NoArguments, RESUME_COMMAND, ResumeRequest,
-    START_DRAIN_COMMAND, STOP_DRAIN_COMMAND, SUSPEND_COMMAND, TierLockRequest, UNLOCK_TIER_COMMAND,
+    DrainRequest, HOLD_INPUT_COMMAND, InputHoldRequest, LOCK_TIER_COMMAND, NoArguments,
+    RELEASE_INPUT_COMMAND, RESUME_COMMAND, ResumeRequest, START_DRAIN_COMMAND, STOP_DRAIN_COMMAND,
+    SUSPEND_COMMAND, TierLockRequest, UNLOCK_TIER_COMMAND,
 };
 pub use tier_locks::TierLocks;
 pub use world::{
@@ -84,6 +89,16 @@ pub const DRAINING_STATE: StateKey<Vec<String>> = StateKey::new(
 pub const LOCKED_TIERS_STATE: StateKey<Vec<String>> = StateKey::new(
     "character.locked-tiers",
     "The IDs of the player character's speed tiers locked now, by input actions or other sources.",
+);
+/// The sources holding the player character's input now.
+pub const INPUT_HOLDS_STATE: StateKey<Vec<String>> = StateKey::new(
+    "character.input-holds",
+    "The sources holding the player character's input now, such as an overview camera: while any does, it ignores movement, look, jump and stance input but still falls and collides.",
+);
+/// Where the player character looks, body and head together.
+pub const VIEW_STATE: StateKey<[f32; 2]> = StateKey::new(
+    "character.view",
+    "Where the player character looks, [yaw, pitch] in degrees: the body's facing and pitch plus the head's free look turn.",
 );
 /// Whether the player character stands on the ground.
 pub const GROUNDED_STATE: StateKey<bool> = StateKey::new(
@@ -147,6 +162,8 @@ pub fn parse_profile(text: &str, path: &Path) -> Result<CharacterProfile, String
 
 #[cfg(test)]
 mod drain_tests;
+#[cfg(test)]
+mod look_tests;
 #[cfg(test)]
 mod motor_tests;
 #[cfg(test)]

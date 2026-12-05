@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::profile::{
-    CharacterProfile, Climb, Jump, Look, MAX_SPEED, StaminaModel, Stance, TierDirections, Vault,
+    CharacterProfile, Climb, FreeLook, Jump, Look, MAX_SPEED, StaminaModel, Stance, TierDirections,
+    Vault,
 };
 use super::world::BodyShape;
 use crate::identity::valid_label;
@@ -20,12 +21,28 @@ pub(super) fn check(profile: &CharacterProfile) -> Vec<Problem> {
     check_tier_rules(profile, &mut problems);
     check_effort(profile, &mut problems);
     check_drains(profile, &mut problems);
-    if let Look::Free { pitch_degrees, .. } = profile.look {
-        let [low, high] = pitch_degrees;
+    if let Look::Free {
+        pitch_degrees,
+        free_look,
+        ..
+    } = &profile.look
+    {
+        let [low, high] = *pitch_degrees;
         if !(-90. ..=90.).contains(&low) || !(-90. ..=90.).contains(&high) || low > high {
             problems.add(
                 "/look/pitch_degrees",
                 "needs the lowest and highest pitch from -90 to 90 degrees, lowest first",
+            );
+        }
+        if let FreeLook::Held {
+            pitch_degrees: [low, high],
+            ..
+        } = free_look
+            && !(*low <= 0. && 0. <= *high && *low >= -180. && *high <= 180.)
+        {
+            problems.add(
+                "/look/free_look/pitch_degrees",
+                "needs the lowest and highest head pitch from -180 to 180 degrees, with 0 between them",
             );
         }
     }

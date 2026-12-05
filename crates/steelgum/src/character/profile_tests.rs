@@ -41,9 +41,9 @@ fn the_example_profile_loads_with_its_stances_and_tiers() {
         profile.stance("prone").map(|stance| stance.shape.height()),
         Some(0.43)
     );
-    // Four moves, two stance toggles, sprint, the aim lock, jump and the
-    // breath drain's two actions.
-    assert_eq!(profile.actions().len(), 11);
+    // Four moves, two stance toggles, sprint, the aim lock, jump, the
+    // breath drain's two actions and free look.
+    assert_eq!(profile.actions().len(), 12);
     assert_eq!(
         profile.drain("breath").map(|drain| drain.max_seconds),
         Some(3.)
@@ -229,4 +229,39 @@ fn a_version_1_profile_is_refused_and_upgrades_to_unrestricted_tiers() {
             .all(|tier| tier.directions == TierDirections::Any)
     );
     assert!(upgraded.controls.tier_locks.is_empty() && upgraded.drains.is_empty());
+}
+
+#[test]
+fn a_version_2_profile_upgrades_with_free_look_off() {
+    let before =
+        include_str!("../../../../schemas/steelgum.character-profile/v2-to-v3.before.json");
+    assert!(parse_profile(before, Path::new("old.json")).is_err());
+    let kind = engine_kind::<CharacterProfile>().expect("the kind is registered");
+    let context = crate::kinds::MigrationContext {
+        document: Path::new("old.json"),
+    };
+    let value: Value = serde_json::from_str(before).expect("the fixture parses");
+    let upgraded = kind.upgrade(value, &context).expect("version 2 upgrades");
+    assert_eq!(upgraded.migrated_from, Some(2));
+    let upgraded = parse_profile(&upgraded.value.to_string(), Path::new("old.json"))
+        .expect("the upgraded profile is valid");
+    assert!(matches!(
+        upgraded.look,
+        Look::Free {
+            free_look: FreeLook::None,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn free_look_needs_a_head_pitch_range_around_ahead() {
+    assert_eq!(
+        problems(|value| value["look"]["free_look"]["pitch_degrees"] = json!([5, 30])),
+        ["/look/free_look/pitch_degrees"]
+    );
+    assert_eq!(
+        problems(|value| value["look"]["free_look"]["action"] = json!("Free Look")),
+        ["/look/free_look/action"]
+    );
 }

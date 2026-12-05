@@ -99,3 +99,31 @@ fn the_camera_looks_with_the_motor_until_the_character_is_suspended() {
     motor.suspend();
     assert_eq!(follow_camera(&motor, &profile, &transform), None);
 }
+
+#[test]
+fn the_camera_follows_a_free_look_glance_while_the_body_keeps_its_facing() {
+    let profile = profile();
+    let scene = steelgum::Scene::from_json(
+        r#"{"version":1,"objects":[{"id":"floor","center":[0,-0.5,0],"size":[20,1,20],"color":[1,1,1],"solid":true}]}"#,
+    )
+    .expect("a floor");
+    let colliders = steelgum_physics::SceneColliders::solids(&scene);
+    let world = CharacterQueries {
+        colliders: &colliders,
+        filter: ColliderFilter::All,
+    };
+    let mut motor = CharacterMotor::new(&profile, [0.; 3], 90.);
+    let glance = Intent {
+        look_degrees: [30., 0.],
+        look_scale: 1.,
+        free_look: true,
+        ..Intent::default()
+    };
+    motor.step(&profile, &glance, &world, 1. / 60.);
+    assert_eq!(motor.yaw_degrees(), 90.);
+    assert_eq!(view_look(&motor), [120., 0.]);
+    let mut transform = Transform::default();
+    place_transform(&motor, &profile, &mut transform);
+    let (_, look) = follow_camera(&motor, &profile, &transform).expect("a placed character");
+    assert_eq!(look, SubjectLook::Degrees([120., 0.]));
+}

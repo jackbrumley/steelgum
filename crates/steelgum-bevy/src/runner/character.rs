@@ -410,9 +410,11 @@ fn follow_camera(
 }
 
 /// Where the character looks, as yaw and pitch in degrees: the one place
-/// the camera reads the motor's view direction.
+/// the camera reads the motor's view direction. It includes the head's
+/// free look turn, so a glance turns the view while the body keeps its
+/// facing.
 fn view_look(motor: &CharacterMotor) -> [f32; 2] {
-    [motor.yaw_degrees(), motor.pitch_degrees()]
+    motor.view_angles()
 }
 
 /// The eye's height above the body centre the transform sits at, which a

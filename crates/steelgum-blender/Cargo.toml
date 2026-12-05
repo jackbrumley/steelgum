@@ -1,0 +1,27 @@
+[package]
+name = "steelgum-blender"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Runs Steelgum recipes in headless Blender with the step scripts shipped here"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+steelgum = { path = "../steelgum" }
+steelgum-model = { path = "../steelgum-model" }
+tempfile = "3"
+thiserror.workspace = true
+
+# A stand-in for Blender that the runner tests start instead of the real
+# program: it speaks the job and result contract without rendering anything.
+[[bin]]
+name = "fake-blender"
+path = "tests/support/fake_blender.rs"
+test = false
+bench = false
+doc = false
+
+[lints]
+workspace = true

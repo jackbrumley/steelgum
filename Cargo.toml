@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/steelgum",
     "crates/steelgum-model",
+    "crates/steelgum-blender",
     "crates/steelgum-physics",
     "crates/steelgum-update",
     "crates/steelgum-user-folders",

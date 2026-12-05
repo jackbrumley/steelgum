@@ -1444,6 +1444,37 @@ motor (eye, stance, pitch) and `restart()`. Only one entity may be a
 walks this way, with a `box` stance, no jump or stamina and a `fixed`
 look under its overhead camera.
 
+#### Networking readiness
+
+Steelgum targets networked games, such as Groundsector's 100-player
+matches on a dedicated server, so the character controller is built to
+run the same step on a server and a client. Networking itself is not
+built yet. What it relies on:
+
+- `CharacterMotor::step` is deterministic. Its result depends only on the
+  profile, the motor's state, the `Intent`, the world's answers to the
+  `CharacterWorld` queries and the tick length, which the runner takes
+  from its fixed step, never the frame time. It uses no randomness and no
+  hash-ordered iteration (speeds are a `BTreeMap`), and `steelgum-physics`
+  builds Rapier with `enhanced-determinism`.
+- `Intent` is the whole per-tick input as one plain value with serde:
+  movement, look turns, look scale, a jump press, the held tier, a stance
+  toggle and the carried platform motion. A client can send one per tick
+  and a server replay it; the runner builds it from input actions on each
+  fixed tick, after latching presses across frames.
+- `CharacterMotor` is the whole movement state as one plain value with
+  serde (position, facing, velocity, the grounded, airborne, climbing or
+  vaulting state with its path, stance, tier, stamina and ground), so it
+  can be snapshotted and restored for rollback and reconciliation.
+  `serde_json` round-trips its `f32` values exactly.
+- The motor reaches collision only through `CharacterWorld`, so a server
+  and a client that hold the same scene colliders take the same step.
+
+`a_restored_snapshot_replays_to_the_same_bits` in
+`steelgum-physics` runs a scripted, serialised intent sequence straight
+through and from a restored mid-sequence snapshot, and requires
+bit-identical states.
+
 ### Sound banks
 
 A game never names a sound file. It emits a sound event by ID, and a sound

@@ -38,6 +38,7 @@ use live_refresh::SourceWatch;
 use review_request::ReviewDraft;
 pub(crate) use runner::{capture_directory, tail};
 pub(crate) use scenes::discover_scenes;
+pub(crate) use workspace::commands::OPEN_PROJECT_COMMAND;
 
 use runner::{Job, JobControl, RunState};
 use workspace::Tool;

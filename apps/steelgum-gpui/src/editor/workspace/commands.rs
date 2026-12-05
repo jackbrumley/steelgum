@@ -21,6 +21,11 @@ use std::sync::LazyLock;
 #[cfg(test)]
 use table::text;
 
+/// The command that opens a project folder by path. The MCP worker lets it
+/// through when the window shows another project than the session's, so an
+/// agent can open its own project there.
+pub(crate) const OPEN_PROJECT_COMMAND: &str = "project.open";
+
 pub(in crate::editor) type Arguments = Map<String, Value>;
 /// Why a command cannot run in the window's current state, or `None` when it can.
 type Availability = fn(&ReviewWindow) -> Option<&'static str>;

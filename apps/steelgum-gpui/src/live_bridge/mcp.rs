@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use super::activity::{self, CAPTURE_TOOL, OBJECTS_TOOL, STATUS_TOOL};
 use super::editor_tools;
 use super::project_tools::{self, ProjectContext};
+use super::window_project;
 use super::{MAX_REQUEST_BYTES, Query, Revision, query_live};
 use crate::agent_activity;
 use crate::settings::Settings;
@@ -182,7 +183,10 @@ impl Session {
                 );
                 (result, images)
             } else if let Some(query) = editor_tools::parse(name, &arguments) {
-                (query.and_then(&mut *invoke), false)
+                (
+                    query.and_then(|query| self.query_window(query, invoke)),
+                    false,
+                )
             } else {
                 let query = match name {
                     STATUS_TOOL | OBJECTS_TOOL if !arguments.is_empty() => {
@@ -193,7 +197,10 @@ impl Session {
                     CAPTURE_TOOL => parse_capture(arguments),
                     _ => return error(id, -32602, format!("Unknown tool {name}")),
                 };
-                (query.and_then(&mut *invoke), name == CAPTURE_TOOL)
+                (
+                    query.and_then(|query| self.query_window(query, invoke)),
+                    name == CAPTURE_TOOL,
+                )
             };
         let result = self.log(name, &logged_arguments, agent, result);
         success(id, finish(result, images, self.protocol))
@@ -253,6 +260,16 @@ impl Session {
 }
 
 impl Session {
+    /// Send a live tool's query to the window, refused while the window
+    /// shows another project than this session's.
+    fn query_window(
+        &self,
+        query: Query,
+        invoke: &mut impl FnMut(Query) -> Result<Value>,
+    ) -> Result<Value> {
+        window_project::query(self.project.root().ok(), query, invoke)
+    }
+
     fn check_access(&self) -> Result<()> {
         let path = self
             .settings

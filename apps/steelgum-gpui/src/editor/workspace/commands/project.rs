@@ -14,7 +14,7 @@ use crate::editor::projects::ProjectAction;
 
 pub(super) static COMMANDS: &[Command] = &[
     Command::new(
-        "project.open",
+        super::OPEN_PROJECT_COMMAND,
         "Open Project Folder",
         ReviewWindow::project_switch_blocked,
         |view, arguments, _, cx| {

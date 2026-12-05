@@ -6,6 +6,7 @@ mod editor_tools;
 mod mcp;
 pub(crate) mod project_root;
 mod project_tools;
+mod window_project;
 
 pub(crate) use authoring_tools::scene_ops_reply;
 pub(crate) use mcp::ACCESS_OFF;

@@ -47,6 +47,10 @@ sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 x11rb = "0.13"
 xkeysym = "0.2"
 
+# Shared test helpers, such as writing a script a test then runs.
+[dev-dependencies]
+steelgum-platform = { path = "../../crates/steelgum-platform", features = ["test-support"] }
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gpui = { package = "bite-gpui", version = "=1.25.203", default-features = false, features = ["test-support"] }
 gpui_wgpu = { package = "bite-gp-wgpu", version = "=1.25.203", features = ["headless"] }

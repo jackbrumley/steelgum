@@ -5,11 +5,13 @@
 //! relays JSON-RPC lines. When the worker's binary is rebuilt, it starts a
 //! new worker once the old one is idle, replays the session's initialize
 //! request and tells the agent its tool list changed. The `steelgum_server`
-//! tool reports the worker's build and can switch it to another Steelgum
-//! worktree's build.
+//! tool reports the worker's build and project folder, and can switch the
+//! build to another Steelgum worktree's or the project to another folder,
+//! such as a game worktree, for the rest of the session.
 
 mod process;
 mod relay;
+mod server_tool;
 mod watch;
 
 use std::ffi::OsString;
@@ -18,7 +20,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 
-use relay::Engine;
+use server_tool::Engine;
 
 /// Set on a worker, so the same binary serves MCP directly. Older builds
 /// ignore it and serve `--mcp` directly anyway.
@@ -97,7 +99,7 @@ fn worktree_binary(worktree: &Path) -> Result<PathBuf> {
 /// The tool the supervisor answers itself, for the capability coverage test.
 #[cfg(test)]
 pub(crate) fn server_tool_definition() -> Value {
-    relay::server_tool()
+    server_tool::definition()
 }
 
 /// What a worker reports about its build in its initialize reply's `_meta`.

@@ -3,15 +3,18 @@ use std::path::PathBuf;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
-use super::{Engine, Host, Relay, SERVER_TOOL};
+use super::server_tool::{self, Change, Engine, Project};
+use super::{Host, Relay, SERVER_TOOL};
 
 /// Records what the relay sends, as a test double for the process host.
 struct FakeHost {
     client: Vec<Value>,
     /// Messages each worker received, tagged with its generation.
     worker: Vec<(u64, Value)>,
-    starts: Vec<Option<Engine>>,
+    starts: Vec<Change>,
     current: u64,
+    /// The session's project root, kept across starts as the process host does.
+    project: PathBuf,
     fail_start: bool,
     access: bool,
 }
@@ -23,6 +26,7 @@ impl FakeHost {
             worker: Vec::new(),
             starts: Vec::new(),
             current: 0,
+            project: PathBuf::from("/work/groundsector"),
             fail_start: false,
             access: true,
         }
@@ -49,11 +53,19 @@ impl Host for FakeHost {
         Ok(())
     }
 
-    fn start_worker(&mut self, engine: Option<Engine>) -> Result<u64> {
+    fn start_worker(&mut self, change: Change) -> Result<u64> {
         if self.fail_start {
             bail!("no build there");
         }
-        self.starts.push(engine);
+        match &change.project {
+            Some(Project::Folder(folder)) if !folder.starts_with("/work") => {
+                bail!("{} has no steelgum.json", folder.display());
+            }
+            Some(Project::Folder(folder)) => self.project.clone_from(folder),
+            Some(Project::Configured) => self.project = PathBuf::from("/work/groundsector"),
+            None => {}
+        }
+        self.starts.push(change);
         self.current += 1;
         Ok(self.current)
     }
@@ -66,7 +78,7 @@ impl Host for FakeHost {
     }
 
     fn report(&self) -> Value {
-        json!({"worker": {"pid": 40 + self.current}})
+        json!({"worker": {"pid": 40 + self.current}, "project": {"root": self.project}})
     }
 
     fn log(&mut self, _message: &str) {}
@@ -174,7 +186,7 @@ fn waits_for_the_request_in_flight_then_swaps_and_replays_initialize() {
         1,
         json!({"jsonrpc": "2.0", "id": 5, "result": {"content": []}}),
     );
-    assert_eq!(host.starts, [None, None]);
+    assert_eq!(host.starts, [Change::default(), Change::default()]);
     let replayed = host.take_worker();
     assert_eq!(replayed.len(), 1);
     assert_eq!(replayed[0].0, 2);
@@ -281,7 +293,7 @@ fn switches_to_another_engine_worktree_then_announces_the_change() {
         ),
     );
     assert_eq!(
-        host.starts[1],
+        host.starts[1].engine,
         Some(Engine::Worktree(PathBuf::from("/work/steelgum-materials")))
     );
     let replay_id = host.take_worker()[0].1["id"].clone();
@@ -300,7 +312,7 @@ fn switches_to_another_engine_worktree_then_announces_the_change() {
         &mut host,
         call(9, SERVER_TOOL, json!({"engine_worktree": null})),
     );
-    assert_eq!(host.starts[2], Some(Engine::Own));
+    assert_eq!(host.starts[2].engine, Some(Engine::Own));
 }
 
 #[test]
@@ -369,7 +381,109 @@ fn rejects_an_invalid_agent_on_a_server_call() {
     let reply = host.take_client();
     assert_eq!(reply[0]["result"]["isError"], true);
     assert_eq!(
-        super::server_tool()["inputSchema"]["properties"]["agent"]["type"],
+        server_tool::definition()["inputSchema"]["properties"]["agent"]["type"],
         "string"
     );
+}
+
+#[test]
+fn switches_the_project_and_reports_the_old_and_new_roots() {
+    let (mut relay, mut host) = initialized();
+    send(
+        &mut relay,
+        &mut host,
+        call(
+            10,
+            SERVER_TOOL,
+            json!({"project": "/work/groundsector-props"}),
+        ),
+    );
+    assert_eq!(
+        host.starts[1],
+        Change {
+            engine: None,
+            project: Some(Project::Folder(PathBuf::from("/work/groundsector-props"))),
+        }
+    );
+    let replay_id = host.take_worker()[0].1["id"].clone();
+    answer(&mut relay, &mut host, 2, initialize_reply(replay_id, "aaa"));
+    let client = host.take_client();
+    let report = &client[0]["result"]["structuredContent"];
+    assert_eq!(report["project"]["root"], "/work/groundsector-props");
+    assert_eq!(report["previous_project"]["root"], "/work/groundsector");
+    assert_eq!(client[1]["method"], "notifications/tools/list_changed");
+
+    // A crash restart keeps the session's choices: it asks for no change.
+    send(
+        &mut relay,
+        &mut host,
+        call(11, "steelgum_validate", json!({})),
+    );
+    relay.worker_exited(&mut host, 2, "signal 9").unwrap();
+    assert_eq!(host.starts[2], Change::default());
+    send(&mut relay, &mut host, call(12, SERVER_TOOL, json!({})));
+    let replay_id = host
+        .take_worker()
+        .into_iter()
+        .find(|(_, message)| message["method"] == "initialize")
+        .unwrap()
+        .1["id"]
+        .clone();
+    answer(&mut relay, &mut host, 3, initialize_reply(replay_id, "aaa"));
+    let report = host
+        .take_client()
+        .into_iter()
+        .find(|message| message["id"] == 12)
+        .unwrap();
+    let report = &report["result"]["structuredContent"];
+    assert_eq!(report["project"]["root"], "/work/groundsector-props");
+    assert!(report.get("previous_project").is_none());
+}
+
+#[test]
+fn refuses_a_folder_that_is_not_a_project_and_keeps_the_worker() {
+    let (mut relay, mut host) = initialized();
+    send(
+        &mut relay,
+        &mut host,
+        call(10, SERVER_TOOL, json!({"project": "/tmp/empty"})),
+    );
+    let client = host.take_client();
+    assert_eq!(client[0]["result"]["isError"], true);
+    let text = client[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("/tmp/empty has no steelgum.json"), "{text}");
+    assert_eq!(host.starts.len(), 1);
+    send(
+        &mut relay,
+        &mut host,
+        call(11, "steelgum_validate", json!({})),
+    );
+    assert_eq!(host.take_worker()[0].0, 1);
+}
+
+#[test]
+fn waits_for_the_busy_worker_before_switching_the_project() {
+    let (mut relay, mut host) = initialized();
+    send(
+        &mut relay,
+        &mut host,
+        call(3, "steelgum_run_recipe", json!({})),
+    );
+    send(
+        &mut relay,
+        &mut host,
+        call(
+            4,
+            SERVER_TOOL,
+            json!({"project": "/work/groundsector-props"}),
+        ),
+    );
+    assert_eq!(host.starts.len(), 1, "the recipe run is still in flight");
+    answer(
+        &mut relay,
+        &mut host,
+        1,
+        json!({"jsonrpc": "2.0", "id": 3, "result": {"content": []}}),
+    );
+    assert_eq!(host.starts.len(), 2);
 }

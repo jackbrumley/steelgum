@@ -262,7 +262,7 @@ pub(super) const OPERATIONS: &[Operation] = &[
     ),
     op(
         "server.build",
-        "mcp_supervisor: the build serving the tools, and switching it",
+        "mcp_supervisor: the build and project folder serving the tools, and switching them",
         &["steelgum_server"],
         &[],
         &["steelgum --version", "steelgum --mcp"],
@@ -459,5 +459,5 @@ pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
 /// Tools allowed to break the naming rule.
 pub(super) const NAMING_EXEMPTIONS: &[Exemption] = &[exempt(
     "steelgum_server",
-    "Answered by the MCP supervisor, not the project: it reports the serving build and can switch it to another engine worktree",
+    "Answered by the MCP supervisor, not the project: it reports the serving build and project folder, and can switch them to another engine worktree or project folder",
 )];

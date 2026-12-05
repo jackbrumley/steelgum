@@ -5,14 +5,12 @@
 //! with fake worker streams.
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
 
 use anyhow::{Result, anyhow};
-use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use steelgum_platform::error_chain::ErrorChain;
 
-pub(super) const SERVER_TOOL: &str = "steelgum_server";
+use super::server_tool::{self, Change, SERVER_TOOL};
 /// The `_meta` key under which a worker's initialize reply reports its build.
 pub(super) const BUILD_META: &str = "steelgum/build";
 const REPLAY_PREFIX: &str = "steelgum-supervisor-replay-";
@@ -22,28 +20,22 @@ const CONTENT_ONLY_PROTOCOL_VERSIONS: [&str; 1] = ["2025-03-26"];
 const INTERNAL_ERROR: i64 = -32603;
 const LIST_CHANGED: &[u8] = br#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
 
-/// The Steelgum build a worker runs.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum Engine {
-    /// The supervisor's own executable file, which a rebuild replaces.
-    Own,
-    /// The debug build of another Steelgum worktree.
-    Worktree(PathBuf),
-}
-
 /// The side effects the relay asks for.
 pub(super) trait Host {
     fn to_client(&mut self, message: &[u8]) -> Result<()>;
     /// A failed write is logged by the relay. The worker's exit then fails
     /// the requests it held.
     fn to_worker(&mut self, message: &[u8]) -> Result<()>;
-    /// Start a worker from `engine`, or from the current engine when `None`.
-    /// On success the host stops the previous worker and returns the new
-    /// worker's generation. On failure the previous worker keeps running.
-    fn start_worker(&mut self, engine: Option<Engine>) -> Result<u64>;
+    /// Start a worker with `change` applied to the session's build and
+    /// project folder, and keep the change for later workers. On success the
+    /// host stops the previous worker and returns the new worker's
+    /// generation. On failure, such as a folder that is not a project, the
+    /// previous worker and choices stay.
+    fn start_worker(&mut self, change: Change) -> Result<u64>;
     /// Fails while the person has turned agent access off.
     fn check_access(&self) -> Result<()>;
-    /// The host's part of the `steelgum_server` report.
+    /// The host's part of the `steelgum_server` report, with the session's
+    /// project under `project`.
     fn report(&self) -> Value;
     fn log(&mut self, message: &str);
 }
@@ -96,21 +88,28 @@ struct Held {
 }
 
 struct Swap {
-    engine: Option<Engine>,
+    change: Change,
     /// The `steelgum_server` call that asked for this change.
     reply_to: Option<Value>,
 }
 
 struct Replay {
     key: String,
-    reply_to: Option<Value>,
+    reply_to: Option<Caller>,
+}
+
+/// A `steelgum_server` call waiting for its worker to start.
+struct Caller {
+    id: Value,
+    /// The project before a project switch, reported beside the new one.
+    previous_project: Option<Value>,
 }
 
 impl Relay {
     /// Start the first worker. If it cannot start, requests get an error
     /// until a rebuild or a `steelgum_server` switch starts one.
     pub(super) fn start(&mut self, host: &mut impl Host) -> Result<()> {
-        self.launch(host, None, None)
+        self.launch(host, Change::default(), None)
     }
 
     pub(super) fn client_line(&mut self, host: &mut impl Host, raw: Vec<u8>) -> Result<()> {
@@ -157,7 +156,7 @@ impl Relay {
             }
             Kind::ToolsList => {
                 if let Some(tools) = reply["result"]["tools"].as_array_mut() {
-                    tools.push(server_tool());
+                    tools.push(server_tool::definition());
                 }
                 host.to_client(&encode(&reply))?;
             }
@@ -190,16 +189,17 @@ impl Relay {
             let message = format!("{reason} while handling this request. {outcome}");
             host.to_client(&encode(&error(pending.id, INTERNAL_ERROR, &message)))?;
         }
-        if let Some(id) = replay.and_then(|replay| replay.reply_to) {
+        if let Some(caller) = replay.and_then(|replay| replay.reply_to) {
             let failure = anyhow!("{reason} while starting. {outcome}");
-            self.tool_reply(host, id, Err(failure))?;
+            self.tool_reply(host, caller.id, Err(failure))?;
         }
         match swap {
             // A rebuilt or chosen build replaces the worker anyway.
-            Some(swap) => self.launch(host, swap.engine, swap.reply_to)?,
+            Some(swap) => self.launch(host, swap.change, swap.reply_to)?,
+            // The restarted worker keeps the session's build and project.
             None if restart => {
                 self.restarts += 1;
-                self.launch(host, None, None)?;
+                self.launch(host, Change::default(), None)?;
             }
             None => {}
         }
@@ -217,7 +217,7 @@ impl Relay {
     pub(super) fn binary_changed(&mut self, host: &mut impl Host) -> Result<()> {
         if self.swap.is_none() {
             self.swap = Some(Swap {
-                engine: None,
+                change: Change::default(),
                 reply_to: None,
             });
         }
@@ -313,7 +313,7 @@ impl Relay {
             return Ok(());
         }
         match self.swap.take() {
-            Some(swap) => self.launch(host, swap.engine, swap.reply_to),
+            Some(swap) => self.launch(host, swap.change, swap.reply_to),
             None => Ok(()),
         }
     }
@@ -321,10 +321,17 @@ impl Relay {
     fn launch(
         &mut self,
         host: &mut impl Host,
-        engine: Option<Engine>,
+        change: Change,
         reply_to: Option<Value>,
     ) -> Result<()> {
-        let generation = match host.start_worker(engine) {
+        let reply_to = reply_to.map(|id| Caller {
+            id,
+            previous_project: change
+                .project
+                .is_some()
+                .then(|| host.report()["project"].clone()),
+        });
+        let generation = match host.start_worker(change) {
             Ok(generation) => generation,
             Err(failure) => {
                 let failure = failure.context("Could not start a Steelgum MCP worker");
@@ -333,7 +340,7 @@ impl Relay {
                     self.down_reason = ErrorChain(failure.as_ref()).to_string();
                 }
                 return match reply_to {
-                    Some(id) => self.tool_reply(host, id, Err(failure)),
+                    Some(caller) => self.tool_reply(host, caller.id, Err(failure)),
                     None => Ok(()),
                 };
             }
@@ -346,10 +353,7 @@ impl Relay {
         let Some(mut request) = self.initialize.clone() else {
             // The client has not initialized, so it has no tool list to refresh.
             return match reply_to {
-                Some(id) => {
-                    let report = self.report(host);
-                    self.tool_reply(host, id, Ok(report))
-                }
+                Some(caller) => self.answer_switch(host, caller, Ok(())),
                 None => Ok(()),
             };
         };
@@ -391,15 +395,31 @@ impl Relay {
                 ErrorChain(failure.as_ref())
             ));
         }
-        if let Some(id) = replay.reply_to {
-            let result = accepted.map(|()| self.report(host));
-            self.tool_reply(host, id, result)?;
+        if let Some(caller) = replay.reply_to {
+            self.answer_switch(host, caller, accepted)?;
         }
         if self.initialized.is_some() {
             host.to_client(LIST_CHANGED)?;
         }
         self.maybe_swap(host)?;
         self.pump(host)
+    }
+
+    /// Answer the `steelgum_server` call that switched the worker.
+    fn answer_switch(
+        &self,
+        host: &mut impl Host,
+        caller: Caller,
+        started: Result<()>,
+    ) -> Result<()> {
+        let result = started.map(|()| {
+            let mut report = self.report(host);
+            if let Some(previous) = caller.previous_project {
+                report["previous_project"] = previous;
+            }
+            report
+        });
+        self.tool_reply(host, caller.id, result)
     }
 
     fn server_call(&mut self, host: &mut impl Host, message: Value) -> Result<()> {
@@ -424,15 +444,15 @@ impl Relay {
         if let Err(failure) = crate::agent_activity::take_agent(&mut arguments) {
             return self.tool_reply(host, id, Err(failure));
         }
-        match parse_arguments(arguments) {
+        match server_tool::parse_arguments(arguments) {
             Err(failure) => self.tool_reply(host, id, Err(failure)),
             Ok(None) => {
                 let report = self.report(host);
                 self.tool_reply(host, id, Ok(report))
             }
-            Ok(Some(engine)) => {
+            Ok(Some(change)) => {
                 self.swap = Some(Swap {
-                    engine: Some(engine),
+                    change,
                     reply_to: Some(id),
                 });
                 self.maybe_swap(host)
@@ -498,55 +518,6 @@ fn is_server_call(message: &Value) -> bool {
     message["method"] == "tools/call"
         && message.get("id").is_some()
         && message["params"]["name"] == SERVER_TOOL
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ServerArgs {
-    #[serde(default, deserialize_with = "present")]
-    engine_worktree: Option<Option<PathBuf>>,
-}
-
-/// Distinguishes an explicit `null` from a missing field.
-fn present<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Option<PathBuf>>, D::Error> {
-    Option::<PathBuf>::deserialize(deserializer).map(Some)
-}
-
-/// `None` reports; `Some` switches to the named engine.
-fn parse_arguments(arguments: Map<String, Value>) -> Result<Option<Engine>> {
-    let ServerArgs { engine_worktree } = serde_json::from_value(Value::Object(arguments))?;
-    Ok(match engine_worktree {
-        None => None,
-        Some(None) => Some(Engine::Own),
-        Some(Some(path)) => {
-            anyhow::ensure!(
-                path.is_absolute(),
-                "engine_worktree must be an absolute path"
-            );
-            Some(Engine::Worktree(path))
-        }
-    })
-}
-
-pub(super) fn server_tool() -> Value {
-    json!({
-        "name": SERVER_TOOL,
-        "description": "Report the Steelgum build that serves these tools: its binary, build time, Git commit, protocol versions and engine worktree. The server restarts its worker after a rebuild and announces the new tool list. Pass engine_worktree to serve the tools from another Steelgum worktree's debug build, or null to return to the configured binary.",
-        "inputSchema": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "engine_worktree": {
-                    "type": ["string", "null"],
-                    "minLength": 1,
-                    "description": "Absolute path of a Steelgum engine worktree whose apps/steelgum-gpui/target/debug build should serve the tools. It is not built: run `cargo dev --build-only` there first. Not the game checkout that steelgum_play's `worktree` chooses."
-                },
-                "agent": crate::agent_activity::agent_schema()
-            }
-        }
-    })
 }
 
 fn id_key(id: &Value) -> String {

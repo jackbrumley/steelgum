@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 
-use super::relay::{Engine, Host, Relay};
+use super::relay::{Host, Relay};
+use super::server_tool::{Change, Engine, Project};
 use super::watch::{Fingerprint, Watch};
 use super::{CLIENT_PID_ENV, Options, WORKER_ENV, worktree_binary};
 use crate::live_bridge::{ACCESS_OFF, MAX_REQUEST_BYTES};
@@ -42,7 +43,8 @@ pub(super) fn supervise(options: Options) -> Result<()> {
     let mut host = ProcessHost {
         own_binary,
         engine: options.engine.unwrap_or(Engine::Own),
-        project: options.project,
+        configured_project: options.project,
+        project: Project::Configured,
         client_pid: client_pid(),
         events: events.clone(),
         output: io::stdout(),
@@ -147,7 +149,11 @@ fn trim_line(mut line: Vec<u8>) -> Vec<u8> {
 struct ProcessHost {
     own_binary: PathBuf,
     engine: Engine,
-    project: Option<PathBuf>,
+    /// The `--project` the supervisor started with, passed on unresolved so
+    /// the worker reports a problem with it on each project tool call.
+    configured_project: Option<PathBuf>,
+    /// The session's project folder. Every new worker serves it.
+    project: Project,
     client_pid: Option<u32>,
     events: Sender<Event>,
     output: io::Stdout,
@@ -181,6 +187,40 @@ impl RunningWorker {
 }
 
 impl ProcessHost {
+    /// `project` with a chosen folder resolved to its canonical root, and
+    /// the `--project` folder a worker for it gets. A chosen folder must be a
+    /// valid project, so a bad switch keeps the running worker.
+    fn resolve_project(&self, project: Project) -> Result<(Project, Option<PathBuf>)> {
+        match project {
+            Project::Configured => Ok((Project::Configured, self.configured_project.clone())),
+            Project::Folder(folder) => {
+                let root = crate::live_bridge::project_root::resolve(&folder)
+                    .context("Could not switch the MCP session's project")?;
+                Ok((Project::Folder(root.clone()), Some(root)))
+            }
+        }
+    }
+
+    /// The session's project root, or why it has none.
+    fn project_report(&self) -> Value {
+        let folder = match &self.project {
+            Project::Folder(folder) => Ok(folder.clone()),
+            Project::Configured => self.configured_project.clone().map_or_else(
+                || std::env::current_dir().context("Could not read the supervisor's folder"),
+                Ok,
+            ),
+        };
+        let switched = matches!(self.project, Project::Folder(_));
+        match folder.and_then(|folder| crate::live_bridge::project_root::resolve(&folder)) {
+            Ok(root) => json!({"root": root, "switched": switched}),
+            Err(failure) => json!({
+                "root": null,
+                "switched": switched,
+                "problem": ErrorChain(failure.as_ref()).to_string(),
+            }),
+        }
+    }
+
     fn binary(&self, engine: &Engine) -> Result<PathBuf> {
         match engine {
             Engine::Own => Ok(self.own_binary.clone()),
@@ -226,8 +266,10 @@ impl Host for ProcessHost {
         Ok(())
     }
 
-    fn start_worker(&mut self, engine: Option<Engine>) -> Result<u64> {
-        let engine = engine.unwrap_or_else(|| self.engine.clone());
+    fn start_worker(&mut self, change: Change) -> Result<u64> {
+        let engine = change.engine.unwrap_or_else(|| self.engine.clone());
+        let (project, project_folder) =
+            self.resolve_project(change.project.unwrap_or_else(|| self.project.clone()))?;
         let binary = self.binary(&engine)?;
         let built = Fingerprint::read(&binary)
             .with_context(|| format!("Could not read {}", binary.display()))?;
@@ -236,8 +278,8 @@ impl Host for ProcessHost {
         let launched = self.launch_path(&binary, generation)?;
         let mut command = Command::new(&launched);
         command.arg("--mcp");
-        if let Some(project) = &self.project {
-            command.arg("--project").arg(project);
+        if let Some(folder) = &project_folder {
+            command.arg("--project").arg(folder);
         }
         command
             .env(WORKER_ENV, "1")
@@ -284,6 +326,7 @@ impl Host for ProcessHost {
             engine: engine.clone(),
         });
         self.engine = engine;
+        self.project = project;
         Ok(generation)
     }
 
@@ -316,6 +359,8 @@ impl Host for ProcessHost {
             },
             "client_pid": self.client_pid,
             "engine_worktree": engine_worktree(&self.engine),
+            "project": self.project_report(),
+            "configured_project": self.configured_project,
             "watching": self.watch.as_ref().map(Watch::binary),
             "worker": worker,
         })
@@ -431,3 +476,7 @@ fn client_pid() -> Option<u32> {
         parent.map(|pid| pid.as_u32())
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "process_tests.rs"]
+mod tests;

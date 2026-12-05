@@ -73,6 +73,10 @@ Both verify every paired game (`tools/steelgum-dev/src/land/games.rs`,
 today Groundsector) against the rebased branch with `cargo dev
 verify-game`, so a check fails when the change breaks a game. Clone each
 paired game beside the main checkout first; land names the command.
+If your engine change needs a game change, put the game change on a game
+branch that fast-forwards from its `main`, check with
+`cargo dev land --check BRANCH --with-game groundsector=GAME_BRANCH`, and
+name both branches in your report so the coordinator lands them together.
 `cargo dev` works in worktrees under `.claude/worktrees`. Give every log you
 name a unique path; scratchpads are shared, and `--log` refuses an existing
 file. Use isolated

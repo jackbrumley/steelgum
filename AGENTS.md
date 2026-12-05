@@ -42,7 +42,9 @@ implementation details do not apply.
   without moving `dev`; it takes no lock and runs in its own worktree, so
   checks never hold up landings. Both also verify every paired game (today
   Groundsector, cloned beside Steelgum) against the candidate, and refuse a
-  change that breaks one.
+  change that breaks one. An engine change that needs a game change lands
+  with `--with-game groundsector=GAME_BRANCH`, which verifies against that
+  branch and fast-forwards the game's `main` to it once `dev` moves.
 - The weekly Dependency refresh pull request from `deps/weekly` is merged
   only by Jack or a coordinator. Fix its failures on `dev`, because the
   workflow replaces that branch. Upgrade a crate past its `Cargo.toml`

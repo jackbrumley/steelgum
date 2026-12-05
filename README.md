@@ -222,7 +222,9 @@ from the candidate, inside the same verify slot. A failing step refuses the
 landing; its log names the step. Game build folders are cached in
 `../steelgum-land-cache-games/` (checks: `../steelgum-checks-cache-games/`).
 To pair another game, add it to that list with its folder, branch and
-clone URL.
+clone URL. An engine change that needs a game change lands both at once
+with `--with-game GAME=BRANCH`; see
+[Landing engine and game changes together](docs/release.md#landing-engine-and-game-changes-together).
 
 `cargo dev` works from worktrees under `.claude/worktrees` too: Cargo joins
 the alias from both `.cargo/config.toml` files there, and `steelgum-dev`

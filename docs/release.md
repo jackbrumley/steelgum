@@ -187,6 +187,35 @@ The workflow needs these repository settings:
   failure and relaunch behaviour, including a failed digest check and paths
   with spaces. Check the real site and updater URLs before promotion.
 
+## Landing engine and game changes together
+
+`cargo dev land` verifies every paired game (`tools/steelgum-dev/src/land/games.rs`,
+today Groundsector) against the candidate `dev`, and refuses a change that
+breaks one. An engine change that changes a game's API therefore needs its
+game change in the same landing, or neither could land first:
+
+```sh
+cargo dev land --check formats --with-game groundsector=formats-upgrade
+cargo dev land formats --with-game groundsector=formats-upgrade --push
+```
+
+- `--with-game GAME=BRANCH` verifies the candidate against the game's
+  `BRANCH` instead of its `main`. It works with `--check` too and may be
+  given once per paired game. A paired game without it uses its `main`.
+- Before queueing, land refuses a `BRANCH` that does not fast-forward from
+  the game's `main`, and names the `git rebase` that fixes it.
+- Right after `dev` moves, land fast-forwards the game's `main` to the
+  exact commit it verified: `git merge --ff-only` in the worktree that has
+  `main` checked out (it must have no uncommitted changes to tracked
+  files), or a compare-and-swap `git update-ref` when none has. With
+  `--push`, and once the desktop build passes, it pushes the game's `main`
+  to the game's `origin` after `dev`. A check never moves a game.
+- If the game cannot follow, for example because its `main` moved since
+  the check or has uncommitted changes, land prints `GAME NOT UPDATED` with
+  the commands that finish the fast-forward by hand, and exits with a
+  failure. `dev` has already moved at that point, so run those commands
+  before anything else lands.
+
 ## Release procedure
 
 Set up the canonical `main` and `dev` branches and enable GitHub Pages from

@@ -33,13 +33,17 @@ impl BoxProbe {
         &self.boxes
     }
 
-    /// The scene's solid objects where its logic has them now: movers
-    /// where they have travelled and objects the game placed.
-    pub fn solids(scene: &Scene, logic: &Logic) -> Self {
+    /// The scene objects that block cameras, where its logic has them now:
+    /// movers where they have travelled and objects the game placed.
+    ///
+    /// Every camera probe reads the scene through here. Today an object
+    /// blocks cameras when it is `solid`; once scenes say per object what
+    /// it blocks, this is the one place that reads it.
+    pub fn camera_blockers(scene: &Scene, logic: &Logic) -> Self {
         let boxes = scene
             .objects()
             .iter()
-            .filter(|object| object.solid)
+            .filter(|object| blocks_cameras(object))
             .map(|object| {
                 let pose = logic.pose(object);
                 // The scene matrix is row-major; its columns are the box's axes.
@@ -53,6 +57,11 @@ impl BoxProbe {
             .collect();
         Self { boxes }
     }
+}
+
+/// Whether a scene object stops a camera.
+fn blocks_cameras(object: &crate::SceneObject) -> bool {
+    object.solid
 }
 
 impl CollisionProbe for BoxProbe {
@@ -133,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scene_gives_its_solid_objects_where_its_logic_has_them() {
+    fn a_scene_gives_its_camera_blockers_where_its_logic_has_them() {
         let scene = Scene::from_json(
             r#"{"version": 6, "objects": [
                 {"id": "floor", "center": [0, -0.1, 0], "size": [10, 0.2, 10], "color": [1, 2, 3], "solid": false},
@@ -143,7 +152,7 @@ mod tests {
         )
         .expect("a scene");
         let logic = Logic::new(&scene).expect("scene logic");
-        let probe = BoxProbe::solids(&scene, &logic);
+        let probe = BoxProbe::camera_blockers(&scene, &logic);
         assert_eq!(probe.boxes().len(), 1);
         let wall = probe.boxes()[0];
         assert_eq!(wall.half_extents, Vec3::new(5., 1., 0.5));

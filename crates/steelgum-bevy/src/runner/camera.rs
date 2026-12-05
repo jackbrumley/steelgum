@@ -358,7 +358,7 @@ fn solve(
     let probe: &dyn CollisionProbe = match (&collision, &logic) {
         (Some(collision), _) => collision.0.as_ref(),
         (None, Some(logic)) => {
-            scene_solids = BoxProbe::solids(logic.scene(), logic.logic());
+            scene_solids = BoxProbe::camera_blockers(logic.scene(), logic.logic());
             &scene_solids
         }
         // No scene and no game geometry: nothing to collide with.

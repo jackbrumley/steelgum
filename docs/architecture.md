@@ -1730,8 +1730,11 @@ The runtime holds only smoothing: the field of view and aim blends
 camera's eased distance, spot, swing and converge distance, each heading
 for what the input asks. `settle` finishes them all, as a capture shot
 starts.
-`BoxProbe` casts against boxes, such as a scene's solid objects where its
-logic has them; `hidden::Skin::kept_triangles` trims a skinned mesh.
+`BoxProbe` casts against boxes. `BoxProbe::camera_blockers` is the one
+place that reads which scene objects stop a camera, where the scene's
+logic has them: today every `solid` object. When scenes gain per-object
+collision layers, only it changes. `hidden::Skin::kept_triangles` trims a
+skinned mesh.
 
 Steelgum is networked from the start, with dedicated servers for up to
 100 players. Cameras run on each client and are not replicated, but they
@@ -1777,7 +1780,7 @@ keeps its own camera. With a profile:
   their shadows.
 - A shoulder rig casts against the game's `CameraCollision` resource when
   it inserts one (for example a physics world), otherwise against the
-  scene's solid objects where its logic has them.
+  scene's camera blockers (`BoxProbe::camera_blockers`).
 - The rig camera and the lens cameras draw out to the displayed scene's
   `rendering.scenes` `far_clip` (`steelgum::rendering::game_far_clip`),
   or `DEFAULT_FAR_CLIP` (1,000 m) for a scene without one, and follow it

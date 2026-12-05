@@ -196,16 +196,59 @@ Evidence:
   blog. The general CPU literature puts scalar `f64` at 0–30% slower and
   SIMD `f64` at up to 2× slower per lane-width.
 
-Estimate (not measured): a Rapier step costs **1.3–2× as much in `f64`**.
+Estimate (before measuring): a Rapier step costs **1.3–2× as much in `f64`**.
 The upper end applies to solver-heavy scenes such as many stacked structure
 pieces. Steelgum mostly runs queries: rays, shape casts for the motor, and a
 few structure pieces. For 100 characters with a handful of casts each per
 tick, that is tens of microseconds against a 16.7 ms tick. The cost matters
 only for large destructible structures.
 
-Before deciding, run Rapier's own `benchmarks3d` with both crates, and a
-100-character cast benchmark in `steelgum-physics`. That takes about two
-hours.
+### Measured (2026-12-05)
+
+`crates/steelgum-physics/tests/rapier_precision_benchmark.rs` builds one
+scene in `rapier3d` 0.36.1 and `rapier3d-f64` 0.36.1, both with
+`enhanced-determinism`: a ground slab and 399 static boxes, 100
+kinematic capsule characters and 200 dynamic crates in 20 piles. Each tick,
+every character runs Rapier's character controller with Steelgum's motor
+settings, a 0.5 m downward capsule cast and a 300 m hitscan ray, then the
+world steps. It measures 600 ticks after a 60-tick warm-up, five rounds per
+build, alternating, and pools the samples (3,000 ticks per build). Run it
+with:
+
+```sh
+cargo test --release -p steelgum-physics --test rapier_precision_benchmark \
+    -- --ignored --nocapture
+```
+
+Machine: AMD Ryzen 7 7800X3D (8 cores, 16 threads), Linux, Rust 1.99.1,
+release profile, default target (no `-C target-cpu`). **The machine was
+heavily loaded** (load average about 85 from other builds), so the means and
+p95 values are noisy; the medians are the best guide. Two runs:
+
+| Run | Build | Step mean | Step median | Step p95 | Queries mean | Queries median | Queries p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | f32 | 159 µs | 88 µs | 151 µs | 2,412 µs | 1,213 µs | 8,933 µs |
+| 1 | f64 | 202 µs | 91 µs | 206 µs | 3,332 µs | 1,513 µs | 12,652 µs |
+| 2 | f32 | 276 µs | 92 µs | 164 µs | 3,035 µs | 1,271 µs | 11,268 µs |
+| 2 | f64 | 275 µs | 101 µs | 209 µs | 3,766 µs | 1,548 µs | 13,476 µs |
+
+| Ratio f64 / f32 | Mean | Median | p95 |
+| --- | --- | --- | --- |
+| Step, run 1 | 1.27x | 1.04x | 1.36x |
+| Step, run 2 | 1.00x | 1.10x | 1.28x |
+| Queries, run 1 | 1.38x | 1.25x | 1.42x |
+| Queries, run 2 | 1.24x | 1.22x | 1.20x |
+
+Reading:
+
+- **Queries cost about 1.2–1.25x in `f64`** (median), at about 1.2–1.5 ms
+  per tick for 100 characters on a loaded machine. That is the cost that
+  matters for Steelgum, and it is below the 1.3–2x estimate above.
+- **The step costs about 1.05–1.1x** (median), but the step is small here
+  (about 0.1 ms), because most crates settle and sleep. Solver-heavy scenes
+  were not measured; the 1.3–2x estimate still stands for them.
+- Either build fits easily in a 16.7 ms tick. Rerun on an idle machine
+  before quoting absolute times.
 
 GPU cost is zero: the renderer still receives `f32`, relative to the camera.
 
@@ -270,8 +313,10 @@ before networking step 1:
 
 Cost: **4–7 builder-days, most likely 5**, against 1.5–3 extra days and a
 redesign of the rewind history and prediction if it lands after networking.
-Runtime cost: an estimated 1.3–2× Rapier step time, which is small for
-Steelgum's query-heavy load. Benchmark it before merging.
+Runtime cost: measured at about 1.2–1.25× for character queries and
+1.05–1.1× for a mostly settled step (median, "Measured" in section 2), which
+is small for Steelgum's query-heavy load. Solver-heavy structures were not
+measured and may reach the 1.3–2× estimate.
 
 ### Sources
 

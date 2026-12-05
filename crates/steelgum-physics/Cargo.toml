@@ -10,5 +10,10 @@ description = "Collision queries over Steelgum scenes, backed by Rapier"
 rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
 steelgum = { path = "../steelgum" }
 
+[dev-dependencies]
+# Only for tests/rapier_precision_benchmark.rs, which compares the f32 and f64
+# builds at the same Rapier version for docs/precision-estimate.md.
+rapier3d-f64 = { version = "=0.36.1", features = ["enhanced-determinism"] }
+
 [lints]
 workspace = true

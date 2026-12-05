@@ -1000,7 +1000,7 @@
               "type": "array"
             },
             "model": {
-              "description": "A `.glb` to write with the baked maps as its one material. Absent\nwrites the maps only.",
+              "description": "A `.glb` to write with the baked maps as its one material; a\nchannel with no map is roughness 0.5 or metallic 0. Absent writes the\nmaps only.",
               "type": [
                 "string",
                 "null"
@@ -1270,7 +1270,7 @@
               "type": "string"
             },
             "model": {
-              "description": "A `.glb` to write with the baked maps as its material. Absent\nwrites the maps only.",
+              "description": "A `.glb` to write with the baked maps as its material; a\nchannel with no map is roughness 0.5 or metallic 0. Absent writes\nthe maps only.",
               "type": [
                 "string",
                 "null"
@@ -1381,7 +1381,7 @@
           "type": "number"
         },
         "scuff_color": {
-          "description": "What shows where paint wears through, usually bare metal.",
+          "description": "What shows where paint wears through. Worn areas are metallic, as\nbare metal under paint.",
           "items": {
             "format": "double",
             "type": "number"

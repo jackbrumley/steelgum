@@ -63,7 +63,7 @@ fn the_example_is_a_valid_blockout_and_lists_its_output() {
     let Step::Blockout(blockout) = &recipe.step else {
         panic!("a blockout");
     };
-    assert!(blockout.is_tool("handle-slot") && !blockout.is_tool("band"));
+    assert!(blockout.is_tool("handle-slot") && !blockout.is_tool("strap"));
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn blockout_references_are_checked() {
     );
 
     let mut value = example();
-    value["step"]["parts"][0]["parent"] = json!("band");
+    value["step"]["parts"][0]["parent"] = json!("strap");
     let found = problems(value);
     assert!(
         found

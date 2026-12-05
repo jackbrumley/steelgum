@@ -63,8 +63,9 @@ pub struct Bake {
     pub size: u32,
     #[schemars(length(min = 1, max = 5))]
     pub maps: Vec<MapOutput>,
-    /// A `.glb` to write with the baked maps as its one material. Absent
-    /// writes the maps only.
+    /// A `.glb` to write with the baked maps as its one material; a
+    /// channel with no map is roughness 0.5 or metallic 0. Absent writes the
+    /// maps only.
     pub model: Option<PathBuf>,
 }
 
@@ -125,8 +126,9 @@ pub enum Surface {
     /// A model's first UV map. Edge scuffs follow its edges.
     Mesh {
         input: PathBuf,
-        /// A `.glb` to write with the baked maps as its material. Absent
-        /// writes the maps only.
+        /// A `.glb` to write with the baked maps as its material; a
+        /// channel with no map is roughness 0.5 or metallic 0. Absent writes
+        /// the maps only.
         model: Option<PathBuf>,
     },
 }
@@ -193,7 +195,8 @@ pub struct Wear {
     /// Patchy grime in `dirt_color`.
     #[schemars(range(min = 0, max = 1))]
     pub dirt: f64,
-    /// What shows where paint wears through, usually bare metal.
+    /// What shows where paint wears through. Worn areas are metallic, as
+    /// bare metal under paint.
     pub scuff_color: [f64; 3],
     pub dirt_color: [f64; 3],
 }

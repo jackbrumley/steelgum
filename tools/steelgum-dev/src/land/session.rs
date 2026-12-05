@@ -22,7 +22,7 @@ use steelgum_platform::error_chain::ErrorChain;
 
 use super::claim::Claim;
 use super::flow::{Failure, Mode};
-use super::games::{self, GameCheckout, PairedGame};
+use super::games::{self, GameBranch, GameCheckout, PairedGame};
 use super::lock::{self, LandLock, LockFiles, Wait};
 use super::process::Processes;
 use super::queue::Queue;
@@ -70,6 +70,8 @@ pub struct Opening<'a, 'run> {
     pub wait: Wait,
     /// The games to verify beside the candidate: `games::PAIRED_GAMES`.
     pub games: &'a [PairedGame],
+    /// `--with-game` branches in place of the games' own.
+    pub game_branches: &'a [GameBranch],
     pub interrupted: &'run AtomicBool,
     pub processes: &'run dyn Processes,
 }
@@ -127,7 +129,7 @@ impl<'run> Session<'run> {
     /// (landings) or claim a workspace of its own (checks).
     pub fn open(opening: &Opening<'_, 'run>) -> Result<Self, Failure> {
         let places = Places::find(opening.start)?;
-        let games = games::find(&places.main, opening.games)?;
+        let games = games::find(&places.main, opening.games, opening.game_branches)?;
         let (workspace, access) = if opening.mode == Mode::Check {
             let checks = places.sibling("checks");
             let caches = places.caches("checks");
@@ -263,6 +265,25 @@ fn main_checkout(start: &Path) -> Result<PathBuf, Failure> {
         .find_map(|line| line.strip_prefix("worktree "))
         .map(PathBuf::from)
         .ok_or_else(|| "git worktree list named no main checkout".into())
+}
+
+/// Whether `ancestor` is an ancestor of `descendant` in the repository at
+/// `directory`. Git answers 0 for yes and 1 for no; anything else is an error.
+pub fn is_ancestor(directory: &Path, ancestor: &str, descendant: &str) -> Result<bool, Failure> {
+    let output = Command::new("git")
+        .args(["merge-base", "--is-ancestor", ancestor, descendant])
+        .current_dir(directory)
+        .output()?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(format!(
+            "git merge-base --is-ancestor {ancestor} {descendant} failed in {}: {}",
+            directory.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+        .into()),
+    }
 }
 
 /// Run Git in `directory` and return its trimmed standard output, or an error

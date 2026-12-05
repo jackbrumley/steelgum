@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::land::conflicts::{ConflictFile, ConflictKind};
+use crate::land::game_advance::Advance;
 
 /// A repository as plain data. Commits are strings; ancestry is a set of
 /// (ancestor, descendant) pairs.
@@ -16,6 +17,8 @@ struct FakeGit {
     /// `dev` as `fast_forward_dev` sees it during verification, when another
     /// agent moved it.
     moved_dev: Option<String>,
+    /// What `advance_games` reports.
+    games: Vec<GameAdvance>,
     calls: Vec<String>,
 }
 
@@ -29,6 +32,7 @@ impl FakeGit {
             ancestry: HashSet::new(),
             rebase: Some(Rebase::Clean { tip: "r2".into() }),
             moved_dev: None,
+            games: Vec::new(),
             calls: Vec::new(),
         }
     }
@@ -78,6 +82,23 @@ impl Git for FakeGit {
     fn push_dev(&mut self) -> Result<(), Failure> {
         self.calls.push("push".into());
         Ok(())
+    }
+    fn advance_games(&mut self) -> Result<Vec<GameAdvance>, Failure> {
+        self.calls.push("advance_games".into());
+        Ok(self.games.clone())
+    }
+    fn push_games(&mut self, games: Vec<GameAdvance>) -> Result<Vec<GameAdvance>, Failure> {
+        self.calls.push("push_games".into());
+        Ok(games
+            .into_iter()
+            .map(|game| match game.state {
+                Advance::Moved { from } => GameAdvance {
+                    state: Advance::Pushed { from },
+                    ..game
+                },
+                _ => game,
+            })
+            .collect())
     }
 }
 
@@ -165,6 +186,7 @@ fn lands_through_every_state_in_order() {
             verification: passed(),
             built: true,
             pushed: true,
+            games: Vec::new(),
         })
     );
     assert_eq!(
@@ -175,7 +197,9 @@ fn lands_through_every_state_in_order() {
             "rebase f1 onto d1",
             "main_checkout",
             "fast_forward r2",
-            "push"
+            "advance_games",
+            "push",
+            "push_games"
         ]
     );
     assert_eq!(checks.calls, ["verify r2", "build"]);
@@ -367,4 +391,73 @@ fn refuses_an_unknown_branch() {
     };
     let outcome = run(&request, &mut git, &mut FakeChecks::passing()).unwrap();
     assert!(matches!(outcome, Outcome::Refused(reason) if reason.contains("missing")));
+}
+
+fn moved_game() -> GameAdvance {
+    GameAdvance {
+        folder: "game".into(),
+        branch: "main".into(),
+        source: "engine-upgrade".into(),
+        to: "g2".into(),
+        state: Advance::Moved { from: "g1".into() },
+    }
+}
+
+#[test]
+fn games_follow_dev_and_are_pushed_only_with_push_and_a_build() {
+    let mut git = FakeGit::new();
+    git.games = vec![moved_game()];
+    let outcome = run(&land(true), &mut git, &mut FakeChecks::passing()).unwrap();
+    let Outcome::Landed { games, .. } = &outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(games[0].state, Advance::Pushed { from: "g1".into() });
+    assert!(outcome.succeeded());
+    let fast_forward = git.calls.iter().position(|call| call == "fast_forward r2");
+    let advance = git.calls.iter().position(|call| call == "advance_games");
+    assert!(fast_forward < advance, "{:?}", git.calls);
+
+    for (push, build_passes) in [(false, true), (true, false)] {
+        let mut git = FakeGit::new();
+        git.games = vec![moved_game()];
+        let mut checks = FakeChecks {
+            build_passes,
+            ..FakeChecks::passing()
+        };
+        let outcome = run(&land(push), &mut git, &mut checks).unwrap();
+        let Outcome::Landed { games, .. } = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert_eq!(games[0].state, Advance::Moved { from: "g1".into() });
+        assert!(!git.calls.contains(&"push_games".to_owned()));
+    }
+}
+
+#[test]
+fn a_game_that_could_not_follow_fails_the_landing_loudly() {
+    let mut git = FakeGit::new();
+    git.games = vec![GameAdvance {
+        state: Advance::Failed {
+            problem: "main has uncommitted changes".into(),
+            recovery: vec!["git -C /game merge --ff-only g2".into()],
+        },
+        ..moved_game()
+    }];
+    let outcome = run(&land(false), &mut git, &mut FakeChecks::passing()).unwrap();
+    assert!(!outcome.succeeded(), "dev moved but the game did not");
+    let Outcome::Landed { games, dev, .. } = &outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(dev, "r2");
+    let text = games[0].describe();
+    assert!(text.starts_with("GAME NOT UPDATED"), "{text}");
+    assert!(text.contains("git -C /game merge --ff-only g2"), "{text}");
+}
+
+#[test]
+fn a_check_never_moves_a_game() {
+    let mut git = FakeGit::new();
+    git.games = vec![moved_game()];
+    run(&request(Mode::Check), &mut git, &mut FakeChecks::passing()).unwrap();
+    assert!(!git.calls.contains(&"advance_games".to_owned()));
 }

@@ -6,6 +6,7 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use super::conflicts::ConflictReport;
+use super::game_advance::GameAdvance;
 
 pub type Failure = Box<dyn Error>;
 
@@ -50,6 +51,12 @@ pub trait Git {
     /// Fast-forward `dev` in the main checkout. Never rewrites it.
     fn fast_forward_dev(&mut self, to: &str) -> Result<(), Failure>;
     fn push_dev(&mut self) -> Result<(), Failure>;
+    /// Fast-forward each paired game's own branch to the `--with-game`
+    /// branch it was verified with. A game that cannot move is reported in
+    /// its [`GameAdvance`], never as an error: `dev` has already moved.
+    fn advance_games(&mut self) -> Result<Vec<GameAdvance>, Failure>;
+    /// Push the games `advance_games` moved.
+    fn push_games(&mut self, games: Vec<GameAdvance>) -> Result<Vec<GameAdvance>, Failure>;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +101,8 @@ pub enum Outcome {
         verification: Verification,
         built: bool,
         pushed: bool,
+        /// Each `--with-game` game's own branch, moved to the verified commit.
+        games: Vec<GameAdvance>,
     },
 }
 
@@ -101,7 +110,7 @@ impl Outcome {
     pub fn succeeded(&self) -> bool {
         match self {
             Self::NothingToLand { .. } | Self::Checked { .. } => true,
-            Self::Landed { built, .. } => *built,
+            Self::Landed { built, games, .. } => *built && !games.iter().any(GameAdvance::failed),
             Self::Refused(_) | Self::Conflict(_) | Self::VerifyFailed { .. } => false,
         }
     }
@@ -170,10 +179,14 @@ pub fn step(
             commits,
             verification,
         } => {
+            // dev has moved: the games' own branches follow at once, so
+            // they never stay red against it.
+            let mut games = git.advance_games()?;
             let built = checks.build()?;
             let push = matches!(request.mode, Mode::Land { push: true }) && built;
             if push {
                 git.push_dev()?;
+                games = git.push_games(games)?;
             }
             Ok(State::Finished(Outcome::Landed {
                 commits,
@@ -181,6 +194,7 @@ pub fn step(
                 verification,
                 built,
                 pushed: push,
+                games,
             }))
         }
         State::Finished(outcome) => Ok(State::Finished(outcome)),

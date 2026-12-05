@@ -1,7 +1,9 @@
-//! `cargo dev land BRANCH [--push] [--skip-verify] [--no-wait]` and
-//! `cargo dev land --check BRANCH`: rebase an agent's branch onto `dev` in a
-//! temporary worktree, verify it, then fast-forward `dev` in the main
-//! checkout and build the desktop app. `--check` stops after verification.
+//! `cargo dev land BRANCH [--push] [--skip-verify] [--no-wait]
+//! [--with-game GAME=BRANCH]` and `cargo dev land --check BRANCH`: rebase an
+//! agent's branch onto `dev` in a temporary worktree, verify it and the
+//! paired games, then fast-forward `dev` in the main checkout, move any
+//! `--with-game` game branch after it and build the desktop app. `--check`
+//! stops after verification.
 //!
 //! Landings take turns through the lock in `lock`, first come, first served;
 //! checks run at once, each in its own worktree (`session`). The flow is the
@@ -11,6 +13,7 @@
 mod claim;
 mod conflicts;
 mod flow;
+mod game_advance;
 mod games;
 mod lock;
 mod process;
@@ -26,18 +29,24 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use flow::{Mode, Outcome, Request, Verification};
+use games::GameBranch;
 use lock::Wait;
 use repository::{Repository, Verifier, short};
 use session::{Opening, Session};
 
-pub const USAGE: &str = "       cargo dev land BRANCH [--push] [--skip-verify] [--no-wait]
-       cargo dev land --check BRANCH [--skip-verify]";
+pub const USAGE: &str =
+    "       cargo dev land BRANCH [--push] [--skip-verify] [--no-wait] [--with-game GAME=BRANCH]...
+       cargo dev land --check BRANCH [--skip-verify] [--with-game GAME=BRANCH]...
+         --with-game verifies against the game's BRANCH instead of its main, and
+         after dev moves fast-forwards the game's main to it (pushed with --push)";
 
-/// A parsed command line: the landing, and how it waits for the lock.
+/// A parsed command line: the landing, how it waits for the lock, and the
+/// game branches that land with it.
 #[derive(Debug, PartialEq)]
 struct Invocation {
     request: Request,
     wait: Wait,
+    game_branches: Vec<GameBranch>,
 }
 
 /// Most commits the summary lists before it counts the rest.
@@ -49,8 +58,23 @@ fn parse(arguments: &[OsString]) -> Result<Invocation, String> {
     let mut push = false;
     let mut verify = true;
     let mut wait = Wait::Queue;
-    for argument in arguments {
-        match argument.to_string_lossy().as_ref() {
+    let mut game_branches: Vec<GameBranch> = Vec::new();
+    let mut arguments = arguments.iter().map(|argument| argument.to_string_lossy());
+    while let Some(argument) = arguments.next() {
+        match argument.as_ref() {
+            "--with-game" => {
+                let value = arguments
+                    .next()
+                    .ok_or("--with-game needs GAME=BRANCH, such as groundsector=formats-upgrade")?;
+                let choice = GameBranch::parse(&value)?;
+                if game_branches
+                    .iter()
+                    .any(|game| game.folder == choice.folder)
+                {
+                    return Err(format!("--with-game names {} twice", choice.folder));
+                }
+                game_branches.push(choice);
+            }
             "--check" => check = true,
             "--push" => push = true,
             "--no-wait" => wait = Wait::FailFast,
@@ -79,12 +103,16 @@ fn parse(arguments: &[OsString]) -> Result<Invocation, String> {
             verify,
         },
         wait,
+        game_branches,
     })
 }
 
 pub fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn std::error::Error>> {
-    let Invocation { request, wait } =
-        parse(arguments).map_err(|problem| format!("{problem}\n{usage}"))?;
+    let Invocation {
+        request,
+        wait,
+        game_branches,
+    } = parse(arguments).map_err(|problem| format!("{problem}\n{usage}"))?;
     // Ctrl+C stops the checks, which share the terminal, and lets land
     // leave the queue, remove its worktree and release its lock on the way
     // out. SIGTERM and SIGHUP do the same.
@@ -99,6 +127,7 @@ pub fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn std::err
         mode: request.mode,
         wait,
         games: games::PAIRED_GAMES,
+        game_branches: &game_branches,
         interrupted: &interrupted,
         processes: &process::System,
     })?;
@@ -170,6 +199,7 @@ fn print_summary(request: &Request, outcome: &Outcome) {
             verification,
             built,
             pushed,
+            games,
         } => {
             println!("Landed {branch} on dev ({} commits):", commits.len());
             print_commits(commits);
@@ -187,6 +217,9 @@ fn print_summary(request: &Request, outcome: &Outcome) {
                 _ => "not pushed; run again with --push or `git push origin dev`",
             };
             println!("dev is now {} ({push}).", short(dev));
+            for game in games {
+                println!("{}", game.describe());
+            }
         }
     }
 }
@@ -209,7 +242,8 @@ mod tests {
                     mode: Mode::Land { push: true },
                     verify: true
                 },
-                wait: Wait::Queue
+                wait: Wait::Queue,
+                game_branches: Vec::new()
             })
         );
         assert_eq!(
@@ -220,7 +254,8 @@ mod tests {
                     mode: Mode::Land { push: false },
                     verify: false
                 },
-                wait: Wait::FailFast
+                wait: Wait::FailFast,
+                game_branches: Vec::new()
             })
         );
     }
@@ -235,13 +270,39 @@ mod tests {
                     mode: Mode::Check,
                     verify: true
                 },
-                wait: Wait::Queue
+                wait: Wait::Queue,
+                game_branches: Vec::new()
             })
         );
         assert!(
             parse(&args(&["--check", "--no-wait", "doors"]))
                 .unwrap_err()
                 .contains("never waits")
+        );
+    }
+
+    #[test]
+    fn parses_game_branches() {
+        let parsed = parse(&args(&[
+            "--check",
+            "formats",
+            "--with-game",
+            "groundsector=formats-upgrade",
+        ]))
+        .unwrap();
+        assert_eq!(
+            parsed.game_branches,
+            [GameBranch {
+                folder: "groundsector".into(),
+                branch: "formats-upgrade".into()
+            }]
+        );
+        assert!(parse(&args(&["a", "--with-game"])).is_err());
+        assert!(parse(&args(&["a", "--with-game", "groundsector"])).is_err());
+        let twice = ["a", "--with-game", "g=x", "--with-game", "g=y"];
+        assert_eq!(
+            parse(&args(&twice)),
+            Err("--with-game names g twice".into())
         );
     }
 

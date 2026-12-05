@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::conflicts::{ConflictReport, unmerged_files};
 use super::flow::{Checks, Failure, Git, MainCheckout, Rebase, VerifyRun};
+use super::game_advance::{self, GameAdvance};
 use super::session::{Session, folder_name, git_output};
 
 const REMOTE: &str = "origin";
@@ -111,6 +112,33 @@ impl Git for Repository<'_> {
     fn push_dev(&mut self) -> Result<(), Failure> {
         self.main(&["push", REMOTE, "dev"])?;
         Ok(())
+    }
+
+    fn advance_games(&mut self) -> Result<Vec<GameAdvance>, Failure> {
+        Ok(self
+            .session
+            .workspace
+            .games
+            .iter()
+            .filter(|game| game.checkout.advances())
+            .map(|game| game_advance::advance(&game.checkout))
+            .collect())
+    }
+
+    fn push_games(&mut self, games: Vec<GameAdvance>) -> Result<Vec<GameAdvance>, Failure> {
+        games
+            .into_iter()
+            .map(|advance| {
+                let checkout = self
+                    .session
+                    .workspace
+                    .games
+                    .iter()
+                    .find(|game| game.checkout.game.folder == advance.folder)
+                    .ok_or_else(|| format!("{} is not a game in this landing", advance.folder))?;
+                Ok(game_advance::push(&checkout.checkout, advance))
+            })
+            .collect()
     }
 }
 

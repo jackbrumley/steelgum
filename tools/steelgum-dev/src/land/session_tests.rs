@@ -109,7 +109,7 @@ impl TempRepo {
         wait: Wait,
         processes: &'p dyn Processes,
     ) -> Result<Session<'p>, Failure> {
-        self.open_with(mode, wait, processes, &NOT_INTERRUPTED)
+        self.open_with(mode, wait, processes, &NOT_INTERRUPTED, &[])
     }
 
     fn open_with<'p>(
@@ -118,6 +118,7 @@ impl TempRepo {
         wait: Wait,
         processes: &'p dyn Processes,
         interrupted: &'p AtomicBool,
+        game_branches: &[GameBranch],
     ) -> Result<Session<'p>, Failure> {
         Session::open(&Opening {
             start: &self.main,
@@ -125,6 +126,7 @@ impl TempRepo {
             mode,
             wait,
             games: &[GAME],
+            game_branches,
             interrupted,
             processes,
         })
@@ -307,7 +309,7 @@ fn fetches_take_turns() {
     let processes = Ended(Vec::new());
     let first = repo.open(Mode::Check, Wait::Queue, &processes).unwrap();
     let second = repo
-        .open_with(Mode::Check, Wait::Queue, &processes, &INTERRUPTED)
+        .open_with(Mode::Check, Wait::Queue, &processes, &INTERRUPTED, &[])
         .unwrap();
     let fetching = first.fetch_lock().unwrap();
     let Err(problem) = second.fetch_lock() else {
@@ -321,4 +323,67 @@ fn fetches_take_turns() {
     assert!(!repo.main.join(".git").join(FETCH_LOCK_FILE).exists());
     let third = repo.open(Mode::Check, Wait::Queue, &processes).unwrap();
     assert!(third.fetch_lock().is_ok());
+}
+
+fn upgrade() -> GameBranch {
+    GameBranch::parse("game=upgrade").unwrap()
+}
+
+#[test]
+fn with_game_verifies_against_the_named_game_branch() {
+    let repo = TempRepo::new("with-game", 0);
+    git(&repo.game, &["checkout", "--quiet", "-b", "upgrade"]);
+    fs::write(repo.game.join("upgrade.txt"), "upgrade\n").unwrap();
+    commit(&repo.game, "upgrade");
+    git(&repo.game, &["checkout", "--quiet", "main"]);
+    let processes = Ended(Vec::new());
+    let session = repo
+        .open_with(
+            Mode::Check,
+            Wait::Queue,
+            &processes,
+            &NOT_INTERRUPTED,
+            &[upgrade()],
+        )
+        .unwrap();
+    session.add_worktree("feature").unwrap();
+    let game = &session.workspace.games[0];
+    assert_eq!(game.checkout.branch, "upgrade");
+    assert!(game.checkout.advances());
+    assert!(game.worktree.path.join("upgrade.txt").is_file());
+    drop(session);
+    let plain = repo.open(Mode::Check, Wait::Queue, &processes).unwrap();
+    assert!(
+        !plain.workspace.games[0].checkout.advances(),
+        "without --with-game, main"
+    );
+}
+
+#[test]
+fn a_game_branch_that_does_not_fast_forward_is_refused_before_the_lock() {
+    let repo = TempRepo::new("with-game-diverged", 0);
+    git(&repo.game, &["checkout", "--quiet", "-b", "upgrade"]);
+    fs::write(repo.game.join("upgrade.txt"), "upgrade\n").unwrap();
+    commit(&repo.game, "upgrade");
+    git(&repo.game, &["checkout", "--quiet", "main"]);
+    fs::write(repo.game.join("main.txt"), "main moved\n").unwrap();
+    commit(&repo.game, "main moved on");
+    let processes = Ended(Vec::new());
+    let Err(problem) = repo.open_with(
+        Mode::Land { push: false },
+        Wait::Queue,
+        &processes,
+        &NOT_INTERRUPTED,
+        &[upgrade()],
+    ) else {
+        panic!("a diverged game branch was accepted");
+    };
+    let problem = problem.to_string();
+    assert!(
+        problem.contains("does not fast-forward from game main"),
+        "{problem}"
+    );
+    assert!(problem.contains("rebase main upgrade"), "{problem}");
+    assert!(!repo.main.join(".git").join(LOCK_FILE).exists());
+    assert!(!repo.main.join(".git").join(QUEUE_FOLDER).exists());
 }

@@ -4,6 +4,7 @@ mod activity;
 mod authoring_tools;
 mod editor_tools;
 mod mcp;
+pub(crate) mod project_root;
 mod project_tools;
 
 pub(crate) use authoring_tools::scene_ops_reply;

@@ -62,17 +62,12 @@ impl ProjectContext {
                 )
             })
             .and_then(|folder| {
-                let root = folder.canonicalize().map_err(|error| {
-                    format!("Could not open {}: {}", folder.display(), ErrorChain(&error))
-                })?;
-                match ProjectManifest::discover(&root) {
-                    Ok(Some(_)) => Ok(root),
-                    Ok(None) => Err(format!(
-                        "{} has no steelgum.json. Start the MCP server in a game folder or pass --project PATH.",
-                        root.display()
-                    )),
-                    Err(error) => Err(format!("{}: {}", root.display(), ErrorChain(&error))),
-                }
+                super::project_root::resolve(&folder).map_err(|failure| {
+                    format!(
+                        "{}. Start the MCP server in a game folder, pass --project PATH, or call steelgum_server with project.",
+                        ErrorChain(failure.as_ref())
+                    )
+                })
             });
         Self {
             root,

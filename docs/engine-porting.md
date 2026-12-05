@@ -109,12 +109,38 @@ runner kit's `character` feature, which drives the entity a game marks with
 `Character { profile }`. The door game's player walks this way. See
 [Character controller](architecture.md#character-controller).
 
-Item 15 has its first piece. `steelgum_model::rebuild_skeleton`, through
+Item 15 has its first pieces. `steelgum_model::rebuild_skeleton`, through
 `steelgum_rebuild_skeleton` and `steelgum --rebuild-skeleton`, rebuilds a flat skinned
 GLB's joint hierarchy from a reference skeleton and keeps its bind pose, so
 local-space clips drive Groundsector's rig and garment exports without a
-script. Import settings as documents, model conversion and the DCC runner
+script. The recipe runner is the DCC runner: a `steelgum.recipe` document
+names one engine-owned step (`blockout`, `uv_unwrap`, `bake`, `decimate`,
+`lods`, `procedural_texture`, `decal`, `render_preview`), and
+`crates/steelgum-blender` runs it in headless Blender 4.2 or newer with the
+step scripts shipped inside Steelgum, checks every output and publishes it
+as a new project file. `steelgum_run_recipe`, `steelgum --run-recipe` and
+the editor's `recipe.run` run it (see [Recipes](data-formats.md#recipes) and
+[Recipes](agent-interface.md#recipes)). Import settings as documents, model
+conversion, rigging and retargeting, body generation and sound synthesis
 remain.
+
+Groundsector's `tools/*.py` against the recipe steps:
+
+| Script | Replaced by | Still needed |
+| --- | --- | --- |
+| `render_icons.py` | `render_preview` with `style: silhouette`, `view: right` and a transparent background, one recipe per icon | The stand-in launcher and grenade shapes become `blockout` recipes first |
+| `convert_weapon_pack.py` | Partly: the gunmetal finish is a `procedural_texture` `metal` recipe, and previews are `render_preview` | A `convert` step that opens `.blend` files, merges, scales to a length, orients and assigns a material (Tool requests) |
+| `make_clothing.py` | Partly: garment texturing is `uv_unwrap` then `procedural_texture` (`fabric`, `camo`) with `wear`, and simple gear is `blockout` | Shells cut from the body by region, rigged to the body's skin (a body-fitted garment step) |
+| `make_base_body.py` | No | A body generation step (MPFB) |
+| `rig_base_body.py` | By `steelgum_rebuild_skeleton` for the hierarchy | Facing and root-node export as an import setting |
+| `retarget_base_body.py` | No | Retargeting onto another rig (animation port, item 11) |
+| `render_poses.py` | By `steelgum_animation_strip` | Nothing |
+| `dress_preview.py` | By `steelgum_render` with looks | Nothing |
+| `bake_body_previews.py` | No; it runs the game's own export, not Blender | Goes with the game's body rig (item 11) |
+| `make_timber_crack.py` | No; it synthesises a WAV | A sound synthesis recipe step |
+
+Groundsector can now replace `render_icons.py` with recipes and delete it;
+the others shrink as the listed steps land.
 
 The game-only rules (about 1,500 lines: training drills, cue sequences,
 scoring, spawner profiles) become scenario and mission data once Steelgum
@@ -737,7 +763,9 @@ destruction 8; audio 3.
 7. Asset import and a DCC runner (porting item 15): GLB, audio and CC0
    materials, Blender generation and retargeting driven through MCP, model
    placement as scene objects, and prefabs or instancing. Rebuilding a flat
-   skinned GLB's skeleton from a reference skeleton is done.
+   skinned GLB's skeleton from a reference skeleton is done, and so is the
+   recipe runner for Blender steps (blockout, UV unwrap, bake, decimate,
+   levels of detail, procedural textures, decals, preview renders).
 8. Projectile profiles, material resistance and effect presets.
 9. Destruction in engine physics, with data profiles.
 10. Comparison of a playtest with an earlier run. Assertions on declared

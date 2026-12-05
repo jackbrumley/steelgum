@@ -77,6 +77,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_inspect_asset` | No | A glTF model's meshes, materials, bounds, skeleton, skins, animation clips and morph targets, with warnings such as a flat rig. `steelgum --inspect-asset MODEL.glb` prints the same report |
 | `steelgum_rebuild_skeleton` | No | Rebuild a skinned GLB's joint hierarchy from a reference skeleton by joint name and write a new GLB inside the project, keeping mesh, weights, materials and bind pose; `dry_run` reports the matches and bind-pose error. `steelgum --rebuild-skeleton` runs it from a shell |
 | `steelgum_animation_strip` | No | Any clip on skinned assets at chosen times from several views, as one labelled PNG grid or separate frames, with ground, skeleton, joint trail and contact overlays; returns root positions, contact states and each contact joint's slide in metres. `steelgum --animation-strip` runs the same operation |
+| `steelgum_run_recipe` | No | Run a `steelgum.recipe` document in headless Blender: a blockout, UV unwrap, bake, decimate, levels of detail, procedural texture, decal or preview render. Outputs are checked (models load, images have their size) and written as new files; inputs never change. Returns the written files, preview images inline, the step's notes and the run's log folder. `dry_run` validates and lists the planned outputs and whether Blender was found. `steelgum --run-recipe` and the editor's `recipe.run` run the same operation |
 | `steelgum_materials` | No | The surface material library, its fingerprint and which objects use each material |
 | `steelgum_edit_material` | No | Add or replace a surface material in `materials.json`, validating every texture |
 | `steelgum_assign_material` | No | Set or clear the material of objects and groups in a saved scene, in one edit |
@@ -646,6 +647,48 @@ fingertips, report no tail.
 `steelgum --rebuild-skeleton ASSET.glb --skeleton REFERENCE.glb --output OUT.glb`
 runs the same operation on files from a shell; `--dry-run` reports only.
 
+### Recipes
+
+A recipe is a `steelgum.recipe` document (see
+[Recipes](data-formats.md#recipes)) listed in `steelgum.json`
+`data_documents`. Write one with `steelgum_edit_document`, read its schema
+with `steelgum_documents`, then run it:
+
+```json
+{"recipe": "recipes/crate.json"}
+```
+
+- `steelgum_run_recipe` loads and checks the recipe with every input
+  present, finds Blender, writes the step scripts built into Steelgum and a
+  job file into a temporary folder, and runs
+  `blender --background --factory-startup --python-exit-code 1 --python steelgum_recipe.py -- job.json`
+  as a cancellable job limited to the recipe's `timeout_seconds`.
+- Blender writes every output into the work folder and a structured result
+  (`steelgum.recipe-result`). The run fails, writing nothing, when the step
+  reports a failure, Blender exits without a result, an output is missing or
+  unexpected, a model does not load with Steelgum's glTF reader, or an image
+  is not the promised size.
+- Outputs are then published into the project together through
+  `file_edit::publish_files`. An existing output stops the run unless
+  `overwrite` is set, and then it is replaced with a stale check. An output
+  may never be one of the recipe's inputs.
+- The result lists `written` (path, JSON Pointer, created or replaced,
+  bytes, and a model's node, mesh, triangle and material counts and whether
+  it has UVs, or an image's size), `captures` (preview renders of each model
+  output and each image output, returned inline), the step's `notes` and
+  `run_folder`, a per-user folder with Blender's full log and the previews.
+- `dry_run` returns the `plan` (inputs and outputs with their pointers,
+  formats and whether each is created or replaced) and whether Blender was
+  found, without starting it.
+- Blender comes from `tools.blender` in Steelgum's `settings.json`, then
+  `blender` on `PATH`. It must be 4.2 or newer; an error names the minimum
+  version and where to download it.
+
+`steelgum --run-recipe [--project PATH] [--dry-run] [--overwrite] RECIPE.json`
+runs the same operation from a shell and prints the same JSON. In the
+editor, the Assets panel lists the project's recipes under **Recipes**;
+clicking one runs `recipe.run`, and `recipe.cancel` stops a run.
+
 ### Animation clips
 
 Steelgum animation clips are `NAME.clip.json` files, format `steelgum-clip`,
@@ -1035,6 +1078,7 @@ Nouns for things that are not an `IdKind` record.
 | `id` | A record's readable ID, its label | 2026-12-04 |
 | `playtest` | A playtest route and its run | 2026-12-04 |
 | `project` | The project: its manifest, scenes and routes | 2026-12-04 |
+| `recipe` | A `steelgum.recipe` document: one content step run in a digital content creation tool | 2026-12-05 |
 | `reference` | A place in project data that names an ID | 2026-12-04 |
 | `server` | The MCP server and the Steelgum build serving it | 2026-12-04 |
 | `skeleton` | A skinned asset's joint hierarchy | 2026-12-04 |
@@ -1107,6 +1151,9 @@ entry into **Planned tools** once it is scheduled.
 
 | Date | Task | Missing | Tool that would help |
 |---|---|---|---|
+| 2026-12-05 | Building the recipe runner (porting item 15) | UV-placed decals land on whichever island sits at that UV, and nothing shows a model's UV layout, so placing one meant a test bake and a render | A `uv_layout` style for `render_preview`, or a UV view in the Asset Studio |
+| 2026-12-05 | Building the recipe runner (porting item 15) | Groundsector's `convert_weapon_pack.py` opens third-party `.blend` files, merges them, scales each to a real length, orients it and gives it one material; no recipe step does that | A `convert` recipe step: import a `.blend`, `.fbx` or `.obj`, merge, scale to a length along an axis, orient, assign a flat material |
+| 2026-12-05 | Building the recipe runner (porting item 15) | The Blender path is a `tools.blender` field in `settings.json` with no control on the Settings page | A Tools page in Settings that shows the Blender found, its version and a path field, fed by the dependency owner |
 | 2026-12-05 | Swapping a Groundsector door's `open_door_on_enter` trigger for a `mover` and an `activate` trigger | `steelgum_edit_scene` checked the scene rules after every operation, so no order of the two changes could pass and the swap took three calls | Done: `steelgum_edit_scene` checks the scene rules once, on the batch's result |
 | 2026-12-05 | Sweeping every editor menu as an agent (QA pass) | No command reaches the new-project starter, the Environment pane's day-cycle preview (Play, speed, scrub), Flag for Review without writing the clipboard, or a review flag's resolution from the window. Rename and the Properties form's fields run outside the command registry | `project.new {parent, name}`, `environment.preview {time?, playing?, speed?}`, a `review.save_flag` option that skips the clipboard, and `object.rename {object_id, name}` through the same operation as the Properties form |
 | 2026-12-05 | Checking the Asset Studio's clip list and Play button for a GLB without animations | The window state's `asset_studio` did not list the clips offered for the chosen asset, and no command scrolls the sidebar, so a window capture could not show the Clips rows below the model list | Done: `clips` and `wearables` in the `asset_studio` state. Still needed: a `workspace.scroll_sidebar` command or a `navigation` capture target that renders the whole sidebar |

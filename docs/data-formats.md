@@ -10,7 +10,7 @@ Built so far:
   older authored files, and the [history checks](#kind-history) for schema
   snapshots and migration fixtures.
 
-Asset looks (`steelgum.asset-look`) carry the `kind` field from version 1.
+Asset looks (`steelgum.asset-look`), sound banks and recipes carry the `kind` field from version 1.
 No other project format stores a UUID or a `kind` field yet. The format
 steps F1 to F4 add both, in one migration.
 
@@ -262,6 +262,66 @@ It is reached three ways, all calling the one operation:
 - an editor command, `project.upgrade`, offered when a project fails to
   load with the `Older` error.
 
+## Recipes
+
+`steelgum.recipe` (version 1, `Unheaded::None`, `Location::Declared`,
+`Scope::Authored`) is one content step Steelgum runs in headless Blender.
+`steelgum/recipe.rs` owns the format and its validation, which need no
+Blender; `crates/steelgum-blender` runs it. A recipe names one step type
+from the engine-owned `Step` enum, tagged by `type`, and its typed
+parameters:
+
+```json
+{
+  "kind": "steelgum.recipe", "version": 1,
+  "label": "Supply crate blockout", "timeout_seconds": 120,
+  "step": {
+    "type": "blockout",
+    "output": "assets/models/crate.glb",
+    "materials": [{"id": "wood", "base_color": [0.32, 0.2, 0.1], "metallic": 0.0, "roughness": 0.8}],
+    "parts": [
+      {"id": "body", "shape": {"kind": "box", "size": [1.0, 0.6, 0.6]},
+       "translation": [0.0, 0.3, 0.0], "rotation_degrees": [0.0, 0.0, 0.0],
+       "material": "wood", "bevel": {"width": 0.02, "segments": 2},
+       "booleans": [{"operation": "difference", "part": "handle-slot"}], "shading": "flat"},
+      {"id": "handle-slot", "parent": "body", "shape": {"kind": "box", "size": [1.2, 0.06, 0.25]},
+       "translation": [0.0, 0.18, 0.0], "rotation_degrees": [0.0, 0.0, 0.0],
+       "material": "wood", "shading": "flat"}
+    ]
+  }
+}
+```
+
+| Step | Reads | Writes |
+| --- | --- | --- |
+| `blockout` | nothing | One GLB: box, cylinder, cone, sphere and torus parts in a hierarchy, with transforms, ordered booleans (a part a boolean names is a tool and is not written), bevels and flat or smooth shading |
+| `uv_unwrap` | A model | The model with one shared UV layout: `smart_project` (angle limit) or `seams` (seams on edges sharper than an angle) |
+| `bake` | A model with UVs; for `high_poly`, a detailed model | PBR maps (`base_color`, `roughness`, `metallic`, `normal`, `ambient_occlusion`) from the model's own materials or the high-poly model's shape, and optionally the model using them |
+| `decimate` | A model | The model with a share of its triangles |
+| `lods` | A model | One model per level, each keeping fewer triangles than the one before |
+| `procedural_texture` | Nothing for a tileable `plane`; a model with UVs for `mesh` | PBR maps of `camo`, `metal`, `fabric` or `rubber`, with optional `wear` (edge scuffs, scratches, dirt), at a chosen size and seed; plane maps tile seamlessly. Optionally the model using them |
+| `decal` | A model with UVs; image decals' PNGs | A new base colour map with text or images laid over it, placed by UV rectangle or by a projector in model space, and the model using it |
+| `render_preview` | A model | A PNG from a named view, shaded or as a white silhouette, on a transparent or flat background |
+
+Coordinates use the glTF frame (metres, +Y up, -Z forward); colours are
+linear RGB from 0 to 1. The kind's check reports, each at its JSON Pointer:
+paths that are not project-relative or of the wrong type (`.glb` models,
+`.png` images), an output that is also an input or written twice, a missing
+input (when named files are checked), repeated or invalid part and material
+IDs, unknown materials, parents and boolean parts, parent loops, a written
+part under a tool part, a blockout with only tools, levels of detail that do
+not shrink, a map baked twice, edge scuffs or ambient occlusion on a plane,
+`high_poly` bakes of roughness or metallic, and colours outside 0 to 1.
+
+The step scripts ship inside `crates/steelgum-blender/scripts/` and are
+built into Steelgum, so a recipe version and its scripts change together.
+A run passes two exchange files, written fresh in its work folder and both
+headed: `steelgum.recipe-job` (the recipe, a map from each project path it
+names to the absolute file to read or write, the previews folder and the
+result path) and `steelgum.recipe-result` (`succeeded` with `outputs`,
+`previews` and `notes`, or `failed` with `error`). Either side refuses any
+version but 1.
+
 ## Inventory
 
 Every file Steelgum owns, with its target kind. "Now" is the stored
@@ -284,6 +344,7 @@ from Groundsector `365ac68`.
 | Sound banks | the audio port | `steelgum.sound-bank` | new | 1 | `None` | 0 | lands before F1 to F4 (see the work plan) |
 | Camera profiles | the camera port (`steelgum/camera.rs`) | `steelgum.camera-profile` | new | 3 (version 2 gave shoulder rigs `fallback`, and version 1 shoulder rigs upgrade to `{"kind": "pull_in"}`; version 3 gave shoulder rigs `converge_seconds` and `hide_subject_metres` and joint eyes `when_missing`, and version 2 files upgrade to 0, 0 and `error`, which keep their behaviour; version 3 also added `mount` eyes and `facing` and `eye` orbit centres, and gave orbit rigs `framing_offset`, `distance_limits_metres` and `pull_in`, which version 2 files get as 0, the distance at both ends and `none`; and gave overlay lenses `eyepiece`, which version 2 files get as `square`) | `None` | 0 | born headed at version 1, with `schemas/steelgum.camera-profile/` |
 | Character profiles | `steelgum/character.rs` (porting item 8) | `steelgum.character-profile` | 2 (headed) | 2 | `None` | 0 | version 2 adds tier `directions`, `controls.tier_locks` and `drains`; the step from 1 gives every tier `any` direction, no locks and no drains. No format step changes it |
+| Recipes | `steelgum/recipe.rs` | `steelgum.recipe` | 1 (headed) | 1 | `None` | 0 | built |
 | `steelgum-game-ledger.json` | `scripts/game_audit_ledger.py` | `steelgum.game-ledger` | 2 | 3 | `VersionOnly { through: 2 }` | 1 | F4 |
 | `examples/door-game/input.json` | `examples/door-game/src/lib.rs` | none: moves into the example's `steelgum.json` `input` block and is deleted | none | removed | n/a | 0 | F2 |
 
@@ -326,6 +387,7 @@ packets.
 | Capture shot list | `steelgum/capture/shot_list.rs` | 2 |
 | Capture results | `steelgum/capture/results.rs` | 1 |
 | Game declaration | `steelgum/declaration.rs` | 1 |
+| Recipe job and result | `steelgum/recipe/exchange.rs`, `crates/steelgum-blender/scripts/steelgum_recipe.py` | 1 (headed: `steelgum.recipe-job`, `steelgum.recipe-result`) |
 | Render and animation strip jobs and results | `gpui/studio.rs`, `gpui/studio/animation.rs` | none |
 
 ### Not Steelgum's

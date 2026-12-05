@@ -1,67 +1,90 @@
 //! The places one landing or check uses: the main checkout, its own
-//! temporary worktree and build cache, and for a landing the lock that keeps
+//! workspace (the candidate worktree with the paired games beside it, see
+//! `workspace`) and build caches, and for a landing the lock that keeps
 //! landings apart.
 //!
 //! A landing waits its turn for the lock ([`LandLock`]), then uses the
-//! fixed worktree `../steelgum-land`, so Cargo's fingerprints for Steelgum's
-//! own crates stay valid from one landing to the next. A check never moves
-//! `dev`, so it takes no lock: it gets its own worktree,
-//! `../steelgum-checks/BRANCH-PID-N`, and any number run at once beside
-//! landings. Each verification still holds one of the machine-wide verify
-//! slots that `scripts/verify.py` takes.
+//! fixed workspace `../steelgum-landing`, so Cargo's fingerprints stay valid
+//! from one landing to the next. A check never moves `dev`, so it takes no
+//! lock: it gets its own workspace, `../steelgum-checks/BRANCH-PID-N`, and
+//! any number run at once beside landings. Each verification still holds
+//! one of the machine-wide verify slots that `scripts/verify.py` takes.
+//! Fetches from `origin` take turns through a short fetch lock, so many
+//! checks never collide on Git's ref locks.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use steelgum_platform::error_chain::ErrorChain;
 
 use super::claim::Claim;
 use super::flow::{Failure, Mode};
-use super::lock::{self, LandLock, Wait};
+use super::games::{self, GameCheckout, PairedGame};
+use super::lock::{self, LandLock, LockFiles, Wait};
 use super::process::Processes;
 use super::queue::Queue;
-use super::worktree::Worktree;
+use super::workspace::{Caches, Workspace, remove_if_empty};
 
 const LOCK_FILE: &str = "steelgum-land.lock";
 const QUEUE_FOLDER: &str = "steelgum-land-queue";
+const FETCH_LOCK_FILE: &str = "steelgum-fetch.lock";
+const FETCH_QUEUE_FOLDER: &str = "steelgum-fetch-queue";
+/// A fetch takes seconds, so its waiters look often.
+const FETCH_POLL: Duration = Duration::from_millis(200);
 
 /// Numbers the checks one process opens, so even they never share a folder.
 static CHECKS_OPENED: AtomicUsize = AtomicUsize::new(0);
 
 /// What a session holds while it runs.
-enum Access<'processes> {
+enum Access<'run> {
     /// A landing, which moves `dev`, holds the lock until it is dropped.
-    Landing { _lock: Box<LandLock<'processes>> },
-    /// A check needs no lock: its worktree is its own.
-    Check,
+    Landing { _lock: Box<LandLock<'run>> },
+    /// A check needs no lock: its workspace is its own.
+    Check {
+        /// The folder of every check's workspace, removed with the last one.
+        checks: PathBuf,
+    },
 }
 
-pub struct Session<'processes> {
+pub struct Session<'run> {
     pub main: PathBuf,
-    pub worktree: Worktree,
-    // Dropped after `Drop::drop` removes the worktree, so a landing's lock
+    pub workspace: Workspace,
+    common: PathBuf,
+    branch: String,
+    interrupted: &'run AtomicBool,
+    processes: &'run dyn Processes,
+    // Dropped after `Drop::drop` removes the workspace, so a landing's lock
     // is released last.
-    _access: Access<'processes>,
+    access: Access<'run>,
 }
 
 /// How to open a session: from where, for what, and how to wait.
-pub struct Opening<'a, 'processes> {
+pub struct Opening<'a, 'run> {
     /// Any folder inside the repository.
     pub start: &'a Path,
     pub branch: &'a str,
     pub mode: Mode,
     pub wait: Wait,
-    pub interrupted: &'a AtomicBool,
-    pub processes: &'processes dyn Processes,
+    /// The games to verify beside the candidate: `games::PAIRED_GAMES`.
+    pub games: &'a [PairedGame],
+    pub interrupted: &'run AtomicBool,
+    pub processes: &'run dyn Processes,
 }
 
-impl<'processes> Session<'processes> {
-    /// Find the main checkout, then wait for the lock (landings) or claim a
-    /// worktree of its own (checks).
-    pub fn open(opening: &Opening<'_, 'processes>) -> Result<Self, Failure> {
-        let main = main_checkout(opening.start)?;
+/// The main checkout and the names derived from it.
+struct Places {
+    main: PathBuf,
+    common: PathBuf,
+    name: String,
+    parent: PathBuf,
+}
+
+impl Places {
+    fn find(start: &Path) -> Result<Self, Failure> {
+        let main = main_checkout(start)?;
         let common = PathBuf::from(git_output(
             &main,
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -75,58 +98,102 @@ impl<'processes> Session<'processes> {
             .parent()
             .ok_or_else(|| format!("The main checkout {} has no parent folder", main.display()))?
             .to_path_buf();
-        if opening.mode == Mode::Check {
-            let checks = parent.join(format!("{name}-checks"));
-            let cache = parent.join(format!("{name}-checks-cache"));
-            remove_abandoned_checks(&main, &checks, &cache, opening.processes)?;
+        Ok(Self {
+            main,
+            common,
+            name,
+            parent,
+        })
+    }
+
+    fn sibling(&self, suffix: &str) -> PathBuf {
+        self.parent.join(format!("{}-{suffix}", self.name))
+    }
+
+    fn caches(&self, mode: &str) -> Caches {
+        Caches {
+            steelgum: self.sibling(&format!("{mode}-cache")),
+            games: self.sibling(&format!("{mode}-cache-games")),
+        }
+    }
+
+    fn workspace(&self, root: PathBuf, caches: &Caches, games: &[GameCheckout]) -> Workspace {
+        Workspace::new(root, &self.main, &self.name, caches, games)
+    }
+}
+
+impl<'run> Session<'run> {
+    /// Find the main checkout and the paired games, then wait for the lock
+    /// (landings) or claim a workspace of its own (checks).
+    pub fn open(opening: &Opening<'_, 'run>) -> Result<Self, Failure> {
+        let places = Places::find(opening.start)?;
+        let games = games::find(&places.main, opening.games)?;
+        let (workspace, access) = if opening.mode == Mode::Check {
+            let checks = places.sibling("checks");
+            let caches = places.caches("checks");
+            remove_abandoned_checks(&places, &checks, &caches, &games, opening.processes)?;
             let folder = format!(
                 "{}-{}-{}",
                 folder_name(opening.branch),
                 std::process::id(),
                 CHECKS_OPENED.fetch_add(1, Ordering::Relaxed)
             );
-            return Ok(Self {
-                worktree: Worktree {
-                    main: main.clone(),
-                    path: checks.join(folder),
-                    cache,
-                },
-                main,
-                _access: Access::Check,
-            });
-        }
-        let mut lock = LandLock::join(
-            common.join(LOCK_FILE),
-            Queue::new(common.join(QUEUE_FOLDER)),
-            Claim::own(opening.branch)?,
-            opening.processes,
-        )?;
-        lock.acquire(opening.wait, opening.interrupted, lock::POLL)?;
-        Ok(Self {
-            worktree: Worktree {
-                main: main.clone(),
-                path: parent.join(format!("{name}-land")),
-                cache: parent.join(format!("{name}-land-cache")),
-            },
-            main,
-            _access: Access::Landing {
+            let workspace = places.workspace(checks.join(folder), &caches, &games);
+            (workspace, Access::Check { checks })
+        } else {
+            let files = LockFiles {
+                name: "landing lock",
+                path: places.common.join(LOCK_FILE),
+                queue: Queue::new(places.common.join(QUEUE_FOLDER)),
+            };
+            let mut lock = LandLock::join(files, Claim::own(opening.branch)?, opening.processes)?;
+            lock.acquire(opening.wait, opening.interrupted, lock::POLL)?;
+            let workspace =
+                places.workspace(places.sibling("landing"), &places.caches("land"), &games);
+            let access = Access::Landing {
                 _lock: Box::new(lock),
-            },
+            };
+            (workspace, access)
+        };
+        Ok(Self {
+            main: places.main,
+            workspace,
+            common: places.common,
+            branch: opening.branch.to_owned(),
+            interrupted: opening.interrupted,
+            processes: opening.processes,
+            access,
         })
     }
 
-    /// Create the worktree at `commit`; see [`Worktree::add`].
+    /// Check out the candidate at `commit` and the paired games beside it.
     pub fn add_worktree(&self, commit: &str) -> Result<(), Failure> {
-        self.worktree.add(commit)
+        self.workspace.add(commit)
+    }
+
+    /// Wait for and hold the fetch lock while the result lives.
+    pub fn fetch_lock(&self) -> Result<LandLock<'run>, Failure> {
+        let files = LockFiles {
+            name: "fetch lock",
+            path: self.common.join(FETCH_LOCK_FILE),
+            queue: Queue::new(self.common.join(FETCH_QUEUE_FOLDER)),
+        };
+        let mut lock = LandLock::join(files, Claim::own(&self.branch)?, self.processes)?;
+        lock.acquire(Wait::Queue, self.interrupted, FETCH_POLL)?;
+        Ok(lock)
     }
 }
 
 impl Drop for Session<'_> {
     fn drop(&mut self) {
-        if let Err(error) = self.worktree.remove() {
+        let removed = self.workspace.remove().and_then(|()| match &self.access {
+            Access::Check { checks } => remove_if_empty(checks),
+            Access::Landing { .. } => Ok(()),
+        });
+        if let Err(error) = removed {
             steelgum_platform::log::error(format!(
-                "Could not remove the worktree {}: {}",
-                self.worktree.path.display(),
+                "Could not remove the workspace {}: {}",
+                self.workspace.root.display(),
                 ErrorChain(&*error)
             ));
         }
@@ -147,12 +214,13 @@ pub fn folder_name(branch: &str) -> String {
         .collect()
 }
 
-/// Remove check worktrees whose process has ended without removing its own,
-/// for example after it was killed. A check folder ends in `-PID-N`.
+/// Remove check workspaces whose process has ended without removing its
+/// own, for example after it was killed. A check folder ends in `-PID-N`.
 fn remove_abandoned_checks(
-    main: &Path,
+    places: &Places,
     checks: &Path,
-    cache: &Path,
+    caches: &Caches,
+    games: &[GameCheckout],
     processes: &dyn Processes,
 ) -> Result<(), Failure> {
     if !checks.is_dir() {
@@ -180,15 +248,10 @@ fn remove_abandoned_checks(
             continue;
         }
         steelgum_platform::log::warn(format!(
-            "Removing {}, a check worktree whose process {pid} has ended.",
+            "Removing {}, a check workspace whose process {pid} has ended.",
             path.display()
         ));
-        Worktree {
-            main: main.to_path_buf(),
-            path,
-            cache: cache.to_path_buf(),
-        }
-        .remove()?;
+        places.workspace(path, caches, games).remove()?;
     }
     Ok(())
 }

@@ -1,4 +1,5 @@
-//! Sessions against temporary repositories with a fake `scripts/verify.py`.
+//! Sessions against temporary repositories: a Steelgum stand-in with a fake
+//! `scripts/verify.py`, and a paired game beside it.
 
 use std::process::Command;
 
@@ -15,21 +16,57 @@ impl Processes for Ended {
     }
 }
 
-/// A repository with `dev` and a `feature` branch one commit ahead, whose
-/// `scripts/verify.py` leaves a Cargo target folder and passes or fails.
-struct TempRepo {
-    root: PathBuf,
-    main: PathBuf,
-}
+static NOT_INTERRUPTED: AtomicBool = AtomicBool::new(false);
+static INTERRUPTED: AtomicBool = AtomicBool::new(true);
 
+const GAME: PairedGame = PairedGame {
+    folder: "game",
+    branch: "main",
+    clone_url: "https://example.com/game.git",
+};
+
+/// The fake verify leaves a Cargo target folder, writes its arguments to
+/// its log and passes or fails.
 const FAKE_VERIFY: &str = r#"import os, sys
 os.makedirs("target", exist_ok=True)
 open("target/CACHEDIR.TAG", "w").close()
 log = sys.argv[sys.argv.index("--log") + 1]
 os.makedirs(os.path.dirname(log), exist_ok=True)
-open(log, "w").write("fake verify\n")
-sys.exit(int(os.environ.get("FAKE_VERIFY_EXIT", EXIT)))
+open(log, "w").write("\n".join(sys.argv[1:]))
+sys.exit(EXIT)
 "#;
+
+/// `ROOT/repo`, with `dev` and a `feature` branch one commit ahead, and
+/// `ROOT/game` with a `main` branch.
+struct TempRepo {
+    root: PathBuf,
+    main: PathBuf,
+    game: PathBuf,
+}
+
+fn git(directory: &Path, arguments: &[&str]) -> String {
+    let output = Command::new("git")
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(arguments)
+        .current_dir(directory)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {arguments:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn commit(directory: &Path, message: &str) {
+    git(directory, &["add", "--all"]);
+    git(directory, &["commit", "--quiet", "-m", message]);
+}
+
+fn worktrees(directory: &Path) -> usize {
+    git(directory, &["worktree", "list", "--porcelain"])
+        .lines()
+        .filter(|line| line.starts_with("worktree "))
+        .count()
+}
 
 impl TempRepo {
     fn new(name: &str, verify_exit: u8) -> Self {
@@ -40,46 +77,30 @@ impl TempRepo {
         if root.exists() {
             fs::remove_dir_all(&root).unwrap();
         }
-        let main = root.join("repo");
-        fs::create_dir_all(main.join("scripts")).unwrap();
-        let repo = Self { root, main };
-        repo.git(&["init", "--quiet", "--initial-branch=dev"]);
+        let repo = Self {
+            main: root.join("repo"),
+            game: root.join("game"),
+            root,
+        };
+        fs::create_dir_all(repo.main.join("scripts")).unwrap();
+        git(&repo.main, &["init", "--quiet", "--initial-branch=dev"]);
         fs::write(
             repo.main.join("scripts/verify.py"),
             FAKE_VERIFY.replace("EXIT", &verify_exit.to_string()),
         )
         .unwrap();
         fs::write(repo.main.join(".gitignore"), "target/\n").unwrap();
-        repo.commit("base");
-        repo.git(&["checkout", "--quiet", "-b", "feature"]);
+        commit(&repo.main, "base");
+        git(&repo.main, &["checkout", "--quiet", "-b", "feature"]);
         fs::write(repo.main.join("feature.txt"), "feature\n").unwrap();
-        repo.commit("feature");
-        repo.git(&["checkout", "--quiet", "dev"]);
+        commit(&repo.main, "feature");
+        git(&repo.main, &["checkout", "--quiet", "dev"]);
+
+        fs::create_dir_all(&repo.game).unwrap();
+        git(&repo.game, &["init", "--quiet", "--initial-branch=main"]);
+        fs::write(repo.game.join("game.txt"), "game\n").unwrap();
+        commit(&repo.game, "game");
         repo
-    }
-
-    fn git(&self, arguments: &[&str]) -> String {
-        let output = Command::new("git")
-            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(arguments)
-            .current_dir(&self.main)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "git {arguments:?}: {output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    }
-
-    fn commit(&self, message: &str) {
-        self.git(&["add", "--all"]);
-        self.git(&["commit", "--quiet", "-m", message]);
-    }
-
-    fn worktrees(&self) -> usize {
-        self.git(&["worktree", "list", "--porcelain"])
-            .lines()
-            .filter(|line| line.starts_with("worktree "))
-            .count()
     }
 
     fn open<'p>(
@@ -88,12 +109,23 @@ impl TempRepo {
         wait: Wait,
         processes: &'p dyn Processes,
     ) -> Result<Session<'p>, Failure> {
+        self.open_with(mode, wait, processes, &NOT_INTERRUPTED)
+    }
+
+    fn open_with<'p>(
+        &self,
+        mode: Mode,
+        wait: Wait,
+        processes: &'p dyn Processes,
+        interrupted: &'p AtomicBool,
+    ) -> Result<Session<'p>, Failure> {
         Session::open(&Opening {
             start: &self.main,
             branch: "feature",
             mode,
             wait,
-            interrupted: &AtomicBool::new(false),
+            games: &[GAME],
+            interrupted,
             processes,
         })
     }
@@ -106,32 +138,72 @@ impl Drop for TempRepo {
 }
 
 #[test]
-fn two_checks_at_once_use_their_own_worktrees_and_no_lock() {
+fn a_workspace_puts_each_game_beside_the_candidate() {
+    let repo = TempRepo::new("layout", 0);
+    let processes = Ended(Vec::new());
+    let session = repo.open(Mode::Check, Wait::Queue, &processes).unwrap();
+    session.add_worktree("feature").unwrap();
+    let game = &session.workspace.game_paths()[0];
+    assert_eq!(game.parent(), session.workspace.steelgum.path.parent());
+    // The game's `../repo/...` path dependencies reach the candidate.
+    assert!(game.join("../repo/feature.txt").is_file());
+    assert!(game.join("game.txt").is_file());
+    assert_eq!(worktrees(&repo.game), 2);
+    drop(session);
+    assert_eq!(worktrees(&repo.game), 1);
+}
+
+#[test]
+fn a_missing_game_stops_before_anything_starts() {
+    let repo = TempRepo::new("missing-game", 0);
+    fs::remove_dir_all(&repo.game).unwrap();
+    let processes = Ended(Vec::new());
+    let Err(problem) = repo.open(Mode::Land { push: false }, Wait::Queue, &processes) else {
+        panic!("a landing started without its paired game");
+    };
+    assert!(
+        problem
+            .to_string()
+            .contains("git clone https://example.com/game.git"),
+        "{problem}"
+    );
+    assert!(!repo.main.join(".git").join(LOCK_FILE).exists());
+    fs::create_dir_all(&repo.game).unwrap();
+}
+
+#[test]
+fn two_checks_at_once_use_their_own_workspaces_and_the_last_removes_the_folder() {
     let repo = TempRepo::new("two-checks", 0);
     let processes = Ended(Vec::new());
     let first = repo.open(Mode::Check, Wait::Queue, &processes).unwrap();
     let second = repo.open(Mode::Check, Wait::Queue, &processes).unwrap();
-    assert_ne!(first.worktree.path, second.worktree.path);
-    assert_eq!(first.worktree.path.parent(), second.worktree.path.parent());
+    assert_ne!(first.workspace.root, second.workspace.root);
+    let checks = repo.root.join("repo-checks");
+    assert_eq!(first.workspace.root.parent(), Some(checks.as_path()));
     first.add_worktree("feature").unwrap();
     second.add_worktree("feature").unwrap();
-    assert_eq!(repo.worktrees(), 3);
+    assert_eq!(worktrees(&repo.main), 3);
     assert!(!repo.main.join(".git").join(LOCK_FILE).exists());
 
-    let first_path = first.worktree.path.clone();
+    let first_root = first.workspace.root.clone();
     drop(first);
-    assert!(!first_path.exists());
-    assert!(second.worktree.path.is_dir(), "the other check carries on");
+    assert!(!first_root.exists());
+    assert!(
+        second.workspace.steelgum.path.is_dir(),
+        "the other check carries on"
+    );
     drop(second);
-    assert_eq!(repo.worktrees(), 1);
+    assert_eq!(worktrees(&repo.main), 1);
+    assert_eq!(worktrees(&repo.game), 1);
+    assert!(!checks.exists(), "the last check removes the checks folder");
 }
 
 #[test]
-fn a_failed_check_removes_its_worktree_and_keeps_its_build_cache() {
+fn a_failed_check_removes_its_workspace_and_passes_the_games_to_verify() {
     let repo = TempRepo::new("failed-check", 1);
     let processes = Ended(Vec::new());
     let session = repo.open(Mode::Check, Wait::Queue, &processes).unwrap();
-    let worktree = session.worktree.clone();
+    let workspace = session.workspace.clone();
     let request = Request {
         branch: "feature".into(),
         mode: Mode::Check,
@@ -146,34 +218,57 @@ fn a_failed_check_removes_its_worktree_and_keeps_its_build_cache() {
         },
     )
     .unwrap();
+    let Outcome::VerifyFailed { log, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    let arguments = fs::read_to_string(log).unwrap();
     assert!(
-        matches!(outcome, Outcome::VerifyFailed { .. }),
-        "{outcome:?}"
+        arguments.ends_with(&format!("--game\n{}", workspace.game_paths()[0].display())),
+        "{arguments}"
     );
-    assert!(worktree.path.join("target").is_dir());
+    assert!(workspace.steelgum.path.join("target").is_dir());
     drop(session);
-    assert!(!worktree.path.exists());
-    assert_eq!(repo.worktrees(), 1);
-    assert!(worktree.cache.join("target/CACHEDIR.TAG").is_file());
+    assert!(!workspace.root.exists());
+    assert_eq!(worktrees(&repo.main), 1);
+    assert!(
+        workspace
+            .steelgum
+            .cache
+            .join("target/CACHEDIR.TAG")
+            .is_file()
+    );
 }
 
 #[test]
-fn a_check_removes_worktrees_whose_process_has_ended() {
+fn a_check_removes_workspaces_whose_process_has_ended() {
     let repo = TempRepo::new("abandoned", 0);
     let checks = repo.root.join("repo-checks");
-    let abandoned = checks.join("feature-4000000-0");
-    let path = abandoned.to_string_lossy().into_owned();
-    repo.git(&["worktree", "add", "--quiet", "--detach", &path, "feature"]);
-    let running = checks.join("feature-4000001-0");
-    let path = running.to_string_lossy().into_owned();
-    repo.git(&["worktree", "add", "--quiet", "--detach", &path, "feature"]);
+    let add = |folder: &str| {
+        let root = checks.join(folder);
+        let steelgum = root.join("repo").to_string_lossy().into_owned();
+        git(
+            &repo.main,
+            &[
+                "worktree", "add", "--quiet", "--detach", &steelgum, "feature",
+            ],
+        );
+        let game = root.join("game").to_string_lossy().into_owned();
+        git(
+            &repo.game,
+            &["worktree", "add", "--quiet", "--detach", &game, "main"],
+        );
+        root
+    };
+    let abandoned = add("feature-4000000-0");
+    let running = add("feature-4000001-0");
 
     let processes = Ended(vec![4_000_000]);
     let session = repo.open(Mode::Check, Wait::Queue, &processes).unwrap();
     assert!(!abandoned.exists());
-    assert!(running.is_dir(), "a running check keeps its worktree");
+    assert!(running.is_dir(), "a running check keeps its workspace");
     drop(session);
-    assert_eq!(repo.worktrees(), 2);
+    assert_eq!(worktrees(&repo.main), 2);
+    assert_eq!(worktrees(&repo.game), 2);
 }
 
 #[test]
@@ -184,6 +279,7 @@ fn a_landing_holds_the_lock_until_it_ends() {
     let landing = repo
         .open(Mode::Land { push: false }, Wait::FailFast, &processes)
         .unwrap();
+    assert_eq!(landing.workspace.root, repo.root.join("repo-landing"));
     let text = fs::read_to_string(&lock).unwrap();
     let claim = Claim::parse(&text).unwrap();
     assert_eq!(
@@ -203,4 +299,26 @@ fn a_landing_holds_the_lock_until_it_ends() {
     assert!(!lock.exists());
     let again = repo.open(Mode::Land { push: false }, Wait::FailFast, &processes);
     assert!(again.is_ok());
+}
+
+#[test]
+fn fetches_take_turns() {
+    let repo = TempRepo::new("fetch", 0);
+    let processes = Ended(Vec::new());
+    let first = repo.open(Mode::Check, Wait::Queue, &processes).unwrap();
+    let second = repo
+        .open_with(Mode::Check, Wait::Queue, &processes, &INTERRUPTED)
+        .unwrap();
+    let fetching = first.fetch_lock().unwrap();
+    let Err(problem) = second.fetch_lock() else {
+        panic!("two fetches ran at once");
+    };
+    assert!(
+        problem.to_string().contains("waiting for the fetch lock"),
+        "{problem}"
+    );
+    drop(fetching);
+    assert!(!repo.main.join(".git").join(FETCH_LOCK_FILE).exists());
+    let third = repo.open(Mode::Check, Wait::Queue, &processes).unwrap();
+    assert!(third.fetch_lock().is_ok());
 }

@@ -11,11 +11,13 @@
 mod claim;
 mod conflicts;
 mod flow;
+mod games;
 mod lock;
 mod process;
 mod queue;
 mod repository;
 mod session;
+mod workspace;
 mod worktree;
 
 use std::ffi::OsString;
@@ -96,6 +98,7 @@ pub fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn std::err
         branch: &request.branch,
         mode: request.mode,
         wait,
+        games: games::PAIRED_GAMES,
         interrupted: &interrupted,
         processes: &process::System,
     })?;

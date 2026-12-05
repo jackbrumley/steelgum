@@ -84,7 +84,18 @@ pub enum Wait {
     FailFast,
 }
 
+/// A lock's files: its name in messages, the lock and the queue folder.
+pub struct LockFiles {
+    /// "landing lock" or "fetch lock".
+    pub name: &'static str,
+    pub path: PathBuf,
+    pub queue: Queue,
+}
+
+/// A request for one of land's locks: the landing lock, or the short fetch
+/// lock that keeps fetches from `origin` apart.
 pub struct LandLock<'processes> {
+    name: &'static str,
     path: PathBuf,
     queue: Queue,
     ticket: Option<Ticket>,
@@ -96,26 +107,25 @@ pub struct LandLock<'processes> {
 impl<'processes> LandLock<'processes> {
     /// Join the queue for the lock at `path`, with tickets in `queue`.
     pub fn join(
-        path: PathBuf,
-        queue: Queue,
+        files: LockFiles,
         claim: Claim,
         processes: &'processes dyn Processes,
     ) -> Result<Self, Failure> {
-        let ticket = queue.join(&claim)?;
-        Ok(Self::with_ticket(path, queue, ticket, claim, processes))
+        let ticket = files.queue.join(&claim)?;
+        Ok(Self::with_ticket(files, ticket, claim, processes))
     }
 
     /// A lock request with a ticket already in the queue.
     pub fn with_ticket(
-        path: PathBuf,
-        queue: Queue,
+        files: LockFiles,
         ticket: Ticket,
         claim: Claim,
         processes: &'processes dyn Processes,
     ) -> Self {
         Self {
-            path,
-            queue,
+            name: files.name,
+            path: files.path,
+            queue: files.queue,
             ticket: Some(ticket),
             claim,
             state: LockState::Waiting(Blocker::Arrived),
@@ -155,12 +165,15 @@ impl<'processes> LandLock<'processes> {
         loop {
             match self.step()?.clone() {
                 LockState::Held => break,
-                LockState::Released => return Err("The landing lock was already released".into()),
+                LockState::Released => {
+                    return Err(format!("The {} was already released", self.name).into());
+                }
                 LockState::Stale(_) => continue,
                 LockState::Waiting(blocker) => {
                     if wait == Wait::FailFast {
                         return Err(format!(
-                            "The landing lock {} is {}. Run without --no-wait to queue.",
+                            "The {} {} is {}. Run without --no-wait to queue.",
+                            self.name,
                             self.path.display(),
                             blocker.describe()
                         )
@@ -168,7 +181,8 @@ impl<'processes> LandLock<'processes> {
                     }
                     if reported.as_ref() != Some(&blocker) {
                         steelgum::log::info(format!(
-                            "Waiting for the landing lock: {}.",
+                            "Waiting for the {}: {}.",
+                            self.name,
                             blocker.describe()
                         ));
                         reported = Some(blocker);
@@ -176,13 +190,14 @@ impl<'processes> LandLock<'processes> {
                 }
             }
             if interrupted.load(Ordering::Relaxed) {
-                return Err("Interrupted while waiting for the landing lock.".into());
+                return Err(format!("Interrupted while waiting for the {}.", self.name).into());
             }
             thread::sleep(poll);
         }
         if reported.is_some() {
             steelgum::log::info(format!(
-                "Took the landing lock after {} s.",
+                "Took the {} after {} s.",
+                self.name,
                 began.elapsed().as_secs()
             ));
         }
@@ -232,7 +247,8 @@ impl<'processes> LandLock<'processes> {
     fn take_over(&mut self, stale: &Claim) -> Result<LockState, Failure> {
         if claim::read(&self.path)? == Found::Claim(stale.clone()) {
             steelgum::log::warn(format!(
-                "Took over the landing lock {} from {}, whose process has ended.",
+                "Took over the {} {} from {}, whose process has ended.",
+                self.name,
                 self.path.display(),
                 stale.describe()
             ));
@@ -250,7 +266,8 @@ impl<'processes> LandLock<'processes> {
         match claim::read(&self.path)? {
             Found::Claim(holder) if holder == self.claim => remove(&self.path),
             found => Err(format!(
-                "The landing lock {} no longer names this landing ({found:?}), so it was left in place",
+                "The {} {} no longer names this process ({found:?}), so it was left in place",
+                self.name,
                 self.path.display()
             )
             .into()),
@@ -274,7 +291,8 @@ impl Drop for LandLock<'_> {
     fn drop(&mut self) {
         if let Err(error) = self.release() {
             steelgum::log::error(format!(
-                "Could not release the landing lock: {}",
+                "Could not release the {}: {}",
+                self.name,
                 ErrorChain(&*error)
             ));
         }

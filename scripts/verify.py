@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 
 import verify_changed
 import verify_slots
@@ -100,15 +101,26 @@ def changed_checks(full_checks, base, offline, headless_only):
     return checks
 
 
+def game_checks(games):
+    """`cargo dev verify-game` for each game folder, built from this checkout,
+    so each game is checked against it. `cargo dev land` passes the paired
+    games it checked out beside the candidate."""
+    for game in games:
+        yield ROOT, ["cargo", "run", "--locked", "-p", "steelgum-dev", "--",
+                     "verify-game", str(Path(game).resolve())]
+
+
 def run_checks(checks, env, log):
     """Run each check, stopping at the first failure. With a log, the checks'
-    output goes to the log and the terminal shows only progress."""
+    output goes to the log and the terminal shows only progress and each
+    check's time."""
     for directory, command in checks:
         line = f"+ [{directory.relative_to(ROOT)}] {' '.join(command)}"
         print(line, flush=True)
         if log is not None:
             log.write(line + "\n")
             log.flush()
+        started = time.monotonic()
         try:
             subprocess.run(command, cwd=directory, env=env, check=True,
                            stdout=log, stderr=subprocess.STDOUT if log else None)
@@ -116,6 +128,10 @@ def run_checks(checks, env, log):
             if log is not None:
                 print(f"Failed. The full output is in {log.name}", file=sys.stderr)
             raise
+        took = f"  took {time.monotonic() - started:.0f} s"
+        print(took, flush=True)
+        if log is not None:
+            log.write(took + "\n")
 
 
 def open_log(path):
@@ -193,6 +209,9 @@ def main():
     slots.add_argument(
         "--no-slot", action="store_true",
         help="Skip the machine-wide limit. Only for CI, where runners do not share a machine.")
+    parser.add_argument(
+        "--game", action="append", default=[], metavar="FOLDER",
+        help="Also run `cargo dev verify-game FOLDER` against this checkout. Repeatable.")
     parser.add_argument("--coverage", action="store_true",
                         help="Also check line coverage per crate against its ledger (slow).")
     args = parser.parse_args()
@@ -231,6 +250,7 @@ def main():
 
     if args.changed is not None:
         checks = changed_checks(checks, args.changed, args.offline, args.headless_only)
+    checks.extend(game_checks(args.game))
 
     log = open_log(args.log)
     try:

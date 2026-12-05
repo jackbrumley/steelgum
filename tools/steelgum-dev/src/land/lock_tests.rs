@@ -59,7 +59,16 @@ impl Folder {
     fn waiter<'p>(&self, pid: u32, arrival: u128, processes: &'p FakeProcesses) -> LandLock<'p> {
         let claim = claim(pid);
         let ticket = self.queue().join_at(arrival, &claim).unwrap();
-        LandLock::with_ticket(self.lock(), self.queue(), ticket, claim, processes)
+        LandLock::with_ticket(
+            LockFiles {
+                name: "landing lock",
+                path: self.lock(),
+                queue: self.queue(),
+            },
+            ticket,
+            claim,
+            processes,
+        )
     }
 }
 

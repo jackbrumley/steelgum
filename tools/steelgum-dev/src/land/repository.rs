@@ -52,6 +52,9 @@ impl Git for Repository<'_> {
             ));
             return Ok(None);
         }
+        // Concurrent fetches into one repository collide on Git's ref
+        // locks, so they take turns.
+        let _fetching = self.session.fetch_lock()?;
         self.main(&["fetch", "--quiet", REMOTE])?;
         self.commit(&format!("{REMOTE}/dev"))
     }
@@ -76,7 +79,7 @@ impl Git for Repository<'_> {
 
     fn rebase(&mut self, tip: &str, onto: &str) -> Result<Rebase, Failure> {
         self.session.add_worktree(tip)?;
-        let worktree = &self.session.worktree.path;
+        let worktree = &self.session.workspace.steelgum.path;
         if self.succeeds(worktree, &["rebase", "--quiet", onto])? {
             return Ok(Rebase::Clean {
                 tip: git_output(worktree, &["rev-parse", "HEAD"])?,
@@ -122,7 +125,7 @@ impl Checks for Verifier<'_> {
         steelgum_platform::log::info(format!(
             "Verifying {} in {}…",
             short(tip),
-            self.session.worktree.path.display()
+            self.session.workspace.steelgum.path.display()
         ));
         let python = if cfg!(windows) { "python" } else { "python3" };
         let mut command = Command::new(python);
@@ -131,10 +134,14 @@ impl Checks for Verifier<'_> {
                 command.env_remove(name);
             }
         }
+        command.args(["scripts/verify.py", "--log"]).arg(&log);
+        // verify.py runs `cargo dev verify-game` for each paired game inside
+        // its slot, from the candidate, so the games build against it.
+        for game in self.session.workspace.game_paths() {
+            command.arg("--game").arg(game);
+        }
         let status = command
-            .args(["scripts/verify.py", "--log"])
-            .arg(&log)
-            .current_dir(&self.session.worktree.path)
+            .current_dir(&self.session.workspace.steelgum.path)
             .status()
             .map_err(|error| {
                 format!(

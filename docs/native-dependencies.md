@@ -17,19 +17,19 @@ platform's interface.
 
 | Crate | Pulled in by | Why | Approved |
 | --- | --- | --- | --- |
-| `ash`, `libloading` | `wgpu-hal`, GPUI | Load the Vulkan loader at run time to reach the GPU driver | Pending |
-| `renderdoc-sys` | `wgpu-hal` | RenderDoc capture API declarations, loaded only when RenderDoc is attached | Pending |
-| `wayland-sys` | `winit`, GPUI (`ashpd`, `smithay-client-toolkit`) | The Wayland display protocol on Linux | Pending |
-| `alsa`, `alsa-sys` | `cpal` through `rodio` and `bevy_audio` | Linux audio output | Pending |
-| `yeslogic-fontconfig-sys` | GPUI's `zed-font-kit` | Find system fonts on Linux | Pending |
-| `freetype-sys` | GPUI's `zed-font-kit` | Rasterise fonts on Linux | Pending |
+| `ash`, `libloading` | `wgpu-hal`, GPUI | Load the Vulkan loader at run time to reach the GPU driver | 2026-12-05 |
+| `renderdoc-sys` | `wgpu-hal` | RenderDoc capture API declarations, loaded only when RenderDoc is attached | 2026-12-05 |
+| `wayland-sys` | `winit`, GPUI (`ashpd`, `smithay-client-toolkit`) | The Wayland display protocol on Linux | 2026-12-05 |
+| `alsa`, `alsa-sys` | `cpal` through `rodio` and `bevy_audio` | Linux audio output | 2026-12-05 |
+| `yeslogic-fontconfig-sys` | GPUI's `zed-font-kit` | Find system fonts on Linux | 2026-12-05 |
+| `freetype-sys` | GPUI's `zed-font-kit` | Rasterise fonts on Linux | 2026-12-05 |
 
 ## Replaceable with pure Rust
 
 | Crate | Pulled in by | Why it is native | Pure-Rust option |
 | --- | --- | --- | --- |
-| `ring` | `rustls` through `ureq` in `steelgum-update` | C and assembly cryptography for HTTPS | `rustls` with a RustCrypto provider (`rustls-rustcrypto`) |
-| `blake3` | `bevy_animation` and other Bevy crates | Optional C and assembly SIMD paths | Its `pure` feature, if Bevy allows setting it |
+| `ring` | `rustls` through `ureq` in `steelgum-update` | C and assembly cryptography for HTTPS | `rustls` with a RustCrypto provider (`rustls-rustcrypto`); Jack approved the replacement on 2026-12-05 |
+| `blake3` | `bevy_animation` and other Bevy crates | Optional C and assembly SIMD paths | Its pure-Rust mode, if it has one; Jack approved switching on 2026-12-05 |
 
 ## Approved choices
 

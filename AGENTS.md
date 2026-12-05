@@ -45,6 +45,9 @@ implementation details do not apply.
 These rules are mandatory. They override any instruction to "just get the
 game working".
 
+- Groundsector is a code-perfect Steelgum demonstrator, meant to show what
+  Steelgum can do, not a game to finish at any cost. Never compromise to
+  get it working: fix every gap properly in Steelgum before the game uses it.
 - Groundsector and every other game exist to find out what Steelgum is
   missing. Building the game is not the goal yet. Building Steelgum so an
   agent can make the whole game through MCP tools and authored data is the

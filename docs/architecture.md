@@ -1757,9 +1757,13 @@ keeps its own camera. With a profile:
 - The runner spawns the camera, marked `RigCamera`, and places it each
   frame in `PostUpdate` (`CameraSystems`, before transforms propagate and
   before state is published) from the one top-level entity marked
-  `CameraSubject { eye_height }`. Its `Transform` gives the origin and,
-  along its forward axis, where the subject looks, as for `Subject`. A
-  joint eye is the named `Name` entity below the subject, one frame behind.
+  `CameraSubject { eye_height, look, joints }`. Its `Transform` gives the
+  origin. `look` is `SubjectLook::Facing` (along the transform's forward
+  axis, as for `Subject`) or `SubjectLook::Degrees([yaw, pitch])`, for a
+  body that does not turn with its look. A joint eye is the named `Name`
+  entity below the subject (`JointSearch::Subject`) or below another
+  entity (`JointSearch::Under(body)`), such as a posed model kept apart
+  from the subject's box, one frame behind.
   An orbit round a fixed point needs no subject.
 - The game switches with `CameraRequest::UseRig(id)` and
   `CameraRequest::UseMode(FovMode::Aim)` messages, which change the

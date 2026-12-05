@@ -32,6 +32,17 @@ fn profile() -> CameraProfile {
                 "near_clip": 0.02
             },
             {
+                "id": "head",
+                "view": {
+                    "kind": "first_person",
+                    "eye": {"kind": "joint", "joint": "head"},
+                    "offset": [0, 0, 0],
+                    "hidden": {"regions": [], "joints": [], "joint_weight": 0.5}
+                },
+                "fov": {"default_degrees": 70, "aim_degrees": 50, "zoom_degrees": 20, "blend_seconds": 0},
+                "near_clip": 0.02
+            },
+            {
                 "id": "overview",
                 "view": {
                     "kind": "orbit",
@@ -80,7 +91,11 @@ fn app(renders: bool) -> App {
         renders,
     ));
     app.world_mut().spawn((
-        CameraSubject { eye_height: 1.5 },
+        CameraSubject {
+            eye_height: 1.5,
+            look: SubjectLook::Facing,
+            joints: JointSearch::Subject,
+        },
         Transform::from_xyz(1., 0., 2.),
     ));
     app.update();
@@ -306,4 +321,43 @@ fn the_rig_and_lens_cameras_draw_to_the_scene_far_clip() {
             .all(|far| *far == steelgum::rendering::DEFAULT_FAR_CLIP),
         "{planes:?}"
     );
+}
+
+#[test]
+fn a_subject_looks_by_its_own_angles_and_finds_joints_on_its_body() {
+    let mut app = app(false);
+    // A posed body apart from the subject, with its head joint.
+    let body = app
+        .world_mut()
+        .spawn((Transform::default(), GlobalTransform::default()))
+        .with_children(|body| {
+            body.spawn((
+                Name::new("head"),
+                Transform::default(),
+                GlobalTransform::from_xyz(4., 1.7, 5.),
+            ));
+        })
+        .id();
+    let subject = app
+        .world_mut()
+        .query_filtered::<Entity, With<CameraSubject>>()
+        .single(app.world())
+        .expect("one subject");
+    app.world_mut().entity_mut(subject).insert(CameraSubject {
+        eye_height: 1.5,
+        look: SubjectLook::Degrees([30., -10.]),
+        joints: JointSearch::Under(body),
+    });
+    app.world_mut()
+        .write_message(CameraRequest::UseRig("head".into()));
+    app.update();
+    let active = app.world().resource::<ActiveCamera>();
+    assert_eq!(active.input().look_degrees, [30., -10.]);
+    let (transform, _, _) = camera(&mut app);
+    assert!(
+        transform.translation.distance(Vec3::new(4., 1.7, 5.)) < 1e-4,
+        "{transform:?}"
+    );
+    let [yaw, pitch] = steelgum::camera::yaw_pitch(transform.rotation);
+    assert!((yaw - 30.).abs() < 1e-3 && (pitch + 10.).abs() < 1e-3);
 }

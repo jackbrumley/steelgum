@@ -4,10 +4,13 @@
 //! When the project lists a `steelgum.camera-profile` document, the runner
 //! spawns one camera marked [`RigCamera`] and places it every frame, in
 //! `PostUpdate` before transforms propagate, from the entity marked
-//! [`CameraSubject`]: its `Transform` gives the origin and, along its
-//! forward axis, where the subject looks; `eye_height` raises the eye above
-//! the origin. The game switches rig and view mode with [`CameraRequest`]
-//! messages and reads the result from [`ActiveCamera`]. A capture shot's
+//! [`CameraSubject`]: its `Transform` gives the origin, its `look` where
+//! the subject looks (the transform's facing or yaw and pitch of its own),
+//! and `eye_height` raises the eye above the origin. Joints a rig names
+//! are found below the subject or below another entity, such as a posed
+//! body kept apart from the subject. The game switches rig and view mode
+//! with [`CameraRequest`] messages and reads the result from
+//! [`ActiveCamera`]. A capture shot's
 //! `rig` picks the rig while the shot is placed, and a shot without one
 //! shows the default rig. The runner publishes the active rig and mode as
 //! the declared state `camera.rig` and `camera.fov_mode`.
@@ -58,6 +61,32 @@ pub struct CameraSubject {
     /// The eye's height above the entity's origin, in metres. A character
     /// controller keeps it up to date, for example per stance.
     pub eye_height: f32,
+    /// Where the subject looks.
+    pub look: SubjectLook,
+    /// Where the joints a rig names, such as a `head` eye, are found.
+    pub joints: JointSearch,
+}
+
+/// Where a [`CameraSubject`] looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SubjectLook {
+    /// Along the subject entity's forward axis, from its `Transform`.
+    Facing,
+    /// Yaw and pitch in degrees (yaw 0 looks towards -Z, pitch up
+    /// positive), for a subject whose body does not turn with its look,
+    /// such as a body that only yaws while the head also pitches.
+    Degrees([f32; 2]),
+}
+
+/// Where a [`CameraSubject`]'s joints are found: among the named entities
+/// below an entity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JointSearch {
+    /// Below the subject entity itself.
+    Subject,
+    /// Below another entity, such as a posed body model kept apart from
+    /// the subject's collision box.
+    Under(Entity),
 }
 
 /// The camera the runner drives.
@@ -331,15 +360,21 @@ fn solve(
             ));
             return;
         };
+        let root = match subject.joints {
+            JointSearch::Subject => entity,
+            JointSearch::Under(body) => body,
+        };
         let joint = |name: &str| {
             children
-                .iter_descendants(entity)
+                .iter_descendants(root)
                 .filter_map(|child| joints.get(child).ok())
                 .find(|(joint, _)| joint.as_str() == name)
                 .map(|(_, global)| global.translation())
         };
-        // The subject looks along its transform's forward axis.
-        active.input.look_degrees = yaw_pitch(transform.rotation);
+        active.input.look_degrees = match subject.look {
+            SubjectLook::Facing => yaw_pitch(transform.rotation),
+            SubjectLook::Degrees(look) => look,
+        };
         match subject_pose(&rig, transform.translation, subject.eye_height, joint) {
             Ok(pose) => pose,
             Err(message) => {

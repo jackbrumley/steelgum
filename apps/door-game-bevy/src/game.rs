@@ -22,7 +22,8 @@ use steelgum_bevy::audio::{PlaySound, SoundId};
 use steelgum_bevy::input::InputActions;
 use steelgum_bevy::runner::{
     CameraRegion, CameraSubject, Character, CharacterMotion, CharacterSystems, GameEvents,
-    GamePlugin, GameSetup, GameState, RunMode, RunOptions, RunnerApp, SceneLogic, Session,
+    GamePlugin, GameSetup, GameState, JointSearch, RunMode, RunOptions, RunnerApp, SceneLogic,
+    Session, SubjectLook,
 };
 use steelgum_bevy::scene::{DisplayedScene, SceneAssets, SurfaceMaterials, scene_mesh};
 
@@ -196,6 +197,8 @@ fn setup_scene(
                 // out of.
                 CameraSubject {
                     eye_height: object.size[1] / 2.,
+                    look: SubjectLook::Facing,
+                    joints: JointSearch::Subject,
                 },
                 CameraRegion("body".to_owned()),
             ));

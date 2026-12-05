@@ -59,7 +59,7 @@ mod surfaces;
 
 pub use camera::{
     ActiveCamera, CameraCollision, CameraPlugin, CameraRegion, CameraRequest, CameraSubject,
-    CameraSystems, LayerPlan, LensCamera, RigCamera, SubjectMesh,
+    CameraSystems, JointSearch, LayerPlan, LensCamera, RigCamera, SubjectLook, SubjectMesh,
 };
 pub use capture::ShotStage;
 #[cfg(feature = "character")]

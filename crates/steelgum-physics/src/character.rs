@@ -235,3 +235,7 @@ mod tests;
 #[cfg(test)]
 #[path = "character_motor_tests.rs"]
 mod motor_tests;
+
+#[cfg(test)]
+#[path = "character_far_tests.rs"]
+mod far_tests;

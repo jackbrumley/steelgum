@@ -1469,6 +1469,15 @@ built yet. What it relies on:
   `serde_json` round-trips its `f32` values exactly.
 - The motor reaches collision only through `CharacterWorld`, so a server
   and a client that hold the same scene colliders take the same step.
+- Positions are `f32`. `steelgum::character::WORLD_EXTENT` (8,192 m along
+  each axis) is how far out characters behave as at the origin, and
+  `POSITION_QUANTUM` (about 1 mm) is the `f32` step there. Every motor
+  tolerance on a position, such as the ceiling check and the still
+  distance for stamina, is a multiple of it, and compile-time checks keep
+  the traversal tolerances above it. A test runs standing, a step-up, a
+  crouch under cover and a jump under a roof 4 km out and requires the
+  same results as at the origin. Whether positions become `f64` is still
+  Jack's decision.
 
 `a_restored_snapshot_replays_to_the_same_bits` in
 `steelgum-physics` runs a scripted, serialised intent sequence straight

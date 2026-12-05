@@ -6,13 +6,16 @@ use serde::{Deserialize, Serialize};
 use super::profile::{CharacterProfile, Climb, Jump, Look, Stance, Vault};
 use super::stamina::{Effort, Reserve, Stamina};
 use super::traversal::{Advance, Reach, Traversal, plan_climb, plan_vault};
-use super::world::{Body, BodyShape, CharacterWorld};
+use super::world::{Body, BodyShape, CharacterWorld, POSITION_QUANTUM};
 
-/// A body that moved less than this upwards than asked hit a ceiling.
-const CEILING_TOLERANCE: f32 = 0.0001;
-/// Slower than this, in metres per second, the body stands still for
-/// stamina, as when it presses against a wall.
-const MOVING_SPEED: f32 = 0.01;
+/// A body that rose this much less than asked, in metres, hit a ceiling.
+/// Four position steps at the world's edge, so rounding never reads as a
+/// ceiling anywhere in the world.
+const CEILING_TOLERANCE: f32 = 4. * POSITION_QUANTUM;
+/// A body that covers no more than this in a tick, in metres, stands
+/// still for stamina, as when it presses against a wall. Four position
+/// steps at the world's edge, so rounding never reads as walking.
+const STILL_DISTANCE: f32 = 4. * POSITION_QUANTUM;
 
 /// What the character is doing, as runners publish it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -249,7 +252,7 @@ impl CharacterMotor {
         let moved = [self.feet[0] - start[0], self.feet[2] - start[2]];
         self.speed = moved[0].hypot(moved[1]) / seconds;
         let effort = match self.motion {
-            Motion::Grounded if self.speed > MOVING_SPEED => Effort::Moving {
+            Motion::Grounded if self.speed * seconds > STILL_DISTANCE => Effort::Moving {
                 rate: profile
                     .tier(&self.tier)
                     .map_or(0., |tier| tier.stamina_per_second),

@@ -96,6 +96,8 @@ def main():
         (ROOT, [sys.executable, "scripts/hygiene.py"]),
         (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                 "-p", "test_game_audit*.py"]),
+        (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
+                "-p", "test_dependency_refresh.py"]),
         *dependency_checks(args.offline),
         *workspace_checks(ROOT, ["--locked"]),
         (ROOT, ["cargo", "run", "--locked", "-p", "door-game", "--", "--demo"]),

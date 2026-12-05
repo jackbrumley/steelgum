@@ -326,7 +326,11 @@ fn the_ground_point_rests_on_the_floor_and_on_a_step() {
     run(&mut motor, &profile, &colliders, &hold([0., 0.]), 40);
     assert!(motor.grounded());
     assert!(motor.feet()[1] > 0.005, "{:?}", motor.feet());
-    assert!(motor.ground_point()[1].abs() < 1e-4, "{:?}", motor.ground_point());
+    assert!(
+        motor.ground_point()[1].abs() < 1e-4,
+        "{:?}",
+        motor.ground_point()
+    );
     // Walk onto the step, whose top is at 0.2 m.
     run(&mut motor, &profile, &colliders, &hold([0., 1.]), 40);
     assert_eq!(motor.ground(), Some("step"));

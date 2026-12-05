@@ -38,9 +38,21 @@ fn colliders() -> SceneColliders {
 }
 
 /// A script that walks, sprints in every direction, turns and jumps.
-fn script() -> Vec<Intent> {
+/// With `rules`, aiming also locks the sprint and holds the breath drain
+/// on every other second.
+fn script(rules: bool) -> Vec<Intent> {
     (0..TICKS)
         .map(|tick| Intent {
+            locked_tiers: if rules && tick % 120 < 60 {
+                ["sprint".to_owned()].into()
+            } else {
+                Default::default()
+            },
+            drains: if rules && tick % 120 < 60 {
+                ["breath".to_owned()].into()
+            } else {
+                Default::default()
+            },
             movement: [((tick / 40) % 3) as f32 - 1., ((tick / 90) % 3) as f32 - 1.],
             look_pixels: [((tick % 11) as f32) - 5., 0.],
             look_scale: 1.,
@@ -54,22 +66,32 @@ fn script() -> Vec<Intent> {
 #[test]
 #[ignore = "a measurement, not a check: run it in release with --nocapture"]
 fn character_cost_per_tick() {
+    for rules in [false, true] {
+        let micros = best_mean_micros(&script(rules));
+        println!(
+            "character motor tick, locks and drains {}: {micros:.2} µs (best of 5 runs of {TICKS} ticks)",
+            if rules { "held" } else { "idle" }
+        );
+    }
+}
+
+/// The best mean microseconds per tick over five runs of the script.
+fn best_mean_micros(script: &[Intent]) -> f64 {
     let profile = profile();
     let colliders = colliders();
     let world = CharacterQueries {
         colliders: &colliders,
         filter: ColliderFilter::All,
     };
-    let script = script();
     let mut best = f64::MAX;
     for _ in 0..5 {
         let mut motor = CharacterMotor::new(&profile, [0., 0., 3.], 0.);
         let started = Instant::now();
-        for intent in &script {
+        for intent in script {
             motor.step(&profile, intent, &world, TICK);
         }
         let micros = started.elapsed().as_secs_f64() * 1e6 / TICKS as f64;
         best = best.min(micros);
     }
-    println!("character motor tick: {best:.2} µs (best of 5 runs of {TICKS} ticks)");
+    best
 }

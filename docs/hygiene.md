@@ -190,6 +190,9 @@ Took verify slot 2 of 4 after 95 s.
   SIGHUP. A slot whose process has died, or whose process ID now belongs to a
   newer process (detected on Linux and Windows), is freed by the next run
   that looks, with a message.
+- `--game FOLDER` (repeatable) also runs `cargo dev verify-game FOLDER`
+  from this checkout inside the same slot. `cargo dev land` passes each
+  paired game this way. Every check's time is printed after it.
 - `--no-slot` skips the limit. Only CI uses it, since each runner is its own
   machine, and it fails unless `CI` is `true`.
 - `scripts/verify_slots.py` owns the limit and `scripts/test_verify_slots.py`

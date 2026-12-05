@@ -40,7 +40,9 @@ implementation details do not apply.
   (`--no-wait` stops instead), and a lock whose process has ended is taken
   over with a notice. `cargo dev land --check BRANCH` verifies a branch
   without moving `dev`; it takes no lock and runs in its own worktree, so
-  checks never hold up landings.
+  checks never hold up landings. Both also verify every paired game (today
+  Groundsector, cloned beside Steelgum) against the candidate, and refuse a
+  change that breaks one.
 - The weekly Dependency refresh pull request from `deps/weekly` is merged
   only by Jack or a coordinator. Fix its failures on `dev`, because the
   workflow replaces that branch. Upgrade a crate past its `Cargo.toml`

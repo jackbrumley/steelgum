@@ -2,8 +2,10 @@
 """Demo of `cargo dev land` under load: two checks and two landings at once.
 
 It builds steelgum-dev, makes a temporary repository with four branches, a
-fake `scripts/verify.py` that sleeps, and a tiny `apps/steelgum-gpui` crate
-for the desktop build step, then starts:
+fake `scripts/verify.py` that sleeps, a tiny `apps/steelgum-gpui` crate for
+the desktop build step, an `origin` every run fetches from, and a stand-in
+`groundsector` game beside it (land checks out each paired game next to the
+candidate and passes it to verify.py), then starts:
 
     0.0 s  check   check-a
     0.5 s  land    land-a
@@ -33,7 +35,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FAKE_VERIFY = """import os, sys, time
 log = sys.argv[sys.argv.index("--log") + 1]
 os.makedirs(os.path.dirname(log), exist_ok=True)
-print(f"fake verify: start in {os.path.basename(os.getcwd())}", flush=True)
+games = [os.path.relpath(sys.argv[i + 1]) for i, a in enumerate(sys.argv) if a == "--game"]
+print(f"fake verify: start in {os.path.basename(os.getcwd())}, games {games}", flush=True)
 time.sleep(float(os.environ["DEMO_VERIFY_SECONDS"]))
 open(log, "w").write("fake verify passed\\n")
 print(f"fake verify: passed in {os.path.basename(os.getcwd())}", flush=True)
@@ -97,6 +100,17 @@ def make_repository(repository):
         git(repository, "add", "--all")
         git(repository, "commit", "--quiet", "-m", f"feat: {branch}")
     git(repository, "checkout", "--quiet", "dev")
+    origin = repository.parent / "origin.git"
+    git(repository.parent, "clone", "--quiet", "--bare", str(repository), str(origin))
+    git(repository, "remote", "add", "origin", str(origin))
+
+
+def make_game(game):
+    game.mkdir()
+    git(game, "init", "--quiet", "--initial-branch=main")
+    (game / "game.txt").write_text("a paired game\n")
+    git(game, "add", "--all")
+    git(game, "commit", "--quiet", "-m", "game")
 
 
 def relay(name, process, began, finished):
@@ -115,6 +129,7 @@ def main():
         folder = Path(folder)
         repository = folder / "repo"
         make_repository(repository)
+        make_game(folder / "groundsector")
         environment = dict(os.environ, DEMO_VERIFY_SECONDS=str(args.verify_seconds),
                            TMPDIR=str(folder), XDG_STATE_HOME=str(folder / "state"),
                            XDG_CONFIG_HOME=str(folder / "config"))

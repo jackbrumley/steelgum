@@ -168,9 +168,11 @@ cargo dev land BRANCH --no-wait    # stop at once if another landing holds the l
 untracked files are fine. It fetches `origin`, catches the local `dev` up
 with `origin/dev` when that is a fast-forward, and rebases a detached copy of
 `BRANCH` onto `dev` in a temporary worktree beside the main checkout
-(`../steelgum-land`). A conflict aborts the rebase and lists each file and
-how it conflicts. Next it runs `python3 scripts/verify.py --log` there, with
-a log in the system temporary folder under `steelgum-land/`. It then
+(`../steelgum-landing/steelgum`). A conflict aborts the rebase and lists
+each file and how it conflicts. Next it runs `python3 scripts/verify.py
+--log` there, with a log in the system temporary folder under
+`steelgum-land/`. The same run verifies every paired game against the
+candidate (see below). It then
 fast-forwards `dev` in the main checkout, builds the desktop app and pushes
 only with `--push`. `land` never force-pushes or rewrites `dev`, and leaves
 `BRANCH` itself untouched. If `dev` moves while the checks run, it stops and
@@ -194,8 +196,33 @@ removed by the next check. Checks share the build cache
 `../steelgum-checks-cache` folder by folder: a target folder another check
 holds is built afresh through `sccache`. Every verification still holds one
 of the machine-wide [verify slots](docs/hygiene.md#verify-slots).
+Fetches from `origin` take turns through a short fetch lock,
+`.git/steelgum-fetch.lock`, queued the same way, so many checks at once
+never collide on Git's ref locks.
 `python3 scripts/demo_land_queue.py` runs two checks and two landings at
 once against a temporary repository and prints the timings.
+
+### Paired games
+
+Every landing and check also verifies the games listed in
+`tools/steelgum-dev/src/land/games.rs`, so an engine change that breaks a
+game is refused before it reaches `dev`. Today that is Groundsector's
+`main`. Each game must be cloned beside the main checkout
+(`../groundsector`); land stops before it queues if one is missing and
+prints the `git clone` command. Land checks out the game's branch beside the
+candidate, in the layout its `../steelgum/...` path dependencies expect:
+
+```text
+../steelgum-landing/steelgum       the rebased candidate
+../steelgum-landing/groundsector   the game's main, detached
+```
+
+and `verify.py --game ../groundsector` runs `cargo dev verify-game` on it
+from the candidate, inside the same verify slot. A failing step refuses the
+landing; its log names the step. Game build folders are cached in
+`../steelgum-land-cache-games/` (checks: `../steelgum-checks-cache-games/`).
+To pair another game, add it to that list with its folder, branch and
+clone URL.
 
 `cargo dev` works from worktrees under `.claude/worktrees` too: Cargo joins
 the alias from both `.cargo/config.toml` files there, and `steelgum-dev`

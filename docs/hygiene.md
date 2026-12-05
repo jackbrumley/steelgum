@@ -15,7 +15,7 @@ so search this page for it.
 |---|---|---|
 | `file-size` | A source file (`.rs`, `.py`, `.sh`, `.ps1`, `.mjs`) of 1,000 lines or more. | Split the file by responsibility. |
 | `file-size-soft` | A warning, not a failure: a source file past 600 lines. | Plan the split before the file reaches 1,000. |
-| `headless-boundary` | The root workspace without the `steelgum` and `door-game` packages, `door-game` not depending on the workspace's `steelgum`, or any crate named `bevy` or `bevy_*` anywhere in the headless workspace's resolved dependency graph, direct or transitive, with no exceptions. The Bevy-free crates (`steelgum`, `steelgum-model`, `steelgum-physics`, `steelgum-update`, `steelgum-platform`) all live in that workspace. | Keep graphics in the Bevy workspaces. For an algorithm only a Bevy crate offers, use a non-Bevy crate (as `steelgum-model` uses `mikktspace` for tangents). |
+| `headless-boundary` | The root workspace without the `steelgum` and `door-game` packages, `door-game` not depending on the workspace's `steelgum`, or any crate named `bevy` or `bevy_*` anywhere in the headless workspace's resolved dependency graph, direct or transitive, with no exceptions. The Bevy-free crates (`steelgum`, `steelgum-model`, `steelgum-physics`, `steelgum-update`, `steelgum-platform`) all live in that workspace. | Keep graphics in the Bevy workspaces. For an algorithm only a Bevy crate offers, carry a safe copy outside Bevy (as `steelgum-model` does for MikkTSpace tangents in `src/tangents/mikktspace/`). |
 | `editor-colour-token` | `rgb(...)`/`rgba(...)` colour literals in the desktop editor's `editor/`, `ui/` and viewport sources, outside `ui/tokens.rs`. | Use a colour token from `ui/tokens.rs`. |
 | `editor-icon-component` | `svg(...)` in those sources outside `ui/icon.rs`. | Render icons through `ui::Icon`. |
 | `diagnostic-output` | `eprintln!`, `eprint!`, `println!` or `print!` outside the modules listed in `scripts/hygiene_output.py`, or a listed macro one of them no longer uses; any `error!`, `warn!`, `info!`, `debug!` or `trace!` (Bevy, `log` or `tracing`); a listed file that no longer exists. Test code is exempt. | Report diagnostics with `steelgum_platform::log::error`, `warn` or `info`. If the printing is a command's own output (results, `--help`, a protocol), list the module and the macro with the reason, and keep the list exact. |
@@ -159,7 +159,8 @@ cargo install --locked cargo-deny cargo-machete
   (vulnerable, unmaintained or unsound crates fail), licences (permissive
   licences and MPL-2.0 only), bans (duplicate crate versions warn; wildcard
   versions fail; `blake3` must build with exactly its `pure` feature set;
-  `ring`, `aws-lc-rs`, `aws-lc-sys` and `aws-lc-fips-sys` are banned, see
+  `ring`, `aws-lc-rs`, `aws-lc-sys`, `aws-lc-fips-sys` and gltf-rs
+  `mikktspace` are banned, see
   [Native dependencies](native-dependencies.md)) and sources (crates.io only). An advisory ignore needs its ID
   and a reason.
 - `cargo machete` fails on a dependency that no source file uses. If the

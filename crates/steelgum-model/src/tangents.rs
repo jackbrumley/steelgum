@@ -1,9 +1,13 @@
 //! MikkTSpace tangents for primitives whose normal map has none in the file,
 //! as glTF asks of a renderer and as normal map bakers expect.
 
+mod mikktspace;
+
 use glam::Vec3;
 
+use self::mikktspace::TangentSpace;
 use crate::{ModelError, Result};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Tangents with the bitangent sign in `w`, from triangle positions,
 /// normals and the UV set the normal map reads.
@@ -20,11 +24,17 @@ pub(crate) fn generate(
         indices,
         tangents: vec![[0.; 4]; positions.len()],
     };
-    if !mikktspace::generate_tangents(&mut geometry) {
+    if indices.len() < 3 {
         return Err(ModelError::invalid(
-            "its triangles are not suitable for tangent generation",
+            "it has no triangles to generate tangents from",
         ));
     }
+    mikktspace::generate_tangents(&mut geometry).map_err(|error| {
+        ModelError::invalid(format!(
+            "its tangents could not be generated: {}",
+            ErrorChain(&error)
+        ))
+    })?;
     // MikkTSpace reports the sign for a left-handed bitangent; glTF's is right-handed.
     for tangent in &mut geometry.tangents {
         tangent[3] = -tangent[3];
@@ -67,12 +77,13 @@ impl mikktspace::Geometry for Geometry<'_> {
         self.uvs[self.vertex(face, vert)]
     }
 
-    /// MikkTSpace starts every vertex at tangent +X with a negative sign and
-    /// keeps that for a vertex only on degenerate triangles: they have no
-    /// area to draw, so the default serves.
-    fn set_tangent_encoded(&mut self, tangent: [f32; 4], face: usize, vert: usize) {
+    /// A vertex only on degenerate triangles gets no tangent space. Its
+    /// triangles have no area to draw, so the reference's default serves.
+    fn set_tangent(&mut self, tangent_space: Option<TangentSpace>, face: usize, vert: usize) {
         let vertex = self.vertex(face, vert);
-        self.tangents[vertex] = tangent;
+        self.tangents[vertex] = tangent_space
+            .unwrap_or(TangentSpace::DEFAULT)
+            .tangent_encoded();
     }
 }
 

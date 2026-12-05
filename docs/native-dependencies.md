@@ -36,3 +36,4 @@ platform's interface.
 | Need | Choice | Approved |
 | --- | --- | --- |
 | Voice codec | `opus-rs`, pure Rust, behind `steelgum-net::voice` so it can be replaced if it fails bit-exact tests; not `libopus` | 2026-12-05 |
+| MikkTSpace tangents for normal maps | Steelgum's own safe copy of `bevy_mikktspace` 1.0.0 in `crates/steelgum-model/src/tangents/mikktspace/`, under `#![forbid(unsafe_code)]`. `bevy_mikktspace` is MIT OR Apache-2.0; Steelgum uses it under MIT, whose notice is in `tangents/mikktspace.rs`. The algorithm comes from Morten S. Mikkelsen's C reference under the zlib licence, whose notice stays in every file with the alterations marked. Not `bevy_mikktspace` itself (no Bevy crate in the Bevy-free crates) and not gltf-rs `mikktspace` 0.3, machine-translated `unsafe` code unmaintained since 2022, which `deny.toml` bans. Output is bit-identical to `bevy_mikktspace` on the test surface, the fixtures and the Groundsector models | 2026-12-06 |

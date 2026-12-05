@@ -1,5 +1,6 @@
-//! MikkTSpace tangents, pinned to the values bevy_mikktspace 1.0 produced
-//! before steelgum-model moved to the gltf-rs `mikktspace` crate.
+//! MikkTSpace tangents, pinned to the values the bevy_mikktspace 1.0.0 crate
+//! produced, which `tangents/mikktspace.rs` now carries as Steelgum's own
+//! copy.
 
 use glam::Vec3;
 
@@ -101,10 +102,12 @@ const EXPECTED: [[f32; 4]; 37] = [
     [1.0, 0.0, 0.0, 1.0],
 ];
 
-/// Both crates take acos in f64 and round to f32. The same bits on Linux
-/// x86-64 (checked side by side on this surface, the steelgum-model fixtures
-/// and 44,413 Groundsector vertices); another platform's libm may move the
-/// last bit of the angle weights, so directions allow one part in a million.
+/// MikkTSpace takes acos in f64 and rounds to f32 (see
+/// `vector::angle_from_cosine`). The copy gives the same bits as
+/// bevy_mikktspace 1.0.0 on Linux x86-64 (checked side by side on this
+/// surface, the steelgum-model fixtures and the Groundsector models); another
+/// platform's libm may move the last bit of the angle weights, so directions
+/// allow one part in a million.
 const TOLERANCE: f32 = 1e-6;
 
 #[test]
@@ -161,10 +164,5 @@ fn a_vertex_only_on_a_degenerate_triangle_keeps_the_default_tangent() {
 #[test]
 fn no_triangles_is_an_error() {
     let error = generate(&[], &[], &[], &[]).expect_err("nothing to generate from");
-    assert!(
-        error
-            .to_string()
-            .contains("not suitable for tangent generation"),
-        "{error}"
-    );
+    assert!(error.to_string().contains("no triangles"), "{error}");
 }

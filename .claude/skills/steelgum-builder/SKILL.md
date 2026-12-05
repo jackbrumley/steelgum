@@ -16,6 +16,10 @@ working method, not a replacement for those rules.
 2. Read the documents the brief names, plus `docs/ownership.md` for every
    concern you will touch. Find the owner before you add code.
 3. Read game repositories such as `../groundsector` only. Never modify them.
+4. Check the shared compile cache is active before your first build:
+   `sccache --show-stats` must work and `~/.cargo/config.toml` must set
+   `build.rustc-wrapper` to sccache. If not, stop and report it; see the
+   README's "Set up a development machine".
 
 ## 2. Rules checklist (all mandatory)
 

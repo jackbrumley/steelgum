@@ -9,6 +9,27 @@ The first example is **Door Game**, a small 3D room with a pressure plate and a
 door. It exercises the same game rules from a headless test and the native
 window. [Architecture](docs/architecture.md) explains the design and priorities.
 
+## Set up a development machine
+
+Steelgum compiles a large dependency tree (Bevy, GPUI, Rapier), and several
+agents build at once. Every development machine shares one compile cache
+through [sccache](https://github.com/mozilla/sccache), a pure-Rust tool, so a
+dependency compiles once and every worktree reuses it.
+
+```sh
+cargo install sccache --locked        # or the prebuilt release from GitHub
+mkdir -p ~/.config/sccache
+printf '[cache.disk]\ndir = "%s/.cache/sccache"\nsize = 32212254720\n' "$HOME" \
+  > ~/.config/sccache/config
+printf '\n[build]\nrustc-wrapper = "sccache"\n' >> ~/.cargo/config.toml
+sccache --show-stats                  # cache hits should rise as you build
+```
+
+The setting lives in your user Cargo config, not the repository, so CI and
+machines without sccache still build. Check it is active with
+`cargo config get build.rustc-wrapper -Z unstable-options` or by watching
+`sccache --show-stats` during a build.
+
 ## Open the workspace
 
 From a source checkout, launch the native workspace with:

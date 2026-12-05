@@ -233,7 +233,11 @@ installation share the same installers. See [Release and updates](docs/release.m
 CPU is the shared bottleneck. Heavy work (builds, verification,
 `verify-game`, renders) queues for a shared slot instead of starting freely:
 `verify.py` takes one of four slots across every agent and session, and
-Cargo builds share one `sccache` compile cache. Never start a second heavy
+Cargo builds share one `sccache` compile cache: before your first build in
+a session, run `sccache --show-stats`. If it is missing or not set as
+`build.rustc-wrapper` in `~/.cargo/config.toml`, stop and ask Jack to
+set it up as [the README](README.md#set-up-a-development-machine)
+describes; never build the whole tree without it. Never start a second heavy
 job of your own while one is waiting. These jobs may use every CPU at normal
 priority. If the maintainer reports game or audio disruption, stop
 active build and test jobs and wait for their go-ahead before starting another

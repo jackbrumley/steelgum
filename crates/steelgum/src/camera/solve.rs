@@ -57,6 +57,10 @@ pub struct CameraPose {
     pub fov_degrees: f32,
     /// The near clipping plane, in metres.
     pub near_clip: f32,
+    /// Whether the camera is inside the subject's body: a shoulder camera
+    /// pulled closer to the eye than its rig's `hide_subject_metres`. A
+    /// runner then hides the subject's body and regions from it.
+    pub inside_subject: bool,
 }
 
 /// What a camera may not pass through.

@@ -33,7 +33,7 @@ use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use steelgum::camera::{
     CameraInput, CameraPose, CameraProfile, CameraRuntime, CollisionProbe, EYE_STATE, EyeSource,
-    FOV_MODE_STATE, FovMode, RIG_STATE, Rig, UnknownRig,
+    FOV_MODE_STATE, FovMode, INSIDE_SUBJECT_STATE, RIG_STATE, Rig, UnknownRig,
 };
 use steelgum::error_chain::ErrorChain;
 
@@ -314,7 +314,12 @@ fn show_layers(
         // `solve` reported the unknown rig.
         return;
     };
-    let wanted = plan.camera(rig);
+    let inside = active.pose().is_some_and(|pose| pose.inside_subject);
+    let wanted = if inside {
+        plan.inside()
+    } else {
+        plan.camera(rig)
+    };
     for (camera, layers) in &cameras {
         if layers != Some(&wanted) {
             commands.entity(camera).insert(wanted.clone());
@@ -346,6 +351,10 @@ fn publish(active: Res<ActiveCamera>, mut state: ResMut<GameState>) {
     state.set(RIG_STATE, &active.rig().to_owned());
     state.set(FOV_MODE_STATE, &active.mode());
     state.set(EYE_STATE, &active.eye);
+    state.set(
+        INSIDE_SUBJECT_STATE,
+        &active.pose().is_some_and(|pose| pose.inside_subject),
+    );
 }
 
 /// An edited profile replaces the running one. The input keeps its rig

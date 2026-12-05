@@ -17,13 +17,14 @@ pub(super) fn to_version_2(profile: &mut Value) -> Result<(), String> {
 /// Version 3 added, each with the value that keeps version 2's behaviour:
 ///
 /// - shoulder rigs: `converge_seconds` 0, which follows the aim's hit at
-///   once;
+///   once, and `hide_subject_metres` 0, which never hides the subject;
 /// - joint eyes: `when_missing` `error`, as a missing joint was before.
 pub(super) fn to_version_3(profile: &mut Value) -> Result<(), String> {
     for view in views(profile)? {
         match kind(view) {
             Some("shoulder") => {
                 view.insert("converge_seconds".into(), json!(0.0));
+                view.insert("hide_subject_metres".into(), json!(0.0));
             }
             Some("first_person") => {
                 let eye = view

@@ -6,7 +6,8 @@
 //! it except a rig that hides the region. Subject meshes, when a rig hides
 //! joints, move onto a full-body layer seen by every camera but those rigs,
 //! and a trimmed twin per set of hidden joints goes on a layer only the
-//! rigs hiding that set see. The sun lights the regions and the full body,
+//! rigs hiding that set see. A camera pulled inside the subject's body
+//! sees only the scene's layer. The sun lights the regions and the full body,
 //! so the hidden parts still cast their shadows.
 
 use bevy::camera::visibility::RenderLayers;
@@ -22,7 +23,8 @@ pub const FIRST_LAYER: usize = 40;
 pub struct LayerPlan {
     /// Each hidden region and its layer, sorted by name.
     regions: Vec<(String, usize)>,
-    /// The full subject body's layer, when any rig hides joints.
+    /// The full subject body's layer, when any rig hides joints or hides
+    /// the subject from a camera pulled inside it.
     full_body: Option<usize>,
     /// Each set of hidden joints and the layer of its trimmed twins.
     joint_sets: Vec<(JointSet, usize)>,
@@ -37,7 +39,8 @@ impl LayerPlan {
             .map(|(index, region)| (region.to_owned(), FIRST_LAYER + index))
             .collect();
         let sets = profile.joint_sets();
-        let full_body = (!sets.is_empty()).then_some(FIRST_LAYER + regions.len());
+        let full_body = (!sets.is_empty() || profile.hides_subject_inside())
+            .then_some(FIRST_LAYER + regions.len());
         let joint_sets = sets
             .into_iter()
             .enumerate()
@@ -88,6 +91,12 @@ impl LayerPlan {
             (Some(layer), _) | (None, Some(layer)) => layers.with(layer),
             (None, None) => layers,
         }
+    }
+
+    /// What a camera pulled inside its subject's body sees: the scene
+    /// alone, without the subject's meshes or any hidden region.
+    pub fn inside(&self) -> RenderLayers {
+        RenderLayers::layer(0)
     }
 
     /// What a camera that hides nothing sees, such as a lens.

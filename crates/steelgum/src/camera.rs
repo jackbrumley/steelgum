@@ -81,6 +81,12 @@ pub const EYE_STATE: StateKey<EyeSource> = StateKey::new(
     "Where the camera's eye is: subject (the subject's eye height), joint, or missing_joint (the eye height, because the subject lacks the joint the rig names).",
 );
 
+/// Whether the camera is inside the subject's body, as runners publish it.
+pub const INSIDE_SUBJECT_STATE: StateKey<bool> = StateKey::new(
+    "camera.inside_subject",
+    "Whether surfaces pulled the camera inside the subject's body, so the body and its regions are hidden from it.",
+);
+
 /// A project's camera rigs and lenses.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -333,6 +339,15 @@ impl CameraProfile {
             .map(String::as_str)
             .collect();
         regions.into_iter().collect()
+    }
+
+    /// Whether a rig can find its camera inside the subject's body, so a
+    /// runner keeps the subject's meshes apart to hide them then.
+    pub fn hides_subject_inside(&self) -> bool {
+        self.rigs.iter().any(|rig| match &rig.view {
+            RigView::Shoulder(view) => view.hide_subject_metres > 0.,
+            RigView::FirstPerson(_) | RigView::Orbit(_) => false,
+        })
     }
 
     /// Every different set of hidden joints, in rig order, each once. A

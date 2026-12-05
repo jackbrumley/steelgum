@@ -44,6 +44,24 @@ fn profile() -> CameraProfile {
                 "near_clip": 0.02
             },
             {
+                "id": "close",
+                "view": {
+                    "kind": "shoulder",
+                    "offset": [0.4, 0.35, 1.6],
+                    "aim_offset": [0.35, 0.25, 1.0],
+                    "aim_blend_seconds": 0,
+                    "pitch_limits_degrees": [-60, 60],
+                    "probe_radius": 0.12,
+                    "ease_out_seconds": 0,
+                    "converge_metres": [0.5, 50],
+                    "converge_seconds": 0,
+                    "hide_subject_metres": 5,
+                    "fallback": {"kind": "pull_in"}
+                },
+                "fov": {"default_degrees": 60, "aim_degrees": 50, "zoom_degrees": 50, "blend_seconds": 0},
+                "near_clip": 0.05
+            },
+            {
                 "id": "overview",
                 "view": {
                     "kind": "orbit",
@@ -84,6 +102,7 @@ fn app(renders: bool) -> App {
         .state(steelgum::camera::RIG_STATE)
         .state(steelgum::camera::FOV_MODE_STATE)
         .state(steelgum::camera::EYE_STATE)
+        .state(steelgum::camera::INSIDE_SUBJECT_STATE)
         .build()
         .expect("a declaration");
     app.insert_resource(GameState::new(Arc::new(declaration)));
@@ -375,4 +394,35 @@ fn a_missing_joint_falls_back_to_the_eye_height_and_says_so() {
     let (transform, _, _) = camera(&mut app);
     assert!(transform.translation.distance(Vec3::new(1., 1.5, 2.)) < 1e-4);
     assert_eq!(published(&app, "camera.eye"), Some(json!("missing_joint")));
+}
+
+#[test]
+fn a_camera_pulled_inside_the_body_hides_the_subject_and_says_so() {
+    let mut app = app(false);
+    let plan = app.world().resource::<LayerPlan>().clone();
+    let full_body = plan.full_body().expect("a full-body layer");
+    let head = plan.region("head").expect("a head layer");
+    assert_eq!(published(&app, "camera.inside_subject"), Some(json!(false)));
+    // The close rig counts any camera within 5 m of its pivot as inside.
+    app.world_mut()
+        .write_message(CameraRequest::UseRig("close".into()));
+    app.update();
+    let (_, layers, _) = camera(&mut app);
+    assert_eq!(layers, plan.inside());
+    assert!(!layers.intersects(&RenderLayers::layer(full_body)));
+    assert!(!layers.intersects(&RenderLayers::layer(head)));
+    assert!(
+        app.world()
+            .resource::<ActiveCamera>()
+            .pose()
+            .is_some_and(|pose| pose.inside_subject)
+    );
+    assert_eq!(published(&app, "camera.inside_subject"), Some(json!(true)));
+    // Back on the overview the subject shows again.
+    app.world_mut()
+        .write_message(CameraRequest::UseRig("overview".into()));
+    app.update();
+    let (_, layers, _) = camera(&mut app);
+    assert!(layers.intersects(&RenderLayers::layer(full_body)));
+    assert_eq!(published(&app, "camera.inside_subject"), Some(json!(false)));
 }

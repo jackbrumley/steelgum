@@ -126,14 +126,24 @@ impl CameraRuntime {
         let aim = self.aim.advance(seconds);
         let rig = &self.profile.rigs[self.rig];
         let view = input.view();
-        let (position, rotation) = match &rig.view {
-            RigView::FirstPerson(rig_view) => first_person(rig_view, subject, view),
-            RigView::Orbit(rig_view) => orbit(rig_view, subject, view),
+        let (position, rotation, inside_subject) = match &rig.view {
+            RigView::FirstPerson(rig_view) => {
+                let (position, rotation) = first_person(rig_view, subject, view);
+                (position, rotation, false)
+            }
+            RigView::Orbit(rig_view) => {
+                let (position, rotation) = orbit(rig_view, subject, view);
+                (position, rotation, false)
+            }
             RigView::Shoulder(rig_view) => {
                 let (position, rotation, state) =
                     shoulder(rig_view, subject, view, aim, self.shoulder, probe, seconds);
                 self.shoulder = Some(state);
-                (position, rotation)
+                (
+                    position,
+                    rotation,
+                    state.distance < rig_view.hide_subject_metres,
+                )
             }
         };
         Ok(CameraPose {
@@ -141,6 +151,7 @@ impl CameraRuntime {
             rotation,
             fov_degrees,
             near_clip: rig.near_clip,
+            inside_subject,
         })
     }
 

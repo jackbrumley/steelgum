@@ -514,6 +514,13 @@
               "$ref": "#/$defs/ShoulderFallback",
               "description": "What the camera does when its own offset has no room: only pull in,\nor move to the best of other spots round the eye."
             },
+            "hide_subject_metres": {
+              "description": "Closer to the eye than this, in metres, the camera is inside the\nsubject's body: the runner hides the body and its regions from it\nand reports it. 0 never hides them.",
+              "format": "float",
+              "maximum": 5,
+              "minimum": 0,
+              "type": "number"
+            },
             "kind": {
               "const": "shoulder",
               "type": "string"
@@ -556,6 +563,7 @@
             "ease_out_seconds",
             "converge_metres",
             "converge_seconds",
+            "hide_subject_metres",
             "fallback"
           ],
           "type": "object"

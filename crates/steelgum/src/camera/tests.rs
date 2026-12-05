@@ -35,6 +35,7 @@ pub(super) fn profile_json() -> Value {
                     "ease_out_seconds": 0.2,
                     "converge_metres": [1, 300],
                     "converge_seconds": 0.0,
+                    "hide_subject_metres": 0.0,
                     "fallback": {"kind": "pull_in"}
                 },
                 "fov": {"default_degrees": 60, "aim_degrees": 45, "zoom_degrees": 45, "blend_seconds": 0.2},
@@ -160,6 +161,10 @@ fn a_version_1_shoulder_rig_upgrades_to_pull_in_and_snapping() {
         .as_object_mut()
         .expect("a view")
         .remove("converge_seconds");
+    value["rigs"][1]["view"]
+        .as_object_mut()
+        .expect("a view")
+        .remove("hide_subject_metres");
     let kind = kinds::engine_kind::<CameraProfile>().expect("a registered kind");
     let upgraded = kind
         .upgrade(

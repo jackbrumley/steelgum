@@ -40,6 +40,7 @@
         "ease_out_seconds": 0.2,
         "converge_metres": [0.5, 50],
         "converge_seconds": 0.0714,
+        "hide_subject_metres": 0.3,
         "fallback": {
           "kind": "spots",
           "spots": [

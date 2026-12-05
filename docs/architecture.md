@@ -1656,6 +1656,10 @@ Each rig has a `view`, a field of view per view mode and a `near_clip`:
   `converge_seconds`, by ratio, so sweeping the aim from a near wall to
   the far range takes as long as the reverse and never jerks the camera;
   0 follows the hit at once.
+  `hide_subject_metres` hides the subject when a wall pulls the camera
+  closer than that to its pivot: the camera then sees only the scene's
+  layer, without the subject's meshes or any hidden region, and the pose
+  reports `inside_subject`. 0 never hides it.
   `fallback` says what it does when a surface blocks its offset:
   `{"kind": "pull_in"}` only pulls in, and `{"kind": "spots", ...}` moves
   it to other spots round the eye (below).
@@ -1774,8 +1778,9 @@ keeps its own camera. With a profile:
   camera input, and reads `Res<ActiveCamera>`: `rig()`, `mode()`, the
   whole `input()` and this frame's `pose()`. The input's look follows the
   subject's transform each frame. An unknown rig is logged and refused.
-- The runner publishes `camera.rig`, `camera.fov_mode` and `camera.eye`
-  (`subject`, `joint` or `missing_joint`) as declared state, so
+- The runner publishes `camera.rig`, `camera.fov_mode`, `camera.eye`
+  (`subject`, `joint` or `missing_joint`) and `camera.inside_subject` (the
+  camera is pulled inside the subject's body) as declared state, so
   playtests, captures and the HUD can read them.
 - A capture shot's `rig` shows the shot through that rig while the shot is
   placed, settled at once on its first frame; a shot without one shows the

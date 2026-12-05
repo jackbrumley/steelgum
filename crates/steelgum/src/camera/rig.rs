@@ -150,6 +150,12 @@ pub struct Shoulder {
     #[schemars(range(min = 0, max = 5))]
     #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub converge_seconds: f32,
+    /// Closer to the eye than this, in metres, the camera is inside the
+    /// subject's body: the runner hides the body and its regions from it
+    /// and reports it. 0 never hides them.
+    #[schemars(range(min = 0, max = 5))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub hide_subject_metres: f32,
     /// What the camera does when its own offset has no room: only pull in,
     /// or move to the best of other spots round the eye.
     pub fallback: ShoulderFallback,

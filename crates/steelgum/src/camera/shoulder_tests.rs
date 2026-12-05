@@ -379,6 +379,29 @@ fn converge_easing_is_deterministic() {
     assert_eq!(run(), run());
 }
 
+#[test]
+fn a_camera_pulled_into_the_body_reports_it() {
+    let mut runtime = CameraRuntime::new(example()).expect("a runtime");
+    let mut input = runtime.default_input();
+    input.rig = "shoulder".into();
+    let open = runtime
+        .solve(&SUBJECT, &input, &NoCollision, FRAME)
+        .expect("a rig");
+    assert!(!open.inside_subject);
+    // Walls close on every side but the front leave no spot room.
+    let boxed_in = BoxProbe::new(vec![
+        solid([0.3, 0., -10.], [1., 4., 10.]),
+        solid([-1., 0., -10.], [-0.3, 4., 10.]),
+        solid([-10., 0., 0.3], [10., 4., 1.]),
+        solid([-10., 1.9, -10.], [10., 2.5, 10.]),
+    ]);
+    let inside = runtime
+        .solve(&SUBJECT, &input, &boxed_in, FRAME)
+        .expect("a rig");
+    assert!(inside.inside_subject, "{inside:?}");
+    assert!(inside.position.distance(EYE) < 0.45);
+}
+
 /// The solver's cost per frame against 64 boxes, in release builds:
 /// `cargo test -p steelgum --release camera::shoulder_tests::measure -- --ignored --nocapture`.
 #[test]

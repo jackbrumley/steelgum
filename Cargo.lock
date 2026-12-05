@@ -2162,7 +2162,6 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "steelgum",
  "steelgum-platform",
  "tempfile",
  "thiserror",

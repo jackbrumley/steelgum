@@ -239,7 +239,7 @@ mod tests {
     fn linux_worker_preserves_the_installed_format() {
         use super::LinuxInstallMode;
         use std::process::Command;
-        use steelgum::test_support::write_executable;
+        use steelgum_platform::test_support::write_executable;
 
         let folder = tempfile::tempdir().expect("fixture directory");
         let curl = folder.path().join("curl");
@@ -283,7 +283,7 @@ printf 'printf "%%s\\n" "$@"\n' > "$2"
     #[cfg(target_os = "linux")]
     #[test]
     fn a_failed_script_download_reopens_the_original_installation() {
-        use steelgum::test_support::write_executable;
+        use steelgum_platform::test_support::write_executable;
 
         let folder = tempfile::tempdir().expect("fixture directory");
         let curl = folder.path().join("curl");

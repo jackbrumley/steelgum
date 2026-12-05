@@ -11,5 +11,10 @@ thiserror.workspace = true
 [dev-dependencies]
 tempfile = "3"
 
+[features]
+# Test helpers for other crates' tests (`steelgum_platform::test_support`).
+# Enable it only from a dev-dependency.
+test-support = []
+
 [lints]
 workspace = true

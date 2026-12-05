@@ -305,7 +305,7 @@ def user_folder_owner(source: RustSource):
 
 
 TEST_EXECUTABLE_WRITE = "test-executable-write"
-TEST_EXECUTABLE_HELPER = "steelgum::test_support::write_executable"
+TEST_EXECUTABLE_HELPER = "steelgum_platform::test_support::write_executable"
 # `Permissions::from_mode(..)`, `PermissionsExt::set_mode(..)` and the
 # `OpenOptionsExt`/`DirBuilderExt` `.mode(..)` builders. A bare `.mode()`
 # reads a mode and is fine.

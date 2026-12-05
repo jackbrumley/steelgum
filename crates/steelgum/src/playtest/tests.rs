@@ -38,7 +38,7 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
     );
     write("test.json", DEMO.as_bytes());
     let executable = root.join("runner");
-    crate::test_support::write_executable(
+    steelgum_platform::test_support::write_executable(
         &executable,
         "#!/bin/sh\ncat report.json\nexit $(cat code)\n",
     )

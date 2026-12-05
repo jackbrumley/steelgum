@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use super::launch::{Attention, LaunchCheck, Step};
 use super::probe::find;
 use super::*;
-use crate::test_support::write_executable;
+use steelgum_platform::test_support::write_executable;
 
 struct Machine {
     _root: tempfile::TempDir,

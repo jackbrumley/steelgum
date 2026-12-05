@@ -25,8 +25,8 @@ base64 = "0.22"
 
 [dev-dependencies]
 serde_json.workspace = true
-# `steelgum::test_support::write_executable` for the installer script tests.
-steelgum = { path = "../steelgum", features = ["test-support"] }
+# `steelgum_platform::test_support::write_executable` for the installer script tests.
+steelgum-platform = { path = "../steelgum-platform", features = ["test-support"] }
 # The roots ureq verifies against, to show they reject an unknown issuer.
 webpki-roots = "1"
 

@@ -51,10 +51,6 @@ mod scene_version_tests;
 mod scene_warnings;
 pub mod subject;
 pub mod telemetry;
-// Test helpers other crates share through the `test-support` feature, which
-// only their dev-dependencies enable, so no shipped build compiles them.
-#[cfg(any(test, feature = "test-support"))]
-pub mod test_support;
 pub mod verify_game;
 
 use std::collections::HashSet;

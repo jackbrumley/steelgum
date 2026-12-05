@@ -10,7 +10,14 @@
 //!   folders.
 //! - [`log`] writes diagnostics to `logs/<program>.log` and standard error.
 //! - [`error_chain`] shows an error and every cause once.
+//!
+//! `test_support`, behind the `test-support` feature, holds helpers that
+//! tests in every crate share.
 
 pub mod error_chain;
 pub mod log;
+// Test helpers other crates share through the `test-support` feature, which
+// only their dev-dependencies enable, so no shipped build compiles them.
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod user_folders;

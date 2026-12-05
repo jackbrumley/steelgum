@@ -19,10 +19,9 @@ thiserror.workspace = true
 # `identity.rs` may use it (see docs/data-formats.md).
 uuid = { version = "1.29", default-features = false, features = ["std", "v5", "v7"] }
 
-[features]
-# Test helpers for other crates' tests (`steelgum::test_support`). Enable it
-# only from a dev-dependency.
-test-support = []
+[dev-dependencies]
+# `steelgum_platform::test_support::write_executable` for tests that run programs.
+steelgum-platform = { path = "../steelgum-platform", features = ["test-support"] }
 
 [lints]
 workspace = true

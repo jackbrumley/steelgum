@@ -69,14 +69,13 @@ full verification runs once, when the coordinator lands the branch with
 load (Jack, 2026-12-06). List the targeted checks you ran in your report.
 A `cargo dev land` (coordinators only) queues behind the current landing,
 first come, first served, and prints who holds the lock while it waits.
-Both verify every paired game (`tools/steelgum-dev/src/land/games.rs`,
+It verifies every paired game (`tools/steelgum-dev/src/land/games.rs`,
 today Groundsector) against the rebased branch with `cargo dev
-verify-game`, so a check fails when the change breaks a game. Clone each
-paired game beside the main checkout first; land names the command.
-If your engine change needs a game change, put the game change on a game
-branch that fast-forwards from its `main`, check with
-`cargo dev land --check BRANCH --with-game groundsector=GAME_BRANCH`, and
-name both branches in your report so the coordinator lands them together.
+verify-game`, so a landing fails when the change breaks a game. If your
+engine change needs a game change, put the game change on a game branch
+that fast-forwards from its `main`, and name both branches in your report.
+The coordinator lands them together with
+`cargo dev land BRANCH --with-game groundsector=GAME_BRANCH`.
 `cargo dev` works in worktrees under `.claude/worktrees`. Give every log you
 name a unique path; scratchpads are shared, and `--log` refuses an existing
 file. Use isolated

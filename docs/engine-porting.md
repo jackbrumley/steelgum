@@ -85,7 +85,11 @@ takes `CameraRequest` messages, publishes `camera.rig` and
 `camera.fov_mode`, keeps hidden parts off the rigs that hide them and
 draws lenses, and gives the rig and lens cameras the displayed scene's
 `far_clip`. A capture shot's `rig` names the rig to show. The door game's
-camera is now a profile with an overview and a first-person view. See
+camera is now a profile with an overview, a first-person view and a
+shoulder view with fallback spots; its scene
+`examples/door-game/scenes/camera-walls.json` puts the player against a
+wall and in corners to show them, with shots such as
+`{"name": "corner", "position": [1.45, 4.3], "rig": "shoulder"}`. See
 [Camera rigs](architecture.md#camera-rigs).
 
 Item 7 reads the subject's eye height from `CameraSubject { eye_height }`,

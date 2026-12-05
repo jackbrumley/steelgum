@@ -27,6 +27,40 @@
       },
       "fov": {"default_degrees": 70, "aim_degrees": 55, "zoom_degrees": 30, "blend_seconds": 0.15},
       "near_clip": 0.05
+    },
+    {
+      "id": "shoulder",
+      "view": {
+        "kind": "shoulder",
+        "offset": [0.4, 0.35, 1.6],
+        "aim_offset": [0.35, 0.25, 1.0],
+        "aim_blend_seconds": 0.12,
+        "pitch_limits_degrees": [-60, 0],
+        "probe_radius": 0.12,
+        "ease_out_seconds": 0.2,
+        "converge_metres": [0.5, 50],
+        "fallback": {
+          "kind": "spots",
+          "spots": [
+            {"id": "left", "offset": [-0.4, 0.35, 1.6], "aim_offset": [-0.35, 0.25, 1.0], "bonus": 0},
+            {"id": "behind", "offset": [0, 0.55, 1.6], "aim_offset": [0, 0.45, 1.0], "bonus": 0},
+            {"id": "swing_right", "offset": [1.502, 0.35, 0.681], "aim_offset": [1.001, 0.25, 0.347], "bonus": 0},
+            {"id": "swing_left", "offset": [-1.502, 0.35, 0.681], "aim_offset": [-1.001, 0.25, 0.347], "bonus": 0},
+            {"id": "high_right", "offset": [0.32, 0.9, 0.48], "aim_offset": [0.28, 0.8, 0.3], "bonus": 0},
+            {"id": "high_left", "offset": [-0.32, 0.9, 0.48], "aim_offset": [-0.28, 0.8, 0.3], "bonus": 0},
+            {"id": "overhead_right", "offset": [0.32, 0.9, 0.06], "aim_offset": [0.28, 0.8, 0.06], "bonus": 0},
+            {"id": "overhead_left", "offset": [-0.32, 0.9, 0.06], "aim_offset": [-0.28, 0.8, 0.06], "bonus": 0}
+          ],
+          "own_bonus": 0.1,
+          "stay_bonus": 0.05,
+          "inside_metres": 0.3,
+          "framing_axis": [0, 0.5, 1],
+          "framing_weight": 0.5,
+          "move_seconds": 0.2
+        }
+      },
+      "fov": {"default_degrees": 60, "aim_degrees": 50, "zoom_degrees": 50, "blend_seconds": 0.15},
+      "near_clip": 0.05
     }
   ],
   "lenses": []

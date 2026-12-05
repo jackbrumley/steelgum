@@ -1389,8 +1389,9 @@ A game does not place its camera. The project's camera profile names its
 rigs, and the runner drives the camera from the one the game picks. A
 profile is a document of the registered kind `steelgum.camera-profile`,
 listed in `steelgum.json` `data_documents`; a project lists at most one.
-The door game's (`examples/door-game/camera.json`) has an overview and a
-first-person view:
+The door game's (`examples/door-game/camera.json`) has an overview, a
+first-person view and a `shoulder` view with fallback spots, shown here
+without the shoulder rig:
 
 ```json
 {

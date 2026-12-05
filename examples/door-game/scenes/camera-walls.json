@@ -1,0 +1,22 @@
+{
+  "version": 6,
+  "environment": {
+    "sun": {
+      "position": {"kind": "time_of_day", "hour": 15.5, "latitude_degrees": -37.8, "day_of_year": 300, "north_degrees": 20},
+      "color": [255, 238, 214],
+      "illuminance": 6000,
+      "shadows": true
+    },
+    "ambient": {"color": [196, 212, 255], "brightness": 140},
+    "sky": {"kind": "gradient", "zenith": [24, 44, 78], "horizon": [70, 92, 116]},
+    "fog": {"color": [48, 62, 78], "start": 14, "end": 40}
+  },
+  "objects": [
+    {"id": "floor", "center": [0, -0.15, 0], "size": [12, 0.3, 12], "color": [96, 106, 113], "solid": false},
+    {"id": "east-wall", "center": [2, 1.25, 0], "size": [0.3, 2.5, 10.6], "color": [196, 98, 52], "solid": true},
+    {"id": "south-wall", "center": [-1, 1.25, 5.15], "size": [6.3, 2.5, 0.3], "color": [52, 110, 176], "solid": true},
+    {"id": "marker", "center": [-1, 0.5, -1], "size": [0.4, 1, 0.4], "color": [222, 196, 76], "solid": true},
+    {"id": "goal", "center": [-4, 0.035, -4], "size": [1.2, 0.07, 1.2], "color": [66, 200, 132], "solid": false},
+    {"id": "player", "center": [-3, 0.3, 3], "size": [0.6, 0.6, 0.6], "color": [243, 231, 179], "solid": false}
+  ]
+}

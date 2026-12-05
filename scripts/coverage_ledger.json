@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "crates": {
+    "door-game": {
+      "workspace": ".",
+      "lines": 65.19
+    },
+    "door-game-bevy": {
+      "workspace": "apps/door-game-bevy",
+      "lines": 48.43
+    },
+    "steelgum": {
+      "workspace": ".",
+      "lines": 84.56
+    },
+    "steelgum-bevy": {
+      "workspace": "crates/steelgum-bevy",
+      "lines": 67.48
+    },
+    "steelgum-dev": {
+      "workspace": ".",
+      "lines": 16.67
+    },
+    "steelgum-gpui": {
+      "workspace": "apps/steelgum-gpui",
+      "lines": 40.57
+    },
+    "steelgum-model": {
+      "workspace": ".",
+      "lines": 85.3
+    },
+    "steelgum-physics": {
+      "workspace": ".",
+      "lines": 96.99
+    },
+    "steelgum-update": {
+      "workspace": ".",
+      "lines": 54.61
+    },
+    "steelgum-user-folders": {
+      "workspace": ".",
+      "lines": 88.41
+    }
+  }
+}

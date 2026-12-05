@@ -123,6 +123,7 @@ checks. That page plans the rest.
 | `steelgum` command line | `gpui/main.rs` (flag dispatch and `--help`) | One module per flag: `references_cli::run`, `studio::inspect::run_cli`, `studio::animation::run_cli`, `updates::handle_cli`, `live_bridge::run_cli`, `editor::agent::run`, `mcp_supervisor::run` | Parse a flag outside `main.rs` and its command module. |
 | `cargo dev` | `tools/steelgum-dev/src/main.rs` | `--build-only`, `--playtest`, `verify-game`, `land` | Add a development entry point elsewhere. |
 | Landing a branch on `dev` | `tools/steelgum-dev/src/land/flow.rs` (the state machine), with `land/repository.rs` and `land/session.rs` | `cargo dev land` | Move `dev` with `update-ref`, a force push or a hand-run rebase in the main checkout. |
+| Line coverage per crate and its ledger, `scripts/coverage_ledger.json` | `scripts/coverage.py` | `python3 scripts/coverage.py`, `--update-ledger`, `scripts/verify.py --coverage`, the CI coverage job | Run `cargo llvm-cov` for the ratchet elsewhere, or lower a ledger number. |
 
 ## Desktop application and machine state
 

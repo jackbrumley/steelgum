@@ -51,7 +51,7 @@ pub use solve::{
 
 /// The registered kind ID, also written at the top of every profile.
 pub const CAMERA_PROFILE_KIND: &str = "steelgum.camera-profile";
-const CAMERA_PROFILE_VERSION: u32 = 2;
+const CAMERA_PROFILE_VERSION: u32 = 3;
 /// The most rigs one profile may hold.
 pub const MAX_RIGS: usize = 32;
 /// The most lenses one profile may hold.
@@ -106,21 +106,15 @@ impl EngineKind for CameraProfile {
             Migration {
                 from: 1,
                 upgrade: |value, _| {
-                    let rigs = value
-                        .get_mut("rigs")
-                        .and_then(serde_json::Value::as_array_mut)
-                        .ok_or("expected a rigs list")?;
-                    for rig in rigs {
-                        let view = rig
-                            .get_mut("view")
-                            .and_then(serde_json::Value::as_object_mut)
-                            .ok_or("expected each rig to have a view object")?;
-                        if view.get("kind").and_then(serde_json::Value::as_str) == Some("shoulder")
-                        {
-                            view.insert("fallback".into(), serde_json::json!({"kind": "pull_in"}));
-                        }
-                    }
-                    Ok(())
+                    add_to_shoulder_views(value, "fallback", serde_json::json!({"kind": "pull_in"}))
+                },
+            },
+            // Version 3 eased the converge distance. A version 2 shoulder
+            // rig followed the aim's hit at once, which 0 seconds keeps.
+            Migration {
+                from: 2,
+                upgrade: |value, _| {
+                    add_to_shoulder_views(value, "converge_seconds", serde_json::json!(0.0))
                 },
             },
         ]
@@ -201,6 +195,29 @@ impl EngineKind for CameraProfile {
         }
         problems
     }
+}
+
+/// Add `field` with `value` to the view of every shoulder rig in a stored
+/// profile, as a migration step.
+fn add_to_shoulder_views(
+    value: &mut serde_json::Value,
+    field: &str,
+    added: serde_json::Value,
+) -> Result<(), String> {
+    let rigs = value
+        .get_mut("rigs")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or("expected a rigs list")?;
+    for rig in rigs {
+        let view = rig
+            .get_mut("view")
+            .and_then(serde_json::Value::as_object_mut)
+            .ok_or("expected each rig to have a view object")?;
+        if view.get("kind").and_then(serde_json::Value::as_str) == Some("shoulder") {
+            view.insert(field.into(), added.clone());
+        }
+    }
+    Ok(())
 }
 
 /// Rules a rig's view breaks, as pointers below `/view` and messages.

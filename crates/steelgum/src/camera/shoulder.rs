@@ -42,6 +42,9 @@ pub struct ShoulderState {
     /// What is left of a move between places: the offset is the place's
     /// offset plus this, and it shrinks to nothing over `move_seconds`.
     pub swing: Vec3,
+    /// The converge distance along the aim, in metres, eased towards where
+    /// the aim meets a surface.
+    pub focus: f32,
 }
 
 /// One place the camera could take this frame, cast once.
@@ -55,7 +58,8 @@ struct Candidate {
 
 /// A shoulder camera for an aim blend from 0 at the default offsets to 1 at
 /// the aim offsets. It turns so its centre ray meets the subject's aim
-/// where the aim first meets a surface.
+/// where the aim first meets a surface, easing that distance with the
+/// rig's `converge_seconds`.
 pub fn shoulder(
     rig: &Shoulder,
     subject: &SubjectPose,
@@ -104,7 +108,11 @@ pub fn shoulder(
     let aim_direction = view * Vec3::NEG_Z;
     let [nearest, reach] = rig.converge_metres;
     let hit = probe.clear_fraction(subject.eye, subject.eye + aim_direction * reach, 0.);
-    let focus = (hit.clamp(0., 1.) * reach).max(nearest);
+    let reached = (hit.clamp(0., 1.) * reach).max(nearest);
+    let focus = match previous {
+        Some(previous) => ease_by_ratio(previous.focus, reached, rig.converge_seconds, seconds),
+        None => reached,
+    };
     let target = subject.eye + aim_direction * focus;
     let rotation = look_rotation(target - position, view * Vec3::Y);
     let state = ShoulderState {
@@ -112,6 +120,7 @@ pub fn shoulder(
         place: chosen.place,
         offset,
         swing,
+        focus,
     };
     (position, rotation, state)
 }
@@ -124,6 +133,17 @@ fn clear_distance(probe: &dyn CollisionProbe, eye: Vec3, path: Vec3, radius: f32
         return 0.;
     }
     probe.clear_fraction(eye, eye + path, radius).clamp(0., 1.) * length
+}
+
+/// Ease `from` towards `to`, both above 0, with time constant
+/// `time_constant`, in log space: halving and doubling a distance take the
+/// same time.
+fn ease_by_ratio(from: f32, to: f32, time_constant: f32, seconds: f32) -> f32 {
+    if time_constant <= 0. {
+        return to;
+    }
+    let share = 1. - remaining(time_constant, seconds);
+    (from.ln() + (to.ln() - from.ln()) * share).exp()
 }
 
 /// The share of a gap left after `seconds` of easing with time constant

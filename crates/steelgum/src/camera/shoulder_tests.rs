@@ -231,6 +231,7 @@ fn a_tie_goes_to_the_spot_in_use_and_then_the_earlier_spot() {
         place: ShoulderPlace::Spot(1),
         offset: Vec3::new(1.5, 0., 1.),
         swing: Vec3::ZERO,
+        focus: 300.,
     };
     let (_, kept) = step(&rig, Some(east), &post);
     assert_eq!(spot_id(&rig, kept.place), "east");
@@ -266,6 +267,112 @@ fn spot_solving_is_deterministic() {
                     shoulder(&rig, &SUBJECT, view, 0.5, state, &probe, FRAME);
                 state = Some(next);
                 (position, rotation, next)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(run(), run());
+}
+
+/// A wall two metres ahead of the eye, across the whole view.
+fn wall_ahead() -> BoxProbe {
+    BoxProbe::new(vec![solid([-10., 0., -2.5], [10., 4., -2.])])
+}
+
+/// One frame with its rotation, looking along -Z at the hip.
+fn turn(
+    rig: &Shoulder,
+    previous: Option<ShoulderState>,
+    probe: &dyn CollisionProbe,
+) -> (Quat, ShoulderState) {
+    let (_, rotation, state) = shoulder(rig, &SUBJECT, Quat::IDENTITY, 0., previous, probe, FRAME);
+    (rotation, state)
+}
+
+/// Frames until the converge distance is within 5% of `target`, from `state`.
+fn frames_to_converge(
+    rig: &Shoulder,
+    mut state: ShoulderState,
+    probe: &dyn CollisionProbe,
+    target: f32,
+) -> usize {
+    (1..=600)
+        .find(|_| {
+            state = turn(rig, Some(state), probe).1;
+            (state.focus / target).ln().abs() < 1.05f32.ln()
+        })
+        .expect("the distance converges")
+}
+
+#[test]
+fn near_to_far_and_far_to_near_take_the_same_time() {
+    let rig = rig();
+    let near = turn(&rig, None, &wall_ahead()).1;
+    let far = turn(&rig, None, &NoCollision).1;
+    assert!((near.focus - 2.).abs() < 1e-3, "{}", near.focus);
+    assert!((far.focus - 300.).abs() < 1e-3, "{}", far.focus);
+    let outwards = frames_to_converge(&rig, near, &NoCollision, far.focus);
+    let inwards = frames_to_converge(&rig, far, &wall_ahead(), near.focus);
+    assert_eq!(outwards, inwards);
+    // A ratio of 150 shrinks below 5% after ln(ln 150 / ln 1.05), about
+    // 4.6, time constants of 0.0714 s: 20 frames.
+    assert!((19..=21).contains(&outwards), "{outwards} frames");
+}
+
+#[test]
+fn sweeping_the_aim_past_a_near_wall_turns_the_camera_without_a_jump() {
+    let largest_turn = |rig: &Shoulder| {
+        let mut state = turn(rig, None, &wall_ahead()).1;
+        let mut previous = turn(rig, Some(state), &wall_ahead()).0;
+        let mut largest = 0f32;
+        for _ in 0..60 {
+            let (rotation, next) = turn(rig, Some(state), &NoCollision);
+            largest = largest.max(rotation.angle_between(previous).to_degrees());
+            (previous, state) = (rotation, next);
+        }
+        largest
+    };
+    let eased = largest_turn(&rig());
+    let mut snapping = rig();
+    snapping.converge_seconds = 0.;
+    let snapped = largest_turn(&snapping);
+    assert!(eased < 4.5, "a turn of {eased}°");
+    assert!(snapped > 7.5, "a snap of {snapped}°");
+}
+
+#[test]
+fn settling_converges_at_once_for_a_capture_shot() {
+    let mut runtime = CameraRuntime::new(example()).expect("a runtime");
+    let mut input = runtime.default_input();
+    input.rig = "shoulder".into();
+    for _ in 0..30 {
+        runtime
+            .solve(&SUBJECT, &input, &wall_ahead(), FRAME)
+            .expect("a rig");
+    }
+    runtime.settle();
+    let settled = runtime
+        .solve(&SUBJECT, &input, &NoCollision, FRAME)
+        .expect("a rig");
+    let mut fresh = CameraRuntime::new(example()).expect("a runtime");
+    let expected = fresh
+        .solve(&SUBJECT, &input, &NoCollision, FRAME)
+        .expect("a rig");
+    assert_eq!(settled.rotation, expected.rotation);
+    assert_eq!(settled.position, expected.position);
+}
+
+#[test]
+fn converge_easing_is_deterministic() {
+    let rig = rig();
+    let wall = wall_ahead();
+    let run = || {
+        let mut state = None;
+        (0..60)
+            .map(|frame| {
+                let probe: &dyn CollisionProbe = if frame % 20 < 10 { &NoCollision } else { &wall };
+                let (rotation, next) = turn(&rig, state, probe);
+                state = Some(next);
+                (rotation, next.focus)
             })
             .collect::<Vec<_>>()
     };

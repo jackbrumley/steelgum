@@ -1613,7 +1613,7 @@ without the shoulder rig:
 ```json
 {
   "kind": "steelgum.camera-profile",
-  "version": 2,
+  "version": 3,
   "default_rig": "overview",
   "rigs": [
     {"id": "overview",
@@ -1648,6 +1648,10 @@ Each rig has a `view`, a field of view per view mode and a `near_clip`:
   clear it eases back out with the time constant `ease_out_seconds`. It
   turns so its centre ray meets the subject's aim where the aim first meets
   a surface, between the `converge_metres` nearest and farthest distances.
+  That distance eases towards each new hit with the time constant
+  `converge_seconds`, by ratio, so sweeping the aim from a near wall to
+  the far range takes as long as the reverse and never jerks the camera;
+  0 follows the hit at once.
   `fallback` says what it does when a surface blocks its offset:
   `{"kind": "pull_in"}` only pulls in, and `{"kind": "spots", ...}` moves
   it to other spots round the eye (below).
@@ -1723,8 +1727,9 @@ deterministically for a given time step:
 
 The runtime holds only smoothing: the field of view and aim blends
 (`Blend`, a state machine of settled or blending) and the shoulder
-camera's eased distance, spot and swing, each heading for what the input
-asks.
+camera's eased distance, spot, swing and converge distance, each heading
+for what the input asks. `settle` finishes them all, as a capture shot
+starts.
 `BoxProbe` casts against boxes, such as a scene's solid objects where its
 logic has them; `hidden::Skin::kept_triangles` trims a skinned mesh.
 

@@ -9,7 +9,7 @@ use crate::kinds::{self, KindContext};
 pub(super) fn profile_json() -> Value {
     json!({
         "kind": "steelgum.camera-profile",
-        "version": 2,
+        "version": 3,
         "default_rig": "eyes",
         "rigs": [
             {
@@ -34,6 +34,7 @@ pub(super) fn profile_json() -> Value {
                     "probe_radius": 0.2,
                     "ease_out_seconds": 0.2,
                     "converge_metres": [1, 300],
+                    "converge_seconds": 0.0,
                     "fallback": {"kind": "pull_in"}
                 },
                 "fov": {"default_degrees": 60, "aim_degrees": 45, "zoom_degrees": 45, "blend_seconds": 0.2},
@@ -148,13 +149,17 @@ fn fallback_spot_breaks_are_reported_at_their_pointers() {
 }
 
 #[test]
-fn a_version_1_shoulder_rig_upgrades_to_pull_in() {
+fn a_version_1_shoulder_rig_upgrades_to_pull_in_and_snapping() {
     let mut value = profile_json();
     value["version"] = json!(1);
     value["rigs"][1]["view"]
         .as_object_mut()
         .expect("a view")
         .remove("fallback");
+    value["rigs"][1]["view"]
+        .as_object_mut()
+        .expect("a view")
+        .remove("converge_seconds");
     let kind = kinds::engine_kind::<CameraProfile>().expect("a registered kind");
     let upgraded = kind
         .upgrade(

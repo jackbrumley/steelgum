@@ -401,7 +401,9 @@ In one change set, Groundsector:
      `[0.6, 0.12, 1.5]` (`AIM_OFFSET`), `pitch_limits_degrees` `[-60.16, 0]`
      (`ORBIT_PITCH`, -1.05 to 0 rad), `probe_radius` 0.22 (`MARGIN`),
      `ease_out_seconds` 0.2 (`EASE_OUT`, 5 per second), `converge_metres`
-     `[1, 300]` (`NEAREST_FOCUS`, `AIM_REACH`); `fov` default 45°, aim and
+     `[1, 300]` (`NEAREST_FOCUS`, `AIM_REACH`), `converge_seconds` 0.0714
+     (`FOCUS_RATE`, 14 per second, eased in log space as now); `fov`
+     default 45°, aim and
      zoom 37.97° (half way to the sights, as now); `fallback` `spots`
      with the eight entries of `SPOTS` other than the right shoulder (the
      rig's own offset) as data, as in `schemas/steelgum.camera-profile/example.json`
@@ -457,8 +459,7 @@ In one change set, Groundsector:
    --update-baseline` and checks the playtests and `steelgum_play`
    captures, with `"rig": "shoulder"` and `"rig": "overview"` shots.
 
-Not built yet: the shoulder camera's convergence easing (`FOCUS_RATE`, in
-log space) and its push off surfaces a grazing cast missed
+Not built yet: the shoulder camera's push off surfaces a grazing cast missed
 (`keep_off_surfaces`), which the probe sphere covers; mirror reflection for lenses (an
 object lens looks along the object's facing); relayering marked meshes and
 rebuilding lens cameras on a live profile edit; an editor camera preview;

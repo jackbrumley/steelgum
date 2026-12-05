@@ -1,6 +1,6 @@
 {
   "kind": "steelgum.camera-profile",
-  "version": 2,
+  "version": 3,
   "default_rig": "overview",
   "rigs": [
     {
@@ -39,6 +39,7 @@
         "probe_radius": 0.12,
         "ease_out_seconds": 0.2,
         "converge_metres": [0.5, 50],
+        "converge_seconds": 0.0714,
         "fallback": {
           "kind": "spots",
           "spots": [

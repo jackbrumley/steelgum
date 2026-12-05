@@ -1,0 +1,89 @@
+{
+  "kind": "steelgum.camera-profile",
+  "version": 3,
+  "default_rig": "first_person",
+  "rigs": [
+    {
+      "id": "first_person",
+      "view": {
+        "kind": "first_person",
+        "eye": {"kind": "joint", "joint": "head"},
+        "offset": [0.0, 0.06, -0.1],
+        "hidden": {"regions": ["head"], "joints": ["head", "neck"], "joint_weight": 0.5}
+      },
+      "fov": {"default_degrees": 45.0, "aim_degrees": 31.0, "zoom_degrees": 13.0, "blend_seconds": 0.12},
+      "near_clip": 0.02
+    },
+    {
+      "id": "shoulder",
+      "view": {
+        "kind": "shoulder",
+        "offset": [0.62, 0.2, 2.3],
+        "aim_offset": [0.6, 0.12, 1.5],
+        "aim_blend_seconds": 0.12,
+        "pitch_limits_degrees": [-60.0, 0.0],
+        "probe_radius": 0.22,
+        "ease_out_seconds": 0.2,
+        "converge_metres": [1.0, 300.0],
+        "converge_seconds": 0.0,
+        "fallback": {
+          "kind": "spots",
+          "spots": [
+            {"id": "left", "offset": [-0.62, 0.2, 2.3], "aim_offset": [-0.6, 0.12, 1.5], "bonus": 0.0},
+            {"id": "behind", "offset": [0.0, 0.5, 2.3], "aim_offset": [0.0, 0.42, 1.5], "bonus": 0.0},
+            {"id": "swing_right", "offset": [2.187, 0.2, 0.944], "aim_offset": [1.548, 0.12, 0.462], "bonus": 0.0},
+            {"id": "swing_left", "offset": [-2.187, 0.2, 0.944], "aim_offset": [-1.548, 0.12, 0.462], "bonus": 0.0},
+            {"id": "high_right", "offset": [0.496, 1.05, 0.69], "aim_offset": [0.48, 0.97, 0.45], "bonus": 0.0},
+            {"id": "high_left", "offset": [-0.496, 1.05, 0.69], "aim_offset": [-0.48, 0.97, 0.45], "bonus": 0.0},
+            {"id": "overhead_right", "offset": [0.496, 1.05, 0.08], "aim_offset": [0.48, 0.97, 0.08], "bonus": 0.0},
+            {"id": "overhead_left", "offset": [-0.496, 1.05, 0.08], "aim_offset": [-0.48, 0.97, 0.08], "bonus": 0.0}
+          ],
+          "own_bonus": 0.1,
+          "stay_bonus": 0.05,
+          "inside_metres": 0.45,
+          "framing_axis": [0.0, 0.5, 1.0],
+          "framing_weight": 0.5,
+          "move_seconds": 0.2
+        }
+      },
+      "fov": {"default_degrees": 45.0, "aim_degrees": 38.0, "zoom_degrees": 38.0, "blend_seconds": 0.12},
+      "near_clip": 0.02
+    },
+    {
+      "id": "overview",
+      "view": {
+        "kind": "orbit",
+        "center": {"kind": "subject", "height": 1.0},
+        "distance": 12.0,
+        "yaw_degrees": 30.0,
+        "pitch_degrees": 35.0,
+        "follows_view": false,
+        "pitch_limits_degrees": [-80.0, 80.0]
+      },
+      "fov": {"default_degrees": 60.0, "aim_degrees": 60.0, "zoom_degrees": 60.0, "blend_seconds": 0.0},
+      "near_clip": 0.1
+    }
+  ],
+  "lenses": [
+    {
+      "id": "optic",
+      "view": {"kind": "active_camera"},
+      "fov_degrees": 45.0,
+      "magnification": 4.0,
+      "near_clip": 0.05,
+      "target_size": [768, 768],
+      "display": {"kind": "overlay", "screen_fraction": 0.74},
+      "shown": {"kind": "fov_mode", "mode": "zoom"}
+    },
+    {
+      "id": "security-feed",
+      "view": {"kind": "object", "object": "security-camera"},
+      "fov_degrees": 70.0,
+      "magnification": 1.0,
+      "near_clip": 0.05,
+      "target_size": [512, 288],
+      "display": {"kind": "object", "object": "monitor-screen"},
+      "shown": {"kind": "always"}
+    }
+  ]
+}

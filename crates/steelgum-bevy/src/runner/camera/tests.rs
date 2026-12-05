@@ -17,7 +17,7 @@ use crate::runner::state::{self, GameState};
 fn profile() -> CameraProfile {
     let value = json!({
         "kind": "steelgum.camera-profile",
-        "version": 2,
+        "version": 3,
         "default_rig": "overview",
         "rigs": [
             {

@@ -117,6 +117,13 @@ pub struct Shoulder {
     /// marks what the subject aims at.
     #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub converge_metres: [f32; 2],
+    /// The time constant of the move from one converge distance to the
+    /// next, eased by ratio so a near-to-far change takes as long as a
+    /// far-to-near one: after this long the distance has covered about two
+    /// thirds of the way. 0 follows the aim's hit at once.
+    #[schemars(range(min = 0, max = 5))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub converge_seconds: f32,
     /// What the camera does when its own offset has no room: only pull in,
     /// or move to the best of other spots round the eye.
     pub fallback: ShoulderFallback,

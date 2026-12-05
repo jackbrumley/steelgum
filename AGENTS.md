@@ -45,6 +45,12 @@ implementation details do not apply.
   change that breaks one. An engine change that needs a game change lands
   with `--with-game groundsector=GAME_BRANCH`, which verifies against that
   branch and fast-forwards the game's `main` to it once `dev` moves.
+- Build output is cleaned only by `cargo dev clean`. Run
+  `cargo dev clean --apply` when disk runs low: it removes landed, clean,
+  unlocked worktrees, stale land and check workspaces and target folders
+  over the budget, and keeps everything else with its reason. Never delete
+  another session's worktree or target folder by hand. A successful
+  `cargo dev land` removes the landed branch's clean worktree itself.
 - The weekly Dependency refresh pull request from `deps/weekly` is merged
   only by Jack or a coordinator. Fix its failures on `dev`, because the
   workflow replaces that branch. Upgrade a crate past its `Cargo.toml`

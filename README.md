@@ -30,6 +30,38 @@ machines without sccache still build. Check it is active with
 `cargo config get build.rustc-wrapper -Z unstable-options` or by watching
 `sccache --show-stats` during a build.
 
+### Keep build output in check
+
+Every worktree builds four Cargo workspaces of 10 to 30 GB each, and Cargo
+never removes old artifacts. `cargo dev clean` is the one tool that removes
+build output and worktrees:
+
+```sh
+cargo dev clean                    # dry run: every worktree and target folder, with size and state
+cargo dev clean --apply            # remove what the rules allow, and report the bytes freed
+cargo dev clean --apply --budget-gb 40
+```
+
+It lists every worktree of the repository with its branch, state (landed,
+active, dirty, locked, detached, missing) and target size, the land and
+check workspaces (`../steelgum-landing`, `../steelgum-checks/*`, the old
+`../steelgum-land`) and the build caches beside them. `--apply` removes:
+
+- landed worktrees that are clean and not locked, with their targets. A
+  branch is landed when every commit has a patch-equivalent on `dev`, when
+  `dev` was fast-forwarded to it, or when its files equal a `dev` commit. A
+  branch with no commits of its own yet counts as active;
+- check workspaces whose process has ended, and the landing workspace when
+  no landing holds or queues for the lock;
+- any single target folder over the budget (25 GB, or `--budget-gb N`),
+  wiped whole unless a Cargo build is running in it. The shared sccache
+  rebuilds most of it.
+
+It never removes the main checkout, a dirty or locked worktree, or one with
+commits not on `dev`, and prints why it kept each. Run `cargo dev clean
+--apply` when disk runs low; never delete another session's worktree by
+hand.
+
 ### Check this computer
 
 Steelgum relies on a few programs and libraries that it does not ship.
@@ -225,6 +257,13 @@ To pair another game, add it to that list with its folder, branch and
 clone URL. An engine change that needs a game change lands both at once
 with `--with-game GAME=BRANCH`; see
 [Landing engine and game changes together](docs/release.md#landing-engine-and-game-changes-together).
+
+After a successful landing (`dev` moved, and pushed with `--push`), land
+removes the landed branch's own worktree and its targets when it is clean
+and not locked, or says why it kept it, then wipes any land cache target
+folder over the budget. Verification of the candidate runs with
+`CARGO_INCREMENTAL=0`, because a one-shot build never reuses incremental
+data; developer builds are unchanged.
 
 `cargo dev` works from worktrees under `.claude/worktrees` too: Cargo joins
 the alias from both `.cargo/config.toml` files there, and `steelgum-dev`

@@ -216,6 +216,16 @@ cargo dev land formats --with-game groundsector=formats-upgrade --push
   failure. `dev` has already moved at that point, so run those commands
   before anything else lands.
 
+## Cleaning up after landings
+
+A successful `cargo dev land` removes the landed branch's worktree and its
+target folders when the worktree is clean and not locked, prints why it
+kept one otherwise, and wipes any target folder in the land caches over the
+25 GB budget. The candidate's verification runs with `CARGO_INCREMENTAL=0`.
+For everything else, run `cargo dev clean` (a dry run) and
+`cargo dev clean --apply`; the README's "Keep build output in check" lists
+its rules.
+
 ## Release procedure
 
 Set up the canonical `main` and `dev` branches and enable GitHub Pages from

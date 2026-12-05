@@ -77,13 +77,14 @@ Item 7 is built in Steelgum; Groundsector switches next (see
 [Switching Groundsector to item 7](#switching-groundsector-to-item-7)).
 It is the `steelgum.camera-profile` document kind and `steelgum::camera`:
 first-person rigs at the subject's eye or a joint with hidden regions and
-hidden joints, shoulder rigs with a sphere-cast pull-in, an aim offset and
-convergence on the aim, orbit rigs round the subject or a point, default,
+hidden joints, shoulder rigs with a sphere-cast pull-in, scored fallback
+spots round the eye, an aim offset and convergence on the aim, orbit rigs round the subject or a point, default,
 aim and zoom fields of view with blend times, and render-to-texture lenses.
 `steelgum_bevy::runner::CameraPlugin` drives the camera from the profile,
 takes `CameraRequest` messages, publishes `camera.rig` and
 `camera.fov_mode`, keeps hidden parts off the rigs that hide them and
-draws lenses. A capture shot's `rig` names the rig to show. The door game's
+draws lenses, and gives the rig and lens cameras the displayed scene's
+`far_clip`. A capture shot's `rig` names the rig to show. The door game's
 camera is now a profile with an overview and a first-person view. See
 [Camera rigs](architecture.md#camera-rigs).
 
@@ -387,7 +388,15 @@ In one change set, Groundsector:
      (`ORBIT_PITCH`, -1.05 to 0 rad), `probe_radius` 0.22 (`MARGIN`),
      `ease_out_seconds` 0.2 (`EASE_OUT`, 5 per second), `converge_metres`
      `[1, 300]` (`NEAREST_FOCUS`, `AIM_REACH`); `fov` default 45°, aim and
-     zoom 37.97° (half way to the sights, as now).
+     zoom 37.97° (half way to the sights, as now); `fallback` `spots`
+     with the eight entries of `SPOTS` other than the right shoulder (the
+     rig's own offset) as data, as in `schemas/steelgum.camera-profile/example.json`
+     (`left`, `behind`, `swing_right`, `swing_left`, `high_right`,
+     `high_left`, `overhead_right`, `overhead_left`, from `Spot::offset`
+     with `SWING` 0.9 and `RAISE` 0.85 for both offsets), `own_bonus` 0.1
+     (`PREFERRED`), `stay_bonus` 0.05 (`STAY`), `inside_metres` 0.45
+     (`INSIDE_BODY`), `framing_axis` `[0, 0.5, 1]` and `framing_weight`
+     0.5 (`FRAMING_WEIGHT`), `move_seconds` 0.2 (`EASE_OUT`).
    - `overview` and `cover`: `orbit` rigs round fixed points that give the
      cameras `scene_presentation::overview` places today (the training
      range's overview from `RangeBounds`, and 12 m left, 5.3 m up and 8 m
@@ -427,16 +436,13 @@ In one change set, Groundsector:
    (`"view": "third_person"` becomes `"rig": "shoulder"`) and deletes the
    field from `src/game/shot.rs`. The capture `orbit` stays a game field
    until orbit shots become rig requests.
-7. **Far clip.** Keeps `rendering.scenes` `far_clip` 1500 for the training
-   range; until the rig camera applies it, the game sets it on
-   `RigCamera`'s `Projection` once per room change.
-8. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
+7. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
    --update-baseline` and checks the playtests and `steelgum_play`
    captures, with `"rig": "shoulder"` and `"rig": "overview"` shots.
 
-Not built yet: the shoulder camera's fallback spots (left shoulder, straight
-behind, swung and overhead when the right shoulder has no room); the rig
-camera applying the scene's `far_clip`; mirror reflection for lenses (an
+Not built yet: the shoulder camera's convergence easing (`FOCUS_RATE`, in
+log space) and its push off surfaces a grazing cast missed
+(`keep_off_surfaces`), which the probe sphere covers; mirror reflection for lenses (an
 object lens looks along the object's facing); relayering marked meshes and
 rebuilding lens cameras on a live profile edit; an editor camera preview;
 and typed references from lens object fields.

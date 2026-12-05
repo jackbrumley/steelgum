@@ -40,8 +40,8 @@ use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use steelgum::character::{
     CharacterMotor, CharacterProfile, DRAINING_STATE, GROUNDED_STATE, HOLD_INPUT_COMMAND,
-    INPUT_HOLDS_STATE, InputHolds, Intent, LOCK_TIER_COMMAND, LOCKED_TIERS_STATE, MOTION_STATE,
-    MotorEvent, RELEASE_INPUT_COMMAND, RESUME_COMMAND, SPEED_STATE, STAMINA_STATE, STANCE_STATE,
+    INPUT_HOLDS_STATE, InputHolds, LOCK_TIER_COMMAND, LOCKED_TIERS_STATE, MOTION_STATE, MotorEvent,
+    RELEASE_INPUT_COMMAND, RESUME_COMMAND, SPEED_STATE, STAMINA_STATE, STANCE_STATE,
     START_DRAIN_COMMAND, STOP_DRAIN_COMMAND, SUSPEND_COMMAND, TIER_STATE, TierLocks,
     UNLOCK_TIER_COMMAND, VIEW_STATE,
 };
@@ -59,12 +59,12 @@ use crate::input::{InputActions, InputActionsSystems};
 use crate::live_reload::{LiveReloadApp, ReloadRejected, Reloaded};
 
 mod collision;
+mod intent;
 mod profiles;
 mod requests;
 
 pub use collision::SceneCollision;
 pub use profiles::CharacterProfiles;
-use profiles::Controls;
 
 /// What the game set up in [`super::GameSetup::characters`].
 #[derive(Clone, Debug, Default)]
@@ -353,7 +353,7 @@ fn drive(
         return;
     };
     let profile = &*loaded.profile;
-    let mut intent = character.input_holds.filter(intent(
+    let mut intent = character.input_holds.filter(intent::intent(
         tick.input.as_deref(),
         &tick.capture,
         &loaded.controls,
@@ -365,7 +365,7 @@ fn drive(
         .extend(character.tier_locks.tiers().map(str::to_owned));
     motion.locked_tiers.clone_from(&intent.locked_tiers);
     intent.drains.extend(character.held_drains.iter().cloned());
-    intent.carry = carry(&mut motion, tick.logic.as_deref());
+    intent.carry = intent::carry(&mut motion, tick.logic.as_deref());
     let world = CharacterQueries {
         colliders: collision.colliders(),
         filter: ColliderFilter::All,
@@ -421,84 +421,6 @@ fn view_look(motor: &CharacterMotor) -> [f32; 2] {
 /// camera rig adds to the subject's origin. It follows the stance.
 fn eye_height(motor: &CharacterMotor, profile: &CharacterProfile, transform: &Transform) -> f32 {
     motor.eye(profile)[1] - transform.translation.y
-}
-
-/// The intent from the profile's actions, when play input is live.
-fn intent(
-    input: Option<&InputActions>,
-    capture: &CursorCapture,
-    controls: &Controls,
-    pending: &PendingInput,
-) -> Intent {
-    let mut intent = Intent {
-        look_degrees: pending.look_degrees,
-        look_pixels: pending.look_pixels,
-        ..Intent::default()
-    };
-    let Some(input) = input.filter(|_| capture.playing()) else {
-        return intent;
-    };
-    intent.movement = [
-        input.axis(controls.left, controls.right),
-        input.axis(controls.back, controls.forward),
-    ];
-    intent.jump = controls
-        .jump
-        .is_some_and(|jump| pending.pressed.contains(&jump));
-    intent.toggle_stance = controls
-        .stances
-        .iter()
-        .find(|(_, action)| pending.pressed.contains(action))
-        .map(|(stance, _)| stance.clone());
-    intent.tier = controls
-        .tiers
-        .iter()
-        .find(|(_, action)| input.pressed(*action))
-        .map(|(tier, _)| tier.clone());
-    intent.locked_tiers = controls
-        .tier_locks
-        .iter()
-        .filter(|(_, actions)| actions.iter().any(|action| input.pressed(*action)))
-        .map(|(tier, _)| tier.clone())
-        .collect();
-    intent.free_look = controls
-        .free_look
-        .is_some_and(|action| input.pressed(action));
-    intent.drains = controls
-        .drains
-        .iter()
-        .filter(|(_, actions)| actions.iter().all(|action| input.pressed(*action)))
-        .map(|(drain, _)| drain.clone())
-        .collect();
-    intent
-}
-
-/// How far the object the character stands on moved since the last tick.
-fn carry(motion: &mut CharacterMotion, logic: Option<&SceneLogic>) -> [f32; 3] {
-    let Some(logic) = logic else {
-        return [0.; 3];
-    };
-    let now = motion.motor.ground().and_then(|id| {
-        let object = logic.scene().object(id)?;
-        Some((id.to_owned(), logic.position(object)))
-    });
-    let moved = platform_motion(motion.platform.as_ref(), now.as_ref());
-    motion.platform = now;
-    moved
-}
-
-/// How far the platform moved between two ticks: nothing when the
-/// character stepped onto another object or off the ground.
-fn platform_motion(
-    before: Option<&(String, [f32; 3])>,
-    now: Option<&(String, [f32; 3])>,
-) -> [f32; 3] {
-    match (before, now) {
-        (Some((before, from)), Some((after, to))) if before == after => {
-            std::array::from_fn(|axis| to[axis] - from[axis])
-        }
-        _ => [0.; 3],
-    }
 }
 
 /// The entity's transform: the body's centre, turned to its facing.

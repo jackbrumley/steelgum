@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use steelgum::character::parse_profile;
+use steelgum::character::{Intent, parse_profile};
 
 use super::*;
 
@@ -27,17 +27,6 @@ fn a_turned_box_reaches_further_along_the_world_axes() {
         (across - Vec3::new(0.82, 0.215, 0.28)).length() < 1e-5,
         "{across}"
     );
-}
-
-#[test]
-fn only_the_platform_stood_on_since_the_last_tick_carries() {
-    let lift = |height: f32| ("lift".to_owned(), [0., height, 0.]);
-    let raised = platform_motion(Some(&lift(1.)), Some(&lift(1.25)));
-    assert_eq!(raised, [0., 0.25, 0.]);
-    let other = ("floor".to_owned(), [0., 0., 0.]);
-    assert_eq!(platform_motion(Some(&lift(1.)), Some(&other)), [0.; 3]);
-    assert_eq!(platform_motion(None, Some(&lift(1.))), [0.; 3]);
-    assert_eq!(platform_motion(Some(&lift(1.)), None), [0.; 3]);
 }
 
 #[test]

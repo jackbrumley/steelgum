@@ -10,6 +10,7 @@ use std::sync::{
 };
 use std::thread;
 use std::time::{Duration, SystemTime};
+use steelgum::check_exit::CheckExit;
 use steelgum::error_chain::ErrorChain;
 
 mod land;
@@ -45,10 +46,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
         _ => None,
     };
     if let Some(subcommand) = subcommand {
-        if !subcommand(&arguments[1..], &usage)? {
-            return Ok(ExitCode::FAILURE);
-        }
-        return Ok(ExitCode::SUCCESS);
+        return Ok(check_exit(subcommand(&arguments[1..], &usage)));
     }
     let build_only = match arguments.as_mut_slice() {
         [] => false,
@@ -102,6 +100,19 @@ fn without_nested_alias(mut arguments: Vec<OsString>) -> Vec<OsString> {
         arguments.drain(..ALIAS.len());
     }
     arguments
+}
+
+/// Exit a check with its [`CheckExit`] code: 0 passed, 1 failed, 2 could
+/// not run, so a script tells a failure from a check that never ran.
+fn check_exit(outcome: Result<bool, Box<dyn std::error::Error>>) -> ExitCode {
+    let outcome = match outcome {
+        Ok(passed) => CheckExit::ran(passed),
+        Err(error) => {
+            steelgum::log::error(ErrorChain(&*error));
+            CheckExit::CouldNotRun
+        }
+    };
+    ExitCode::from(outcome.code())
 }
 
 fn watch(

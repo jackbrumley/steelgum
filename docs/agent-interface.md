@@ -237,6 +237,23 @@ Playtests**, `steelgum_run_playtest` and `cargo dev --playtest` all call it,
 so a route builds, runs and passes the same way from each. The MCP server
 itself still ships inside the desktop binary as `steelgum --mcp`.
 
+Checks exit with the codes in `steelgum::check_exit::CheckExit`, so a script
+or CI job tells a failure from a check that never ran without reading the
+output:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The check ran and passed. |
+| 1 | The check ran and failed: a route whose expectations failed, a headless run with state problems or a failed `verify-game` step. |
+| 2 | The check could not run: bad arguments, an unreadable or refused route, a failed build or a runner error. |
+
+`GAME --playtest ROUTE`, `GAME --headless`, `cargo dev --playtest` and
+`cargo dev verify-game` use these codes. The playtest job reads the runner's
+code the same way: any code other than 0 or 1, or a report that disagrees
+with the code, is an error rather than a result. `steelgum_run_playtest`
+returns a failed route as `"passed": false` and a route that could not run
+as a tool error.
+
 ### Game compatibility and verification
 
 `steelgum::compatibility::check_project` reads every authored file of a game
@@ -1099,6 +1116,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-05 | Switching Groundsector's arsenal pad and rover boarding onto interactables (interaction switch steps 5 and 6) | Scene logic measured interactions and triggers at authored places plus movers, so the driven rover left its boarding interactable at its spawn; reach ran from the body's centre, so a floor pad needed about 0.94 m of radius for 0.35 m of floor standing and more prone; the prompt widget anchored only to window corners | Done: `Logic::place` and the runner's `GamePlaced` for game-moved objects, followed by triggers, interactions, `SceneColliders::follow` and meshes; reach from the subject's box; the prompt's `center` anchor and pixel `offset` |
 | 2026-12-05 | Reviewing scene batches and references for the interaction switch | A batch that emptied a group listed it among the deleted objects without saying why, and a scripted route's `expect[].object` IDs were untyped data values | Done: `emptied_groups` and `notes` in the `steelgum_edit_scene` reply, and `playtest_expect_object` and `playtest_expect_scene` references |
 | 2026-12-05 | Committing Groundsector's runner switch | `game_audit` treats moved and renamed files during an approved port switch the same as new code, so the ledger needed a manual baseline update | A proposal, needing Jack's decision: a `--port` mode that accepts moves when total lines and flags fall |
+| 2026-12-05 | Running Groundsector's rover-drill route | `GAME --playtest ROUTE` printed "failed" and its failed assertions but a script saw no distinct code for a failed route, and a hold of exactly `hold_seconds` never completed because the runner summed f32 frame times | Done: the `CheckExit` codes (0 passed, 1 failed, 2 could not run) in the runner, `cargo dev --playtest` and `cargo dev verify-game`, and holds counted in whole fixed ticks |
 | 2026-12-05 | Measuring rules-only playtests on a Groundsector copy | Rules-only mode cut the seven debug-build routes from about 160 s to about 90 s, but the rest is the game's own per-tick systems (rover-drill: 1,026 ticks at 54 ms mean), including visual work such as body posing that a rules-only run never shows, and no tool says which systems cost the time | Per-system timings in the playtest report, and a runner system set for presentation work that rules-only runs skip, so engine-owned visuals (camera rigs, animation, HUD) stop costing playtest time as they port |
 | 2026-12-05 | Running nine builders and two other sessions at once | Each worktree compiled every dependency from scratch, 59 worktrees held about 137 GB of build output, and builds, `verify-game` and renders all started freely, pushing load past 90 on 16 threads with swap in use | A shared build queue for every heavy job (Cargo builds, `verify-game`, renders), on top of the `verify.py` slots, plus a shared `sccache` compile cache configured for every worktree |
 

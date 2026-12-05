@@ -103,7 +103,8 @@ cargo dev verify-game /path/to/game --skip test --verbose
 
 Cargo steps run in the game folder with the game's own toolchain, and pass
 `--locked` only when the game has a `Cargo.lock`. Every selected step runs
-even after one fails. The command exits non-zero if any selected step fails.
+even after one fails. The command exits 1 if any selected step fails and 2
+if it could not run (see `steelgum::check_exit`).
 
 - `--only STEP[,STEP]` runs only the named steps, and `--skip STEP[,STEP]`
   leaves steps out. Both can repeat. An unknown step name is an error.

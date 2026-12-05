@@ -222,3 +222,30 @@ fn a_scene_whose_interactable_names_an_unknown_action_is_refused() {
     };
     assert!(error.contains("/objects/9/interactable/action"), "{error}");
 }
+
+#[test]
+fn a_playtest_exits_with_whether_the_route_passed_or_could_not_run() {
+    use bevy::app::AppExit;
+    use steelgum::check_exit::CheckExit;
+
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let failing = folder.path().join("failing.json");
+    std::fs::write(
+        &failing,
+        r#"{"scene": "examples/door-game/scenes/room.json",
+            "steps": [{"ticks": 10}],
+            "expect": [{"state": "logic.movers", "equals": {"door": "open"}}]}"#,
+    )
+    .expect("write the route");
+    let missing = folder.path().join("missing.json");
+    let exit =
+        |route: &Path| runner().run_with(["door-game".into(), "--playtest".into(), route.into()]);
+    let code = |outcome: CheckExit| AppExit::from_code(outcome.code());
+    assert_eq!(
+        exit(&root().join("playtests/door-lever.json")),
+        code(CheckExit::Passed)
+    );
+    assert_eq!(exit(&failing), code(CheckExit::Failed));
+    assert_eq!(exit(&missing), code(CheckExit::CouldNotRun));
+    assert_ne!(code(CheckExit::Failed), code(CheckExit::CouldNotRun));
+}

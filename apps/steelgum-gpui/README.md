@@ -50,7 +50,8 @@ cargo dev --playtest /path/to/game playtests/route.json
 ```
 
 It builds the project's Cargo runner, runs the route, prints the result as
-JSON and exits with status 1 when the route fails. It uses the same operation
+JSON and exits with status 1 when the route fails and 2 when it could not
+run (see `steelgum::check_exit`). It uses the same operation
 as **Build Game → Playtests** and saves the result to that route's
 **History**. Press **Ctrl+C** to stop the build or run.
 

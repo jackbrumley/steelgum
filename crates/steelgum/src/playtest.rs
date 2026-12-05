@@ -4,7 +4,9 @@
 //! The editor, `cargo dev --playtest` and the `steelgum_run_playtest` MCP tool
 //! all call [`run`], so a route builds, runs and passes or fails the same way
 //! whichever tool started it. The runner is launched as
-//! `RUNNER --scene SCENE --playtest ROUTE` and prints one JSON [`Report`].
+//! `RUNNER --scene SCENE --playtest ROUTE`, prints one JSON [`Report`] and
+//! exits with a [`CheckExit`] code: 0 passed, 1 the route failed, anything
+//! else it could not run.
 
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
@@ -14,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
+use crate::check_exit::CheckExit;
 use crate::error_chain::ErrorChain;
 use crate::job::{CargoBuild, Executable, JobControl, JobError, read_diagnostics, spawn, wait};
 use crate::project::{ProjectError, ProjectManifest, resolve_project_path};
@@ -400,6 +403,13 @@ pub fn run(
         return Ok(None);
     };
     let output = output?;
+    let verdict = CheckExit::from_status(status);
+    ensure(verdict != CheckExit::CouldNotRun, || {
+        format!(
+            "The playtest runner could not run the route and exited with {status}\n{}",
+            control.output()
+        )
+    })?;
     ensure(!output.is_empty(), || {
         format!(
             "Playtest produced no report and exited with {status}\n{}",
@@ -408,6 +418,16 @@ pub fn run(
     })?;
     let report: Report = serde_json::from_slice(&output)
         .map_err(PlaytestError::json("Could not decode the playtest report"))?;
+    ensure(verdict == CheckExit::ran(report.goal_reached), || {
+        format!(
+            "The playtest runner exited with {status}, but its report says the route {}",
+            if report.goal_reached {
+                "passed"
+            } else {
+                "failed"
+            }
+        )
+    })?;
     ensure(expects_door_event || !report.assertions.is_empty(), || {
         format!(
             "Playtest {} must report at least one assertion",
@@ -486,7 +506,7 @@ pub fn run(
             route: route.to_owned(),
             scene,
             report,
-            passed: status.success(),
+            passed: verdict == CheckExit::Passed,
             expected_event: hit_trigger,
             expected_trigger: info.expected_trigger,
             expected_door: info.expected_door,

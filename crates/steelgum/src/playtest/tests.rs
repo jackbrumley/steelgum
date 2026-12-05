@@ -39,7 +39,8 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
     );
     write("test.json", DEMO.as_bytes());
     let executable = root.join("runner");
-    write("runner", b"#!/bin/sh\ncat report.json\nexit 1\n");
+    write("runner", b"#!/bin/sh\ncat report.json\nexit $(cat code)\n");
+    write("code", b"1");
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
     let runner = Executable::Built(executable);
     let route = Path::new("playtests/route.json");
@@ -74,6 +75,23 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
     assert!(outcome.reviewed.is_some());
     assert!(!outcome.result.passed);
 
+    // A report that disagrees with the exit code is not trusted.
+    write("code", b"0");
+    let error = run(root, &runner, route, false, false, &JobControl::default())
+        .err()
+        .expect("a failed report with a passing exit fails");
+    assert!(
+        error.to_string().contains("says the route failed"),
+        "{error}"
+    );
+
+    write("code", b"2");
+    let error = run(root, &runner, route, false, false, &JobControl::default())
+        .err()
+        .expect("a runner that could not run fails");
+    assert!(error.to_string().contains("could not run"), "{error}");
+
+    write("code", b"1");
     write("report.json", b"");
     let error = run(root, &runner, route, false, false, &JobControl::default())
         .err()

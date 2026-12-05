@@ -27,6 +27,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use serde_json::json;
 use steelgum::capture::{Shot, ShotList};
+use steelgum::check_exit::CheckExit;
 use steelgum::declaration::GameDeclaration;
 use steelgum::error_chain::ErrorChain;
 use steelgum::playtest::Report;
@@ -126,7 +127,10 @@ impl Runner {
         self.run_with(arguments)
     }
 
-    /// Run with a command line whose first item is the program.
+    /// Run with a command line whose first item is the program. A run that
+    /// could not start or finish exits with [`CheckExit::CouldNotRun`]'s
+    /// code; a playtest or headless check that ran exits with whether it
+    /// passed.
     pub fn run_with(self, arguments: impl IntoIterator<Item = OsString>) -> AppExit {
         let mut arguments = arguments.into_iter();
         let program = program_name(arguments.next().as_ref());
@@ -134,7 +138,7 @@ impl Runner {
             Ok(exit) => exit,
             Err(message) => {
                 steelgum::log::error(format_args!("{program}: {message}"));
-                AppExit::error()
+                check_exit(CheckExit::CouldNotRun)
             }
         }
     }
@@ -272,11 +276,7 @@ impl Runner {
                     .map_err(|e| ErrorChain(&e).to_string())?;
                 println!("{json}");
                 eprintln!("{}", playtest::describe(&report));
-                Ok(if report.goal_reached {
-                    AppExit::Success
-                } else {
-                    AppExit::error()
-                })
+                Ok(check_exit(CheckExit::ran(report.goal_reached)))
             }
         }
     }
@@ -397,11 +397,11 @@ fn headless(app: &mut App, session: &Session) -> Result<AppExit, String> {
     let json =
         serde_json::to_string_pretty(&report).map_err(|error| ErrorChain(&error).to_string())?;
     println!("{json}");
-    Ok(if problems.is_empty() {
-        AppExit::Success
-    } else {
-        AppExit::error()
-    })
+    Ok(check_exit(CheckExit::ran(problems.is_empty())))
+}
+
+fn check_exit(outcome: CheckExit) -> AppExit {
+    AppExit::from_code(outcome.code())
 }
 
 /// Play the route; `trace_state` adds the state timeline even when the

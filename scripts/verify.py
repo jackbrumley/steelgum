@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 
+import verify_changed
+
 
 ROOT = Path(__file__).resolve().parent.parent
 RENDERER = ROOT / "apps/door-game-bevy"
@@ -14,6 +16,8 @@ DESKTOP = ROOT / "apps/steelgum-gpui"
 BEVY_CRATE = ROOT / "crates/steelgum-bevy"
 # Every Cargo workspace: the headless root and the three graphics workspaces.
 WORKSPACES = (ROOT, RENDERER, DESKTOP, BEVY_CRATE)
+DEMO_CHECK = (ROOT, ["cargo", "run", "--locked", "-p", "door-game", "--", "--demo"])
+DESKTOP_BUILD_CHECK = (ROOT, ["cargo", "dev", "--build-only"])
 # Cargo subcommands verify.py needs, and the crate that installs each one.
 DEPENDENCY_TOOLS = {"deny": "cargo-deny", "machete": "cargo-machete"}
 
@@ -54,13 +58,71 @@ def bevy_feature_checks():
     yield BEVY_CRATE, ["cargo", "test", "--all-features"]
 
 
-def workspace_checks(directory, lock_flags):
-    yield directory, ["cargo", "fmt", "--all", "--check"]
+def workspace_checks(directory, lock_flags, packages=None):
+    """Check the whole workspace, or only `packages` when it names some."""
+    selection = [f"--package={name}" for name in packages] if packages else None
+    yield directory, ["cargo", "fmt", *(selection or ["--all"]), "--check"]
     yield directory, [
-        "cargo", "clippy", "--workspace", *lock_flags,
+        "cargo", "clippy", *(selection or ["--workspace"]), *lock_flags,
         "--all-targets", "--", "-D", "warnings",
     ]
-    yield directory, ["cargo", "test", "--workspace", *lock_flags]
+    yield directory, ["cargo", "test", *(selection or ["--workspace"]), *lock_flags]
+
+
+def changed_checks(full_checks, base, offline, headless_only):
+    """The checks for the files changed since `base`: every Python check from
+    the full run, then only the Cargo checks those files can affect."""
+    base = base or verify_changed.default_base(ROOT)
+    plan = verify_changed.plan_for(ROOT, base, WORKSPACES)
+    print(f"Checking the changes since {base}.", flush=True)
+    checks = [check for check in full_checks if check[1][0] == sys.executable]
+    if plan.dependency_checks:
+        checks.extend(dependency_checks(offline))
+    lock_flags = {ROOT: ["--locked"], RENDERER: [], DESKTOP: ["--locked"]}
+    for workspace in WORKSPACES:
+        if headless_only and workspace != ROOT:
+            continue
+        key = verify_changed.normalise(workspace.relative_to(ROOT).as_posix())
+        selection = plan.workspaces.get(key)
+        if selection is None:
+            continue
+        if workspace == BEVY_CRATE:
+            checks.extend(bevy_feature_checks())
+            continue
+        packages = None if selection == verify_changed.ALL else selection
+        checks.extend(workspace_checks(workspace, lock_flags[workspace], packages))
+    if plan.demo:
+        checks.append(DEMO_CHECK)
+    if plan.desktop_build and not headless_only:
+        checks.append(DESKTOP_BUILD_CHECK)
+    return checks
+
+
+def run_checks(checks, env, log):
+    """Run each check, stopping at the first failure. With a log, the checks'
+    output goes to the log and the terminal shows only progress."""
+    for directory, command in checks:
+        line = f"+ [{directory.relative_to(ROOT)}] {' '.join(command)}"
+        print(line, flush=True)
+        if log is not None:
+            log.write(line + "\n")
+            log.flush()
+        try:
+            subprocess.run(command, cwd=directory, env=env, check=True,
+                           stdout=log, stderr=subprocess.STDOUT if log else None)
+        except subprocess.CalledProcessError:
+            if log is not None:
+                print(f"Failed. The full output is in {log.name}", file=sys.stderr)
+            raise
+
+
+def open_log(path):
+    """A new log file. An existing file is refused, so two runs never share one."""
+    if path is None:
+        return None
+    path = Path(path).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path.open("x", encoding="utf-8")
 
 
 def git(*args):
@@ -83,6 +145,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless-only", action="store_true", help="Skip the desktop and Bevy builds.")
     parser.add_argument("--offline", action="store_true", help="Use cached Cargo dependencies.")
+    parser.add_argument(
+        "--changed", nargs="?", const="", metavar="BASE",
+        help="Check only what the changes since BASE (default: the merge base with dev) "
+             "can affect. Hygiene always runs.")
+    parser.add_argument(
+        "--log", metavar="PATH",
+        help="Write the checks' output to PATH, a new file, and show only progress.")
     args = parser.parse_args()
 
     env = os.environ.copy()
@@ -100,18 +169,27 @@ def main():
                 "-p", "test_dependency_refresh.py"]),
         *dependency_checks(args.offline),
         *workspace_checks(ROOT, ["--locked"]),
-        (ROOT, ["cargo", "run", "--locked", "-p", "door-game", "--", "--demo"]),
+        DEMO_CHECK,
     ]
     if not args.headless_only:
-        checks.insert(2, (ROOT, ["cargo", "dev", "--build-only"]))
+        checks.insert(2, DESKTOP_BUILD_CHECK)
         checks.extend(workspace_checks(RENDERER, []))
         checks.extend(workspace_checks(DESKTOP, ["--locked"]))
         checks.extend(bevy_feature_checks())
 
-    for directory, command in checks:
-        print(f"+ [{directory.relative_to(ROOT)}] {' '.join(command)}", flush=True)
-        subprocess.run(command, cwd=directory, env=env, check=True)
+    if args.changed is not None:
+        checks = changed_checks(checks, args.changed, args.offline, args.headless_only)
 
+    log = open_log(args.log)
+    try:
+        run_checks(checks, env, log)
+    finally:
+        if log is not None:
+            log.close()
+
+    if args.changed is not None:
+        print("Verification of the changed packages passed. Landing still runs the full check.")
+        return
     scope = "Headless verification" if args.headless_only else "Verification"
     print(f"{scope} passed.")
     if not args.headless_only:

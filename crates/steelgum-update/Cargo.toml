@@ -22,6 +22,8 @@ base64 = "0.22"
 
 [dev-dependencies]
 serde_json.workspace = true
+# `steelgum::test_support::write_executable` for the installer script tests.
+steelgum = { path = "../steelgum", features = ["test-support"] }
 
 [lints]
 workspace = true

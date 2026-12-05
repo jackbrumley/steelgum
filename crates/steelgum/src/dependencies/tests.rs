@@ -8,39 +8,7 @@ use std::path::{Path, PathBuf};
 use super::launch::{Attention, LaunchCheck, Step};
 use super::probe::find;
 use super::*;
-
-/// Writes an executable script without this process ever holding a writable
-/// handle to it. Tests run in parallel threads, and a thread that forks to run
-/// a program while another thread has a script open for writing passes that
-/// handle to its child; running the script then fails with "text file busy"
-/// (ETXTBSY) until the child execs. A separate `sh` writes the file instead.
-#[cfg(unix)]
-fn write_script(path: &Path, text: &str) {
-    use std::io::Write as _;
-    let mut writer = std::process::Command::new("/bin/sh")
-        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "write-script"])
-        .arg(path)
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .expect("a shell to write the script");
-    writer
-        .stdin
-        .take()
-        .expect("the shell's input")
-        .write_all(text.as_bytes())
-        .expect("the script text");
-    assert!(
-        writer.wait().expect("the shell to finish").success(),
-        "writing {}",
-        path.display()
-    );
-}
-
-/// Windows never runs these scripts, so a plain write is enough.
-#[cfg(not(unix))]
-fn write_script(path: &Path, text: &str) {
-    std::fs::write(path, text).expect("a script");
-}
+use crate::test_support::write_executable;
 
 struct Machine {
     _root: tempfile::TempDir,
@@ -66,7 +34,7 @@ impl Machine {
     /// A program in `folder` that prints `output` when asked its version.
     fn program(&self, folder: &str, name: &str, output: &str) -> PathBuf {
         let path = self.folder(folder).join(name);
-        write_script(&path, &format!("#!/bin/sh\necho '{output}'\n"));
+        write_executable(&path, &format!("#!/bin/sh\necho '{output}'\n")).expect("a script");
         path
     }
 
@@ -240,7 +208,8 @@ fn sccache_is_reported_only_for_source_builds() {
 fn a_tool_that_fails_is_broken_with_its_message() {
     let machine = Machine::new();
     let path = machine.folder("bin").join("git");
-    write_script(&path, "#!/bin/sh\necho 'fatal: bad install' >&2\nexit 3\n");
+    write_executable(&path, "#!/bin/sh\necho 'fatal: bad install' >&2\nexit 3\n")
+        .expect("a script");
     let context = machine.context(Os::Linux, &[machine.folder("bin")]);
     assert!(matches!(
         check(DependencyId::Git, &context),

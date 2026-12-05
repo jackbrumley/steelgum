@@ -3,7 +3,6 @@ use super::*;
 #[cfg(target_os = "linux")]
 #[test]
 fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(), PlaytestError> {
-    use std::os::unix::fs::PermissionsExt as _;
     use std::process::Command;
 
     const DEMO: &str = include_str!("../../../../examples/door-game/scenes/room.json");
@@ -39,9 +38,12 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
     );
     write("test.json", DEMO.as_bytes());
     let executable = root.join("runner");
-    write("runner", b"#!/bin/sh\ncat report.json\nexit $(cat code)\n");
+    crate::test_support::write_executable(
+        &executable,
+        "#!/bin/sh\ncat report.json\nexit $(cat code)\n",
+    )
+    .unwrap();
     write("code", b"1");
-    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
     let runner = Executable::Built(executable);
     let route = Path::new("playtests/route.json");
     let scene_sha256 = fingerprint(DEMO.as_bytes());

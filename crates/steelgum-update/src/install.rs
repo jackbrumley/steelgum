@@ -238,12 +238,13 @@ mod tests {
     #[test]
     fn linux_worker_preserves_the_installed_format() {
         use super::LinuxInstallMode;
-        use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+        use std::process::Command;
+        use steelgum::test_support::write_executable;
 
         let folder = tempfile::tempdir().expect("fixture directory");
         let curl = folder.path().join("curl");
         let ready = folder.path().join("ready");
-        fs::write(
+        write_executable(
             &curl,
             r#"#!/bin/bash
 while [[ $1 != --output ]]; do shift; done
@@ -251,7 +252,6 @@ printf 'printf "%%s\\n" "$@"\n' > "$2"
 "#,
         )
         .expect("mock downloader");
-        fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).expect("executable fixture");
         let path = std::env::join_paths(std::iter::once(folder.path().to_owned()).chain(
             std::env::split_paths(&std::env::var_os("PATH").expect("system PATH")),
         ))
@@ -283,14 +283,14 @@ printf 'printf "%%s\\n" "$@"\n' > "$2"
     #[cfg(target_os = "linux")]
     #[test]
     fn a_failed_script_download_reopens_the_original_installation() {
-        use std::{fs, os::unix::fs::PermissionsExt};
+        use steelgum::test_support::write_executable;
 
         let folder = tempfile::tempdir().expect("fixture directory");
         let curl = folder.path().join("curl");
         let installed = folder.path().join("Steelgum's install");
         let report = folder.path().join("arguments");
         let ready = folder.path().join("ready");
-        fs::write(
+        write_executable(
             &curl,
             r#"#!/bin/bash
 while [[ $1 != --output ]]; do shift; done
@@ -299,15 +299,11 @@ exit 22
 "#,
         )
         .expect("mock downloader");
-        fs::write(
+        write_executable(
             &installed,
             "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$REPORT\"\n",
         )
         .expect("mock installed executable");
-        for file in [&curl, &installed] {
-            fs::set_permissions(file, fs::Permissions::from_mode(0o755))
-                .expect("fixture is executable");
-        }
         let path = std::env::join_paths(std::iter::once(folder.path().to_owned()).chain(
             std::env::split_paths(&std::env::var_os("PATH").expect("system PATH")),
         ))
@@ -331,7 +327,7 @@ exit 22
         assert!(result.status.success());
         assert!(ready.is_file());
         assert_eq!(
-            fs::read_to_string(report).expect("original installation was relaunched"),
+            std::fs::read_to_string(report).expect("original installation was relaunched"),
             "--update-failed\n"
         );
     }

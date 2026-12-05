@@ -132,6 +132,10 @@ propose it and ask.
   edit before writing and detect a stale project revision before overwriting it.
 - Prefer the standard library and maintained dependencies with suitable
   licences. Keep renderer and platform dependencies scoped to their package.
+- Use pure Rust unless there is a really good reason not to. Every
+  dependency that builds or links C, C++ or assembly, or binds a native
+  library, needs Jack's explicit approval and a row in
+  [Native dependencies](docs/native-dependencies.md) with its reason.
 - Treat Windows and Linux as first-class platforms. Keep OS-specific code at
   the relevant boundary. Cover Wayland and X11 when testing Linux windowing.
 

@@ -361,6 +361,13 @@ management at 60 Hz would be about ten times that.
 
 ## Decisions for Jack
 
+Jack decided on 2026-12-05: decisions 1–5, 8 and 9 as recommended. Voice
+uses the pure-Rust `opus-rs` behind `steelgum-net::voice`, not libopus. The
+nouns `load_test` and `session` are approved for when their tools are built.
+Decision 7 (precision) is open: Jack wants large-map precision solved from
+the start; see [Precision estimate](precision-estimate.md) once it exists.
+
+
 1. **Stack.** bevy_replicon with renet2, and Steelgum-owned netcode, as
    recommended. Alternative: lightyear. → I recommend **replicon with
    renet2**.

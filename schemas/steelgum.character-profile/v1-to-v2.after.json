@@ -1,0 +1,79 @@
+{
+  "kind": "steelgum.character-profile",
+  "version": 2,
+  "stances": [
+    {
+      "id": "stand",
+      "shape": {"kind": "capsule", "height": 1.78, "radius": 0.28},
+      "eye_height": 1.65,
+      "speeds": {"walk": 4.5, "sprint": 7.425},
+      "acceleration": 1000,
+      "can_jump": true
+    },
+    {
+      "id": "crouch",
+      "shape": {"kind": "capsule", "height": 1.4, "radius": 0.28},
+      "eye_height": 1.24,
+      "speeds": {"walk": 2.34},
+      "acceleration": 1000,
+      "can_jump": false
+    },
+    {
+      "id": "prone",
+      "shape": {"kind": "box", "size": [0.56, 0.43, 1.64]},
+      "eye_height": 0.41,
+      "speeds": {"walk": 1.125},
+      "acceleration": 1000,
+      "can_jump": false
+    }
+  ],
+  "start_stance": "stand",
+  "tiers": [
+    {"id": "walk", "stamina_per_second": 3.333, "directions": {"kind": "any"}},
+    {"id": "sprint", "stamina_per_second": -33.333, "directions": {"kind": "any"}}
+  ],
+  "base_tier": "walk",
+  "controls": {
+    "forward": "move-forward",
+    "back": "move-back",
+    "left": "move-left",
+    "right": "move-right",
+    "stances": {"crouch": "crouch", "prone": "prone"},
+    "tiers": {"sprint": "sprint"},
+    "tier_locks": {}
+  },
+  "gravity": 15,
+  "step_height": 0.3,
+  "max_slope_degrees": 45,
+  "snap_to_ground": 0.2,
+  "air_control": 1,
+  "reach": 0.72,
+  "jump": {"kind": "impulse", "action": "jump", "speed": 5, "stamina_cost": 8.889},
+  "climb": {
+    "kind": "ledge",
+    "max_height": 1.62,
+    "forward": 0.38,
+    "clearance": 0.045,
+    "seconds": {"rise": 0.1667, "cross": 0.25, "drop": 0.15},
+    "stamina_cost": 14.444
+  },
+  "vault": {
+    "kind": "over",
+    "max_height": 1.62,
+    "max_depth": 2.65,
+    "max_drop": 1.62,
+    "beyond": 0.12,
+    "clearance": 0.045,
+    "seconds": {"rise": 0.1667, "cross": 0.25, "drop": 0.15},
+    "stamina_cost": 14.444
+  },
+  "stamina": {
+    "kind": "pool",
+    "pool": 100,
+    "idle_per_second": 13.333,
+    "recovery_delay_seconds": 0.6,
+    "ready_at": 33.333
+  },
+  "drains": [],
+  "look": {"kind": "free", "degrees_per_pixel": 0.1432, "pitch_degrees": [-88.85, 88.85]}
+}

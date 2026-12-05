@@ -1,12 +1,16 @@
 //! The character motor: a deterministic state machine stepped once per tick
 //! from the player's intent and the world's collision queries.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
-use super::profile::{CharacterProfile, Climb, Jump, Look, Stance, Vault};
+use super::drains::Drains;
+use super::launch::Launch;
+use super::profile::{CharacterProfile, Look, Stance};
 use super::stamina::{Effort, Reserve, Stamina};
-use super::traversal::{Advance, Reach, Traversal, plan_climb, plan_vault};
-use super::world::{Body, BodyShape, CharacterWorld, POSITION_QUANTUM};
+use super::traversal::{Advance, Traversal};
+use super::world::{Body, BodyShape, CharacterWorld, GroundContact, POSITION_QUANTUM};
 
 /// A body that rose this much less than asked, in metres, hit a ceiling.
 /// Four position steps at the world's edge, so rounding never reads as a
@@ -25,6 +29,8 @@ pub enum MotionPhase {
     Airborne,
     Climbing,
     Vaulting,
+    /// Held still by the game, such as while seated in a vehicle.
+    Suspended,
 }
 
 /// The motor's state machine.
@@ -37,6 +43,9 @@ enum Motion {
     },
     Climbing(Traversal),
     Vaulting(Traversal),
+    /// Taken out of the world: the body neither moves nor collides, and
+    /// its stamina recovers as when standing still.
+    Suspended,
 }
 
 /// What the player or a script asks of the character this tick. It is a
@@ -58,6 +67,11 @@ pub struct Intent {
     pub jump: bool,
     /// The tier whose action is held, if any.
     pub tier: Option<String>,
+    /// Tiers locked this tick, by input actions or a game's own sources:
+    /// the body moves at the base tier instead.
+    pub locked_tiers: BTreeSet<String>,
+    /// The stamina drains whose actions are all held, by drain ID.
+    pub drains: BTreeSet<String>,
     /// The stance whose toggle was pressed this tick, if any.
     pub toggle_stance: Option<String>,
     /// How far what the character stands on moved since the last tick,
@@ -84,6 +98,14 @@ pub enum MotorEvent {
         stance: String,
     },
     Exhausted,
+    /// A stamina drain started running.
+    DrainStarted {
+        drain: String,
+    },
+    /// A running drain stopped: released, at its time limit or out of stamina.
+    DrainStopped {
+        drain: String,
+    },
 }
 
 /// A character's movement state. The profile is passed to every call, so a
@@ -106,7 +128,8 @@ pub struct CharacterMotor {
     stance: String,
     tier: String,
     stamina: Stamina,
-    ground: Option<String>,
+    drains: Drains,
+    ground: Option<GroundContact>,
     /// Horizontal distance covered in the last step, per second.
     speed: f32,
 }
@@ -123,21 +146,46 @@ impl CharacterMotor {
             stance: profile.start_stance.clone(),
             tier: profile.base_tier.clone(),
             stamina: Stamina::full(&profile.stamina),
+            drains: Drains::default(),
             ground: None,
             speed: 0.,
         }
     }
 
     /// Put the character somewhere at rest, as a capture shot or a restart
-    /// does. It keeps its stance and stamina.
+    /// does. It keeps its stance and stamina, and stays suspended if it is.
     pub fn place(&mut self, feet: [f32; 3], yaw_degrees: f32, pitch_degrees: f32) {
         self.feet = feet;
         self.yaw_degrees = yaw_degrees;
         self.pitch_degrees = pitch_degrees;
         self.velocity = [0.; 2];
-        self.motion = Motion::Grounded;
+        if self.motion != Motion::Suspended {
+            self.motion = Motion::Grounded;
+        }
         self.ground = None;
         self.speed = 0.;
+    }
+
+    /// Take the character out of the world, as when it sits in a vehicle.
+    /// It keeps its stance, look and stamina, which recovers as when
+    /// standing still, and ignores intents until [`Self::resume`]. Running
+    /// drains stop. Returns what happened.
+    pub fn suspend(&mut self) -> Vec<MotorEvent> {
+        let mut events = Vec::new();
+        self.drains.stop(&mut events);
+        self.motion = Motion::Suspended;
+        self.velocity = [0.; 2];
+        self.ground = None;
+        self.speed = 0.;
+        events
+    }
+
+    /// Bring a suspended character back at rest with its feet at `feet`,
+    /// such as a vehicle's exit point, keeping its look. A character that
+    /// is not suspended only moves there.
+    pub fn resume(&mut self, feet: [f32; 3]) {
+        self.motion = Motion::Grounded;
+        self.place(feet, self.yaw_degrees, self.pitch_degrees);
     }
 
     /// Keep the state valid under an edited profile: a stance or tier the
@@ -151,10 +199,22 @@ impl CharacterMotor {
             self.tier.clone_from(&profile.base_tier);
         }
         self.stamina.refit(&profile.stamina);
+        self.drains.refit(profile);
     }
 
+    /// The bottom of the collision shape. A collision solver rests it a
+    /// small gap above the ground; pose a visible body from
+    /// [`Self::ground_point`] instead.
     pub fn feet(&self) -> [f32; 3] {
         self.feet
+    }
+
+    /// Where the feet meet the ground: the feet lowered by the gap the
+    /// collision solver keeps under a grounded body. Off the ground, the feet.
+    pub fn ground_point(&self) -> [f32; 3] {
+        let [x, y, z] = self.feet;
+        let gap = self.ground.as_ref().map_or(0., |ground| ground.gap);
+        [x, y - gap, z]
     }
 
     pub fn yaw_degrees(&self) -> f32 {
@@ -185,7 +245,12 @@ impl CharacterMotor {
             Motion::Airborne { .. } => MotionPhase::Airborne,
             Motion::Climbing(_) => MotionPhase::Climbing,
             Motion::Vaulting(_) => MotionPhase::Vaulting,
+            Motion::Suspended => MotionPhase::Suspended,
         }
+    }
+
+    pub fn suspended(&self) -> bool {
+        self.motion == Motion::Suspended
     }
 
     pub fn grounded(&self) -> bool {
@@ -206,9 +271,14 @@ impl CharacterMotor {
         self.stamina.reserve() == Reserve::Exhausted
     }
 
+    /// The stamina drains running now, in ID order.
+    pub fn draining(&self) -> impl Iterator<Item = &str> {
+        self.drains.running()
+    }
+
     /// The stable ID of what the character stands on.
     pub fn ground(&self) -> Option<&str> {
-        self.ground.as_deref()
+        self.ground.as_ref().map(|ground| ground.id.as_str())
     }
 
     /// The body in its current stance, where it is.
@@ -235,13 +305,20 @@ impl CharacterMotor {
         seconds: f32,
     ) -> Vec<MotorEvent> {
         let mut events = Vec::new();
-        self.turn(profile, intent);
         let start = self.feet;
         match self.motion.clone() {
+            // Out of the world, the body only rests.
+            Motion::Suspended => {
+                self.stamina
+                    .tick(&profile.stamina, Effort::Idle, 0., seconds);
+                return events;
+            }
             Motion::Climbing(path) | Motion::Vaulting(path) => {
+                self.turn(profile, intent);
                 self.traverse(path, world, profile, &mut events);
             }
             Motion::Grounded | Motion::Airborne { .. } => {
+                self.turn(profile, intent);
                 self.toggle_stance(profile, intent, world, &mut events);
                 let launched = self.launch(profile, intent, world, seconds, &mut events);
                 if !launched {
@@ -260,8 +337,12 @@ impl CharacterMotor {
             Motion::Grounded => Effort::Idle,
             _ => Effort::Busy,
         };
+        let drain_rate =
+            self.drains
+                .update(profile, &intent.drains, &self.stamina, seconds, &mut events);
         let was_exhausted = self.exhausted();
-        self.stamina.tick(&profile.stamina, effort, seconds);
+        self.stamina
+            .tick(&profile.stamina, effort, drain_rate, seconds);
         if self.exhausted() && !was_exhausted {
             events.push(MotorEvent::Exhausted);
         }
@@ -340,122 +421,31 @@ impl CharacterMotor {
         seconds: f32,
         events: &mut Vec<MotorEvent>,
     ) -> bool {
-        let Jump::Impulse {
-            speed,
-            stamina_cost,
-            ..
-        } = profile.jump
-        else {
-            return false;
-        };
         if !intent.jump || self.motion != Motion::Grounded || !self.current_stance(profile).can_jump
         {
             return false;
         }
-        let [right, forward] = intent.movement;
-        let still = right == 0. && forward == 0.;
-        let started = if forward > 0. {
-            self.start_vault(profile, world, seconds)
-        } else if still {
-            self.start_climb(profile, world, seconds)
-        } else {
-            None
+        let body = self.body(profile);
+        let Some(launch) =
+            super::launch::plan(profile, intent, body, self.heading(), world, seconds)
+        else {
+            return false;
         };
-        match started {
-            Some((motion, cost, event)) => {
-                self.motion = motion;
-                self.velocity = [0.; 2];
-                self.stamina.spend(&profile.stamina, cost);
-                events.push(event);
-                true
-            }
-            None => {
+        let (cost, event) = launch.cost(profile);
+        self.stamina.spend(&profile.stamina, cost);
+        events.push(event);
+        match launch {
+            Launch::Climb(path) => self.motion = Motion::Climbing(path),
+            Launch::Vault(path) => self.motion = Motion::Vaulting(path),
+            Launch::Jump(speed) => {
                 self.motion = Motion::Airborne {
                     vertical_speed: speed,
                 };
-                self.stamina.spend(&profile.stamina, stamina_cost);
-                events.push(MotorEvent::Jumped);
-                false
+                return false;
             }
         }
-    }
-
-    fn start_climb(
-        &self,
-        profile: &CharacterProfile,
-        world: &impl CharacterWorld,
-        seconds: f32,
-    ) -> Option<(Motion, f32, MotorEvent)> {
-        let Climb::Ledge {
-            max_height,
-            forward,
-            clearance,
-            seconds: phases,
-            stamina_cost,
-        } = profile.climb
-        else {
-            return None;
-        };
-        let reach = Reach {
-            step_height: profile.step_height,
-            reach: profile.reach,
-            max_height,
-            clearance,
-            seconds: phases,
-        };
-        let path = plan_climb(
-            world,
-            self.body(profile),
-            self.heading(),
-            &reach,
-            forward,
-            seconds,
-        )?;
-        Some((
-            Motion::Climbing(path),
-            stamina_cost,
-            MotorEvent::ClimbStarted,
-        ))
-    }
-
-    fn start_vault(
-        &self,
-        profile: &CharacterProfile,
-        world: &impl CharacterWorld,
-        seconds: f32,
-    ) -> Option<(Motion, f32, MotorEvent)> {
-        let Vault::Over {
-            max_height,
-            max_depth,
-            max_drop,
-            beyond,
-            clearance,
-            seconds: phases,
-            stamina_cost,
-        } = profile.vault
-        else {
-            return None;
-        };
-        let reach = Reach {
-            step_height: profile.step_height,
-            reach: profile.reach,
-            max_height,
-            clearance,
-            seconds: phases,
-        };
-        let path = plan_vault(
-            world,
-            self.body(profile),
-            self.heading(),
-            &reach,
-            [max_depth, max_drop, beyond],
-            seconds,
-        )?;
-        Some((
-            Motion::Vaulting(path),
-            stamina_cost,
-            MotorEvent::VaultStarted,
-        ))
+        self.velocity = [0.; 2];
+        true
     }
 
     fn traverse(
@@ -496,7 +486,10 @@ impl CharacterMotor {
         events: &mut Vec<MotorEvent>,
     ) {
         let stance = self.current_stance(profile);
-        self.choose_tier(profile, stance, intent);
+        let tier = super::tiers::choose(profile, stance, &self.stamina, intent);
+        if self.tier != tier {
+            self.tier = tier.to_owned();
+        }
         let target = self.target_velocity(stance, intent);
         let control = match self.motion {
             Motion::Grounded => 1.,
@@ -548,38 +541,12 @@ impl CharacterMotor {
         };
     }
 
-    /// The held tier when this stance has it and stamina allows, otherwise
-    /// the base tier.
-    fn choose_tier(&mut self, profile: &CharacterProfile, stance: &Stance, intent: &Intent) {
-        let allowed = |id: &str| {
-            stance.speeds.contains_key(id)
-                && profile.tier(id).is_some_and(|tier| {
-                    self.stamina
-                        .allows(&profile.stamina, tier.stamina_per_second)
-                })
-        };
-        let chosen = intent
-            .tier
-            .as_deref()
-            .filter(|id| allowed(id))
-            .unwrap_or(&profile.base_tier);
-        if self.tier != chosen {
-            self.tier = chosen.to_owned();
-        }
-    }
-
     /// World X and Z velocity for the movement intent at the tier's speed.
     /// Diagonal input is no faster than straight input; analog input below
     /// full strength moves proportionally slower.
     fn target_velocity(&self, stance: &Stance, intent: &Intent) -> [f32; 2] {
-        let [right, forward] = intent.movement.map(|axis| {
-            if axis.is_finite() {
-                axis.clamp(-1., 1.)
-            } else {
-                0.
-            }
-        });
-        // `choose_tier` picks only a tier this stance has a speed for.
+        let [right, forward] = super::tiers::movement(intent);
+        // `tiers::choose` picks only a tier this stance has a speed for.
         let speed = stance.speeds.get(&self.tier).map_or(0., |speed| *speed);
         let scale = speed / right.hypot(forward).max(1.);
         let (sin, cos) = self.yaw_degrees.to_radians().sin_cos();

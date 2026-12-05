@@ -14,7 +14,7 @@ use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
     Capsule, Collider, ColliderHandle, Cuboid, Pose, QueryFilter, Shape, Vector,
 };
-use steelgum::character::{Body, BodyMove, BodyShape, CharacterWorld, MoveLimits};
+use steelgum::character::{Body, BodyMove, BodyShape, CharacterWorld, GroundContact, MoveLimits};
 
 use super::SceneColliders;
 
@@ -101,18 +101,21 @@ impl SceneColliders {
         }
     }
 
-    /// The object right under a body's feet.
-    fn ground_under(&self, body: Body, filter: ColliderFilter<'_>) -> Option<String> {
+    /// The object right under a body's feet, and the gap down to it.
+    fn ground_under(&self, body: Body, filter: ColliderFilter<'_>) -> Option<GroundContact> {
         let (shape, pose) = collision_shape(body);
         let keep = |handle: ColliderHandle, _: &Collider| self.passes(filter, handle);
         let query = QueryFilter::default().predicate(&keep);
-        let (handle, _) = self.world.query_pipeline_with_filter(query).cast_shape(
+        let (handle, hit) = self.world.query_pipeline_with_filter(query).cast_shape(
             &pose,
             Vector::NEG_Y,
             &*shape,
             ShapeCastOptions::with_max_time_of_impact(GROUND_PROBE),
         )?;
-        Some(self.ids[&handle].clone())
+        Some(GroundContact {
+            id: self.ids[&handle].clone(),
+            gap: hit.time_of_impact,
+        })
     }
 
     /// Whether a body fits where it is without overlapping a collider the

@@ -1,5 +1,6 @@
-//! A character's stamina: spent by draining tiers and effort costs,
-//! recovered after a delay, and locked out for draining tiers once it runs dry.
+//! A character's stamina: spent by draining tiers, held drains and effort
+//! costs, recovered after a delay, and locked out for draining tiers and
+//! drains once it runs dry.
 
 use super::profile::StaminaModel;
 
@@ -77,8 +78,14 @@ impl Stamina {
         }
     }
 
-    /// Advance one tick.
-    pub(super) fn tick(&mut self, model: &StaminaModel, effort: Effort, seconds: f32) {
+    /// Advance one tick, with held drains spending `drain_rate` per second.
+    pub(super) fn tick(
+        &mut self,
+        model: &StaminaModel,
+        effort: Effort,
+        drain_rate: f32,
+        seconds: f32,
+    ) {
         let StaminaModel::Pool {
             pool,
             idle_per_second,
@@ -88,10 +95,13 @@ impl Stamina {
         else {
             return;
         };
-        if let Effort::Moving { rate } = effort
-            && rate < 0.
-        {
-            self.drain(-rate * seconds, recovery_delay_seconds);
+        let moving = match effort {
+            Effort::Moving { rate } if rate < 0. => -rate,
+            _ => 0.,
+        };
+        let spent = moving + drain_rate;
+        if spent > 0. {
+            self.drain(spent * seconds, recovery_delay_seconds);
             return;
         }
         if self.wait > 0. {
@@ -145,7 +155,7 @@ mod tests {
         assert!(stamina.allows(&POOL, -50.));
         // 6.25 a tick empties 100 in 16 ticks.
         for _ in 0..16 {
-            stamina.tick(&POOL, Effort::Moving { rate: -50. }, TICK);
+            stamina.tick(&POOL, Effort::Moving { rate: -50. }, 0., TICK);
         }
         assert_eq!(stamina.amount(&POOL), Some(0.));
         assert_eq!(stamina.reserve(), Reserve::Exhausted);
@@ -154,15 +164,15 @@ mod tests {
 
         // The half-second delay passes before anything recovers.
         for _ in 0..4 {
-            stamina.tick(&POOL, Effort::Idle, TICK);
+            stamina.tick(&POOL, Effort::Idle, 0., TICK);
         }
         assert_eq!(stamina.amount(&POOL), Some(0.));
         // 2.5 a tick idle reaches 30 after 12 ticks.
         for _ in 0..11 {
-            stamina.tick(&POOL, Effort::Idle, TICK);
+            stamina.tick(&POOL, Effort::Idle, 0., TICK);
         }
         assert_eq!(stamina.reserve(), Reserve::Exhausted);
-        stamina.tick(&POOL, Effort::Idle, TICK);
+        stamina.tick(&POOL, Effort::Idle, 0., TICK);
         assert_eq!(stamina.amount(&POOL), Some(30.));
         assert_eq!(stamina.reserve(), Reserve::Ready);
     }
@@ -172,14 +182,32 @@ mod tests {
         let mut stamina = Stamina::full(&POOL);
         stamina.spend(&POOL, 40.);
         assert_eq!(stamina.amount(&POOL), Some(60.));
-        stamina.tick(&POOL, Effort::Idle, 0.5);
+        stamina.tick(&POOL, Effort::Idle, 0., 0.5);
         assert_eq!(stamina.amount(&POOL), Some(60.));
-        stamina.tick(&POOL, Effort::Busy, 1.);
+        stamina.tick(&POOL, Effort::Busy, 0., 1.);
         assert_eq!(stamina.amount(&POOL), Some(60.));
-        stamina.tick(&POOL, Effort::Moving { rate: 10. }, 1.);
+        stamina.tick(&POOL, Effort::Moving { rate: 10. }, 0., 1.);
         assert_eq!(stamina.amount(&POOL), Some(70.));
-        stamina.tick(&POOL, Effort::Idle, 10.);
+        stamina.tick(&POOL, Effort::Idle, 0., 10.);
         assert_eq!(stamina.amount(&POOL), Some(100.));
+    }
+
+    #[test]
+    fn a_held_drain_spends_with_a_tier_and_holds_off_recovery() {
+        let mut stamina = Stamina::full(&POOL);
+        // A drain of 40 a second alone, then on top of walking.
+        stamina.tick(&POOL, Effort::Idle, 40., 0.5);
+        assert_eq!(stamina.amount(&POOL), Some(80.));
+        stamina.tick(&POOL, Effort::Moving { rate: 10. }, 40., 0.5);
+        assert_eq!(stamina.amount(&POOL), Some(60.), "walking recovers nothing");
+        // On top of a draining tier both spend.
+        stamina.tick(&POOL, Effort::Moving { rate: -40. }, 40., 0.25);
+        assert_eq!(stamina.amount(&POOL), Some(40.));
+        // The recovery delay starts again when the drain stops.
+        stamina.tick(&POOL, Effort::Idle, 0., 0.5);
+        assert_eq!(stamina.amount(&POOL), Some(40.));
+        stamina.tick(&POOL, Effort::Idle, 0., 0.5);
+        assert_eq!(stamina.amount(&POOL), Some(50.));
     }
 
     #[test]

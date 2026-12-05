@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use super::profile::{CharacterProfile, Climb, Jump, Look, MAX_SPEED, StaminaModel, Stance, Vault};
+use super::profile::{
+    CharacterProfile, Climb, Jump, Look, MAX_SPEED, StaminaModel, Stance, TierDirections, Vault,
+};
 use super::world::BodyShape;
 use crate::identity::valid_label;
 use crate::kinds::Problem;
@@ -15,7 +17,9 @@ pub(super) fn check(profile: &CharacterProfile) -> Vec<Problem> {
         check_stance(profile, index, stance, &mut problems);
     }
     check_controls(profile, &mut problems);
+    check_tier_rules(profile, &mut problems);
     check_effort(profile, &mut problems);
+    check_drains(profile, &mut problems);
     if let Look::Free { pitch_degrees, .. } = profile.look {
         let [low, high] = pitch_degrees;
         if !(-90. ..=90.).contains(&low) || !(-90. ..=90.).contains(&high) || low > high {
@@ -177,6 +181,76 @@ fn check_controls(profile: &CharacterProfile, problems: &mut Problems) {
                 problems.add(
                     format!("/controls/{group}/{id}"),
                     format!("{id:?} is not one of the {group}"),
+                );
+            }
+        }
+    }
+}
+
+/// The base tier applies everywhere, since a body falls back to it, so it
+/// has no direction limit and nothing locks it.
+fn check_tier_rules(profile: &CharacterProfile, problems: &mut Problems) {
+    for (index, tier) in profile.tiers.iter().enumerate() {
+        if tier.id == profile.base_tier && tier.directions != TierDirections::Any {
+            problems.add(
+                format!("/tiers/{index}/directions"),
+                "the base tier is where a body moves outside every other tier's directions, so it applies in any direction",
+            );
+        }
+    }
+    for (tier, actions) in &profile.controls.tier_locks {
+        let pointer = format!("/controls/tier_locks/{tier}");
+        if profile.tier(tier).is_none() {
+            problems.add(pointer, format!("{tier:?} is not one of the tiers"));
+        } else if *tier == profile.base_tier {
+            problems.add(
+                pointer,
+                "the base tier is where a locked tier falls back to, so it cannot be locked",
+            );
+        } else if actions.is_empty() {
+            problems.add(pointer, "needs at least one action, or leave the tier out");
+        }
+        for (index, action) in actions.iter().enumerate() {
+            if actions[..index].contains(action) {
+                problems.add(
+                    format!("/controls/tier_locks/{tier}/{index}"),
+                    format!("{action:?} is listed twice"),
+                );
+            }
+        }
+    }
+}
+
+/// Drains have stable, unique IDs, distinct actions and a pool to spend.
+fn check_drains(profile: &CharacterProfile, problems: &mut Problems) {
+    let pooled = matches!(profile.stamina, StaminaModel::Pool { .. });
+    for (index, drain) in profile.drains.iter().enumerate() {
+        let at = format!("/drains/{index}");
+        if !valid_label(&drain.id) {
+            problems.add(
+                format!("{at}/id"),
+                format!(
+                    "{:?} must be a stable ID: lowercase letters, digits, - and _",
+                    drain.id
+                ),
+            );
+        } else if let Some(first) = profile.drains[..index]
+            .iter()
+            .position(|other| other.id == drain.id)
+        {
+            problems.add(
+                format!("{at}/id"),
+                format!("{:?} repeats drains entry {first}", drain.id),
+            );
+        }
+        if !pooled {
+            problems.add(at.clone(), "spends stamina, so it needs a stamina pool");
+        }
+        for (held, action) in drain.actions.iter().enumerate() {
+            if drain.actions[..held].contains(action) {
+                problems.add(
+                    format!("{at}/actions/{held}"),
+                    format!("{action:?} is listed twice"),
                 );
             }
         }

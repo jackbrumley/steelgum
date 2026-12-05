@@ -5,13 +5,15 @@
 //! `steelgum.json` `data_documents`. It names the body's stances (a capsule
 //! or box shape, an eye height, a speed per tier and an acceleration), the
 //! speed tiers (walk, run, sprint and so on, each draining or recovering
-//! stamina), the input actions that drive them, gravity, the step height,
-//! slope and reach, the jump, climb and vault limits, the stamina pool and
-//! its exhaustion lockout, and the look limits and sensitivity.
+//! stamina and limited to some movement directions), the input actions
+//! that drive and lock them, timed stamina drains held by actions such as
+//! a held breath, gravity, the step height, slope and reach, the jump,
+//! climb and vault limits, the stamina pool and its exhaustion lockout,
+//! and the look limits and sensitivity.
 //!
 //! [`CharacterMotor`] runs the rules. It is a deterministic state machine
-//! (grounded, airborne, climbing, vaulting) stepped once per tick from an
-//! [`Intent`] and the collision queries of a [`CharacterWorld`], which
+//! (grounded, airborne, climbing, vaulting, suspended) stepped once per
+//! tick from an [`Intent`] and the collision queries of a [`CharacterWorld`], which
 //! `steelgum-physics` implements over scene colliders. This module has no
 //! renderer or physics; the runner kit's character plugin drives a game's
 //! player with it.
@@ -23,19 +25,31 @@ use crate::error_chain::ErrorChain;
 use crate::kinds::{KindContext, NamedFiles};
 
 mod checks;
+mod drains;
+mod launch;
+mod migrations;
 mod motor;
 mod profile;
+mod requests;
 mod stamina;
+mod tier_locks;
+mod tiers;
 mod traversal;
 mod world;
 
 pub use motor::{CharacterMotor, Intent, MotionPhase, MotorEvent};
 pub use profile::{
     CHARACTER_PROFILE_KIND, CharacterProfile, Climb, Controls, Jump, Look, MAX_SPEED, MAX_STANCES,
-    SpeedTier, StaminaModel, Stance, TraversalSeconds, Vault,
+    SpeedTier, StaminaDrain, StaminaModel, Stance, TierDirections, TraversalSeconds, Vault,
 };
+pub use requests::{
+    DrainRequest, LOCK_TIER_COMMAND, NoArguments, RESUME_COMMAND, ResumeRequest,
+    START_DRAIN_COMMAND, STOP_DRAIN_COMMAND, SUSPEND_COMMAND, TierLockRequest, UNLOCK_TIER_COMMAND,
+};
+pub use tier_locks::TierLocks;
 pub use world::{
-    Body, BodyMove, BodyShape, CharacterWorld, MoveLimits, POSITION_QUANTUM, WORLD_EXTENT,
+    Body, BodyMove, BodyShape, CharacterWorld, GroundContact, MoveLimits, POSITION_QUANTUM,
+    WORLD_EXTENT,
 };
 
 /// The player character's stance, as runners publish it.
@@ -60,6 +74,16 @@ pub const SPEED_STATE: StateKey<f32> = StateKey::new(
 pub const STAMINA_STATE: StateKey<Option<f32>> = StateKey::new(
     "character.stamina",
     "The player character's stamina left, or null when its profile has no stamina pool.",
+);
+/// The stamina drains running now.
+pub const DRAINING_STATE: StateKey<Vec<String>> = StateKey::new(
+    "character.draining",
+    "The IDs of the player character's stamina drains running now, such as a held breath.",
+);
+/// The speed tiers locked now.
+pub const LOCKED_TIERS_STATE: StateKey<Vec<String>> = StateKey::new(
+    "character.locked-tiers",
+    "The IDs of the player character's speed tiers locked now, by input actions or other sources.",
 );
 /// Whether the player character stands on the ground.
 pub const GROUNDED_STATE: StateKey<bool> = StateKey::new(
@@ -122,6 +146,12 @@ pub fn parse_profile(text: &str, path: &Path) -> Result<CharacterProfile, String
 }
 
 #[cfg(test)]
+mod drain_tests;
+#[cfg(test)]
 mod motor_tests;
 #[cfg(test)]
 mod profile_tests;
+#[cfg(test)]
+mod suspend_tests;
+#[cfg(test)]
+mod tier_tests;

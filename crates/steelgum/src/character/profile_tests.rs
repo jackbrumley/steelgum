@@ -41,7 +41,13 @@ fn the_example_profile_loads_with_its_stances_and_tiers() {
         profile.stance("prone").map(|stance| stance.shape.height()),
         Some(0.43)
     );
-    assert_eq!(profile.actions().len(), 8);
+    // Four moves, two stance toggles, sprint, the aim lock, jump and the
+    // breath drain's two actions.
+    assert_eq!(profile.actions().len(), 11);
+    assert_eq!(
+        profile.drain("breath").map(|drain| drain.max_seconds),
+        Some(3.)
+    );
     assert!(problems(|_| {}).is_empty());
 }
 
@@ -108,7 +114,8 @@ fn effort_rules_follow_the_jump_and_the_stamina_pool() {
             "/climb/stamina_cost",
             "/vault/stamina_cost",
             "/tiers/0/stamina_per_second",
-            "/tiers/1/stamina_per_second"
+            "/tiers/1/stamina_per_second",
+            "/drains/0"
         ]
     );
     assert_eq!(
@@ -136,4 +143,90 @@ fn schema_ranges_and_look_limits_are_checked() {
         problems(|value| value["kind"] = json!("steelgum.sound-bank")).len(),
         1
     );
+}
+
+#[test]
+fn tier_rules_keep_the_base_tier_unrestricted_and_name_known_tiers() {
+    assert_eq!(
+        problems(|value| {
+            value["tiers"][0]["directions"] = json!({"kind": "cone", "max_degrees": 45});
+        }),
+        ["/tiers/0/directions"]
+    );
+    assert_eq!(
+        problems(|value| value["controls"]["tier_locks"]["walk"] = json!(["aim"])),
+        ["/controls/tier_locks/walk"]
+    );
+    assert_eq!(
+        problems(|value| value["controls"]["tier_locks"]["run"] = json!(["aim"])),
+        ["/controls/tier_locks/run"]
+    );
+    assert_eq!(
+        problems(|value| value["controls"]["tier_locks"]["sprint"] = json!([])),
+        ["/controls/tier_locks/sprint"]
+    );
+    assert_eq!(
+        problems(|value| value["controls"]["tier_locks"]["sprint"] = json!(["aim", "aim"])),
+        ["/controls/tier_locks/sprint/1"]
+    );
+    assert_eq!(
+        problems(|value| {
+            value["tiers"][1]["directions"] = json!({"kind": "cone", "max_degrees": 200});
+        }),
+        ["/tiers/1/directions"]
+    );
+}
+
+#[test]
+fn drains_need_stable_unique_ids_distinct_actions_and_limits() {
+    let breath =
+        || json!({"id": "breath", "actions": ["aim"], "stamina_per_second": 10, "max_seconds": 3});
+    assert_eq!(
+        problems(|value| value["drains"].as_array_mut().unwrap().push(breath())),
+        ["/drains/1/id"]
+    );
+    assert_eq!(
+        problems(|value| value["drains"][0]["id"] = json!("Hold Breath")),
+        ["/drains/0/id"]
+    );
+    assert_eq!(
+        problems(|value| value["drains"][0]["actions"] = json!(["aim", "aim"])),
+        ["/drains/0/actions/1"]
+    );
+    assert_eq!(
+        problems(|value| value["drains"][0]["actions"] = json!([])),
+        ["/drains/0/actions"]
+    );
+    assert_eq!(
+        problems(|value| value["drains"][0]["max_seconds"] = json!(0)),
+        ["/drains/0/max_seconds"]
+    );
+    assert_eq!(
+        problems(|value| value["drains"][0]["actions"][0] = json!("Aim Down")),
+        ["/drains/0/actions/0"]
+    );
+}
+
+#[test]
+fn a_version_1_profile_is_refused_and_upgrades_to_unrestricted_tiers() {
+    let before =
+        include_str!("../../../../schemas/steelgum.character-profile/v1-to-v2.before.json");
+    let refused = parse_profile(before, Path::new("old.json")).expect_err("version 1 is refused");
+    assert!(refused.contains("--upgrade-project"), "{refused}");
+    let kind = engine_kind::<CharacterProfile>().expect("the kind is registered");
+    let value: Value = serde_json::from_str(before).expect("the fixture parses");
+    let context = crate::kinds::MigrationContext {
+        document: Path::new("old.json"),
+    };
+    let upgraded = kind.upgrade(value, &context).expect("version 1 upgrades");
+    assert_eq!(upgraded.migrated_from, Some(1));
+    let upgraded = parse_profile(&upgraded.value.to_string(), Path::new("old.json"))
+        .expect("the upgraded profile is valid");
+    assert!(
+        upgraded
+            .tiers
+            .iter()
+            .all(|tier| tier.directions == TierDirections::Any)
+    );
+    assert!(upgraded.controls.tier_locks.is_empty() && upgraded.drains.is_empty());
 }

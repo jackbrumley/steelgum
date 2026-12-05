@@ -119,11 +119,23 @@ pub struct BodyMove {
     pub feet: [f32; 3],
     /// Whether the body stands on ground after the move.
     pub grounded: bool,
-    /// The stable ID of the object the body stands on, when grounded.
-    pub ground: Option<String>,
+    /// What the body stands on, when grounded and the object is found.
+    pub ground: Option<GroundContact>,
     /// Stable IDs of the objects touched while moving, in contact order
     /// without repeats.
     pub touched: Vec<String>,
+}
+
+/// The object under a grounded body and how far below the feet it is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroundContact {
+    /// The stable ID of the object.
+    pub id: String,
+    /// The gap from the feet down to the object's surface, in metres. A
+    /// collision solver rests a body a small offset above the ground, so a
+    /// body posed from the feet floats by this much.
+    pub gap: f32,
 }
 
 /// The collision queries a [`super::CharacterMotor`] needs. Every query

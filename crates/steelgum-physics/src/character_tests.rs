@@ -69,7 +69,17 @@ fn walking_into_a_wall_stops_at_its_face() {
     assert!(moved.feet[2] > -4.5 + radius - 0.05, "{:?}", moved.feet);
     assert!(moved.feet[2] < -4.5 + radius + 0.05, "{:?}", moved.feet);
     assert!(moved.grounded);
-    assert_eq!(moved.ground.as_deref(), Some("floor"));
+    let ground = moved.ground.expect("the body stands on the floor");
+    assert_eq!(ground.id, "floor");
+    // The solver rests the body a small gap above the floor's top at
+    // zero, and the gap reaches back down to it.
+    assert!(ground.gap > 0.001 && ground.gap < 0.03, "{}", ground.gap);
+    assert!(
+        (moved.feet[1] - ground.gap).abs() < 1e-4,
+        "{:?} {}",
+        moved.feet,
+        ground.gap
+    );
     assert!(moved.touched.contains(&"wall".to_owned()));
 }
 
@@ -96,7 +106,10 @@ fn a_low_step_is_climbed_and_a_tall_ledge_blocks() {
         "climbed onto the step: {:?}",
         onto_step.feet
     );
-    assert_eq!(onto_step.ground.as_deref(), Some("step"));
+    assert_eq!(
+        onto_step.ground.map(|ground| ground.id).as_deref(),
+        Some("step")
+    );
 
     let at_ledge = walk(
         &colliders,
@@ -223,7 +236,7 @@ fn loose_debris_is_found_by_a_filtered_overlap_and_stood_on() {
             ColliderFilter::All,
         );
         feet = moved.feet;
-        stood_on.extend(moved.ground);
+        stood_on.extend(moved.ground.map(|ground| ground.id));
     }
     assert!(stood_on.contains(&"plank".to_owned()), "{stood_on:?}");
     assert!(feet[1] > 0.15, "{feet:?}");

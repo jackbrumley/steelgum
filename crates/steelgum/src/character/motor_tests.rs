@@ -5,11 +5,13 @@
 use super::profile_tests::example;
 use super::*;
 
-const TICK: f32 = 1. / 60.;
+pub(super) const TICK: f32 = 1. / 60.;
 
-/// An endless floor at height zero, and an optional ceiling.
-struct Flat {
-    ceiling: Option<f32>,
+/// An endless floor at height zero that rests a body `gap` above it, as a
+/// collision solver's contact offset does, and an optional ceiling.
+pub(super) struct Flat {
+    pub(super) ceiling: Option<f32>,
+    pub(super) gap: f32,
 }
 
 impl Flat {
@@ -22,15 +24,18 @@ impl Flat {
 impl CharacterWorld for Flat {
     fn move_body(&self, body: Body, desired: [f32; 3], _: MoveLimits, _: f32) -> BodyMove {
         let mut feet: [f32; 3] = std::array::from_fn(|axis| body.feet[axis] + desired[axis]);
-        let grounded = feet[1] <= 0.;
-        feet[1] = feet[1].max(0.);
+        let grounded = feet[1] <= self.gap;
+        feet[1] = feet[1].max(self.gap);
         if let Some(ceiling) = self.ceiling {
             feet[1] = feet[1].min(ceiling - body.shape.height());
         }
         BodyMove {
             feet,
             grounded,
-            ground: grounded.then(|| "floor".to_owned()),
+            ground: grounded.then(|| GroundContact {
+                id: "floor".to_owned(),
+                gap: feet[1],
+            }),
             touched: Vec::new(),
         }
     }
@@ -50,9 +55,12 @@ impl CharacterWorld for Flat {
     }
 }
 
-const OPEN: Flat = Flat { ceiling: None };
+pub(super) const OPEN: Flat = Flat {
+    ceiling: None,
+    gap: 0.,
+};
 
-fn forward() -> Intent {
+pub(super) fn forward() -> Intent {
     Intent {
         movement: [0., 1.],
         look_scale: 1.,
@@ -60,7 +68,7 @@ fn forward() -> Intent {
     }
 }
 
-fn steps(
+pub(super) fn steps(
     motor: &mut CharacterMotor,
     profile: &CharacterProfile,
     intent: &Intent,
@@ -184,7 +192,10 @@ fn a_stance_without_a_tier_moves_at_the_base_tier() {
 #[test]
 fn a_ceiling_blocks_standing_up_and_cuts_a_jump_short() {
     let profile = example();
-    let low = Flat { ceiling: Some(1.5) };
+    let low = Flat {
+        ceiling: Some(1.5),
+        gap: 0.,
+    };
     let mut motor = CharacterMotor::new(&profile, [0.; 3], 0.);
     let toggle = |stance: &str| Intent {
         toggle_stance: Some(stance.to_owned()),
@@ -207,7 +218,10 @@ fn a_ceiling_blocks_standing_up_and_cuts_a_jump_short() {
 
     // A standing jump under a 2.2 m ceiling stops rising when the head
     // reaches it.
-    let roof = Flat { ceiling: Some(2.2) };
+    let roof = Flat {
+        ceiling: Some(2.2),
+        gap: 0.,
+    };
     let mut motor = CharacterMotor::new(&profile, [0.; 3], 0.);
     let jump = Intent {
         jump: true,
@@ -289,4 +303,27 @@ fn a_reloaded_profile_without_the_stance_returns_to_its_start_stance() {
     motor.refit(&profile);
     assert_eq!(motor.stance(), "stand");
     assert_eq!(motor.stamina(&profile), None);
+}
+
+#[test]
+fn the_ground_point_is_the_feet_lowered_by_the_resting_gap() {
+    let profile = example();
+    // A solver that rests bodies 1.4 cm above the floor.
+    let resting = Flat {
+        ceiling: None,
+        gap: 0.014,
+    };
+    let mut motor = CharacterMotor::new(&profile, [0., 0.5, 0.], 0.);
+    assert_eq!(motor.ground_point(), motor.feet(), "not yet on the ground");
+    steps(&mut motor, &profile, &Intent::default(), &resting, 30);
+    assert!(motor.grounded());
+    assert_eq!(motor.feet()[1], 0.014);
+    assert_eq!(motor.ground_point(), [0., 0., 0.]);
+    // Airborne, the ground point is the feet again.
+    let jump = Intent {
+        jump: true,
+        ..Intent::default()
+    };
+    motor.step(&profile, &jump, &resting, TICK);
+    assert_eq!(motor.ground_point(), motor.feet());
 }

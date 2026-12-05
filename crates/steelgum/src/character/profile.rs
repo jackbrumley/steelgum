@@ -6,11 +6,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::world::{BodyShape, MoveLimits};
-use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
+use crate::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
 
 /// The registered kind ID, also written at the top of every profile.
 pub const CHARACTER_PROFILE_KIND: &str = "steelgum.character-profile";
-const CHARACTER_PROFILE_VERSION: u32 = 1;
+const CHARACTER_PROFILE_VERSION: u32 = 2;
 /// The most stances or speed tiers one profile may hold.
 pub const MAX_STANCES: usize = 16;
 /// The fastest speed a tier may set, in metres per second.
@@ -70,6 +70,10 @@ pub struct CharacterProfile {
     pub climb: Climb,
     pub vault: Vault,
     pub stamina: StaminaModel,
+    /// Named, timed stamina drains held by input actions, such as holding
+    /// a breath to steady an aim.
+    #[schemars(length(max = MAX_STANCES))]
+    pub drains: Vec<StaminaDrain>,
     pub look: Look,
 }
 
@@ -113,6 +117,50 @@ pub struct SpeedTier {
     #[schemars(range(min = -10000, max = 10000))]
     #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub stamina_per_second: f32,
+    /// The movement directions the tier applies to. Outside them the body
+    /// moves at the base tier, as a sprint works only moving forward.
+    pub directions: TierDirections,
+}
+
+/// Which way the body must move for a tier to apply.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TierDirections {
+    /// Every direction, and standing still.
+    Any,
+    /// Movement within `max_degrees` of the facing, either side. Standing
+    /// still is outside the cone.
+    Cone {
+        /// The widest angle between the movement input and straight ahead,
+        /// in degrees: 45 allows a forward diagonal, 90 a strafe.
+        #[schemars(range(min = 0, max = 180))]
+        #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+        max_degrees: f32,
+    },
+}
+
+/// Stamina spent for as long as some input actions are held, up to a
+/// time limit, such as holding a breath.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StaminaDrain {
+    /// A stable ID, such as `breath`, published while the drain runs.
+    #[schemars(length(min = 1, max = 64))]
+    pub id: String,
+    /// The input actions that hold the drain: it runs while every one is
+    /// held. It starts only with stamina in reserve.
+    #[schemars(length(min = 1, max = 4))]
+    pub actions: Vec<String>,
+    /// Stamina spent per second while the drain runs. Nothing recovers
+    /// until it stops and the recovery delay passes.
+    #[schemars(range(min = 0.001, max = 100000))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub stamina_per_second: f32,
+    /// The longest the drain runs at once, in seconds. After it, or once
+    /// stamina runs dry, the actions must be released before it runs again.
+    #[schemars(range(min = 0.001, max = 3600))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub max_seconds: f32,
 }
 
 /// Input action IDs from the project's input map.
@@ -129,6 +177,9 @@ pub struct Controls {
     /// The action held for each tier other than the base tier, by tier ID.
     /// When several are held, the first tier in `tiers` wins.
     pub tiers: BTreeMap<String, String>,
+    /// Input actions that lock a tier while any is held, by tier ID, such
+    /// as aiming locking a sprint. The base tier cannot be locked.
+    pub tier_locks: BTreeMap<String, Vec<String>>,
 }
 
 /// Leaving the ground under the character's own power.
@@ -285,6 +336,10 @@ impl CharacterProfile {
         self.tiers.iter().find(|tier| tier.id == id)
     }
 
+    pub fn drain(&self, id: &str) -> Option<&StaminaDrain> {
+        self.drains.iter().find(|drain| drain.id == id)
+    }
+
     /// The limits the physics applies to every move.
     pub fn move_limits(&self) -> MoveLimits {
         MoveLimits {
@@ -309,8 +364,21 @@ impl CharacterProfile {
                     .map(|(id, action)| (format!("/controls/{group}/{id}"), action.as_str())),
             );
         }
+        for (tier, held) in &controls.tier_locks {
+            actions.extend(held.iter().enumerate().map(|(index, action)| {
+                (
+                    format!("/controls/tier_locks/{tier}/{index}"),
+                    action.as_str(),
+                )
+            }));
+        }
         if let Jump::Impulse { action, .. } = &self.jump {
             actions.push(("/jump/action".to_owned(), action.as_str()));
+        }
+        for (index, drain) in self.drains.iter().enumerate() {
+            actions.extend(drain.actions.iter().enumerate().map(|(held, action)| {
+                (format!("/drains/{index}/actions/{held}"), action.as_str())
+            }));
         }
         actions
     }
@@ -320,10 +388,17 @@ impl EngineKind for CharacterProfile {
     const ID: &'static str = CHARACTER_PROFILE_KIND;
     const VERSION: u32 = CHARACTER_PROFILE_VERSION;
     const LABEL: &'static str = "Character profile";
-    const DESCRIPTION: &'static str = "How a character moves: stances with a capsule or box shape, eye height, speeds per tier and acceleration; speed tiers such as walk and sprint with their stamina drain or recovery; input actions; gravity, step height, slope and reach; jump, climb and vault limits; a stamina pool with exhaustion lockout; and look limits and sensitivity.";
+    const DESCRIPTION: &'static str = "How a character moves: stances with a capsule or box shape, eye height, speeds per tier and acceleration; speed tiers such as walk and sprint with their stamina drain or recovery and the directions they apply in; input actions, including actions that lock a tier; timed stamina drains held by actions; gravity, step height, slope and reach; jump, climb and vault limits; a stamina pool with exhaustion lockout; and look limits and sensitivity.";
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::None;
+
+    fn migrations() -> Vec<Migration> {
+        vec![Migration {
+            from: 1,
+            upgrade: super::migrations::tier_rules_and_drains,
+        }]
+    }
 
     fn check(&self, _context: &KindContext<'_>) -> Vec<Problem> {
         super::checks::check(self)

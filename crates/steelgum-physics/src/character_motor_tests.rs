@@ -315,3 +315,24 @@ fn a_restored_snapshot_replays_to_the_same_bits() {
         serde_json::to_string(&straight).expect("serialises")
     );
 }
+
+/// The solver rests a body a little above the floor, so a body posed from
+/// its feet floats; its ground point is on the floor itself.
+#[test]
+fn the_ground_point_rests_on_the_floor_and_on_a_step() {
+    let profile = profile();
+    let colliders = scene(&[("step", [0., 0.1, -3.], [2., 0.2, 2.])]);
+    let mut motor = CharacterMotor::new(&profile, [0., 0.3, 0.], 0.);
+    run(&mut motor, &profile, &colliders, &hold([0., 0.]), 40);
+    assert!(motor.grounded());
+    assert!(motor.feet()[1] > 0.005, "{:?}", motor.feet());
+    assert!(motor.ground_point()[1].abs() < 1e-4, "{:?}", motor.ground_point());
+    // Walk onto the step, whose top is at 0.2 m.
+    run(&mut motor, &profile, &colliders, &hold([0., 1.]), 40);
+    assert_eq!(motor.ground(), Some("step"));
+    assert!(
+        (motor.ground_point()[1] - 0.2).abs() < 1e-3,
+        "{:?}",
+        motor.ground_point()
+    );
+}

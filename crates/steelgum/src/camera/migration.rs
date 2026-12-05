@@ -18,7 +18,10 @@ pub(super) fn to_version_2(profile: &mut Value) -> Result<(), String> {
 ///
 /// - shoulder rigs: `converge_seconds` 0, which follows the aim's hit at
 ///   once, and `hide_subject_metres` 0, which never hides the subject;
-/// - joint eyes: `when_missing` `error`, as a missing joint was before.
+/// - joint eyes: `when_missing` `error`, as a missing joint was before;
+/// - orbit rigs: `framing_offset` 0, which frames the centre in the
+///   middle, `distance_limits_metres` at the distance at both ends, which
+///   keeps it fixed, and `pull_in` `none`, which never pulled in.
 pub(super) fn to_version_3(profile: &mut Value) -> Result<(), String> {
     for view in views(profile)? {
         match kind(view) {
@@ -34,6 +37,18 @@ pub(super) fn to_version_3(profile: &mut Value) -> Result<(), String> {
                 if kind(eye) == Some("joint") {
                     eye.insert("when_missing".into(), json!("error"));
                 }
+            }
+            Some("orbit") => {
+                let distance = view
+                    .get("distance")
+                    .cloned()
+                    .ok_or("expected an orbit view to have a distance")?;
+                view.insert("framing_offset".into(), json!(0.0));
+                view.insert(
+                    "distance_limits_metres".into(),
+                    json!([distance.clone(), distance]),
+                );
+                view.insert("pull_in".into(), json!({"kind": "none"}));
             }
             _ => {}
         }

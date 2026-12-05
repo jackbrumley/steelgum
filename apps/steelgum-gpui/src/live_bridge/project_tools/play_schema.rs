@@ -42,6 +42,8 @@ fn shot() -> Value {
             "weapon": {"type": "string", "minLength": 1, "description": "Game catalogue weapon to equip for this shot, such as m4a1."},
             "stance": {"type": "string", "enum": ["stand", "crouch", "prone"], "description": "The player's stance for this shot. Default stand."},
             "orbit": orbit(),
+            "rig": {"type": "string", "minLength": 1, "description": "A camera rig from the project's camera profile to show the shot through. See describe's rigs."},
+            "rig_orbit": rig_orbit(),
             "pose": pose(),
             "wait_frames": {"type": "integer", "minimum": 1, "description": "Frames before the screenshot. Default 45; the first shot waits at least 240 while assets load. With input, these frames follow the script."},
             "input": input()
@@ -61,6 +63,19 @@ fn orbit() -> Value {
             "height": {"type": "number", "minimum": 0, "maximum": 3, "description": "The point the camera circles, in metres above the player's feet."},
             "focus": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "The point the camera circles, relative to the player's feet and facing: [right, up, forward] metres."},
             "target": {"type": "string", "description": "A named point the game reports, such as feet, hands, head or weapon. See describe."}
+        }
+    })
+}
+
+fn rig_orbit() -> Value {
+    json!({
+        "type": "object", "additionalProperties": false,
+        "required": ["yaw_degrees", "pitch_degrees", "distance"],
+        "description": "Show an orbit rig named by rig from this yaw, pitch and distance, in the rig's own terms, kept within its limits.",
+        "properties": {
+            "yaw_degrees": {"type": "number"},
+            "pitch_degrees": {"type": "number"},
+            "distance": {"type": "number", "exclusiveMinimum": 0}
         }
     })
 }

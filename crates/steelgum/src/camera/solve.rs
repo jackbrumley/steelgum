@@ -11,7 +11,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::mount::{EyeAnchors, mount_view};
-use super::rig::{EyePoint, EyeSource, FirstPerson, FovMode, MissingJoint, Orbit, OrbitCenter};
+use super::orbit::OrbitView;
+use super::rig::{EyePoint, EyeSource, FirstPerson, FovMode, MissingJoint};
 
 /// Where the camera's subject is: its origin and its eye, both in world
 /// space. A client builds it from the predicted or interpolated subject,
@@ -53,6 +54,10 @@ pub struct CameraInput {
     pub look_degrees: [f32; 2],
     /// Default, aim or zoom.
     pub mode: FovMode,
+    /// The yaw, pitch and distance an orbit rig shows instead of its own,
+    /// as a game's orbit request or a capture shot asks; `None` shows the
+    /// rig as authored. A change of rig clears it.
+    pub orbit: Option<OrbitView>,
 }
 
 impl CameraInput {
@@ -173,23 +178,4 @@ pub fn first_person(rig: &FirstPerson, subject: &SubjectPose, view: Quat) -> (Ve
     };
     let position = subject.eye + view * Vec3::from_array(rig.offset);
     (position, view)
-}
-
-/// An orbit camera: circling its centre, looking at it.
-pub fn orbit(rig: &Orbit, subject: &SubjectPose, view: Quat) -> (Vec3, Quat) {
-    let center = match &rig.center {
-        OrbitCenter::Subject { height } => subject.origin + Vec3::Y * *height,
-        OrbitCenter::Point { position } => Vec3::from_array(*position),
-    };
-    let [mut yaw, mut pitch] = [rig.yaw_degrees, rig.pitch_degrees];
-    if rig.follows_view {
-        let [view_yaw, view_pitch] = yaw_pitch(view);
-        yaw += view_yaw;
-        // Looking up lowers the camera, as if it hung behind the head.
-        pitch -= view_pitch;
-    }
-    let [low, high] = rig.pitch_limits_degrees;
-    let rotation = view_rotation(yaw, -pitch.clamp(low, high));
-    let position = center - rotation * Vec3::NEG_Z * rig.distance;
-    (position, rotation)
 }

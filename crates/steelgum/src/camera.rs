@@ -31,6 +31,7 @@ pub mod hidden;
 mod lens;
 mod migration;
 mod mount;
+mod orbit;
 mod probe;
 mod rig;
 mod runtime;
@@ -40,11 +41,12 @@ mod solve;
 pub use blend::Blend;
 pub use lens::{Lens, LensDisplay, LensShown, LensView, TARGET_SIDE};
 pub use mount::{Anchors, EyeAnchors, MountPose};
+pub use orbit::OrbitView;
 pub use probe::{BoxProbe, SolidBox};
 pub use rig::{
     EyePoint, EyeSource, FirstPerson, FovMode, FovModes, HiddenParts, MAX_SHOULDER_SPOTS,
-    MissingJoint, MountLook, Orbit, OrbitCenter, Rig, RigView, Shoulder, ShoulderFallback, ShoulderSpot,
-    ShoulderSpots,
+    MissingJoint, MountLook, Orbit, OrbitCenter, OrbitPullIn, Rig, RigView, Shoulder,
+    ShoulderFallback, ShoulderSpot, ShoulderSpots,
 };
 pub use runtime::{CameraRuntime, UnknownRig, subject_pose};
 pub use shoulder::{ShoulderPlace, ShoulderState};
@@ -221,19 +223,7 @@ fn check_view(view: &RigView) -> Vec<(String, String)> {
     };
     match view {
         RigView::FirstPerson(rig) => {
-            if let EyePoint::Joint { joint, .. } = &rig.eye
-                && joint.trim().is_empty()
-            {
-                problems.push(("/eye/joint".into(), "must name a joint".into()));
-            }
-            if let EyePoint::Mount { object, .. } = &rig.eye
-                && !valid_label(object)
-            {
-                problems.push((
-                    "/eye/object".into(),
-                    format!("{object:?} must be a scene object's stable ID"),
-                ));
-            }
+            problems.extend(check_eye(&rig.eye));
             if let Some(region) = rig.hidden.regions.iter().find(|name| !valid_label(name)) {
                 problems.push((
                     "/hidden/regions".into(),
@@ -282,9 +272,50 @@ fn check_view(view: &RigView) -> Vec<(String, String)> {
                     format!("{} is outside the pitch limits", rig.pitch_degrees),
                 ));
             }
+            let [nearest, farthest] = rig.distance_limits_metres;
+            if !(nearest >= MIN_ORBIT_DISTANCE
+                && nearest <= rig.distance
+                && rig.distance <= farthest
+                && farthest <= MAX_ORBIT_DISTANCE)
+            {
+                problems.push((
+                    "/distance_limits_metres".into(),
+                    format!(
+                        "needs the nearest and farthest distance from {MIN_ORBIT_DISTANCE} to {MAX_ORBIT_DISTANCE} m, nearest first, with the distance between them"
+                    ),
+                ));
+            }
+            if let OrbitCenter::Eye { eye } = &rig.center {
+                problems.extend(
+                    check_eye(eye)
+                        .into_iter()
+                        .map(|(pointer, message)| (format!("/center{pointer}"), message)),
+                );
+            }
         }
     }
     problems
+}
+
+/// The nearest and farthest an orbit camera may be from its centre, in
+/// metres, as its `distance` schema says.
+const MIN_ORBIT_DISTANCE: f32 = 0.1;
+const MAX_ORBIT_DISTANCE: f32 = 10_000.;
+
+/// Rules an eye point breaks, as pointers below the view and messages.
+fn check_eye(eye: &EyePoint) -> Vec<(String, String)> {
+    match eye {
+        EyePoint::Subject => Vec::new(),
+        EyePoint::Joint { joint, .. } if joint.trim().is_empty() => {
+            vec![("/eye/joint".into(), "must name a joint".into())]
+        }
+        EyePoint::Joint { .. } => Vec::new(),
+        EyePoint::Mount { object, .. } if !valid_label(object) => vec![(
+            "/eye/object".into(),
+            format!("{object:?} must be a scene object's stable ID"),
+        )],
+        EyePoint::Mount { .. } => Vec::new(),
+    }
 }
 
 /// The shortest offset a fallback spot may have, in metres: a spot needs a
@@ -458,6 +489,8 @@ pub fn rig_names(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
+#[cfg(test)]
+mod orbit_tests;
 #[cfg(test)]
 mod shoulder_tests;
 #[cfg(test)]

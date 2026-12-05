@@ -293,6 +293,34 @@ pub struct Orbit {
     /// The lowest and highest pitch the orbit reaches, in degrees.
     #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub pitch_limits_degrees: [f32; 2],
+    /// How far the camera and its look sit to the right of the centre, as
+    /// a share of the distance, so the centre is framed off to one side.
+    /// Negative frames it to the right.
+    #[schemars(range(min = -2, max = 2))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub framing_offset: f32,
+    /// The nearest and farthest distance a run-time orbit request may ask
+    /// for, in metres. Equal to `distance` at both ends, it stays fixed.
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
+    pub distance_limits_metres: [f32; 2],
+    /// What the camera does when a surface lies between it and the centre.
+    pub pull_in: OrbitPullIn,
+}
+
+/// What an orbit camera does when a surface lies between it and its centre.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum OrbitPullIn {
+    /// Nothing: the camera stays at its distance, behind any wall.
+    None,
+    /// Cast a sphere from the centre and stop the camera where it first
+    /// touches what blocks cameras.
+    Sphere {
+        /// The sphere's radius in metres.
+        #[schemars(range(min = 0.01, max = 2))]
+        #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+        radius: f32,
+    },
 }
 
 /// What an orbit circles.
@@ -310,6 +338,15 @@ pub enum OrbitCenter {
         #[serde(serialize_with = "crate::json_text::stored_f32::array")]
         position: [f32; 3],
     },
+    /// A point that turns with the subject's facing: `offset` right, up
+    /// and back from its origin, turned by its look's yaw.
+    Facing {
+        #[serde(serialize_with = "crate::json_text::stored_f32::array")]
+        offset: [f32; 3],
+    },
+    /// An eye point, as a first-person rig places its eye: the subject's
+    /// eye, one of its joints such as a hand, or a point on a scene object.
+    Eye { eye: EyePoint },
 }
 
 /// The field of view in each view mode, and how long a change takes.

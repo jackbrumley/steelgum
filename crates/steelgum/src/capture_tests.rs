@@ -172,3 +172,31 @@ fn a_shot_names_one_of_the_project_camera_rigs() {
     .to_string();
     assert!(declared.contains("\"rig\""), "{declared}");
 }
+
+#[test]
+fn a_shot_shows_an_orbit_rig_from_its_rig_orbit() {
+    let mut interface = interface();
+    interface.rigs = vec!["inspect".into()];
+    let view = json!({"yaw_degrees": 120, "pitch_degrees": 10, "distance": 1.5});
+    let shot = json!({"name": "a", "position": [0, 0], "rig": "inspect", "rig_orbit": view});
+    assert!(plan(&interface, vec![shot]).is_ok());
+    let alone = plan_error(
+        &interface,
+        json!([{"name": "a", "position": [0, 0], "rig_orbit": view}]),
+    );
+    assert!(alone.contains("rig_orbit needs a rig"), "{alone}");
+    let unknown = plan_error(
+        &interface,
+        json!([{"name": "a", "position": [0, 0], "rig": "inspect",
+                "rig_orbit": {"yaw_degrees": 0, "pitch_degrees": 0, "range": 2}}]),
+    );
+    assert!(unknown.contains("rig_orbit must be"), "{unknown}");
+    let version_1 = plan_error(
+        &CaptureInterface::version_1(),
+        json!([{"name": "a", "position": [0, 0], "rig_orbit": view}]),
+    );
+    assert!(
+        version_1.contains("rig_orbit needs runner capture interface version 2"),
+        "{version_1}"
+    );
+}

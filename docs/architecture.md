@@ -1607,8 +1607,9 @@ rigs, and the runner drives the camera from the one the game picks. A
 profile is a document of the registered kind `steelgum.camera-profile`,
 listed in `steelgum.json` `data_documents`; a project lists at most one.
 The door game's (`examples/door-game/camera.json`) has an overview, a
-first-person view and a `shoulder` view with fallback spots, shown here
-without the shoulder rig:
+first-person view, a `shoulder` view with fallback spots, an `inspect`
+orbit round the player and a `lever_ride` mount on the lever, shown here
+with only the first two:
 
 ```json
 {
@@ -1619,7 +1620,9 @@ without the shoulder rig:
     {"id": "overview",
      "view": {"kind": "orbit", "center": {"kind": "point", "position": [0, 0, 0]},
               "distance": 16.0078, "yaw_degrees": 0, "pitch_degrees": 51.3402,
-              "follows_view": false, "pitch_limits_degrees": [-80, 80]},
+              "follows_view": false, "pitch_limits_degrees": [-80, 80],
+              "framing_offset": 0, "distance_limits_metres": [16.0078, 16.0078],
+              "pull_in": {"kind": "none"}},
      "fov": {"default_degrees": 45, "aim_degrees": 45, "zoom_degrees": 45, "blend_seconds": 0},
      "near_clip": 0.1},
     {"id": "first_person",
@@ -1673,10 +1676,25 @@ Each rig has a `view`, a field of view per view mode and a `near_clip`:
   `fallback` says what it does when a surface blocks its offset:
   `{"kind": "pull_in"}` only pulls in, and `{"kind": "spots", ...}` moves
   it to other spots round the eye (below).
-- `orbit` circles a `center` (the subject raised by `height`, or a fixed
-  `point`) at `distance`, from `yaw_degrees` (0 looks towards -Z, 90
-  towards -X, as capture shots) and `pitch_degrees` above, within
-  `pitch_limits_degrees`. With `follows_view` it turns with the subject.
+- `orbit` circles a `center` at `distance`, from `yaw_degrees` (0 looks
+  towards -Z, 90 towards -X, as capture shots) and `pitch_degrees` above,
+  within `pitch_limits_degrees`. With `follows_view` it turns with the
+  subject. The centre is the subject raised by `height`
+  (`{"kind": "subject", "height": 1}`), a fixed `point`, a point that turns
+  with the subject's facing (`{"kind": "facing", "offset": [0, 1.2, 0]}`,
+  right, up and back from its origin, turned by its look's yaw), or an eye
+  point as a first-person rig places one (`{"kind": "eye", "eye": {"kind":
+  "joint", "joint": "hand_r", "when_missing": "subject_eye"}}`).
+  `framing_offset` moves the camera and its look to the right by that
+  share of the distance, so the centre sits off to one side.
+  `pull_in` is `{"kind": "none"}` or `{"kind": "sphere", "radius": 0.15}`,
+  which casts a sphere from the centre and stops the camera before what
+  blocks cameras. `CameraRequest::Orbit(OrbitView { yaw_degrees,
+  pitch_degrees, distance })` shows the active orbit rig from other
+  angles, as a drag round a character does, with the distance kept within
+  `distance_limits_metres` and the pitch within its limits; a rig that is
+  not an orbit refuses it, and a change of rig drops it. A capture shot's
+  `rig_orbit` does the same for its `rig`.
 - `fov` gives the vertical field of view in degrees for the `default`,
   `aim` and `zoom` modes, and `blend_seconds`, how long a change of mode or
   rig takes. A rig switch blends from the field of view in sight.

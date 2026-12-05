@@ -1,6 +1,7 @@
 //! What changes the camera input: game requests and capture shots.
 
 use bevy::prelude::*;
+use steelgum::camera::{OrbitView, RigView};
 use steelgum::error_chain::ErrorChain;
 
 use super::{ActiveCamera, CameraRequest};
@@ -16,12 +17,47 @@ pub(super) fn stage_rig(stage: Option<Res<ShotStage>>, mut active: ResMut<Active
         return;
     }
     // The shot list was checked against the profile's rigs before the run.
-    active.input.rig = match &stage.shot.rig {
+    let rig = match &stage.shot.rig {
         Some(rig) => rig.clone(),
         None => active.runtime.profile().default_rig.clone(),
     };
+    use_rig(&mut active, &rig);
+    if let Some(view) = &stage.shot.rig_orbit {
+        match orbit_problem(&active, view) {
+            None => active.input.orbit = Some(*view),
+            Some(problem) => {
+                if stage.starting() {
+                    steelgum::log::error(format_args!(
+                        "Steelgum runner: shot {:?} rig_orbit: {problem}",
+                        stage.shot.name
+                    ));
+                }
+            }
+        }
+    }
     if stage.starting() {
         active.runtime.settle();
+    }
+}
+
+/// Switch to `rig`. Leaving a rig drops its orbit view, which belongs to
+/// the rig it was asked of.
+fn use_rig(active: &mut ActiveCamera, rig: &str) {
+    if active.input.rig != rig {
+        active.input.rig = rig.to_owned();
+        active.input.orbit = None;
+    }
+}
+
+/// Why the active rig cannot show `view`, or `None` when it can.
+fn orbit_problem(active: &ActiveCamera, view: &OrbitView) -> Option<String> {
+    if !view.is_finite() {
+        return Some(format!("{view:?} needs finite numbers"));
+    }
+    match active.active_rig() {
+        Ok(rig) if matches!(rig.view, RigView::Orbit(_)) => None,
+        Ok(rig) => Some(format!("camera rig {:?} is not an orbit", rig.id)),
+        Err(error) => Some(ErrorChain(&error).to_string()),
     }
 }
 
@@ -32,13 +68,19 @@ pub(super) fn apply_requests(
     for request in requests.read() {
         match request {
             CameraRequest::UseRig(rig) => match active.runtime.profile().rig_index(rig) {
-                Ok(_) => active.input.rig.clone_from(rig),
+                Ok(_) => use_rig(&mut active, rig),
                 Err(error) => steelgum::log::error(format_args!(
                     "Steelgum runner: the game asked for a camera rig: {}",
                     ErrorChain(&error)
                 )),
             },
             CameraRequest::UseMode(mode) => active.input.mode = *mode,
+            CameraRequest::Orbit(view) => match orbit_problem(&active, view) {
+                None => active.input.orbit = Some(*view),
+                Some(problem) => steelgum::log::error(format_args!(
+                    "Steelgum runner: the game asked for an orbit view: {problem}"
+                )),
+            },
         }
     }
 }

@@ -9,10 +9,13 @@ use glam::Vec3;
 use super::CameraProfile;
 use super::blend::Blend;
 use super::mount::EyeAnchors;
-use super::rig::{EyePoint, EyeSource, FovMode, OrbitCenter, Rig, RigView, ShoulderFallback};
+use super::orbit::orbit;
+use super::rig::{
+    EyePoint, EyeSource, FovMode, Orbit, OrbitCenter, Rig, RigView, ShoulderFallback,
+};
 use super::shoulder::{ShoulderPlace, ShoulderState, shoulder};
 use super::solve::{
-    CameraInput, CameraPose, CollisionProbe, SubjectPose, first_person, orbit, resolve_eye,
+    CameraInput, CameraPose, CollisionProbe, SubjectPose, first_person, resolve_eye,
 };
 
 /// A rig ID the profile does not have.
@@ -80,6 +83,7 @@ impl CameraRuntime {
             rig: self.profile.default_rig.clone(),
             look_degrees: [0., 0.],
             mode: FovMode::Default,
+            orbit: None,
         }
     }
 
@@ -133,7 +137,8 @@ impl CameraRuntime {
                 (position, rotation, false)
             }
             RigView::Orbit(rig_view) => {
-                let (position, rotation) = orbit(rig_view, subject, view);
+                let (position, rotation) =
+                    orbit(rig_view, subject, view, input.orbit.as_ref(), probe);
                 (position, rotation, false)
             }
             RigView::Shoulder(rig_view) => {
@@ -171,6 +176,10 @@ impl Rig {
     pub fn eye_point(&self) -> &EyePoint {
         match &self.view {
             RigView::FirstPerson(view) => &view.eye,
+            RigView::Orbit(Orbit {
+                center: OrbitCenter::Eye { eye },
+                ..
+            }) => eye,
             RigView::Shoulder(_) | RigView::Orbit(_) => &EyePoint::Subject,
         }
     }
@@ -180,7 +189,7 @@ impl Rig {
     pub fn needs_subject(&self) -> bool {
         match &self.view {
             RigView::Orbit(view) => {
-                view.follows_view || matches!(view.center, OrbitCenter::Subject { .. })
+                view.follows_view || !matches!(view.center, OrbitCenter::Point { .. })
             }
             RigView::FirstPerson(_) | RigView::Shoulder(_) => true,
         }

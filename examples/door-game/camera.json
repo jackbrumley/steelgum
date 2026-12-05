@@ -12,10 +12,41 @@
         "yaw_degrees": 0,
         "pitch_degrees": 51.3402,
         "follows_view": false,
-        "pitch_limits_degrees": [-80, 80]
+        "pitch_limits_degrees": [-80, 80],
+        "framing_offset": 0,
+        "distance_limits_metres": [16.0078, 16.0078],
+        "pull_in": {"kind": "none"}
       },
       "fov": {"default_degrees": 45, "aim_degrees": 45, "zoom_degrees": 45, "blend_seconds": 0},
       "near_clip": 0.1
+    },
+    {
+      "id": "inspect",
+      "view": {
+        "kind": "orbit",
+        "center": {"kind": "facing", "offset": [0, 0.3, 0]},
+        "distance": 2.5,
+        "yaw_degrees": 180,
+        "pitch_degrees": 15,
+        "follows_view": true,
+        "pitch_limits_degrees": [-60, 70],
+        "framing_offset": 0.32,
+        "distance_limits_metres": [1, 6],
+        "pull_in": {"kind": "sphere", "radius": 0.15}
+      },
+      "fov": {"default_degrees": 50, "aim_degrees": 50, "zoom_degrees": 50, "blend_seconds": 0},
+      "near_clip": 0.05
+    },
+    {
+      "id": "lever_ride",
+      "view": {
+        "kind": "first_person",
+        "eye": {"kind": "mount", "object": "lever", "offset": [0, 0.6, 0], "look": "mount_and_subject"},
+        "offset": [0, 0, 0],
+        "hidden": {"regions": [], "joints": [], "joint_weight": 0.5}
+      },
+      "fov": {"default_degrees": 70, "aim_degrees": 70, "zoom_degrees": 70, "blend_seconds": 0},
+      "near_clip": 0.05
     },
     {
       "id": "first_person",

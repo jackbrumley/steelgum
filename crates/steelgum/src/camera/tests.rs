@@ -50,7 +50,10 @@ pub(super) fn profile_json() -> Value {
                     "yaw_degrees": 0,
                     "pitch_degrees": 30,
                     "follows_view": false,
-                    "pitch_limits_degrees": [-80, 80]
+                    "pitch_limits_degrees": [-80, 80],
+                    "framing_offset": 0.0,
+                    "distance_limits_metres": [10, 10],
+                    "pull_in": {"kind": "none"}
                 },
                 "fov": {"default_degrees": 50, "aim_degrees": 50, "zoom_degrees": 50, "blend_seconds": 0},
                 "near_clip": 0.1
@@ -150,21 +153,25 @@ fn fallback_spot_breaks_are_reported_at_their_pointers() {
 }
 
 #[test]
-fn a_version_1_shoulder_rig_upgrades_to_pull_in_and_snapping() {
+fn a_version_1_profile_upgrades_to_its_old_behaviour() {
     let mut value = profile_json();
     value["version"] = json!(1);
-    value["rigs"][1]["view"]
-        .as_object_mut()
-        .expect("a view")
-        .remove("fallback");
-    value["rigs"][1]["view"]
-        .as_object_mut()
-        .expect("a view")
-        .remove("converge_seconds");
-    value["rigs"][1]["view"]
-        .as_object_mut()
-        .expect("a view")
-        .remove("hide_subject_metres");
+    let added = [
+        (
+            1,
+            ["fallback", "converge_seconds", "hide_subject_metres"].as_slice(),
+        ),
+        (
+            2,
+            ["framing_offset", "distance_limits_metres", "pull_in"].as_slice(),
+        ),
+    ];
+    for (rig, fields) in added {
+        let view = value["rigs"][rig]["view"].as_object_mut().expect("a view");
+        for field in fields {
+            assert!(view.remove(*field).is_some(), "{field}");
+        }
+    }
     let kind = kinds::engine_kind::<CameraProfile>().expect("a registered kind");
     let upgraded = kind
         .upgrade(

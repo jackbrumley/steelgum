@@ -447,6 +447,89 @@
             "position"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point that turns with the subject's facing: `offset` right, up\nand back from its origin, turned by its look's yaw.",
+          "properties": {
+            "kind": {
+              "const": "facing",
+              "type": "string"
+            },
+            "offset": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "offset"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An eye point, as a first-person rig places its eye: the subject's\neye, one of its joints such as a hand, or a point on a scene object.",
+          "properties": {
+            "eye": {
+              "$ref": "#/$defs/EyePoint"
+            },
+            "kind": {
+              "const": "eye",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "eye"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OrbitPullIn": {
+      "description": "What an orbit camera does when a surface lies between it and its centre.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Nothing: the camera stays at its distance, behind any wall.",
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Cast a sphere from the centre and stop the camera where it first\ntouches what blocks cameras.",
+          "properties": {
+            "kind": {
+              "const": "sphere",
+              "type": "string"
+            },
+            "radius": {
+              "description": "The sphere's radius in metres.",
+              "format": "float",
+              "maximum": 2,
+              "minimum": 0.01,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "radius"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -640,9 +723,26 @@
               "minimum": 0.1,
               "type": "number"
             },
+            "distance_limits_metres": {
+              "description": "The nearest and farthest distance a run-time orbit request may ask\nfor, in metres. Equal to `distance` at both ends, it stays fixed.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
             "follows_view": {
               "description": "Add the subject's view yaw and pitch, so the orbit turns as the\nsubject looks around.",
               "type": "boolean"
+            },
+            "framing_offset": {
+              "description": "How far the camera and its look sit to the right of the centre, as\na share of the distance, so the centre is framed off to one side.\nNegative frames it to the right.",
+              "format": "float",
+              "maximum": 2,
+              "minimum": -2,
+              "type": "number"
             },
             "kind": {
               "const": "orbit",
@@ -663,6 +763,10 @@
               "minItems": 2,
               "type": "array"
             },
+            "pull_in": {
+              "$ref": "#/$defs/OrbitPullIn",
+              "description": "What the camera does when a surface lies between it and the centre."
+            },
             "yaw_degrees": {
               "description": "Where the camera looks from round the centre: 0 looks towards -Z,\n90 towards -X, as a shot's `yaw_degrees`.",
               "format": "float",
@@ -676,7 +780,10 @@
             "yaw_degrees",
             "pitch_degrees",
             "follows_view",
-            "pitch_limits_degrees"
+            "pitch_limits_degrees",
+            "framing_offset",
+            "distance_limits_metres",
+            "pull_in"
           ],
           "type": "object"
         }

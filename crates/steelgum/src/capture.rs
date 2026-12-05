@@ -59,11 +59,13 @@ const POSE_FIELDS: [&str; 3] = ["motion", "phase", "strip"];
 
 /// Shot fields Steelgum defines, which a game cannot declare again.
 pub(crate) fn engine_shot_field(id: &str) -> bool {
-    VERSION_1_FIELDS.contains(&id) || id == "pose" || id == RIG_FIELD
+    VERSION_1_FIELDS.contains(&id) || id == "pose" || id == RIG_FIELD || id == RIG_ORBIT_FIELD
 }
 
 /// The shot field that names the camera rig to show the shot through.
 const RIG_FIELD: &str = "rig";
+/// The shot field that shows an orbit rig from a yaw, pitch and distance.
+const RIG_ORBIT_FIELD: &str = "rig_orbit";
 
 /// What a runner's capture mode accepts, as it reports with [`INTERFACE_FLAG`].
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -291,7 +293,7 @@ pub(crate) fn check_shot(
     };
     if !version_2 {
         // A version 1 runner checks its own fields.
-        if let Some(field) = ["pose", RIG_FIELD]
+        if let Some(field) = ["pose", RIG_FIELD, RIG_ORBIT_FIELD]
             .into_iter()
             .find(|field| shot.contains_key(*field))
         {
@@ -336,11 +338,32 @@ pub(crate) fn check_shot(
     if let Some(rig) = shot.get(RIG_FIELD) {
         check_rig(interface, rig)?;
     }
+    if let Some(view) = shot.get(RIG_ORBIT_FIELD) {
+        check_rig_orbit(view, shot.contains_key(RIG_FIELD))?;
+    }
     if let Some(pose) = shot.get("pose") {
         check_pose(interface, pose)?;
         if shot.contains_key("input") && pose.get("strip").is_some() {
             return Err("a pose strip cannot play an input script".into());
         }
+    }
+    Ok(())
+}
+
+/// A `rig_orbit` is an orbit view of finite numbers for the shot's `rig`.
+/// Whether that rig is an orbit is project data the runner checks.
+fn check_rig_orbit(view: &Value, has_rig: bool) -> Result<(), String> {
+    if !has_rig {
+        return Err("rig_orbit needs a rig to show".into());
+    }
+    let view: crate::camera::OrbitView = serde_json::from_value(view.clone()).map_err(|error| {
+        format!(
+            "rig_orbit must be {{\"yaw_degrees\", \"pitch_degrees\", \"distance\"}}: {}",
+            ErrorChain(&error)
+        )
+    })?;
+    if !view.is_finite() {
+        return Err("rig_orbit must be finite numbers".into());
     }
     Ok(())
 }

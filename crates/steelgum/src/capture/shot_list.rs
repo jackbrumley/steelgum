@@ -3,7 +3,7 @@
 //!
 //! Steelgum owns every field a runner times or places: the shot's name,
 //! the player's `position`, the view's yaw and pitch, `wait_frames`, the
-//! `input` script and the camera `rig`. All other fields, such as `aim`, `stance`, `orbit`,
+//! `input` script, the camera `rig` and its `rig_orbit`. All other fields, such as `aim`, `stance`, `orbit`,
 //! `pose` and the game's declared shot fields, are checked against the
 //! runner's interface and handed to the game in [`Shot::fields`].
 
@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::{CaptureError, CaptureInterface, SHOT_LIST_VERSION, check_shot};
+use crate::camera::OrbitView;
 use crate::error_chain::ErrorChain;
 use crate::identity;
 
@@ -55,6 +56,10 @@ pub struct Shot {
     /// profile. Without one the runner shows the profile's default rig.
     #[serde(default)]
     pub rig: Option<String>,
+    /// The yaw, pitch and distance to show an orbit `rig` from, in the
+    /// rig's own terms. Needs `rig`.
+    #[serde(default)]
+    pub rig_orbit: Option<OrbitView>,
     /// Every other field, checked against the runner's interface, for the game to apply.
     #[serde(flatten)]
     pub fields: Map<String, Value>,

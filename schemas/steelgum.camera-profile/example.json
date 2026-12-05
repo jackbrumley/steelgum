@@ -59,7 +59,10 @@
         "yaw_degrees": 30.0,
         "pitch_degrees": 35.0,
         "follows_view": false,
-        "pitch_limits_degrees": [-80.0, 80.0]
+        "pitch_limits_degrees": [-80.0, 80.0],
+        "framing_offset": 0.0,
+        "distance_limits_metres": [12.0, 12.0],
+        "pull_in": {"kind": "none"}
       },
       "fov": {"default_degrees": 60.0, "aim_degrees": 60.0, "zoom_degrees": 60.0, "blend_seconds": 0.0},
       "near_clip": 0.1
@@ -73,6 +76,23 @@
         "hidden": {"regions": [], "joints": [], "joint_weight": 0.5}
       },
       "fov": {"default_degrees": 60.0, "aim_degrees": 60.0, "zoom_degrees": 60.0, "blend_seconds": 0.0},
+      "near_clip": 0.05
+    },
+    {
+      "id": "inspect",
+      "view": {
+        "kind": "orbit",
+        "center": {"kind": "facing", "offset": [0.0, 1.2, 0.0]},
+        "distance": 2.5,
+        "yaw_degrees": 180.0,
+        "pitch_degrees": 10.0,
+        "follows_view": true,
+        "pitch_limits_degrees": [-60.0, 70.0],
+        "framing_offset": 0.32,
+        "distance_limits_metres": [1.0, 6.0],
+        "pull_in": {"kind": "sphere", "radius": 0.2}
+      },
+      "fov": {"default_degrees": 50.0, "aim_degrees": 50.0, "zoom_degrees": 50.0, "blend_seconds": 0.0},
       "near_clip": 0.05
     }
   ],

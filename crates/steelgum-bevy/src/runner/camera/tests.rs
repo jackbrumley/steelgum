@@ -15,6 +15,7 @@ use super::*;
 use crate::runner::capture::ShotStage;
 use crate::runner::logic::SceneLogic;
 use crate::runner::state::{self, GameState};
+use steelgum::camera::OrbitView;
 
 fn profile() -> CameraProfile {
     let value = json!({
@@ -82,7 +83,10 @@ fn profile() -> CameraProfile {
                     "yaw_degrees": 0,
                     "pitch_degrees": 45,
                     "follows_view": false,
-                    "pitch_limits_degrees": [-89, 89]
+                    "pitch_limits_degrees": [-89, 89],
+                    "framing_offset": 0.0,
+                    "distance_limits_metres": [2, 20],
+                    "pull_in": {"kind": "none"}
                 },
                 "fov": {"default_degrees": 50, "aim_degrees": 50, "zoom_degrees": 50, "blend_seconds": 0},
                 "near_clip": 0.1
@@ -468,4 +472,63 @@ fn a_mount_rig_rides_a_scene_object_and_leaves_the_subject_alone() {
         .single(app.world())
         .expect("one subject");
     assert_eq!(subject.translation, Vec3::new(1., 0., 2.));
+}
+
+#[test]
+fn an_orbit_request_turns_the_orbit_rig_until_the_rig_changes() {
+    let mut app = app(false);
+    // From the left (yaw 90 looks towards -X), level, 4 m from the origin.
+    let left = OrbitView {
+        yaw_degrees: 90.,
+        pitch_degrees: 0.,
+        distance: 4.,
+    };
+    app.world_mut().write_message(CameraRequest::Orbit(left));
+    app.update();
+    let (transform, _, _) = camera(&mut app);
+    assert!(
+        transform.translation.distance(Vec3::new(4., 0., 0.)) < 1e-4,
+        "{transform:?}"
+    );
+    // Leaving the rig drops the view; coming back shows the rig as authored.
+    for rig in ["eyes", "overview"] {
+        app.world_mut()
+            .write_message(CameraRequest::UseRig(rig.into()));
+        app.update();
+    }
+    assert_eq!(app.world().resource::<ActiveCamera>().input().orbit, None);
+    let side = 10. * 45f32.to_radians().sin();
+    let (transform, _, _) = camera(&mut app);
+    assert!(transform.translation.distance(Vec3::new(0., side, side)) < 1e-3);
+    // A rig that is not an orbit refuses the request.
+    app.world_mut()
+        .write_message(CameraRequest::UseRig("eyes".into()));
+    app.world_mut().write_message(CameraRequest::Orbit(left));
+    app.update();
+    assert_eq!(app.world().resource::<ActiveCamera>().input().orbit, None);
+}
+
+#[test]
+fn a_capture_shot_shows_an_orbit_rig_from_its_rig_orbit() {
+    let mut app = app(false);
+    let mut interface = CaptureInterface::version_1();
+    interface.version = steelgum::capture::SHOT_LIST_VERSION;
+    interface.rigs = vec!["overview".into()];
+    let list = ShotList::parse(
+        r#"{"version": 2, "shots": [{"name": "side", "position": [1, 2], "rig": "overview",
+            "rig_orbit": {"yaw_degrees": 90, "pitch_degrees": 0, "distance": 3}}]}"#,
+        &interface,
+    )
+    .expect("a shot list");
+    app.insert_resource(ShotStage {
+        shot: list.shots[0].clone(),
+        frame: 0,
+        first: false,
+    });
+    app.update();
+    let (transform, _, _) = camera(&mut app);
+    assert!(
+        transform.translation.distance(Vec3::new(3., 0., 0.)) < 1e-4,
+        "{transform:?}"
+    );
 }

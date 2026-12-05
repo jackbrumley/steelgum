@@ -1,7 +1,7 @@
 use glam::{Mat3, Quat, Vec3};
 
-use super::tests::profile;
 use super::solve::first_person;
+use super::tests::profile;
 use super::*;
 
 const FRAME: f32 = 1. / 60.;
@@ -60,11 +60,16 @@ fn the_camera_input_is_plain_data() {
         rig: "shoulder".into(),
         look_degrees: [30., -5.],
         mode: FovMode::Aim,
+        orbit: Some(OrbitView {
+            yaw_degrees: 90.,
+            pitch_degrees: 10.,
+            distance: 2.,
+        }),
     };
     let text = serde_json::to_string(&input).expect("serialisable");
     assert_eq!(
         text,
-        r#"{"rig":"shoulder","look_degrees":[30.0,-5.0],"mode":"aim"}"#
+        r#"{"rig":"shoulder","look_degrees":[30.0,-5.0],"mode":"aim","orbit":{"yaw_degrees":90.0,"pitch_degrees":10.0,"distance":2.0}}"#
     );
     assert_eq!(serde_json::from_str::<CameraInput>(&text).ok(), Some(input));
     let subject: SubjectPose =

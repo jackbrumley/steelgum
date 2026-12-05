@@ -914,7 +914,11 @@ The optional `rig` shows the shot through a camera rig from `rigs`, such
 as `{"name": "eyes", "position": [0, 3.7], "rig": "first_person"}`. The
 runner switches to it while it places the player and settles its field of
 view and shoulder offset at once on the shot's first frame. A shot without
-`rig` shows the profile's default rig. A version 1 runner refuses it by name.
+`rig` shows the profile's default rig. With an orbit rig,
+`rig_orbit` (`{"yaw_degrees": 120, "pitch_degrees": 10, "distance": 1.5}`)
+shows it from that yaw, pitch and distance in the rig's own terms, kept
+within the rig's limits; it needs `rig`, and the runner reports a rig
+that is not an orbit. A version 1 runner refuses both by name.
 
 The optional `pose` holds a motion from `motions` at `phase`, a fraction of
 one cycle from 0 up to 1, while the player stands still. `steelgum_play`

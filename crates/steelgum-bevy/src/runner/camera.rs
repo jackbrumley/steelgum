@@ -33,7 +33,7 @@ use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use steelgum::camera::{
     CameraInput, CameraPose, CameraProfile, CameraRuntime, CollisionProbe, EYE_STATE, EyeSource,
-    FOV_MODE_STATE, FovMode, INSIDE_SUBJECT_STATE, RIG_STATE, Rig, UnknownRig,
+    FOV_MODE_STATE, FovMode, INSIDE_SUBJECT_STATE, OrbitView, RIG_STATE, Rig, UnknownRig,
 };
 use steelgum::error_chain::ErrorChain;
 
@@ -110,6 +110,10 @@ pub enum CameraRequest {
     UseRig(String),
     /// Switch view mode: default, aim or zoom.
     UseMode(FovMode),
+    /// Show the active orbit rig from this yaw, pitch and distance, kept
+    /// within its limits, as a drag round a character asks. A change of
+    /// rig drops it; a rig that is not an orbit refuses it.
+    Orbit(OrbitView),
 }
 
 /// What blocks a shoulder camera, when the game has better geometry than

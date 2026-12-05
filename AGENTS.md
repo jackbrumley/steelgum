@@ -16,13 +16,17 @@ implementation details do not apply.
 ## Working in the repository
 
 - Several agents always work on Steelgum and its games at the same time,
-  often in the same checkout, alongside the maintainer. Treat changes you did
-  not make as intentional. Never discard, stash, or overwrite them to get a
-  clean working tree.
+  alongside the maintainer. Each agent works on its own branch in its own
+  worktree outside the main checkout, and changes reach `dev` only through
+  `cargo dev land`, which rebases, verifies and fast-forwards. Treat changes
+  you did not make as intentional. Never discard, stash, or overwrite them to
+  get a clean working tree.
 - Stage and commit only your own changes. Review the staged diff before
-  committing. If someone else has edited the same file, stage only your hunks
-  and coordinate any overlap you cannot cleanly separate. Use separate worktrees
-  where useful and coordinate changes to shared public contracts.
+  committing. Coordinate changes to shared public contracts with the agents
+  touching them.
+- Tell the paired agent or coordinator as soon as a decision, test result or
+  request is ready, instead of waiting to be asked. Record Jack's decisions
+  in the relevant document the same turn and pass them on.
 - Use `dev` for development once the default release and development branches
   are set up. Promote `main` from a verified release tag. Follow the shared
   standard for site-only exceptions. Commit your own verified changes as you
@@ -89,6 +93,28 @@ game working".
   launch and explains what is missing and how to install it. An error at the
   point of use names the missing piece and the fix, never a bare
   "command not found".
+
+
+### Definition of done
+
+Work is done only when it is generic, tested, measured, documented and
+demoed:
+
+- **Generic:** genre-neutral, engine-owned, with no per-game special case.
+- **Tested:** deterministic tests for the rules and failure cases, and the
+  full verification passes through `cargo dev land`.
+- **Measured:** the costs that matter (tick time, frame time, bandwidth,
+  memory) are reported with numbers, not assumed.
+- **Documented:** the owner, the data format and the tools are described
+  where the next agent will look.
+- **Demoed:** every build step ends with a demo Jack can run or watch, and
+  that demo doubles as its acceptance test. For example: two players under
+  simulated lag, a recording of 100 bots with live figures, or a scope at
+  the map corner that does not jitter.
+
+A second small sample game in another genre, built only from Steelgum tools,
+starts after the two-player networking prototype, to prove the engine is not
+shaped around one game.
 
 ## Tool requests
 
@@ -204,8 +230,12 @@ installation share the same installers. See [Release and updates](docs/release.m
 
 ## Verification
 
-Builds, Clippy checks, tests and verification scripts may use every CPU at
-normal priority. If the maintainer reports game or audio disruption, stop
+CPU is the shared bottleneck. Heavy work (builds, verification,
+`verify-game`, renders) queues for a shared slot instead of starting freely:
+`verify.py` takes one of four slots across every agent and session, and
+Cargo builds share one `sccache` compile cache. Never start a second heavy
+job of your own while one is waiting. These jobs may use every CPU at normal
+priority. If the maintainer reports game or audio disruption, stop
 active build and test jobs and wait for their go-ahead before starting another
 one.
 

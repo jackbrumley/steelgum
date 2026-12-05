@@ -1,0 +1,191 @@
+//! The real [`Git`] and [`Checks`] for a landing session.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use super::conflicts::{ConflictReport, unmerged_files};
+use super::flow::{Checks, Failure, Git, MainCheckout, Rebase, VerifyRun};
+use super::session::{Session, git_output};
+
+const REMOTE: &str = "origin";
+const DESKTOP_APP: &str = "apps/steelgum-gpui";
+
+pub struct Repository<'session> {
+    pub session: &'session Session,
+}
+
+impl Repository<'_> {
+    fn main(&self, arguments: &[&str]) -> Result<String, Failure> {
+        git_output(&self.session.main, arguments)
+    }
+
+    fn succeeds(&self, directory: &Path, arguments: &[&str]) -> Result<bool, Failure> {
+        Ok(Command::new("git")
+            .args(arguments)
+            .current_dir(directory)
+            .output()?
+            .status
+            .success())
+    }
+}
+
+impl Git for Repository<'_> {
+    fn main_checkout(&mut self) -> Result<MainCheckout, Failure> {
+        let branch = self.main(&["branch", "--show-current"])?;
+        let status = self.main(&["status", "--porcelain=v1", "--untracked-files=no"])?;
+        Ok(MainCheckout {
+            branch: (!branch.is_empty()).then_some(branch),
+            // Whole porcelain lines: the status letters say what changed.
+            changed: status.lines().map(str::to_owned).collect(),
+        })
+    }
+
+    fn fetch(&mut self) -> Result<Option<String>, Failure> {
+        if !self
+            .main(&["remote"])?
+            .lines()
+            .any(|remote| remote == REMOTE)
+        {
+            steelgum::log::warn(format!(
+                "No {REMOTE} remote: landing on the local dev only."
+            ));
+            return Ok(None);
+        }
+        self.main(&["fetch", "--quiet", REMOTE])?;
+        self.commit(&format!("{REMOTE}/dev"))
+    }
+
+    fn commit(&mut self, revision: &str) -> Result<Option<String>, Failure> {
+        let object = format!("{revision}^{{commit}}");
+        if !self.succeeds(
+            &self.session.main,
+            &["rev-parse", "--verify", "--quiet", &object],
+        )? {
+            return Ok(None);
+        }
+        Ok(Some(self.main(&["rev-parse", &object])?))
+    }
+
+    fn is_ancestor(&mut self, ancestor: &str, descendant: &str) -> Result<bool, Failure> {
+        self.succeeds(
+            &self.session.main,
+            &["merge-base", "--is-ancestor", ancestor, descendant],
+        )
+    }
+
+    fn rebase(&mut self, tip: &str, onto: &str) -> Result<Rebase, Failure> {
+        self.session.add_worktree(tip)?;
+        let worktree = &self.session.worktree;
+        if self.succeeds(worktree, &["rebase", "--quiet", onto])? {
+            return Ok(Rebase::Clean {
+                tip: git_output(worktree, &["rev-parse", "HEAD"])?,
+            });
+        }
+        let status = git_output(worktree, &["status", "--porcelain=v1", "-z"])?;
+        let commit = git_output(worktree, &["log", "-1", "--format=%h %s", "REBASE_HEAD"])?;
+        let files = unmerged_files(&status);
+        git_output(worktree, &["rebase", "--abort"])?;
+        if files.is_empty() {
+            return Err(
+                format!("The rebase onto dev stopped at {commit} without a conflict").into(),
+            );
+        }
+        Ok(Rebase::Conflict(ConflictReport { commit, files }))
+    }
+
+    fn commits(&mut self, base: &str, tip: &str) -> Result<Vec<String>, Failure> {
+        let range = format!("{base}..{tip}");
+        let log = self.main(&["log", "--reverse", "--format=%h %s", &range])?;
+        Ok(log.lines().map(str::to_owned).collect())
+    }
+
+    fn fast_forward_dev(&mut self, to: &str) -> Result<(), Failure> {
+        self.main(&["merge", "--ff-only", "--quiet", to])?;
+        Ok(())
+    }
+
+    fn push_dev(&mut self) -> Result<(), Failure> {
+        self.main(&["push", REMOTE, "dev"])?;
+        Ok(())
+    }
+}
+
+pub struct Verifier<'session> {
+    pub session: &'session Session,
+    pub branch: String,
+}
+
+impl Checks for Verifier<'_> {
+    fn verify(&mut self, tip: &str) -> Result<VerifyRun, Failure> {
+        let log = log_path(&self.branch, tip)?;
+        steelgum::log::info(format!(
+            "Verifying {} in {}…",
+            short(tip),
+            self.session.worktree.display()
+        ));
+        let python = if cfg!(windows) { "python" } else { "python3" };
+        let status = Command::new(python)
+            .args(["scripts/verify.py", "--log"])
+            .arg(&log)
+            .current_dir(&self.session.worktree)
+            .status()
+            .map_err(|error| {
+                format!(
+                    "Could not start {python} for scripts/verify.py: {}",
+                    steelgum::error_chain::ErrorChain(&error)
+                )
+            })?;
+        Ok(VerifyRun {
+            passed: status.success(),
+            log,
+        })
+    }
+
+    fn build(&mut self) -> Result<bool, Failure> {
+        steelgum::log::info(format!(
+            "Building the desktop app in {}…",
+            self.session.main.display()
+        ));
+        Ok(crate::build(&self.session.main.join(DESKTOP_APP))?.is_some())
+    }
+}
+
+/// A log path no other run uses: the branch, the commit, the time and this process.
+fn log_path(branch: &str, tip: &str) -> Result<PathBuf, Failure> {
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let branch: String = branch
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '-' {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let name = format!(
+        "{branch}-{}-{seconds}-{}.log",
+        short(tip),
+        std::process::id()
+    );
+    Ok(std::env::temp_dir().join("steelgum-land").join(name))
+}
+
+pub fn short(commit: &str) -> &str {
+    // Commit ids are ASCII hexadecimal, so any length is a character boundary.
+    &commit[..commit.len().min(12)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_names_are_safe_and_distinct_per_branch() {
+        let log = log_path("agent/fix:doors", "0123456789abcdef").unwrap();
+        let name = log.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("agent_fix_doors-0123456789ab-"), "{name}");
+        assert!(name.ends_with(&format!("-{}.log", std::process::id())));
+    }
+}

@@ -12,6 +12,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 use steelgum::error_chain::ErrorChain;
 
+mod land;
 mod playtest;
 
 const APP_NAME: &str = "steelgum-gpui";
@@ -19,6 +20,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const USAGE: &str = "Usage: cargo dev [--build-only | WORKTREE [SCENE_PATH_RELATIVE_TO_WORKTREE]]
        cargo dev --playtest WORKTREE ROUTE_PATH_RELATIVE_TO_WORKTREE [--release] [--trace-state]";
 
+/// A command after `cargo dev`: its arguments and the usage text, returning
+/// whether it succeeded.
+type SubCommand = fn(&[OsString], &str) -> Result<bool, Box<dyn std::error::Error>>;
 type Snapshot = BTreeMap<PathBuf, (SystemTime, u64)>;
 
 fn main() -> ExitCode {
@@ -32,20 +36,16 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let mut verify_arguments = std::env::args_os().skip(1);
-    if verify_arguments
-        .next()
-        .is_some_and(|first| first == "verify-game")
-    {
-        let usage = format!("{USAGE}\n{}", verify_game::USAGE);
-        if !verify_game::run(&verify_arguments.collect::<Vec<_>>(), &usage)? {
-            return Ok(ExitCode::FAILURE);
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
-    let mut arguments = std::env::args_os().skip(1).collect::<Vec<_>>();
-    if arguments.first().is_some_and(|flag| flag == "--playtest") {
-        if !playtest::run(&arguments[1..], USAGE)? {
+    let mut arguments = without_nested_alias(std::env::args_os().skip(1).collect());
+    let usage = format!("{USAGE}\n{}\n{}", verify_game::USAGE, land::USAGE);
+    let subcommand: Option<SubCommand> = match arguments.first() {
+        Some(first) if first == "verify-game" => Some(verify_game::run),
+        Some(first) if first == "land" => Some(land::run),
+        Some(first) if first == "--playtest" => Some(playtest::run),
+        _ => None,
+    };
+    if let Some(subcommand) = subcommand {
+        if !subcommand(&arguments[1..], &usage)? {
             return Ok(ExitCode::FAILURE);
         }
         return Ok(ExitCode::SUCCESS);
@@ -54,14 +54,14 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
         [] => false,
         [flag] if flag == "--build-only" => true,
         [flag] if flag == "--help" || flag == "-h" => {
-            println!("{USAGE}");
+            println!("{usage}");
             return Ok(ExitCode::SUCCESS);
         }
         [worktree] | [worktree, _] => {
             *worktree = std::path::absolute(Path::new(worktree))?.into_os_string();
             false
         }
-        _ => return Err(USAGE.into()),
+        _ => return Err(usage.into()),
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -81,6 +81,27 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     })?;
     watch(&root, &app, &arguments, &stopping)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// The `dev` alias in `.cargo/config.toml`, after `cargo`.
+const ALIAS: [&str; 5] = ["run", "--locked", "-p", "steelgum-dev", "--"];
+
+/// Cargo joins list values from every `.cargo/config.toml` above the working
+/// directory, so in a worktree under `.claude/worktrees` the alias reaches
+/// this binary with its own words repeated before the real arguments. Making
+/// the alias a string would stop the join, but Cargo refuses to merge a
+/// string with the list an older checkout still has, which would break every
+/// Cargo command in older worktrees. Remove the repeats here instead.
+fn without_nested_alias(mut arguments: Vec<OsString>) -> Vec<OsString> {
+    while arguments.len() >= ALIAS.len()
+        && arguments
+            .iter()
+            .zip(ALIAS)
+            .all(|(argument, word)| argument == word)
+    {
+        arguments.drain(..ALIAS.len());
+    }
+    arguments
 }
 
 fn watch(
@@ -239,3 +260,32 @@ impl Drop for RunningApp {
 }
 
 mod verify_game;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn removes_the_alias_a_nested_worktree_repeats() {
+        let nested = args(&["run", "--locked", "-p", "steelgum-dev", "--", "land", "x"]);
+        assert_eq!(without_nested_alias(nested), args(&["land", "x"]));
+        let twice = [ALIAS.as_slice(), &ALIAS, &["--build-only"]].concat();
+        assert_eq!(without_nested_alias(args(&twice)), args(&["--build-only"]));
+    }
+
+    #[test]
+    fn keeps_ordinary_arguments() {
+        for list in [
+            &["--build-only"][..],
+            &["run"],
+            &["run", "--locked", "-p", "other", "--"],
+            &[],
+        ] {
+            assert_eq!(without_nested_alias(args(list)), args(list));
+        }
+    }
+}

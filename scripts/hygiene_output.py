@@ -58,6 +58,7 @@ OUTPUT_MODULES = {
         {"println"} | STDERR, "cargo dev's progress and relayed Cargo diagnostics"),
     "tools/steelgum-dev/src/verify_game.rs": (
         {"println", "eprintln"}, "cargo dev verify-game's progress and report"),
+    "tools/steelgum-dev/src/land/mod.rs": ({"println"}, "cargo dev land's summary"),
     "tools/steelgum-dev/src/playtest.rs": ({"println"}, "cargo dev --playtest's JSON result"),
 }
 

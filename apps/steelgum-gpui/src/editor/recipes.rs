@@ -41,6 +41,12 @@ impl RecipePanel {
     pub(super) fn running(&self) -> bool {
         matches!(self.run, RecipeRun::Running { .. })
     }
+
+    /// Whether the open project lists a recipe, so the setup check names
+    /// Blender when it is missing.
+    pub(super) fn has_recipes(&self) -> bool {
+        matches!(&self.listing, Some(Ok(recipes)) if !recipes.is_empty())
+    }
 }
 
 /// One line for the panel from a run's report or plan.

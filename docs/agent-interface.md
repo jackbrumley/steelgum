@@ -680,9 +680,12 @@ with `steelgum_documents`, then run it:
 - `dry_run` returns the `plan` (inputs and outputs with their pointers,
   formats and whether each is created or replaced) and whether Blender was
   found, without starting it.
-- Blender comes from `tools.blender` in Steelgum's `settings.json`, then
-  `blender` on `PATH`. It must be 4.2 or newer; an error names the minimum
-  version and where to download it.
+- Blender is found by `steelgum::dependencies`, like every external tool:
+  the path set in Settings → Setup, then `PATH`, then where its installers
+  put it. It must be 4.2 or newer. When it is missing, too old or broken,
+  the run stops before anything starts and the error names Blender, the
+  problem and the install steps for this computer. A project that lists a
+  recipe makes the editor's launch check name Blender too.
 
 `steelgum --run-recipe [--project PATH] [--dry-run] [--overwrite] RECIPE.json`
 runs the same operation from a shell and prints the same JSON. In the
@@ -1153,7 +1156,6 @@ entry into **Planned tools** once it is scheduled.
 |---|---|---|---|
 | 2026-12-05 | Building the recipe runner (porting item 15) | UV-placed decals land on whichever island sits at that UV, and nothing shows a model's UV layout, so placing one meant a test bake and a render | A `uv_layout` style for `render_preview`, or a UV view in the Asset Studio |
 | 2026-12-05 | Building the recipe runner (porting item 15) | Groundsector's `convert_weapon_pack.py` opens third-party `.blend` files, merges them, scales each to a real length, orients it and gives it one material; no recipe step does that | A `convert` recipe step: import a `.blend`, `.fbx` or `.obj`, merge, scale to a length along an axis, orient, assign a flat material |
-| 2026-12-05 | Building the recipe runner (porting item 15) | The Blender path is a `tools.blender` field in `settings.json` with no control on the Settings page | A Tools page in Settings that shows the Blender found, its version and a path field, fed by the dependency owner |
 | 2026-12-05 | Swapping a Groundsector door's `open_door_on_enter` trigger for a `mover` and an `activate` trigger | `steelgum_edit_scene` checked the scene rules after every operation, so no order of the two changes could pass and the swap took three calls | Done: `steelgum_edit_scene` checks the scene rules once, on the batch's result |
 | 2026-12-05 | Sweeping every editor menu as an agent (QA pass) | No command reaches the new-project starter, the Environment pane's day-cycle preview (Play, speed, scrub), Flag for Review without writing the clipboard, or a review flag's resolution from the window. Rename and the Properties form's fields run outside the command registry | `project.new {parent, name}`, `environment.preview {time?, playing?, speed?}`, a `review.save_flag` option that skips the clipboard, and `object.rename {object_id, name}` through the same operation as the Properties form |
 | 2026-12-05 | Checking the Asset Studio's clip list and Play button for a GLB without animations | The window state's `asset_studio` did not list the clips offered for the chosen asset, and no command scrolls the sidebar, so a window capture could not show the Clips rows below the model list | Done: `clips` and `wearables` in the `asset_studio` state. Still needed: a `workspace.scroll_sidebar` command or a `navigation` capture target that renders the whole sidebar |

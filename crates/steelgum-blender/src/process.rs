@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 
 use steelgum::job::{JobControl, StopReason, spawn, wait};
 
-use crate::locate::Blender;
+use steelgum::dependencies::Found;
 
 /// The most log lines a run keeps; Blender is chatty on some steps.
 const MAX_LOG_LINES: usize = 20_000;
@@ -21,7 +21,7 @@ pub(crate) enum Ended {
 /// Run the entry script on a job, recording each output line in the job
 /// control, and return how it ended with the full log.
 pub(crate) fn run_blender(
-    blender: &Blender,
+    blender: &Found,
     entry: &Path,
     job: &Path,
     work: &Path,

@@ -5,14 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use steelgum::dependencies::{self, DependencyId};
 use steelgum::file_edit::{self, Publication};
 use steelgum::job::{JobControl, StopReason};
 use steelgum::recipe::exchange::{self, Job, Outcome, PreviewImage};
 
 use crate::process::{Ended, run_blender};
-use crate::{
-    Capture, Plan, Report, Request, RunError, WrittenOutput, locate, outputs, plan, scripts,
-};
+use crate::{Capture, Plan, Report, Request, RunError, WrittenOutput, outputs, plan, scripts};
 
 /// How many log lines an error shows; the full log is in the run folder.
 const TAIL_LINES: usize = 30;
@@ -21,7 +20,8 @@ const TAIL_LINES: usize = 30;
 pub fn run(request: &Request<'_>, control: &JobControl) -> Result<Report, RunError> {
     let started = Instant::now();
     let plan = plan(request.root, request.recipe, request.overwrite)?;
-    let blender = locate(request.blender)?;
+    let blender = dependencies::locate(DependencyId::Blender, request.dependencies)
+        .map_err(|error| RunError::Locate(Box::new(error)))?;
     let work = tempfile::Builder::new()
         .prefix("steelgum-recipe-")
         .tempdir()

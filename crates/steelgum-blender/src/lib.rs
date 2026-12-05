@@ -1,6 +1,7 @@
 //! Runs Steelgum recipes (`steelgum::recipe`) in headless Blender.
 //!
-//! A run loads and checks the recipe, finds Blender ([`locate`]), writes
+//! A run loads and checks the recipe, finds Blender through
+//! [`steelgum::dependencies::locate`], writes
 //! the step scripts shipped in this crate and a job file into a temporary
 //! work folder, and starts
 //! `blender --background --factory-startup --python-exit-code 1 --python
@@ -18,16 +19,15 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use steelgum::dependencies;
 use steelgum::kinds::NamedFiles;
 use steelgum::recipe::{self, FileUse, Recipe};
 
-pub mod locate;
 mod outputs;
 mod process;
 mod run;
 mod scripts;
 
-pub use locate::{Blender, BlenderVersion, LocateError, MINIMUM_VERSION, locate};
 pub use outputs::OutputFacts;
 pub use run::run;
 
@@ -40,8 +40,10 @@ pub struct Request<'a> {
     /// Replace outputs that already exist. Without it, an existing output
     /// stops the run before Blender starts.
     pub overwrite: bool,
-    /// Blender's configured path, if the person set one.
-    pub blender: Option<&'a Path>,
+    /// Where to look for Blender: the path set in Settings → Setup, then
+    /// `PATH` and the places its installers use. `steelgum::dependencies`
+    /// finds it and checks the minimum version.
+    pub dependencies: &'a dependencies::Context,
     /// The per-user folder that keeps each run's log and previews.
     pub runs: &'a Path,
 }
@@ -89,7 +91,7 @@ pub enum RunError {
         source: Box<steelgum::project::ProjectError>,
     },
     #[error(transparent)]
-    Locate(#[from] LocateError),
+    Locate(Box<dependencies::NeedsSetup>),
     #[error("could not prepare the run's work folder")]
     Work(#[source] std::io::Error),
     #[error("could not start Blender at {path}")]
@@ -213,7 +215,7 @@ pub struct Capture {
 pub struct Report {
     #[serde(flatten)]
     pub plan: Plan,
-    pub blender: Blender,
+    pub blender: dependencies::Found,
     pub written: Vec<WrittenOutput>,
     /// Previews the step rendered, then each image output.
     pub captures: Vec<Capture>,

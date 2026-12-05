@@ -138,6 +138,9 @@ impl ReviewWindow {
         if self.setup.source_build {
             features.push(Feature::SourceBuilds);
         }
+        if self.recipes.has_recipes() {
+            features.push(Feature::Recipes);
+        }
         features
     }
 

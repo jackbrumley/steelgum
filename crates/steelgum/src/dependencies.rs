@@ -210,7 +210,7 @@ pub fn check(id: DependencyId, context: &Context) -> Status {
 
 /// A dependency that a feature is about to use: its executable or file and
 /// its version.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Found {
     pub path: PathBuf,
     pub version: String,

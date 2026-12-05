@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
+use steelgum::dependencies::{Context, DependencyId, Environment, Overrides, RustPin};
 use steelgum::job::JobControl;
 use steelgum_blender::{OutputAction, Request, RunError, plan, run};
 
@@ -14,6 +15,16 @@ const FAKE: &str = env!("CARGO_BIN_EXE_fake-blender");
 struct Project {
     folder: tempfile::TempDir,
     runs: tempfile::TempDir,
+    dependencies: Context,
+}
+
+/// Look for Blender only at `path`, as if the person set it in Settings → Setup.
+fn blender_at(path: &str) -> Context {
+    Context {
+        environment: Environment::current(),
+        overrides: Overrides::from([(DependencyId::Blender, PathBuf::from(path))]),
+        rust: RustPin::steelgum(),
+    }
 }
 
 impl Project {
@@ -44,6 +55,7 @@ impl Project {
         Ok(Self {
             folder,
             runs: tempfile::tempdir()?,
+            dependencies: blender_at(FAKE),
         })
     }
 
@@ -56,7 +68,7 @@ impl Project {
             root: self.root(),
             recipe: Path::new("recipes/test.json"),
             overwrite,
-            blender: Some(Path::new(FAKE)),
+            dependencies: &self.dependencies,
             runs: self.runs.path(),
         }
     }
@@ -71,7 +83,7 @@ fn a_run_publishes_checked_outputs_and_keeps_its_log_and_previews() -> TestResul
     let project = Project::new("fake: succeed", 60)?;
     let report = run(&project.request(false), &JobControl::default())?;
     assert_eq!(report.plan.step, "procedural_texture");
-    assert_eq!(report.blender.version.to_string(), "5.3.0");
+    assert_eq!(report.blender.version, "5.3.0");
     assert_eq!(report.written.len(), 2);
     assert_eq!(report.written[0].action, OutputAction::Create);
     assert_eq!(
@@ -172,13 +184,17 @@ fn a_run_stops_at_its_timeout_and_on_cancel() -> TestResult {
 #[test]
 fn a_missing_blender_names_the_fix() -> TestResult {
     let project = Project::new("fake: succeed", 60)?;
+    let missing = blender_at("/no/blender/here");
     let request = Request {
-        blender: Some(Path::new("/no/blender/here")),
+        dependencies: &missing,
         ..project.request(false)
     };
     let error = run(&request, &JobControl::default()).unwrap_err();
+    assert!(matches!(error, RunError::Locate(_)), "{error:?}");
     let message = error.to_string();
-    assert!(message.contains("Blender 4.2.0 or newer"), "{message}");
+    assert!(message.contains("Blender /no/blender/here"), "{message}");
+    assert!(message.contains("run asset recipes"), "{message}");
     assert!(message.contains("blender.org"), "{message}");
+    assert!(message.contains("Settings → Setup"), "{message}");
     Ok(())
 }

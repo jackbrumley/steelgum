@@ -10,9 +10,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use steelgum::error_chain::ErrorChain;
 use steelgum::job::JobControl;
-use steelgum_blender::{Request, locate, plan};
+use steelgum_blender::{Request, plan};
 
-use steelgum::dependencies::DependencyId;
+use steelgum::dependencies::{self, DependencyId};
 
 pub(crate) const TOOL: &str = "steelgum_run_recipe";
 pub(crate) const CLI_FLAG: &str = "--run-recipe";
@@ -33,10 +33,10 @@ pub(crate) struct RecipeArgs {
     pub(crate) overwrite: bool,
 }
 
-/// The configured Blender, read from the settings file at every run so a
-/// changed setting applies at once.
-fn configured_blender() -> Result<Option<PathBuf>> {
-    Ok(crate::setup::saved_overrides()?.remove(&DependencyId::Blender))
+/// Where to look for Blender, with the paths from Settings → Setup read
+/// at every run so a changed setting applies at once.
+fn dependency_context() -> Result<dependencies::Context> {
+    crate::setup::context(&crate::setup::saved_overrides()?, None)
 }
 
 /// Plan or run a recipe. MCP, the command line and the editor call this.
@@ -46,10 +46,10 @@ pub(crate) fn execute(
     args: &RecipeArgs,
     control: &JobControl,
 ) -> Result<Value> {
-    let blender = configured_blender()?;
+    let context = dependency_context()?;
     if args.dry_run {
         let planned = plan(root, &args.recipe, args.overwrite)?;
-        let found = match locate(blender.as_deref()) {
+        let found = match dependencies::locate(DependencyId::Blender, &context) {
             Ok(blender) => json!({"found": true, "path": blender.path, "version": blender.version}),
             Err(error) => json!({"found": false, "problem": ErrorChain(&error).to_string()}),
         };
@@ -61,7 +61,7 @@ pub(crate) fn execute(
             root,
             recipe: &args.recipe,
             overwrite: args.overwrite,
-            blender: blender.as_deref(),
+            dependencies: &context,
             runs: &runs,
         },
         control,
@@ -132,7 +132,7 @@ pub(crate) fn summary(name: &str, value: &Value) -> Option<String> {
 pub(crate) fn definition() -> Value {
     json!({
         "name": TOOL,
-        "description": "Run a steelgum.recipe document in headless Blender and write its outputs into the project. A recipe names one step (blockout, uv_unwrap, bake, decimate, lods, procedural_texture, decal, render_preview) with typed parameters; read its schema with steelgum_documents and write recipes with steelgum_edit_document. Outputs are new files: an existing output stops the run unless overwrite is set, and inputs are never changed. Each output is checked (models load with Steelgum's glTF reader, images have the promised size) before anything is written. Returns the written files with their triangle counts or image sizes, preview images of the outputs, the step's notes and the run folder with Blender's full log. dry_run validates the recipe and its inputs and lists the planned outputs and whether Blender was found, without running it. Blender 4.2 or newer comes from Settings (tools.blender) or PATH; the recipe's timeout_seconds limits the run.",
+        "description": "Run a steelgum.recipe document in headless Blender and write its outputs into the project. A recipe names one step (blockout, uv_unwrap, bake, decimate, lods, procedural_texture, decal, render_preview) with typed parameters; read its schema with steelgum_documents and write recipes with steelgum_edit_document. Outputs are new files: an existing output stops the run unless overwrite is set, and inputs are never changed. Each output is checked (models load with Steelgum's glTF reader, images have the promised size) before anything is written. Returns the written files with their triangle counts or image sizes, preview images of the outputs, the step's notes and the run folder with Blender's full log. dry_run validates the recipe and its inputs and lists the planned outputs and whether Blender was found, without running it. Blender 4.2 or newer is found by the setup check (the path in Settings → Setup, then PATH and the usual install places; see steelgum_status setup); the recipe's timeout_seconds limits the run.",
         "inputSchema": {
             "type": "object", "additionalProperties": false,
             "required": ["recipe"],

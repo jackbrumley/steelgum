@@ -115,7 +115,7 @@ then in the places its installers use.
 - Linux, pacman (Arch): `sudo pacman -S alsa-lib`
 - Linux: [ALSA](https://www.alsa-project.org/wiki/Download)
 
-**Blender.** Recipe scripts use bone collections (Blender 4.0) and the mesh normals without Auto Smooth (4.1); 4.2 is the first LTS release with both.
+**Blender.** The recipe step scripts use the Principled BSDF and node group interfaces of Blender 4.0 and the mesh normals without Auto Smooth of 4.1; 4.2 is the first LTS release with all of them. They are tested with Blender 5.3.
 
 - Linux, snap: `sudo snap install blender --classic`
 - Linux, Flatpak: `flatpak install flathub org.blender.Blender`

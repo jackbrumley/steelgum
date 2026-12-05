@@ -1337,7 +1337,7 @@ moves the entity the game marks with `Character { profile }`:
 ```json
 {
   "kind": "steelgum.character-profile",
-  "version": 1,
+  "version": 2,
   "stances": [
     {"id": "stand", "shape": {"kind": "capsule", "height": 1.78, "radius": 0.28},
      "eye_height": 1.65, "speeds": {"walk": 4.5, "sprint": 7.425},
@@ -1347,12 +1347,14 @@ moves the entity the game marks with `Character { profile }`:
      "acceleration": 1000, "can_jump": false}
   ],
   "start_stance": "stand",
-  "tiers": [{"id": "walk", "stamina_per_second": 3.333},
-            {"id": "sprint", "stamina_per_second": -33.333}],
+  "tiers": [{"id": "walk", "stamina_per_second": 3.333, "directions": {"kind": "any"}},
+            {"id": "sprint", "stamina_per_second": -33.333,
+             "directions": {"kind": "cone", "max_degrees": 60}}],
   "base_tier": "walk",
   "controls": {"forward": "move-forward", "back": "move-back",
                "left": "move-left", "right": "move-right",
-               "stances": {"prone": "prone"}, "tiers": {"sprint": "sprint"}},
+               "stances": {"prone": "prone"}, "tiers": {"sprint": "sprint"},
+               "tier_locks": {"sprint": ["aim"]}},
   "gravity": 15, "step_height": 0.3, "max_slope_degrees": 45,
   "snap_to_ground": 0.2, "air_control": 1, "reach": 0.72,
   "jump": {"kind": "impulse", "action": "jump", "speed": 5, "stamina_cost": 8.889},
@@ -1363,6 +1365,8 @@ moves the entity the game marks with `Character { profile }`:
             "seconds": {"rise": 0.1667, "cross": 0.25, "drop": 0.15}, "stamina_cost": 14.444},
   "stamina": {"kind": "pool", "pool": 100, "idle_per_second": 13.333,
               "recovery_delay_seconds": 0.6, "ready_at": 33.333},
+  "drains": [{"id": "breath", "actions": ["aim", "sprint"],
+              "stamina_per_second": 13.333, "max_seconds": 3}],
   "look": {"kind": "free", "degrees_per_pixel": 0.1432, "pitch_degrees": [-88.85, 88.85]}
 }
 ```
@@ -1376,7 +1380,21 @@ moves the entity the game marks with `Character { profile }`:
 - **Tiers** are paces. The base tier needs no action; any other is held
   by its action in `controls.tiers`, and when several are held the first
   listed wins. `stamina_per_second` recovers stamina while moving at the
-  pace, or drains it when negative.
+  pace, or drains it when negative. `directions` is `any`, or a `cone`
+  of `max_degrees` either side of the facing: outside it, and standing
+  still, the body moves at the base tier, so a sprint with a 60 degree
+  cone works ahead and on forward diagonals but not on a strafe or a
+  backpedal. The base tier applies in any direction.
+- **Tier locks** stop a tier: while any action in
+  `controls.tier_locks[tier]` is held, such as aiming, the body moves at
+  the base tier. A game or command adds locks from its own named sources
+  (`Character::tier_locks`); a tier stays locked until every source
+  releases it. The base tier cannot be locked.
+- **Drains** spend stamina while every one of their `actions` is held,
+  such as a held breath: `stamina_per_second` for at most `max_seconds`
+  at once. A drain starts only with stamina in reserve, holds off
+  recovery while it runs, and once its limit passes or the pool runs dry
+  it waits for its actions to be released. Drains need a pool.
 - **Controls** name input actions from the project's input map. Each
   stance other than the start stance toggles on its action. The runner
   refuses to start when an action is not in the input map.
@@ -1409,15 +1427,25 @@ pool, and the pitch range is ordered: for instance
 `/stances/1/speeds: needs a speed for the base tier "walk"`.
 
 `CharacterMotor` runs the rules without Bevy: a deterministic state
-machine (grounded, airborne, climbing, vaulting) stepped once per tick
-from an `Intent` (movement, look, a jump press, a held tier, a stance
-toggle and the motion of what the body stands on) through the four
+machine (grounded, airborne, climbing, vaulting, suspended) stepped once
+per tick from an `Intent` (movement, look, a jump press, a held tier,
+the locked tiers, the held drains, a stance toggle and the motion of
+what the body stands on) through the four
 queries of the `CharacterWorld` trait: move a body, test that it fits,
 cast it and cast a ray. `steelgum-physics` implements them over scene
 colliders as `CharacterQueries`, with a `ColliderFilter` (every collider,
 loose structure pieces only, or all but named objects), so bodies step
 onto and stand on loose debris and `character_overlaps` lists the debris
 in the way.
+
+`suspend()` takes the body out of the world, as when it sits in a
+vehicle: it keeps its stance, look and stamina (which recovers as at
+rest), ignores intents and stops its drains; `resume(feet)` brings it
+back at rest at an exit point with the same look. `feet()` is the bottom
+of the collision shape, which the solver rests a small gap above the
+ground (1% of the body's height in Rapier). `ground_point()` is the feet
+lowered by that gap, measured by `move_body` as `GroundContact::gap`:
+pose a visible body from it, so it stands on the floor in captures.
 
 The runner kit's `character` feature drives it. A game calls
 `GameSetup::characters()`, or `default_character_profile(id, profile)`
@@ -1433,16 +1461,28 @@ character the scene logic's `Subject`, sized to the stance's extent
 along the world axes, and carries it with the lift or door it stands on.
 Capture shots place it at `position`, facing `yaw_degrees` and
 `pitch_degrees`. It publishes `character.stance`, `character.motion`,
-`character.tier`, `character.speed`, `character.stamina` and
-`character.grounded` for playtests, the HUD and agents, sends
+`character.tier`, `character.speed`, `character.stamina`,
+`character.grounded`, `character.draining` (running drains) and
+`character.locked-tiers` for playtests, the HUD and agents. It declares
+the commands `character-lock-tier` and `character-unlock-tier`
+(`{"tier", "source"}`), `character-start-drain` and
+`character-stop-drain` (`{"drain"}`), `character-suspend` (`{}`) and
+`character-resume` (`{"feet": [x, y, z]}`), which call the same
+operations as `Character::tier_locks`, `Character::held_drains` and
+`CharacterMotion::suspend` and `resume`, so a playtest route or an
+agent reaches them; while suspended
+the runner leaves the entity's `Transform` to the game. It sends
 `CharacterEvent` messages (jumped, landed, climb started and so on), and
 applies an edited profile through `on_reload::<CharacterProfile>`; a
 profile whose actions the input map lacks is rejected and the last valid
 one keeps moving the character. `CharacterMotion` gives the game the
-motor (eye, stance, pitch) and `restart()`. Only one entity may be a
+motor (eye, stance, pitch), `ground_point()`, `restart()`, `suspend()`
+and `resume(feet)`. Only one entity may be a
 `Character`: the runner drives the player. The door game's player
-walks this way, with a `box` stance, no jump or stamina and a `fixed`
-look under its overhead camera.
+walks this way, with a `box` stance, no jump, a `fixed` look under its
+overhead camera, a forward-only sprint that aiming locks, and a short
+held breath; `playtests/door-character-rules.json` checks all four
+behaviours and suspension.
 
 #### Networking readiness
 

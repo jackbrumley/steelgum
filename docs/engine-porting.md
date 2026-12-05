@@ -498,6 +498,9 @@ Item 8 replaces `src/movement.rs` (except the walk cycle),
    | `LOOK_SENSITIVITY` 0.0025 rad per pixel | `look.degrees_per_pixel` 0.1432 |
    | `MAX_PITCH` π/2 − 0.02 | `look.pitch_degrees` [-88.85, 88.85] |
    | Crouch, prone, sprint and jump keys | `controls`: `crouch`, `prone`, `sprint`, `jump` (the game's existing action IDs) |
+   | Sprint only while `forward > 0` | `tiers[sprint].directions`: `cone`, `max_degrees` 60 (keyboard input is straight ahead or a 45 degree diagonal; 89 matches any forward part of an analog stick) |
+   | No sprint while aiming (`sprint && !breath`) | `controls.tier_locks`: `{"sprint": ["aim"]}` while ADS is held; in the toggle ADS mode the game sets `Character::tier_locks` until item 12 owns aim |
+   | Hold breath: 4 units a tick for 180 ticks while aiming with sprint held, no recovery meanwhile | `drains`: `{"id": "breath", "actions": ["aim", "sprint"], "stamina_per_second": 13.333, "max_seconds": 3}`; the steadiness reads `character.draining` or `motor().draining()` |
 
 2. **Runner.** Enables the `character` feature of `steelgum-bevy`, calls
    `game.characters()` in `GamePlugin::setup`, and spawns the player
@@ -505,11 +508,15 @@ Item 8 replaces `src/movement.rs` (except the walk cycle),
    centre (the `player-start` object's floor point plus half the standing
    height), instead of its own `Subject`. Each ADS change sets
    `Character::look_scale` (the player's sensitivity percent times the
-   sight's scale).
+   sight's scale). Boarding the rover calls `CharacterMotion::suspend()`
+   and leaving it `resume(exit_feet)`, instead of removing `Character`,
+   so stamina and look survive the ride.
 3. **Reads.** The camera, body pose and HUD read `CharacterMotion`:
    `motor().eye(profile)`, `pitch_degrees()`, `yaw_degrees()`,
    `stance()`, `phase()` (climbing or vaulting replaces
-   `traversal_style`) and `stamina(profile)`; the profile comes from
+   `traversal_style`), `stamina(profile)` and `draining()` (the held
+   breath); the body pose stands on `ground_point()`, not `feet()`, so
+   it touches the floor; the profile comes from
    `Res<CharacterProfiles>`. Playtests read `character.stance`,
    `character.motion`, `character.speed`, `character.stamina` and
    `character.grounded` instead of the game's own keys. Jump and landing
@@ -533,8 +540,8 @@ Item 8 replaces `src/movement.rs` (except the walk cycle),
    `--trace-state`: steps up to 0.3 m are walked up rather than blocking;
    a climb or vault starts only at obstacles above 0.3 m (was 0.08 m);
    the body is a capsule whose rounded sides slide along corners
-   differently from the old box; it rests about 1.4 cm above the floor,
-   Rapier's contact offset; sprinting drains stamina only while moving,
+   differently from the old box; its feet rest about 1 to 2 cm above the
+   floor, Rapier's contact offset (`ground_point()` does not); sprinting drains stamina only while moving,
    and nothing recovers in the air or while climbing; and a held jump
    key jumps once per press.
 7. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH

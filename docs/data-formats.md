@@ -283,7 +283,7 @@ from Groundsector `365ac68`.
 | `data_documents` of a registered kind | that kind | its own ID | its own | its own | its own | 0 | with the kind |
 | Sound banks | the audio port | `steelgum.sound-bank` | new | 1 | `None` | 0 | lands before F1 to F4 (see the work plan) |
 | Camera profiles | the camera port (`steelgum/camera.rs`) | `steelgum.camera-profile` | new | 2 (shoulder rigs gain `fallback`; version 1 shoulder rigs upgrade to `{"kind": "pull_in"}`) | `None` | 0 | born headed at version 1, with `schemas/steelgum.camera-profile/` |
-| Character profiles | `steelgum/character.rs` (porting item 8) | `steelgum.character-profile` | 1 (headed) | 1 | `None` | 0 | landed with the character port; no format step changes it |
+| Character profiles | `steelgum/character.rs` (porting item 8) | `steelgum.character-profile` | 2 (headed) | 2 | `None` | 0 | version 2 adds tier `directions`, `controls.tier_locks` and `drains`; the step from 1 gives every tier `any` direction, no locks and no drains. No format step changes it |
 | `steelgum-game-ledger.json` | `scripts/game_audit_ledger.py` | `steelgum.game-ledger` | 2 | 3 | `VersionOnly { through: 2 }` | 1 | F4 |
 | `examples/door-game/input.json` | `examples/door-game/src/lib.rs` | none: moves into the example's `steelgum.json` `input` block and is deleted | none | removed | n/a | 0 | F2 |
 
@@ -703,7 +703,9 @@ Order:
    `steelgum.character-profile` kind at version 1 with the full header
    and its `schemas/steelgum.character-profile/` history. It changes no
    scene or manifest format: the door game's profile is a new
-   `data_documents` entry, and its room's floor became solid data.
+   `data_documents` entry, and its room's floor became solid data. The
+   character gaps for Groundsector's switch raise the kind to version 2,
+   with the migration step from 1 and its fixtures.
 4. **P1** lands on `dev` by itself.
 5. **F1 to F4** run in parallel on `formats`, then **F5** and **F6**.
 6. **T1** and **M1** follow at once; **E1** and **X1** after.

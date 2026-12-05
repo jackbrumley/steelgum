@@ -559,6 +559,7 @@ Item 8 replaces `src/movement.rs` (except the walk cycle),
    | Crouch, prone, sprint and jump keys | `controls`: `crouch`, `prone`, `sprint`, `jump` (the game's existing action IDs) |
    | Sprint only while `forward > 0` | `tiers[sprint].directions`: `cone`, `max_degrees` 60 (keyboard input is straight ahead or a 45 degree diagonal; 89 matches any forward part of an analog stick) |
    | No sprint while aiming (`sprint && !breath`) | `controls.tier_locks`: `{"sprint": ["aim"]}` while ADS is held; in the toggle ADS mode the game sets `Character::tier_locks` until item 12 owns aim |
+   | Hold-to-free-look: head ±1.4 rad yaw, ±0.65 rad pitch, eases back at `exp(-17 dt)` (`look_with_view`) | `look.free_look`: `{"kind": "held", "action": "free-look", "yaw_degrees": 80.21, "pitch_degrees": [-37.24, 37.24], "return_per_second": 17}` (the game's free-look action ID) |
    | Hold breath: 4 units a tick for 180 ticks while aiming with sprint held, no recovery meanwhile | `drains`: `{"id": "breath", "actions": ["aim", "sprint"], "stamina_per_second": 13.333, "max_seconds": 3}`; the steadiness reads `character.draining` or `motor().draining()` |
 
 2. **Runner.** Enables the `character` feature of `steelgum-bevy`, calls
@@ -569,10 +570,17 @@ Item 8 replaces `src/movement.rs` (except the walk cycle),
    `Character::look_scale` (the player's sensitivity percent times the
    sight's scale). Boarding the rover calls `CharacterMotion::suspend()`
    and leaving it `resume(exit_feet)`, instead of removing `Character`,
-   so stamina and look survive the ride.
+   so stamina and look survive the ride. The overview and cover cameras
+   and the drill's knockdown call `Character::input_holds.hold("overview")`
+   (or `"cover"`, `"knockdown"`) and `release` it after, instead of the
+   early returns in `game.rs` `walk` and `player_input`; the body still
+   falls and collides meanwhile.
 3. **Reads.** The camera, body pose and HUD read `CharacterMotion`:
-   `motor().eye(profile)`, `pitch_degrees()`, `yaw_degrees()`,
-   `stance()`, `phase()` (climbing or vaulting replaces
+   `motor().eye(profile)`, `view_angles()` (body and head together, for
+   the camera and aim), `head_degrees()` and `yaw_degrees()` (the body
+   pose turns the head by the former on a body facing the latter),
+   `velocity()` (the walk cycle's direction relative to the facing,
+   replacing `gait.rs:95`'s own), `stance()`, `phase()` (climbing or vaulting replaces
    `traversal_style`), `stamina(profile)` and `draining()` (the held
    breath); the body pose stands on `ground_point()`, not `feet()`, so
    it touches the floor; the profile comes from
@@ -607,13 +615,9 @@ Item 8 replaces `src/movement.rs` (except the walk cycle),
    --update-baseline`; the game shrinks by about 1,000 lines.
 
 Still in the game afterwards, each with its porting item: rover driving
-and seating (item 13; while seated the game removes `Character` from the
-player and adds it back on exit, which resets its motor), free look of
-the head and aim-down-sight view scaling (item 7), holding breath (item
-12), and the walk cycle (item 11). Stopping sprint while aiming needs an
-engine change first: today the runner sprints whenever the sprint action
-is held, so a game needs a way to lock a tier, such as a list of locked
-tiers on `Character` that item 12's aim sets.
+(item 13; seating uses `suspend` and `resume`), aim-down-sight view
+scaling and snapping the head ahead on aiming (item 7), and the walk
+cycle (item 11), which reads `velocity()` and `stance()`.
 
 ## Game code audit
 

@@ -1337,7 +1337,7 @@ moves the entity the game marks with `Character { profile }`:
 ```json
 {
   "kind": "steelgum.character-profile",
-  "version": 2,
+  "version": 3,
   "stances": [
     {"id": "stand", "shape": {"kind": "capsule", "height": 1.78, "radius": 0.28},
      "eye_height": 1.65, "speeds": {"walk": 4.5, "sprint": 7.425},
@@ -1367,7 +1367,9 @@ moves the entity the game marks with `Character { profile }`:
               "recovery_delay_seconds": 0.6, "ready_at": 33.333},
   "drains": [{"id": "breath", "actions": ["aim", "sprint"],
               "stamina_per_second": 13.333, "max_seconds": 3}],
-  "look": {"kind": "free", "degrees_per_pixel": 0.1432, "pitch_degrees": [-88.85, 88.85]}
+  "look": {"kind": "free", "degrees_per_pixel": 0.1432, "pitch_degrees": [-88.85, 88.85],
+           "free_look": {"kind": "held", "action": "free-look", "yaw_degrees": 80.21,
+                         "pitch_degrees": [-37.24, 37.24], "return_per_second": 17}}
 }
 ```
 
@@ -1414,7 +1416,13 @@ moves the entity the game marks with `Character { profile }`:
 - `look` is `fixed`, for a body that keeps its facing under an overhead
   camera, or `free`: mouse motion turns it by `degrees_per_pixel` times
   the player's own `Character::look_scale`, scripted look turns add their
-  degrees, and the pitch stays within `pitch_degrees`.
+  degrees, and the pitch stays within `pitch_degrees`. A free look's
+  `free_look` is `none`, or `held`: while its `action` is held, look
+  turns only the head, up to `yaw_degrees` either side and within its
+  `pitch_degrees` of the body's pitch, and the body keeps its facing.
+  Released, the head eases back, keeping `exp(-return_per_second)` of
+  its turn per second, while look turns the body again. The view's
+  total pitch stays within the look's `pitch_degrees`.
 
 `steelgum::character` owns the kind and the rules. Loading a profile
 checks, with a JSON Pointer per problem, that stance and tier IDs are
@@ -1429,8 +1437,8 @@ pool, and the pitch range is ordered: for instance
 `CharacterMotor` runs the rules without Bevy: a deterministic state
 machine (grounded, airborne, climbing, vaulting, suspended) stepped once
 per tick from an `Intent` (movement, look, a jump press, a held tier,
-the locked tiers, the held drains, a stance toggle and the motion of
-what the body stands on) through the four
+the locked tiers, the held drains, free look held, a stance toggle and
+the motion of what the body stands on) through the four
 queries of the `CharacterWorld` trait: move a body, test that it fits,
 cast it and cast a ray. `steelgum-physics` implements them over scene
 colliders as `CharacterQueries`, with a `ColliderFilter` (every collider,
@@ -1446,6 +1454,13 @@ of the collision shape, which the solver rests a small gap above the
 ground (1% of the body's height in Rapier). `ground_point()` is the feet
 lowered by that gap, measured by `move_body` as `GroundContact::gap`:
 pose a visible body from it, so it stands on the floor in captures.
+`view_angles()` is where the character looks, `[yaw, pitch]` in degrees:
+the body's facing and pitch plus the head's free look turn. Cameras and
+aim read it; `head_degrees()` is the head's turn alone, for posing the
+head on a body that keeps `yaw_degrees()`. `velocity()` is the world
+`[x, y, z]` metres per second over the last step, leaving out what a
+moving platform carried, which a walk cycle turns into a direction
+relative to the facing; `speed()` is its horizontal length.
 
 The runner kit's `character` feature drives it. A game calls
 `GameSetup::characters()`, or `default_character_profile(id, profile)`
@@ -1462,15 +1477,23 @@ along the world axes, and carries it with the lift or door it stands on.
 Capture shots place it at `position`, facing `yaw_degrees` and
 `pitch_degrees`. It publishes `character.stance`, `character.motion`,
 `character.tier`, `character.speed`, `character.stamina`,
-`character.grounded`, `character.draining` (running drains) and
-`character.locked-tiers` for playtests, the HUD and agents. It declares
+`character.grounded`, `character.draining` (running drains),
+`character.locked-tiers`, `character.input-holds` (the sources holding
+input) and `character.view` (`view_angles()`) for playtests, the HUD and
+agents. It declares
 the commands `character-lock-tier` and `character-unlock-tier`
 (`{"tier", "source"}`), `character-start-drain` and
-`character-stop-drain` (`{"drain"}`), `character-suspend` (`{}`) and
+`character-stop-drain` (`{"drain"}`), `character-hold-input` and
+`character-release-input` (`{"source"}`), `character-suspend` (`{}`) and
 `character-resume` (`{"feet": [x, y, z]}`), which call the same
-operations as `Character::tier_locks`, `Character::held_drains` and
-`CharacterMotion::suspend` and `resume`, so a playtest route or an
-agent reaches them; while suspended
+operations as `Character::tier_locks`, `Character::held_drains`,
+`Character::input_holds` and `CharacterMotion::suspend` and `resume`, so
+a playtest route or an agent reaches them. While any source holds
+input, the player's movement, look, jump, stance, tier, free look and
+action-held locks and drains do not reach the motor, but the body still
+falls, collides and rides what it stands on, as during an overview
+camera or a knockdown. Mouse look is not an input action, so input
+contexts cannot gate it; an input hold stops it with the rest. While suspended
 the runner leaves the entity's `Transform` to the game. It sends
 `CharacterEvent` messages (jumped, landed, climb started and so on), and
 applies an edited profile through `on_reload::<CharacterProfile>`; a

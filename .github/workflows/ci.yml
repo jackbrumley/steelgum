@@ -98,3 +98,34 @@ jobs:
             )
             if ($parseErrors.Count -gt 0) { throw ($parseErrors -join [Environment]::NewLine) }
           }
+
+  coverage:
+    name: Coverage (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --component llvm-tools-preview
+
+      # Line coverage per crate against scripts/coverage_ledger.json.
+      # Prebuilt binary, pinned.
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.3
+
+      - name: Install Linux windowing dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxcb1-dev libfreetype-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev
+
+      - name: Check line coverage per crate
+        run: python scripts/coverage.py

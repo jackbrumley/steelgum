@@ -119,6 +119,34 @@ cargo install --locked cargo-deny cargo-machete
   dependency is genuinely used without being named in code, list it under
   `[package.metadata.cargo-machete] ignored` with a comment saying why.
 
+## Verify slots
+
+Several sessions verify at once, and too many builds together exhaust the
+machine's memory. Every `verify.py` run, `--headless-only` and `--changed`
+included, claims one of 4 slots that every session of the user on the
+machine shares, and holds it until it ends:
+
+```text
+Waiting for a verify slot (4 in use: /home/me/steelgum, /home/me/steelgum-a, ...)
+Took verify slot 2 of 4 after 95 s.
+```
+
+- `--slots N` or `STEELGUM_VERIFY_SLOTS=N` changes the limit for that run. A
+  value that is not a positive whole number is an error.
+- Each slot is a file `slot-N` holding the run's process ID and start time,
+  folder and command. It lives in `/tmp/steelgum-verify-slots-UID` on Linux
+  and macOS (fixed, because agent sandboxes give each session its own
+  `TMPDIR`) and in `steelgum-verify-slots` in the user's temporary folder on
+  Windows.
+- A run releases its slot when it ends, fails, or gets Ctrl+C, SIGTERM or
+  SIGHUP. A slot whose process has died, or whose process ID now belongs to a
+  newer process (detected on Linux and Windows), is freed by the next run
+  that looks, with a message.
+- `--no-slot` skips the limit. Only CI uses it, since each runner is its own
+  machine, and it fails unless `CI` is `true`.
+- `scripts/verify_slots.py` owns the limit and `scripts/test_verify_slots.py`
+  tests it.
+
 ## Pre-push hook
 
 `python3 scripts/install_hooks.py` sets `core.hooksPath` to `.githooks`. Git

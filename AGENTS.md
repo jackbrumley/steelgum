@@ -214,6 +214,8 @@ formatting, Clippy and test checks. CI checks Windows and Linux. Use
 `python3 scripts/hygiene.py` for the repository rules alone. `--headless-only`
 is useful when developing the simulation or when graphics dependencies are
 unavailable. Report any checks the environment prevented you from running.
+`verify.py` waits for one of 4 machine-wide slots before it builds, so at most
+4 runs build at once; see [Hygiene checks](docs/hygiene.md#verify-slots).
 
 `python3 scripts/hygiene.py` enforces many of the rules in this file
 mechanically. [Hygiene checks](docs/hygiene.md) lists them. When you add a

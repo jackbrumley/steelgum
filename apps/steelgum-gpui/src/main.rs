@@ -7,6 +7,7 @@ mod mcp_supervisor;
 mod references_cli;
 mod review_flags;
 mod settings;
+mod setup;
 mod studio;
 mod ui;
 mod updates;
@@ -78,6 +79,7 @@ fn run() -> Result<()> {
                     workspace.start_closed();
                 }
                 workspace.start_agent_bridge(cx);
+                workspace.start_setup_check(cx);
                 workspace.focus(window, cx);
                 workspace
             })

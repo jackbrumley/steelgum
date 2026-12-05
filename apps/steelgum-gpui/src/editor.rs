@@ -28,6 +28,7 @@ pub(crate) mod recent;
 mod review_request;
 mod runner;
 mod scenes;
+mod setup;
 mod starter;
 mod workspace;
 
@@ -216,6 +217,7 @@ pub(crate) struct ReviewWindow {
     scene_event_marker: Option<steelgum::telemetry::SceneEvent>,
     job_progress: Option<String>,
     agents: agent_panel::AgentPanel,
+    setup: setup::SetupState,
 }
 
 impl ReviewWindow {
@@ -291,6 +293,7 @@ impl ReviewWindow {
             scene_event_marker: None,
             job_progress: None,
             agents: Default::default(),
+            setup: Default::default(),
         };
         window.apply_scene_start_camera();
         window.watch_project(cx);

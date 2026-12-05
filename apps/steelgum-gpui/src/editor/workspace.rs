@@ -25,6 +25,7 @@ mod scene;
 mod tool;
 mod warnings;
 
+pub(super) use app_settings::SettingsPage;
 pub(super) use command_palette::CommandPalette;
 pub(super) use navigation::Sidebar;
 pub(super) use play_session::PlayPanel;
@@ -533,6 +534,7 @@ impl Render for ReviewWindow {
             )
             .child(self.sidebar_drag_events(cx))
             .children(self.command_palette(window, cx))
+            .children(self.setup_window(cx))
     }
 }
 

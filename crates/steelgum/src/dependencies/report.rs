@@ -132,7 +132,10 @@ impl Report {
     }
 
     /// Dependencies with a problem that a project using `features` needs.
-    pub fn problems_for<'a>(&'a self, features: &'a [Feature]) -> impl Iterator<Item = &'a Entry> {
+    pub fn problems_for<'a, 'f>(
+        &'a self,
+        features: &'f [Feature],
+    ) -> impl Iterator<Item = &'a Entry> + use<'a, 'f> {
         self.entries
             .iter()
             .filter(move |entry| !entry.status.is_ok() && entry.needed_by(features))

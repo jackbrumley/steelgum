@@ -1,8 +1,10 @@
+use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
+use steelgum::dependencies::{DependencyId, Overrides};
 use steelgum::error_chain::ErrorChain;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -164,11 +166,24 @@ pub(crate) struct AgentSettings {
     pub open_projects: bool,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+/// Settings → Setup: where to find dependencies installed outside the
+/// usual places, and which optional ones the launch check stays quiet about.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default)]
+pub(crate) struct SetupSettings {
+    /// The path set with "Set path…" for each dependency.
+    pub paths: Overrides,
+    /// Optional dependencies the person chose not to hear about at launch.
+    /// The features that need one still name it when they cannot run.
+    pub dismissed: BTreeSet<DependencyId>,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub(crate) struct Settings {
     pub viewport: ViewportSettings,
     pub agents: AgentSettings,
+    pub setup: SetupSettings,
 }
 
 impl Settings {
@@ -222,6 +237,23 @@ impl Settings {
         }
     }
 
+    /// Read Settings → Setup without the editor's recovery, for the command
+    /// line and the MCP server, which must not move an invalid file.
+    pub(crate) fn setup(path: &Path) -> Result<SetupSettings> {
+        match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice::<Self>(&bytes)
+                .map(|settings| settings.setup)
+                .with_context(|| {
+                    format!(
+                        "Could not read {}. Open Steelgum to repair it.",
+                        path.display()
+                    )
+                }),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(SetupSettings::default()),
+            Err(error) => Err(error).with_context(|| format!("Could not read {}", path.display())),
+        }
+    }
+
     pub(crate) fn save(&self, path: &Path) -> Result<()> {
         let save = || -> Result<()> {
             let mut text = serde_json::to_vec_pretty(self)?;
@@ -267,8 +299,17 @@ mod tests {
                 mcp_enabled: true,
                 open_projects: true,
             },
+            setup: SetupSettings {
+                paths: Overrides::from([(DependencyId::Blender, PathBuf::from("/opt/blender"))]),
+                dismissed: BTreeSet::from([DependencyId::Alsa]),
+            },
         };
         settings.save(&path)?;
+        assert_eq!(Settings::load(&path)?.0.setup, settings.setup);
+        assert_eq!(Settings::setup(&path)?, settings.setup);
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        assert_eq!(saved["setup"]["paths"]["blender"], "/opt/blender");
+        assert_eq!(saved["setup"]["dismissed"][0], "alsa");
         assert_eq!(Settings::load(&path)?.0.viewport, settings.viewport);
         assert!(Settings::agent_access(&path)?.mcp_enabled);
         assert!(Settings::load(&path)?.0.agents.open_projects);

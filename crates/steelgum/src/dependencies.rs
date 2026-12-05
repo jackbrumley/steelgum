@@ -177,22 +177,30 @@ pub struct Context {
     pub overrides: Overrides,
     /// The Rust version the open project pins, or Steelgum's own.
     pub rust: RustPin,
-    /// Whether a GPU renderer started. Only a renderer's own start-up can
-    /// tell, so the front end tries one and passes the result in.
-    pub renderer: RendererProbe,
 }
 
 /// Check every dependency that applies to this operating system.
-pub fn check_all(context: &Context) -> Report {
+/// `renderer` is what happened when the front end started a GPU renderer:
+/// only a renderer's own start-up can tell whether the driver works.
+pub fn check_all(context: &Context, renderer: &RendererProbe) -> Report {
     let entries = REGISTRY
         .iter()
         .filter(|dependency| dependency.applies_to(context.environment.os))
-        .map(|dependency| Entry::new(dependency, check(dependency.id, context), context))
+        .map(|dependency| {
+            let status = match dependency.probe {
+                Probe::Renderer => probe::renderer_status(renderer),
+                Probe::Executable { .. } | Probe::PkgConfig { .. } => {
+                    probe::check(dependency, context)
+                }
+            };
+            Entry::new(dependency, status, context)
+        })
         .collect();
     Report::new(context.environment.os, context.rust.clone(), entries)
 }
 
-/// Check one dependency.
+/// Check one program or library. The GPU driver has no file; its status
+/// comes from a renderer's start-up in [`check_all`].
 pub fn check(id: DependencyId, context: &Context) -> Status {
     probe::check(id.dependency(), context)
 }

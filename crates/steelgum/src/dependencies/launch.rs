@@ -120,6 +120,23 @@ impl LaunchCheck {
         };
     }
 
+    /// The check could not run at all, such as when the project's
+    /// `rust-toolchain.toml` is unreadable. The front end shows why; the
+    /// last result, if any, stays.
+    pub fn failed(&mut self) {
+        *self = match std::mem::take(self) {
+            Self::Checking {
+                previous: Some(report),
+                ..
+            } => Self::Checked {
+                report,
+                modal: Modal::Closed,
+            },
+            Self::Checking { previous: None, .. } => Self::NotStarted,
+            other => other,
+        };
+    }
+
     /// Show the problems window, now or when the running check ends.
     pub fn open(&mut self) -> Step {
         match self {
@@ -196,7 +213,7 @@ impl LaunchCheck {
     }
 
     /// The problems the window lists.
-    pub fn problems<'a>(&'a self, attention: Attention<'a>) -> Vec<&'a Entry> {
+    pub fn problems<'a>(&'a self, attention: Attention<'_>) -> Vec<&'a Entry> {
         match self.report() {
             Some(report) => problems(report, attention),
             None => Vec::new(),
@@ -207,7 +224,7 @@ impl LaunchCheck {
 /// Problems a project with these needs must hear about: every required
 /// dependency with a problem, and each optional one it uses unless the
 /// person dismissed it.
-fn problems<'a>(report: &'a Report, attention: Attention<'a>) -> Vec<&'a Entry> {
+fn problems<'a>(report: &'a Report, attention: Attention<'_>) -> Vec<&'a Entry> {
     report
         .problems_for(attention.features)
         .filter(|entry| entry.is_required() || !attention.dismissed.contains(&entry.id))

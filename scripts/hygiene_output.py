@@ -40,6 +40,8 @@ OUTPUT_MODULES = {
     "apps/steelgum-gpui/src/editor/runner/telemetry.rs": (
         {"eprintln"}, "relays the running game's standard error"),
     "apps/steelgum-gpui/src/cli.rs": ({"println"}, "steelgum --help"),
+    "apps/steelgum-gpui/src/setup.rs": (
+        {"println", "print"}, "steelgum --check-setup's report, as text or JSON"),
     "apps/steelgum-gpui/src/updates.rs": (
         {"println"}, "steelgum --version and --check-updates"),
     "apps/steelgum-gpui/src/references_cli.rs": (

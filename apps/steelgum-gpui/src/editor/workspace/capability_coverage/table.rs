@@ -261,6 +261,13 @@ pub(super) const OPERATIONS: &[Operation] = &[
         &["steelgum --version", "steelgum --mcp"],
     ),
     op(
+        "setup.check",
+        "steelgum::dependencies::check_all, run by setup::check",
+        &["steelgum_status"],
+        &["setup.check"],
+        &["steelgum --check-setup"],
+    ),
+    op(
         "app.update",
         "steelgum_update::check_for_updates and begin_install",
         &[],
@@ -333,6 +340,7 @@ const PLAY_SESSION: &str = "Runs the game in the open window's play session; age
 const PLAYBACK: &str = "Moves the Asset Studio's playhead over the clip it already posed; agents render chosen clip times with steelgum_animation_strip";
 const STUDIO: &str = "Changes the Asset Studio's unsaved look or live view, not project data; agents run it through steelgum_run_command, see it with steelgum_capture target asset_studio, and pose the same look headless with steelgum_render";
 const SWITCH_PROJECT: &str = "Changes which project the open window holds, not project data; agents run it through steelgum_run_command when Settings -> Agent Access allows it";
+const SETUP_CHOICE: &str = "Changes Settings → Setup on this computer, not project data; agents run it through steelgum_run_command and read the result in steelgum_status's setup block";
 const UNDO: &str =
     "The open window's Undo history; agent edits to the scene it shows enter it as \"agent edit\"";
 
@@ -353,6 +361,17 @@ pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
     exempt("settings.environment", NAVIGATION),
     exempt("settings.game", NAVIGATION),
     exempt("settings.debug", NAVIGATION),
+    exempt("setup.open", NAVIGATION),
+    exempt("setup.show_problems", VIEW),
+    exempt("setup.close_problems", VIEW),
+    exempt("setup.dismiss", SETUP_CHOICE),
+    exempt("setup.remind", SETUP_CHOICE),
+    exempt("setup.set_path", SETUP_CHOICE),
+    exempt("setup.clear_path", SETUP_CHOICE),
+    exempt(
+        "setup.copy_command",
+        "Copies an install command to the person's clipboard; agents read the commands in steelgum_status's setup block",
+    ),
     exempt("panel.asset_studio", NAVIGATION),
     exempt("studio.open_agent_entry", NAVIGATION),
     exempt(

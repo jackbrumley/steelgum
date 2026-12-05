@@ -289,7 +289,7 @@ pub(super) fn tools() -> Value {
     let mut tools = vec![
         json!({
             "name": STATUS_TOOL,
-            "description": "Read the open Steelgum window's project, runner, selection, and errors. Needs a running Steelgum window.",
+            "description": "Read the open Steelgum window's project, runner, selection and errors, and the setup check of the external tools this computer needs, with install steps for any problem. Needs a running Steelgum window.",
             "inputSchema": no_arguments,
             "annotations": {"readOnlyHint": true}
         }),

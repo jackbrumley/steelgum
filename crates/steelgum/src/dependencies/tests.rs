@@ -54,9 +54,6 @@ impl Machine {
             environment,
             overrides: Overrides::new(),
             rust: RustPin::steelgum(),
-            renderer: RendererProbe::Failed {
-                reason: "no adapter".to_owned(),
-            },
         }
     }
 }
@@ -171,23 +168,31 @@ fn pkg_config_files_come_from_pkg_config_path() {
 #[test]
 fn the_renderer_result_decides_the_gpu_driver() {
     let machine = Machine::new();
-    let mut context = machine.context(Os::Linux, &[]);
+    let context = machine.context(Os::Linux, &[]);
+    let gpu = |renderer: &RendererProbe| {
+        check_all(&context, renderer)
+            .entry(DependencyId::GpuDriver)
+            .expect("the GPU driver applies to Linux")
+            .status
+            .clone()
+    };
     assert!(matches!(
-        check(DependencyId::GpuDriver, &context),
+        gpu(&RendererProbe::Failed { reason: "no adapter".to_owned() }),
         Status::Broken { reason, location: None } if reason == "no adapter"
     ));
-    context.renderer = RendererProbe::Started {
-        adapter: "AMD Radeon RX 7800 XT (RADV NAVI32)".to_owned(),
-        driver: "radv Mesa 25.2".to_owned(),
-        software: false,
-    };
     assert_eq!(
-        check(DependencyId::GpuDriver, &context),
+        gpu(&RendererProbe::Started {
+            adapter: "AMD Radeon RX 7800 XT (RADV NAVI32)".to_owned(),
+            driver: "radv Mesa 25.2".to_owned(),
+            software: false,
+        }),
         Status::Found {
             version: "radv Mesa 25.2".to_owned(),
             location: Location::Adapter("AMD Radeon RX 7800 XT (RADV NAVI32)".to_owned()),
         }
     );
+    // Locating it as a program for a feature is a mistake, and says so.
+    assert!(locate(DependencyId::GpuDriver, &context).is_err());
 }
 
 #[test]
@@ -358,6 +363,16 @@ fn check_again_keeps_an_open_window_open_and_a_closed_one_closed() {
     check.finished(fixed, attention);
     assert!(!check.is_open());
     assert_eq!(check.label(), "checked");
+    // A check that could not run keeps the last result.
+    assert_eq!(check.check_again(), Step::Check);
+    check.failed();
+    assert_eq!(check.label(), "checked");
+    assert!(check.report().is_some());
+    let mut fresh = LaunchCheck::default();
+    fresh.start();
+    fresh.failed();
+    assert_eq!(fresh.label(), "not_started");
+    assert_eq!(fresh.start(), Step::Check);
 }
 
 #[test]

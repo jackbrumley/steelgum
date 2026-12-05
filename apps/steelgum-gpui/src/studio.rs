@@ -174,10 +174,18 @@ fn run_child(flag: &str, job: &Path, timeout: Duration) -> Result<String> {
             timeout.as_secs(),
             crate::editor::tail(&log, 40)
         ),
-        Some(status) if !status.success() => bail!(
-            "The renderer exited with {status}\n{}",
-            crate::editor::tail(&log, 40)
-        ),
+        Some(status) if !status.success() => {
+            let failure = format!(
+                "The renderer exited with {status}\n{}",
+                crate::editor::tail(&log, 40)
+            );
+            // A GPU driver that cannot start a renderer is the usual cause;
+            // name it with its install steps rather than the exit status alone.
+            match crate::setup::renderer_problem() {
+                Some(problem) => Err(anyhow::Error::new(problem).context(failure)),
+                None => bail!("{failure}"),
+            }
+        }
         Some(_) => Ok(log),
     }
 }

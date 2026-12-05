@@ -85,7 +85,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
 | `steelgum_server` | No | The worker's binary, build time, commit and protocol versions; `engine_worktree` switches to another Steelgum worktree's build |
-| `steelgum_status` | Yes | Open project, selection, build state |
+| `steelgum_status` | Yes | Open project, selection, build state, and `setup`: the setup check of the external tools this computer needs (see [Setup check](#setup-check)) |
 | `steelgum_list_objects` | Yes | Displayed objects and changes against Git |
 | `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn (Linux X11): `toolbar`, `navigation`, `workspace` (the centre with its toolbars and the Properties pane over it), `scene` (the viewport alone, left of Properties), `properties` or `asset_studio` (the Asset Studio's live view, inspector and transport). Viewport and window captures wait up to 3 s for the camera to settle |
 | `steelgum_list_commands` | Yes | The editor's command IDs with titles, shortcuts, arguments, enabled state and `disabled_reason`, plus the window state with `recent_projects` and `last_project_error` |
@@ -95,6 +95,41 @@ Review flags replace copying requests through the clipboard. The person flags
 an object with a note. The agent lists open flags, makes the change and
 resolves the flag with a short account. Flags live in the Steelgum state
 directory per worktree and never enter Git.
+
+### Setup check
+
+`steelgum::dependencies` owns the external tools and libraries Steelgum
+relies on: Git, a working GPU driver, rustup, the Rust toolchain the project
+pins, the ALSA development files on Linux and Blender. The README's
+[setup table](../README.md#setting-up-a-development-machine) lists each one
+with its minimum version and install commands, generated from the registry.
+
+- `steelgum_status` returns `setup` with `state` (`not_started`, `checking`
+  or `checked`), `problems_window_open`, `problems` (the IDs the problems
+  window lists for the open project), `dismissed`, `error` (why the check
+  could not run, if it could not) and `report`. The report has `os`,
+  `ready` (no required dependency has a problem), `rust_channel` and
+  `dependencies`. Each dependency has `id`, `name`, `requirement`,
+  `features`, `purpose`, `minimum_version`, `minimum_reason`, `status`
+  (`found`, `too_old`, `missing` or `broken`) with its `version`, `path`,
+  `found`, `minimum` or `reason`, `path_in_settings`, and `install` with
+  this system's `commands`, `downloads` and `note`.
+- Editor commands: `setup.check` checks again, `setup.open` opens
+  **Settings → Setup**, `setup.show_problems` and `setup.close_problems`
+  show and close the problems window, `setup.set_path {dependency, path}`
+  and `setup.clear_path {dependency}` choose where a dependency is,
+  `setup.dismiss {dependency}` and `setup.remind {dependency}` silence or
+  restore an optional dependency at launch, and
+  `setup.copy_command {dependency, index}` copies an install command.
+  Capture the window with `steelgum_capture` target `window`.
+- `steelgum --check-setup [--json] [--project PATH]` prints the same report
+  from a shell and fails when a required dependency has a problem.
+- A feature that cannot start a dependency says which one, what it is for,
+  and how to install it on this system, and points to Settings → Setup.
+  Game builds (Cargo), project reads (Git) and renders (the GPU driver) do
+  so today. A feature about to run a tool calls
+  `dependencies::locate(DependencyId::..., &context)` with
+  `setup::context(&setup::saved_overrides()?, Some(project))`.
 
 ### Agent activity
 

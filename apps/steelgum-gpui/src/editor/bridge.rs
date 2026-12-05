@@ -270,6 +270,7 @@ impl ReviewWindow {
             "opening_project": self.loading,
             "project_error": self.status,
             "scene_error": self.live_issue,
+            "setup": self.agent_setup(),
             "job": {
                 "phase": self.job_phase(),
                 "message": self.run_state.message(),

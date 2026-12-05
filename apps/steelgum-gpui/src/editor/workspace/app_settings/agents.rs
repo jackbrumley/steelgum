@@ -129,7 +129,7 @@ impl ReviewWindow {
         }
         let next = Settings {
             agents,
-            ..self.settings
+            ..self.settings.clone()
         };
         match Settings::path().and_then(|path| next.save(&path)) {
             Ok(()) => self.settings = next,

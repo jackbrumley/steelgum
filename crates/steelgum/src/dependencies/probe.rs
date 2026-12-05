@@ -30,13 +30,12 @@ pub enum RendererProbe {
     Failed { reason: String },
 }
 
+/// Check a dependency that is a file. A renderer is checked by starting
+/// one, in `check_all`.
 pub(super) fn check(dependency: &Dependency, context: &Context) -> Status {
-    let path = match dependency.probe {
-        Probe::Renderer => return renderer_status(&context.renderer),
-        Probe::Executable { .. } | Probe::PkgConfig { .. } => match find(dependency, context) {
-            Ok(path) => path,
-            Err(status) => return status,
-        },
+    let path = match find(dependency, context) {
+        Ok(path) => path,
+        Err(status) => return status,
     };
     let minimum = dependency.minimum.resolve(&context.rust);
     match dependency.probe {
@@ -85,7 +84,15 @@ pub(super) fn check(dependency: &Dependency, context: &Context) -> Status {
                 location: Some(Location::File(path)),
             },
         },
-        Probe::Renderer => renderer_status(&context.renderer),
+        Probe::Renderer => not_a_file(),
+    }
+}
+
+/// The GPU driver asked for as a file, which it is not.
+fn not_a_file() -> Status {
+    Status::Broken {
+        reason: "a GPU driver is checked by starting a renderer, not found as a file".to_owned(),
+        location: None,
     }
 }
 
@@ -108,7 +115,7 @@ pub(super) fn find(dependency: &Dependency, context: &Context) -> Result<PathBuf
             file.to_owned(),
             known,
         ),
-        Probe::Renderer => return Err(Status::Missing),
+        Probe::Renderer => return Err(not_a_file()),
     };
     if let Some(path) = context.overrides.get(&dependency.id) {
         return if accept(path) {
@@ -156,7 +163,7 @@ fn compare(
     }
 }
 
-fn renderer_status(probe: &RendererProbe) -> Status {
+pub(super) fn renderer_status(probe: &RendererProbe) -> Status {
     match probe {
         RendererProbe::Started {
             adapter,

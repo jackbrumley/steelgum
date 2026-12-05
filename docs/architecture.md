@@ -55,6 +55,15 @@ Bevy runner  ---------------------------> window and screenshot
   inspection, skeletons and clips from a GLB's skins and animations, CPU
   skinning, pose fitting and clearance between posed meshes. See
   [Skeletal animation](#skeletal-animation).
+- `crates/steelgum/src/dependencies.rs` owns the external tools and
+  libraries Steelgum features rely on: Git, the GPU driver, rustup, the
+  pinned Rust toolchain, the ALSA development files and Blender. Its
+  registry gives each one's purpose, minimum version and reason, where to
+  look (the path in Settings → Setup, then `PATH`, then each installer's
+  folders on Linux and Windows), how to read its version, and the install
+  commands for each system. It has no Bevy dependency. The front ends only
+  start a GPU renderer, because that start-up is the one reliable test of
+  a driver, and pass the result in. See [Setup check](#setup-check).
 - [Ownership register](ownership.md) names the single owning module of each shared concern.
 
 The persisted scene owns authored data. A play session owns its changing
@@ -1594,6 +1603,32 @@ Use the offscreen UI kit test to review button variants, selection,
 properties, and search together. Hygiene checks for inline colours and
 direct SVG rendering in editor UI. Game scene colours and renderer materials
 remain in game data and rendering code.
+
+### Setup check
+
+Every part of Steelgum guides a new developer through what it needs. The
+editor checks its dependencies on a background task at launch, so the
+window opens at once. `dependencies::launch::LaunchCheck`, a state machine
+with no GPUI types, decides when the problems window shows: at launch only
+when a required dependency, or an optional one the open project uses, has a
+problem; after **Check again** while the window is open; and never for an
+optional dependency the person dismissed with "Don't show again until it's
+needed". The window lists each problem with what it is for, the minimum
+version and why, and the install commands for this system with Copy
+buttons, plus **Set path…** for a copy installed elsewhere. **Settings →
+Setup** shows every dependency's status at any time. The `setup.*` editor
+commands, the `setup` block of `steelgum_status` and
+`steelgum --check-setup` reach the same check.
+
+Required dependencies stop the editor working: Git, because projects are
+Git repositories, and the GPU driver. The rest are optional and named by
+the features that need them: rustup and the pinned toolchain to build and
+play games, ALSA on Linux to build games with sound, and Blender for asset
+recipes. A project with a runner uses the build features. A dismissed
+dependency still names itself when its feature runs: a game build that
+cannot start Cargo, a Git read that cannot start Git and a render whose
+renderer cannot start each report the dependency, its install steps and
+the Setup page instead of a bare "command not found".
 
 ### Editor work queue
 

@@ -6,7 +6,7 @@ use std::ffi::OsString;
 
 use anyhow::{Context as _, Result, bail};
 
-use crate::{editor, live_bridge, mcp_supervisor, references_cli, studio, updates};
+use crate::{editor, live_bridge, mcp_supervisor, references_cli, setup, studio, updates};
 
 pub(crate) const OPEN_USAGE: &str = "steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]";
 
@@ -79,6 +79,11 @@ pub(crate) static COMMANDS: &[CliCommand] = &[
         flags: &["--update"],
         usage: Some("steelgum --update"),
         run: |arguments| updates::update_cli(&arguments[1..]),
+    },
+    CliCommand {
+        flags: &[setup::CLI_FLAG],
+        usage: Some(setup::CLI_USAGE),
+        run: |arguments| setup::run_cli(&arguments[1..]),
     },
     CliCommand {
         flags: &[studio::inspect::CLI_FLAG],

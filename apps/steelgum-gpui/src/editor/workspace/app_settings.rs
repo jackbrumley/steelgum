@@ -12,6 +12,7 @@ use steelgum::error_chain::ErrorChain;
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::editor) enum SettingsPage {
     General,
+    Setup,
     Agents,
     Updates,
     Viewport,
@@ -21,8 +22,9 @@ pub(in crate::editor) enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::General,
+        Self::Setup,
         Self::Agents,
         Self::Updates,
         Self::Viewport,
@@ -40,6 +42,7 @@ impl SettingsPage {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::General => "General",
+            Self::Setup => "Setup",
             Self::Agents => "Agent Access",
             Self::Updates => "Updates",
             Self::Viewport => "Viewport",
@@ -65,7 +68,11 @@ impl ReviewWindow {
             .into_any_element()
     }
 
-    pub(super) fn open_app_settings(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn open_app_settings(
+        &mut self,
+        page: SettingsPage,
+        cx: &mut Context<Self>,
+    ) {
         if !SettingsPage::matching(&self.child_query(Tool::Settings)).any(|item| item == page) {
             self.search.clear();
         }
@@ -95,6 +102,7 @@ impl ReviewWindow {
                     .child(note("Settings file"))
                     .child(div().overflow_hidden().child(path))
             }
+            SettingsPage::Setup => self.setup_page(cx),
             SettingsPage::Agents => self.agent_settings(cx),
             SettingsPage::Updates => crate::updates::settings_panel(cx),
             SettingsPage::Viewport => self.viewport_settings(cx),
@@ -288,7 +296,7 @@ impl ReviewWindow {
         }
         let next = Settings {
             viewport,
-            ..self.settings
+            ..self.settings.clone()
         };
         match Settings::path().and_then(|path| next.save(&path)) {
             Ok(()) => {

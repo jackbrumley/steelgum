@@ -12,6 +12,7 @@ use steelgum::error_chain::ErrorChain;
 
 mod asset_studio;
 mod project;
+mod setup;
 mod table;
 #[cfg(test)]
 mod window_tests;
@@ -37,6 +38,7 @@ static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
         .iter()
         .chain(project::COMMANDS)
         .chain(asset_studio::COMMANDS)
+        .chain(setup::COMMANDS)
         .copied()
         .collect()
 });

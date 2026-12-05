@@ -53,21 +53,20 @@ working method, not a replacement for those rules.
 
 ## 3. Verify
 
-While working, run the fast check from your worktree. It checks only the
-packages your changes reach:
+Run only the targeted checks for what you changed, from your worktree:
 
-```sh
-python3 scripts/verify.py --changed --log <scratchpad>/verify-<branch>-<sha>.log
-```
+- `cargo test -p <crate> <filter>` for the crates and tests your change reaches
+  (add `--all-features` for steelgum-bevy runner tests);
+- `cargo clippy -p <crate> --all-targets -- -D warnings` for each crate you
+  touched;
+- `cargo fmt --all --check` in every workspace you touched, including
+  `apps/steelgum-gpui`, `apps/door-game-bevy` and `crates/steelgum-bevy`;
+- `python3 scripts/hygiene.py`.
 
-Before reporting, commit and run the full check on the branch, rebased onto
-`dev`, in a temporary worktree outside the repository:
-
-```sh
-cargo dev land --check <branch>
-```
-
-It prints the commits, the result and its log path, and never moves `dev`.
+Do not run a full `verify.py` or `cargo dev land --check` on your branch. The
+full verification runs once, when the coordinator lands the branch with
+`cargo dev land`; a second full run of every branch doubles the shared CPU
+load (Jack, 2026-12-06). List the targeted checks you ran in your report.
 `cargo dev` works in worktrees under `.claude/worktrees`. Give every log you
 name a unique path; scratchpads are shared, and `--log` refuses an existing
 file. Use isolated

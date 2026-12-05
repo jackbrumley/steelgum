@@ -243,7 +243,14 @@ priority. If the maintainer reports game or audio disruption, stop
 active build and test jobs and wait for their go-ahead before starting another
 one.
 
-Run `python3 scripts/verify.py` before submitting a change. It runs the hygiene,
+The full verification runs once per change, when it lands: `cargo dev land`
+runs `python3 scripts/verify.py` on the rebased branch outside the repository.
+While building a branch, run only the targeted checks for what you changed:
+`cargo test -p CRATE` with the relevant filter, Clippy on the crates you
+touched, `cargo fmt --check` in every workspace you touched, and
+`python3 scripts/hygiene.py`. Do not run a full `verify.py` on your branch as
+well, because a second full run of every branch doubles the shared CPU load
+(Jack, 2026-12-06). `verify.py` runs the hygiene,
 formatting, Clippy and test checks. CI checks Windows and Linux. Use
 `python3 scripts/hygiene.py` for the repository rules alone. `--headless-only`
 is useful when developing the simulation or when graphics dependencies are

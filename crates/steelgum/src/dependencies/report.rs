@@ -8,8 +8,8 @@ use serde::Serialize;
 
 use super::guidance::{Download, Os, Step};
 use super::{
-    Context, Dependency, DependencyId, Feature, Minimum, REGISTRY, Requirement, RustPin, Status,
-    Version,
+    Category, Context, Dependency, DependencyId, Feature, Minimum, REGISTRY, Requirement, RustPin,
+    Status, Version,
 };
 
 /// How to install one dependency on the checked system.
@@ -26,6 +26,7 @@ pub struct Entry {
     pub id: DependencyId,
     pub name: &'static str,
     pub requirement: Requirement,
+    pub category: Category,
     pub features: &'static [Feature],
     /// What Steelgum needs it for, to finish "Steelgum needs it to ...".
     pub purpose: String,
@@ -57,6 +58,7 @@ impl Entry {
             id: dependency.id,
             name: dependency.name,
             requirement: dependency.requirement,
+            category: dependency.category,
             features: dependency.features,
             purpose: dependency.purpose(),
             minimum_version: dependency.minimum.resolve(&context.rust),
@@ -76,12 +78,9 @@ impl Entry {
         self.id.dependency().needed_by(features)
     }
 
-    /// "Required" or "Optional: run asset recipes", for a list.
+    /// "Optional, to run asset recipes", for a list.
     pub fn need(&self) -> String {
-        match self.requirement {
-            Requirement::Required => format!("Required to {}", self.purpose),
-            Requirement::Optional => format!("Optional, to {}", self.purpose),
-        }
+        format!("{}, to {}", self.requirement.label(), self.purpose)
     }
 }
 
@@ -190,17 +189,15 @@ impl Report {
 pub fn readme_section() -> String {
     let rust = RustPin::steelgum();
     let mut text = String::from(
-        "| Dependency | Required | Steelgum needs it to | Minimum version |\n| --- | --- | --- | --- |\n",
+        "| Dependency | Category | Need | Steelgum needs it to | Minimum version |\n| --- | --- | --- | --- | --- |\n",
     );
     for dependency in &REGISTRY {
-        let required = match dependency.requirement {
-            Requirement::Required => "Yes",
-            Requirement::Optional => "No",
-        };
         let _ = writeln!(
             text,
-            "| {} | {required} | {} | {} |",
+            "| {} | {} | {} | {} | {} |",
             dependency.name,
+            dependency.category.label(),
+            dependency.requirement.label(),
             dependency.purpose(),
             minimum_text(dependency, &rust)
         );
@@ -213,9 +210,21 @@ pub fn readme_section() -> String {
         );
         for guidance in dependency.guidance {
             for step in guidance.commands(&rust) {
+                // A command with a backtick, such as PowerShell's escapes,
+                // needs a double-backtick code span.
+                let fence = if step.command.contains('`') {
+                    "`` "
+                } else {
+                    "`"
+                };
+                let close = if step.command.contains('`') {
+                    " ``"
+                } else {
+                    "`"
+                };
                 let _ = writeln!(
                     text,
-                    "- {}, {}: `{}`",
+                    "- {}, {}: {fence}{}{close}",
                     guidance.os.label(),
                     step.with,
                     step.command

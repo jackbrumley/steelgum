@@ -18,6 +18,8 @@ pub struct Environment {
     pub search_path: Option<OsString>,
     /// `PKG_CONFIG_PATH`.
     pub pkg_config_path: Option<OsString>,
+    /// `RUSTC_WRAPPER` or `CARGO_BUILD_RUSTC_WRAPPER`, by name, when set.
+    pub rustc_wrapper: Option<(&'static str, String)>,
     pub home: Option<PathBuf>,
     /// `CARGO_HOME`, where rustup puts `cargo` and `rustup`.
     pub cargo_home: Option<PathBuf>,
@@ -35,6 +37,7 @@ impl Environment {
             root: system_root(os),
             search_path: None,
             pkg_config_path: None,
+            rustc_wrapper: None,
             home: None,
             cargo_home: None,
             program_files: None,
@@ -65,6 +68,12 @@ impl Environment {
             root: system_root(Os::CURRENT),
             search_path: std::env::var_os("PATH"),
             pkg_config_path: std::env::var_os("PKG_CONFIG_PATH"),
+            rustc_wrapper: ["RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER"]
+                .into_iter()
+                .find_map(|name| {
+                    let value = std::env::var_os(name)?;
+                    Some((name, value.to_string_lossy().into_owned()))
+                }),
             home,
             cargo_home,
             program_files: std::env::var_os("ProgramFiles").map(PathBuf::from),

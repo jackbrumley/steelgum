@@ -27,6 +27,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod cargo_config;
 mod guidance;
 pub mod launch;
 mod locate;
@@ -39,7 +40,7 @@ mod version;
 pub use guidance::{Download, Guidance, InstallCommand, Os, Step};
 pub use locate::{Base, Environment, KnownPath};
 pub use probe::RendererProbe;
-pub use registry::{Dependency, Feature, Minimum, Probe, REGISTRY, Requirement};
+pub use registry::{Category, Dependency, Feature, InUse, Minimum, Probe, REGISTRY, Requirement};
 pub use report::{Entry, Install, Report, readme_section};
 pub use toolchain::{RustPin, ToolchainError};
 pub use version::Version;
@@ -58,6 +59,7 @@ pub enum DependencyId {
     Cargo,
     Alsa,
     Blender,
+    Sccache,
 }
 
 impl DependencyId {
@@ -70,6 +72,7 @@ impl DependencyId {
             Self::Cargo => "cargo",
             Self::Alsa => "alsa",
             Self::Blender => "blender",
+            Self::Sccache => "sccache",
         }
     }
 

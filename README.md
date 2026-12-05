@@ -54,14 +54,15 @@ any time. Steelgum looks for each one at the path set there, then on `PATH`,
 then in the places its installers use.
 
 <!-- setup-table: generated from crates/steelgum/src/dependencies/registry.rs -->
-| Dependency | Required | Steelgum needs it to | Minimum version |
-| --- | --- | --- | --- |
-| Git | Yes | open projects, which are Git repositories | 2.11 |
-| GPU driver | Yes | draw the viewport, game windows and renders | Any |
-| rustup | No | build and play games | Any |
-| Rust toolchain (Cargo) | No | build and play games | The project's rust-toolchain.toml (1.99.1) |
-| ALSA development files | No | build games that play sound | Any |
-| Blender | No | run asset recipes | 4.2 |
+| Dependency | Category | Need | Steelgum needs it to | Minimum version |
+| --- | --- | --- | --- | --- |
+| Git | Projects | Required | open projects, which are Git repositories | 2.11 |
+| GPU driver | Rendering | Required | draw the viewport, game windows and renders | Any |
+| rustup | Game builds | Optional | build and play games | Any |
+| Rust toolchain (Cargo) | Game builds | Optional | build and play games | The project's rust-toolchain.toml (1.99.1) |
+| ALSA development files | Game builds | Optional | build games that play sound | Any |
+| Blender | Assets | Optional | run asset recipes | 4.2 |
+| sccache | Development speed | Recommended | compile Steelgum from source quickly, sharing one cache across worktrees | 0.21.0 |
 
 **Git.** The Changes panel reads `git status --porcelain=v1`, which Git 2.11 introduced.
 
@@ -125,6 +126,19 @@ then in the places its installers use.
 - Linux: Distribution packages can be older than 4.2. If yours is, use snap, Flatpak or the download.
 - Windows, winget: `winget install --id BlenderFoundation.Blender -e`
 - Windows: [Blender](https://www.blender.org/download/)
+
+**sccache.** Steelgum's development machines share one compile cache through sccache 0.21.0; older releases are untested with the pinned Rust toolchain.
+
+- Linux, cargo: `cargo install sccache --locked`
+- Linux, cache folder and size (30 GiB): `mkdir -p ~/.config/sccache && printf '[cache.disk]\ndir = "%s/.cache/sccache"\nsize = 32212254720\n' "$HOME" > ~/.config/sccache/config`
+- Linux, make Cargo use it: `printf '\n[build]\nrustc-wrapper = "sccache"\n' >> ~/.cargo/config.toml`
+- Linux: [sccache prebuilt releases](https://github.com/mozilla/sccache/releases)
+- Linux: Installed editors do not need it. Run `sccache --show-stats` during a build: cache hits should rise.
+- Windows, cargo: `cargo install sccache --locked`
+- Windows, cache size (30 GiB): `setx SCCACHE_CACHE_SIZE 30G`
+- Windows, make Cargo use it (PowerShell): `` Add-Content "$env:USERPROFILE\.cargo\config.toml" "`n[build]`nrustc-wrapper = `"sccache`"" ``
+- Windows: [sccache prebuilt releases](https://github.com/mozilla/sccache/releases)
+- Windows: Installed editors do not need it. Run `sccache --show-stats` during a build: cache hits should rise.
 <!-- end setup-table -->
 
 ## Open the workspace

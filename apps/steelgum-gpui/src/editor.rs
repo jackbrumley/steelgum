@@ -293,7 +293,7 @@ impl ReviewWindow {
             scene_event_marker: None,
             job_progress: None,
             agents: Default::default(),
-            setup: Default::default(),
+            setup: setup::SetupState::new(),
         };
         window.apply_scene_start_camera();
         window.watch_project(cx);

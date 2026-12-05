@@ -14,7 +14,7 @@ use super::{Argument, Arguments, Command};
 const DEPENDENCY: Argument = Argument {
     name: "dependency",
     required: true,
-    description: "A dependency ID from the setup report in steelgum_status: git, gpu_driver, rustup, cargo, alsa or blender.",
+    description: "A dependency ID from the setup report in steelgum_status: git, gpu_driver, rustup, cargo, alsa, blender or sccache.",
 };
 
 pub(super) static COMMANDS: &[Command] = &[

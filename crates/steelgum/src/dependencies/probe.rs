@@ -7,7 +7,9 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use super::cargo_config;
 use super::locate::{in_known_places, is_executable, on_search_path};
+use super::registry::InUse;
 use super::{Context, Dependency, Location, Probe, Status, Version};
 use crate::error_chain::ErrorChain;
 
@@ -44,6 +46,7 @@ pub(super) fn check(dependency: &Dependency, context: &Context) -> Status {
             version_arguments,
             version_prefix,
             pinned_rust,
+            in_use,
             ..
         } => {
             let variables: Vec<(&str, String)> = if pinned_rust {
@@ -58,13 +61,19 @@ pub(super) fn check(dependency: &Dependency, context: &Context) -> Status {
             };
             let invocation = format!("{program} {}", version_arguments.join(" "));
             match run_report(&path, version_arguments, &variables, &invocation) {
-                Ok(report) => compare(
-                    Version::after_prefix(&report, version_prefix),
-                    &report,
-                    &invocation,
-                    minimum,
-                    path,
-                ),
+                Ok(report) => {
+                    let status = compare(
+                        Version::after_prefix(&report, version_prefix),
+                        &report,
+                        &invocation,
+                        minimum,
+                        path,
+                    );
+                    match in_use {
+                        InUse::Always => status,
+                        InUse::RustcWrapper => as_rustc_wrapper(status, program, context),
+                    }
+                }
                 Err(reason) => Status::Broken {
                     reason,
                     location: Some(Location::File(path)),
@@ -85,6 +94,31 @@ pub(super) fn check(dependency: &Dependency, context: &Context) -> Status {
             },
         },
         Probe::Renderer => not_a_file(),
+    }
+}
+
+/// A found program that only helps when Cargo runs it as its rustc
+/// wrapper, such as sccache, is broken until Cargo is set to.
+fn as_rustc_wrapper(status: Status, program: &str, context: &Context) -> Status {
+    let Status::Found { location, .. } = &status else {
+        return status;
+    };
+    let environment = &context.environment;
+    let reason = match cargo_config::rustc_wrapper(environment) {
+        Ok(Some(wrapper)) if cargo_config::names(&wrapper.program, program) => return status,
+        Ok(Some(wrapper)) => format!(
+            "installed, but Cargo's rustc wrapper is {:?}, set by {}",
+            wrapper.program, wrapper.source
+        ),
+        Ok(None) => format!(
+            "installed, but Cargo does not use it: add `[build]` with `rustc-wrapper = \"{program}\"` to {}",
+            cargo_config::config_file(environment).display()
+        ),
+        Err(reason) => reason,
+    };
+    Status::Broken {
+        reason,
+        location: Some(location.clone()),
     }
 }
 

@@ -18,13 +18,38 @@ use crate::settings::{Settings, SetupSettings};
 
 mod view;
 
-#[derive(Default)]
 pub(super) struct SetupState {
     pub(super) check: LaunchCheck,
     /// Why the last check could not run, shown on the Setup page.
     error: Option<String>,
     /// The command last copied, so its button can say so.
     copied: Option<String>,
+    /// This editor runs from a source build, so the dependencies that
+    /// speed up compiling Steelgum are worth reporting.
+    source_build: bool,
+}
+
+impl SetupState {
+    pub(super) fn new() -> Self {
+        let source_build = match steelgum_update::installed_app() {
+            Ok(installation) => installation.is_none(),
+            Err(error) => {
+                // The launch check then treats this editor as installed,
+                // which only leaves out the source-build speed-ups.
+                steelgum::log::warn(format_args!(
+                    "Could not tell whether this editor is installed: {}",
+                    ErrorChain(&error)
+                ));
+                false
+            }
+        };
+        Self {
+            check: LaunchCheck::default(),
+            error: None,
+            copied: None,
+            source_build,
+        }
+    }
 }
 
 impl ReviewWindow {
@@ -109,6 +134,9 @@ impl ReviewWindow {
         let mut features = vec![Feature::OpenProjects, Feature::Rendering];
         if !self.projects.closed && self.project.can_build() {
             features.extend([Feature::BuildAndPlay, Feature::GameAudio]);
+        }
+        if self.setup.source_build {
+            features.push(Feature::SourceBuilds);
         }
         features
     }

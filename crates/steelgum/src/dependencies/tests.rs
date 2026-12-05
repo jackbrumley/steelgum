@@ -138,6 +138,78 @@ fn check_reads_versions_and_compares_them_with_the_minimum() {
 
 #[cfg(unix)]
 #[test]
+fn sccache_counts_only_when_cargo_uses_it_as_the_rustc_wrapper() {
+    let machine = Machine::new();
+    machine.program("bin", "sccache", "sccache 0.21.0");
+    machine.program("old", "sccache", "sccache 0.20.1");
+    let context = machine.context(Os::Linux, &[machine.folder("bin")]);
+    assert!(matches!(
+        check(DependencyId::Sccache, &context),
+        Status::Broken { reason, .. } if reason.contains("rustc-wrapper = \"sccache\"")
+    ));
+    let config = machine.folder("home/.cargo").join("config.toml");
+    std::fs::write(&config, "[build]\nrustc-wrapper = \"/usr/bin/ccache\"\n").expect("a config");
+    assert!(matches!(
+        check(DependencyId::Sccache, &context),
+        Status::Broken { reason, .. } if reason.contains("ccache")
+    ));
+    let wrapper = machine.root.join("home/.cargo/bin/sccache");
+    std::fs::write(
+        &config,
+        format!("[build]\nrustc-wrapper = \"{}\"\n", wrapper.display()),
+    )
+    .expect("a config");
+    assert!(matches!(
+        check(DependencyId::Sccache, &context),
+        Status::Found { version, .. } if version == "0.21.0"
+    ));
+    let old = machine.context(Os::Linux, &[machine.folder("old")]);
+    assert!(matches!(
+        check(DependencyId::Sccache, &old),
+        Status::TooOld { minimum, .. } if minimum.to_string() == "0.21.0"
+    ));
+}
+
+#[test]
+fn sccache_is_reported_only_for_source_builds() {
+    let none = BTreeSet::new();
+    let missing = report(&[(DependencyId::Sccache, Status::Missing)]);
+    assert!(missing.ready(), "sccache is never required");
+    let installed = Attention {
+        features: &[Feature::OpenProjects],
+        dismissed: &none,
+    };
+    let source = Attention {
+        features: &[Feature::OpenProjects, Feature::SourceBuilds],
+        dismissed: &none,
+    };
+    let mut check = LaunchCheck::default();
+    check.start();
+    check.finished(missing.clone(), installed);
+    assert!(!check.is_open());
+    let mut check = LaunchCheck::default();
+    check.start();
+    check.finished(missing.clone(), source);
+    assert!(check.is_open());
+    let entry = missing.entry(DependencyId::Sccache).expect("sccache");
+    assert_eq!(entry.category, Category::DevelopmentSpeed);
+    assert!(entry.need().starts_with("Recommended, to compile Steelgum"));
+    let linux = DependencyId::Sccache
+        .dependency()
+        .guidance_for(Os::Linux)
+        .expect("Linux steps")
+        .text(&RustPin::steelgum());
+    assert!(linux.contains("cargo install sccache --locked"), "{linux}");
+    assert!(linux.contains("~/.config/sccache/config"), "{linux}");
+    assert!(linux.contains("rustc-wrapper = \"sccache\""), "{linux}");
+    assert!(
+        linux.contains("https://github.com/mozilla/sccache/releases"),
+        "{linux}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_tool_that_fails_is_broken_with_its_message() {
     let machine = Machine::new();
     let path = machine.folder("bin").join("git");

@@ -57,7 +57,7 @@ Bevy runner  ---------------------------> window and screenshot
   [Skeletal animation](#skeletal-animation).
 - `crates/steelgum/src/dependencies.rs` owns the external tools and
   libraries Steelgum features rely on: Git, the GPU driver, rustup, the
-  pinned Rust toolchain, the ALSA development files and Blender. Its
+  pinned Rust toolchain, the ALSA development files, Blender and sccache. Its
   registry gives each one's purpose, minimum version and reason, where to
   look (the path in Settings → Setup, then `PATH`, then each installer's
   folders on Linux and Windows), how to read its version, and the install
@@ -1624,7 +1624,9 @@ Required dependencies stop the editor working: Git, because projects are
 Git repositories, and the GPU driver. The rest are optional and named by
 the features that need them: rustup and the pinned toolchain to build and
 play games, ALSA on Linux to build games with sound, and Blender for asset
-recipes. A project with a runner uses the build features. A dismissed
+recipes. sccache, the shared compile cache, is recommended for an editor run
+from a source build and only counts when Cargo uses it as its
+`rustc-wrapper`. A project with a runner uses the build features. A dismissed
 dependency still names itself when its feature runs: a game build that
 cannot start Cargo, a Git read that cannot start Git and a render whose
 renderer cannot start each report the dependency, its install steps and

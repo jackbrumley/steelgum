@@ -100,8 +100,8 @@ directory per worktree and never enter Git.
 
 `steelgum::dependencies` owns the external tools and libraries Steelgum
 relies on: Git, a working GPU driver, rustup, the Rust toolchain the project
-pins, the ALSA development files on Linux and Blender. The README's
-[setup table](../README.md#setting-up-a-development-machine) lists each one
+pins, the ALSA development files on Linux, Blender and sccache. The README's
+[setup table](../README.md#set-up-a-development-machine) lists each one
 with its minimum version and install commands, generated from the registry.
 
 - `steelgum_status` returns `setup` with `state` (`not_started`, `checking`
@@ -110,7 +110,7 @@ with its minimum version and install commands, generated from the registry.
   could not run, if it could not) and `report`. The report has `os`,
   `ready` (no required dependency has a problem), `rust_channel` and
   `dependencies`. Each dependency has `id`, `name`, `requirement`,
-  `features`, `purpose`, `minimum_version`, `minimum_reason`, `status`
+  `category`, `features`, `purpose`, `minimum_version`, `minimum_reason`, `status`
   (`found`, `too_old`, `missing` or `broken`) with its `version`, `path`,
   `found`, `minimum` or `reason`, `path_in_settings`, and `install` with
   this system's `commands`, `downloads` and `note`.

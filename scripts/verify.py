@@ -167,6 +167,8 @@ def main():
                 "-p", "test_game_audit*.py"]),
         (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                 "-p", "test_dependency_refresh.py"]),
+        (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
+                "-p", "test_verify_changed.py"]),
         *dependency_checks(args.offline),
         *workspace_checks(ROOT, ["--locked"]),
         DEMO_CHECK,

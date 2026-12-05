@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use anyhow::{Context as _, Result};
+use steelgum::dependencies::{DependencyId, needs_setup};
 use steelgum::project::{MANIFEST_FILE, ProjectManifest};
 
 pub(super) struct ChangedFile {
@@ -51,7 +52,8 @@ fn git(root: &Path, args: &[&str]) -> Result<Output> {
     git_command(root)
         .args(args)
         .output()
-        .context("Could not run Git")
+        .map_err(|error| needs_setup(DependencyId::Git, error))
+        .context("Could not read the project's changes")
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Result<Vec<u8>> {

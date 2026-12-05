@@ -5,6 +5,7 @@ use std::process::Command;
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::json;
 use steelgum::Scene;
+use steelgum::dependencies::{DependencyId, needs_setup};
 use steelgum::project::{BundledRunner, MANIFEST_FILE, ProjectManifest};
 
 use super::LoadedProject;
@@ -117,7 +118,8 @@ fn git(root: &Path, args: &[&str]) -> Result<()> {
         .current_dir(root)
         .args(args)
         .output()
-        .context("Could not start Git for the new project")?;
+        .map_err(|error| needs_setup(DependencyId::Git, error))
+        .context("Could not prepare the new project")?;
     ensure!(
         output.status.success(),
         "Git could not prepare the project: {}",

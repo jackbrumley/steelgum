@@ -22,8 +22,8 @@ const OUTPUT_LINES: usize = 100;
 
 #[derive(Debug, Error)]
 pub enum JobError {
-    #[error("could not run Cargo. Install Rust and Cargo to build this project: {0}")]
-    StartCargo(io::Error),
+    #[error("could not start the game build")]
+    StartCargo(#[source] Box<crate::dependencies::NeedsSetup>),
     #[error("could not prepare the build: {0}")]
     BuildBudget(String),
     #[error("{action}")]
@@ -184,7 +184,12 @@ impl CargoBuild {
         if release {
             command.arg("--release");
         }
-        let mut child = spawn(&mut command).map_err(JobError::StartCargo)?;
+        let mut child = spawn(&mut command).map_err(|error| {
+            JobError::StartCargo(Box::new(crate::dependencies::needs_setup(
+                crate::dependencies::DependencyId::Cargo,
+                error,
+            )))
+        })?;
         let stdout = take_pipe(child.stdout.take(), "Cargo stdout")?;
         let stderr = take_pipe(child.stderr.take(), "Cargo stderr")?;
         let (status, artifact) = std::thread::scope(|scope| -> Result<_, JobError> {

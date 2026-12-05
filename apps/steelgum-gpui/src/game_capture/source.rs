@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context as _, Result, bail, ensure};
+use steelgum::dependencies::{DependencyId, needs_setup};
 use steelgum::project::ProjectManifest;
 
 /// The folder to build and run: `worktree` when given, otherwise the project.
@@ -52,7 +53,8 @@ fn git_location(folder: &Path) -> Result<(PathBuf, String)> {
             "--show-prefix",
         ])
         .output()
-        .context("Could not run Git")?;
+        .map_err(|error| needs_setup(DependencyId::Git, error))
+        .context("Could not find the project's Git repository")?;
     ensure!(
         output.status.success(),
         "{} is not in a Git repository: {}",

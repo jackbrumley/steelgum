@@ -48,7 +48,10 @@ pub enum ReviewError {
     #[error("scene path resolves outside the worktree: {0}")]
     OutsideWorktree(PathBuf),
     #[error("could not run Git in {path}")]
-    RunGit { path: PathBuf, source: io::Error },
+    RunGit {
+        path: PathBuf,
+        source: Box<crate::dependencies::NeedsSetup>,
+    },
     #[error("Git could not read {revision} in {path}: {message}")]
     Git {
         revision: String,
@@ -242,9 +245,12 @@ fn git_output(repo: &Path, revision: &str, args: &[&str]) -> Result<Vec<u8>, Rev
         .env_remove("GIT_WORK_TREE")
         .args(args)
         .output()
-        .map_err(|source| ReviewError::RunGit {
+        .map_err(|error| ReviewError::RunGit {
             path: repo.to_owned(),
-            source,
+            source: Box::new(crate::dependencies::needs_setup(
+                crate::dependencies::DependencyId::Git,
+                error,
+            )),
         })?;
 
     if output.status.success() {

@@ -19,7 +19,20 @@ class FileSizeTest(unittest.TestCase):
 
 
 def package(name, dependencies=(), manifest="/w/crates/x/Cargo.toml"):
-    return {"name": name, "manifest_path": manifest, "dependencies": list(dependencies)}
+    return {"id": name, "name": name, "manifest_path": manifest,
+            "dependencies": list(dependencies)}
+
+
+def workspace(members, others=(), edges=()):
+    """Cargo metadata for MEMBERS plus OTHERS, resolved with EDGES (from, to)."""
+    nodes = {item["id"]: [] for item in [*members, *others]}
+    for source, target in edges:
+        nodes[source].append({"name": target, "pkg": target})
+    return {
+        "packages": [*members, *others],
+        "workspace_members": [item["id"] for item in members],
+        "resolve": {"nodes": [{"id": key, "deps": deps} for key, deps in nodes.items()]},
+    }
 
 
 class HeadlessBoundaryTest(unittest.TestCase):
@@ -27,24 +40,38 @@ class HeadlessBoundaryTest(unittest.TestCase):
     link = {"name": "steelgum", "kind": None, "path": "/w/crates/steelgum"}
 
     def test_clean_workspace(self):
-        metadata = {"packages": [self.engine, package("door-game", [self.link])]}
+        metadata = workspace([self.engine, package("door-game", [self.link])],
+                             edges=[("door-game", "steelgum")])
         self.assertEqual(list(repo.headless_boundary(metadata)), [])
 
     def test_missing_link_and_bevy(self):
-        bevy = {"name": "bevy_ecs", "kind": None}
-        metadata = {"packages": [self.engine, package("door-game", [bevy])]}
+        bevy = package("bevy_ecs")
+        metadata = workspace([self.engine, package("door-game")], [bevy],
+                             [("door-game", "bevy_ecs")])
         messages = [item.message for item in repo.headless_boundary(metadata)]
         self.assertEqual(len(messages), 2)
         self.assertIn("consume", messages[0])
-        self.assertIn("bevy_ecs", messages[1])
-        metadata = {"packages": [self.engine, package("door-game", [self.link, bevy])]}
-        self.assertIn("bevy_ecs", next(repo.headless_boundary(metadata)).message)
+        self.assertIn("door-game brings bevy_ecs", messages[1])
 
-    def test_listed_algorithm_crates_pass(self):
-        tangents = {"name": "bevy_mikktspace", "kind": None}
-        metadata = {"packages": [self.engine, package("door-game", [self.link]),
-                                 package("steelgum-model", [tangents])]}
-        self.assertEqual(list(repo.headless_boundary(metadata)), [])
+    def test_every_bevy_crate_fails_even_through_another_crate(self):
+        # bevy_mikktspace was once allowed as a dependency-free algorithm;
+        # no Bevy crate is allowed now, however small.
+        metadata = workspace(
+            [self.engine, package("door-game", [self.link]), package("steelgum-model")],
+            [package("tangent-helper"), package("bevy_mikktspace")],
+            [("door-game", "steelgum"), ("steelgum-model", "tangent-helper"),
+             ("tangent-helper", "bevy_mikktspace")])
+        messages = [item.message for item in repo.headless_boundary(metadata)]
+        self.assertEqual(messages, ["tangent-helper brings bevy_mikktspace into the headless "
+                                    "workspace."])
+
+    def test_a_bevy_named_package_is_matched_by_name_only(self):
+        metadata = workspace([self.engine, package("door-game", [self.link])],
+                             [package("bevyish"), package("bevy")],
+                             [("door-game", "steelgum"), ("steelgum", "bevyish"),
+                              ("steelgum", "bevy")])
+        messages = [item.message for item in repo.headless_boundary(metadata)]
+        self.assertEqual(messages, ["steelgum brings bevy into the headless workspace."])
 
 
 class EditorUiTest(unittest.TestCase):

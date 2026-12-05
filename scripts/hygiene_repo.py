@@ -17,16 +17,6 @@ EDITOR_COLOUR = "editor-colour-token"
 EDITOR_ICON = "editor-icon-component"
 SOFT_LIMIT = 600
 HARD_LIMIT = 1_000
-# Crates with a Bevy name that hold no engine or graphics code, by the reason
-# the headless workspace may use them.
-HEADLESS_BEVY_EXCEPTIONS = {
-    # A dependency-free, safe port of the MikkTSpace algorithm. glTF asks for
-    # MikkTSpace tangents, and steelgum-model generates them when it loads a
-    # normal-mapped model, so CPU-skinned previews match the baked map.
-    "bevy_mikktspace": "MikkTSpace tangents for glTF normal maps",
-}
-
-
 def file_size(path, text):
     """Fail at the hard limit; warn past the soft limit."""
     count = len(text.splitlines())
@@ -40,8 +30,16 @@ def file_size(path, text):
 
 
 def headless_boundary(metadata):
-    """The headless workspace holds the engine and the door game, without Bevy."""
-    packages = {package["name"]: package for package in metadata["packages"]}
+    """The headless workspace holds the engine and the door game, without Bevy.
+
+    No crate named `bevy` or `bevy_*` may enter its dependency graph, directly
+    or through another crate, whatever it does. The Bevy-free crates
+    (steelgum, steelgum-model, steelgum-physics, steelgum-update,
+    steelgum-user-folders) live here, so this keeps every one of them free.
+    """
+    by_id = {package["id"]: package for package in metadata["packages"]}
+    members = [by_id[member] for member in metadata["workspace_members"]]
+    packages = {package["name"]: package for package in members}
     engine = packages.get("steelgum")
     game = packages.get("door-game")
     if engine is None or game is None:
@@ -57,18 +55,19 @@ def headless_boundary(metadata):
         yield Finding(HEADLESS_BOUNDARY, "Cargo.toml", 0,
                       "door-game must consume the workspace's steelgum package as a dependency.")
 
-    for package in packages.values():
-        names = {package["name"], *(dep["name"] for dep in package["dependencies"])}
-        for name in sorted(names):
-            if (name == "bevy" or name.startswith("bevy_")) \
-                    and name not in HEADLESS_BEVY_EXCEPTIONS:
+    for node in metadata["resolve"]["nodes"]:
+        for dependency in node["deps"]:
+            name = by_id[dependency["pkg"]]["name"]
+            if name == "bevy" or name.startswith("bevy_"):
                 yield Finding(HEADLESS_BOUNDARY, "Cargo.toml", 0,
-                              f"{package['name']} brings {name} into the headless workspace.")
+                              f"{by_id[node['id']]['name']} brings {name} into the headless "
+                              "workspace.")
 
 
 def cargo_metadata(root=ROOT):
+    """The headless workspace with its whole resolved dependency graph."""
     return json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=root))
+        ["cargo", "metadata", "--format-version", "1", "--locked"], cwd=root))
 
 
 DESKTOP = "apps/steelgum-gpui/src"

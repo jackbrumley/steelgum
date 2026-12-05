@@ -20,9 +20,11 @@ pub(crate) fn generate(
         indices,
         tangents: vec![[0.; 4]; positions.len()],
     };
-    bevy_mikktspace::generate_tangents(&mut geometry).map_err(|_| {
-        ModelError::invalid("its triangles are not suitable for tangent generation")
-    })?;
+    if !mikktspace::generate_tangents(&mut geometry) {
+        return Err(ModelError::invalid(
+            "its triangles are not suitable for tangent generation",
+        ));
+    }
     // MikkTSpace reports the sign for a left-handed bitangent; glTF's is right-handed.
     for tangent in &mut geometry.tangents {
         tangent[3] = -tangent[3];
@@ -44,7 +46,7 @@ impl Geometry<'_> {
     }
 }
 
-impl bevy_mikktspace::Geometry for Geometry<'_> {
+impl mikktspace::Geometry for Geometry<'_> {
     fn num_faces(&self) -> usize {
         self.indices.len() / 3
     }
@@ -65,19 +67,15 @@ impl bevy_mikktspace::Geometry for Geometry<'_> {
         self.uvs[self.vertex(face, vert)]
     }
 
-    fn set_tangent(
-        &mut self,
-        tangent_space: Option<bevy_mikktspace::TangentSpace>,
-        face: usize,
-        vert: usize,
-    ) {
+    /// MikkTSpace starts every vertex at tangent +X with a negative sign and
+    /// keeps that for a vertex only on degenerate triangles: they have no
+    /// area to draw, so the default serves.
+    fn set_tangent_encoded(&mut self, tangent: [f32; 4], face: usize, vert: usize) {
         let vertex = self.vertex(face, vert);
-        // A vertex only on degenerate triangles gets no tangent space. Its
-        // triangles have no area to draw, so MikkTSpace's default serves, as
-        // in Bevy's own tangent generation.
-        self.tangents[vertex] = match tangent_space {
-            Some(space) => space.tangent_encoded(),
-            None => bevy_mikktspace::TangentSpace::default().tangent_encoded(),
-        };
+        self.tangents[vertex] = tangent;
     }
 }
+
+#[cfg(test)]
+#[path = "tangents_tests.rs"]
+mod tests;

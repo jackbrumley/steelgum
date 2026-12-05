@@ -8,12 +8,15 @@ description = "glTF model inspection, posing and CPU skinning for Steelgum tools
 
 [dependencies]
 base64 = "0.22"
-bevy_mikktspace = "1"
 glam = { version = "0.33", default-features = false, features = ["std", "f64", "i32"] }
 gltf = { version = "1.4", default-features = false, features = [
     "names", "utils", "extras", "extensions",
     "KHR_texture_transform", "KHR_materials_unlit", "KHR_materials_emissive_strength",
 ] }
+# MikkTSpace tangents (gltf-rs). It needs a vector type for its own maths:
+# `glam` is the smaller of its two choices. Bit-identical to the
+# bevy_mikktspace it replaced; this crate takes no Bevy crate.
+mikktspace = { version = "0.3", default-features = false, features = ["glam"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde.workspace = true
 serde_json.workspace = true

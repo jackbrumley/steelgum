@@ -101,9 +101,17 @@ mod tests {
             .world()
             .resource::<AssetServer>()
             .load("textures/missing.png");
-        for _ in 0..20 {
+        // The read runs on the process-wide IO task pool, which the other
+        // tests in this binary share. Under load (or coverage instrumentation)
+        // it can start many frames late, so wait for it with a deadline
+        // instead of a fixed frame count.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while app.world().resource::<SkippedAssets>().count() == 0
+            && std::time::Instant::now() < deadline
+        {
             app.update();
             bevy::tasks::tick_global_task_pools_on_main_thread();
+            std::thread::yield_now();
         }
         let server = app.world().resource::<AssetServer>();
         assert!(!server.is_loaded_with_dependencies(&handle));

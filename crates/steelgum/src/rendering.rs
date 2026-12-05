@@ -117,6 +117,21 @@ fn is_white(color: &[u8; 3]) -> bool {
     *color == white()
 }
 
+/// The far clipping plane of a game camera, in metres, in a scene whose
+/// rendering settings author no `far_clip`. It is the distance games drew
+/// to before the runner applied the scene's own.
+pub const DEFAULT_FAR_CLIP: f32 = 1_000.;
+
+/// The far clipping plane game cameras use in `scene`: its authored
+/// `rendering.scenes` `far_clip`, or [`DEFAULT_FAR_CLIP`] when the project
+/// has no rendering settings or none for that scene.
+pub fn game_far_clip(rendering: Option<&ProjectRendering>, scene: &Path) -> f32 {
+    rendering
+        .and_then(|rendering| rendering.scene(scene))
+        .and_then(|scene| scene.far_clip)
+        .unwrap_or(DEFAULT_FAR_CLIP)
+}
+
 impl ProjectRendering {
     pub fn scene(&self, scene: &Path) -> Option<&SceneRendering> {
         self.scenes.get(self.scene_index(scene)?)

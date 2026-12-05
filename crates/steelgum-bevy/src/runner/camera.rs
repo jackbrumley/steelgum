@@ -16,7 +16,8 @@
 //! [`CameraRegion`], and [`SubjectMesh`] skinned meshes whose hidden joints
 //! a first-person rig trims away. Lenses draw into images (see [`lens`]).
 //! A shoulder rig casts against the game's [`CameraCollision`], or else the
-//! scene's solid objects where its logic has them.
+//! scene's solid objects where its logic has them. The rig and lens
+//! cameras draw out to the displayed scene's `far_clip` (see [`clip`]).
 //!
 //! The project's profile wins; a bundled game played in a project without
 //! one ships its own through `GameSetup::default_camera`. Without either
@@ -41,6 +42,7 @@ use super::setup::GameSetup;
 use super::state::{GameState, RunnerApp, RunnerSystems};
 use crate::live_reload::{LiveReloadApp, ReloadRejected, Reloaded};
 
+mod clip;
 pub mod layers;
 mod lens;
 mod trim;
@@ -201,7 +203,13 @@ impl Plugin for CameraPlugin {
         .add_systems(Startup, spawn_camera)
         .add_systems(
             PostUpdate,
-            (stage_rig, apply_requests, solve, show_layers)
+            (
+                stage_rig,
+                apply_requests,
+                solve,
+                clip::clip_far,
+                show_layers,
+            )
                 .chain()
                 .in_set(CameraSystems),
         )

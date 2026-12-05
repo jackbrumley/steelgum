@@ -17,7 +17,7 @@ use crate::runner::state::{self, GameState};
 fn profile() -> CameraProfile {
     let value = json!({
         "kind": "steelgum.camera-profile",
-        "version": 1,
+        "version": 2,
         "default_rig": "overview",
         "rigs": [
             {
@@ -238,4 +238,72 @@ fn a_game_without_a_project_profile_runs_with_its_default_one() {
     setup.default_camera(r#"{"kind": "steelgum.camera-profile", "version": 1}"#);
     let problem = chosen_profile(&setup, None).expect_err("an invalid default profile");
     assert!(problem.contains("default camera profile"), "{problem}");
+}
+
+/// A project whose range scene draws out to 1,500 m.
+fn ranged_session() -> crate::runner::session::Session {
+    let manifest: steelgum::project::ProjectManifest = serde_json::from_value(json!({
+        "version": 1,
+        "name": "Range",
+        "scene": "scenes/range.json",
+        "rendering": {
+            "environment": {
+                "background": [100, 140, 160],
+                "ambient_brightness": 300.0,
+                "sun_illuminance": 7000.0,
+                "sun_from": [3.0, 8.0, 5.0],
+                "sun_shadows": false
+            },
+            "scenes": [{"scene": "scenes/range.json", "far_clip": 1500.0}]
+        }
+    }))
+    .expect("a manifest");
+    crate::runner::session::Session {
+        project: Some(crate::runner::session::Project {
+            root: PathBuf::from("."),
+            manifest: Arc::new(manifest),
+        }),
+        scene: None,
+        mode: crate::runner::session::RunMode::Play,
+    }
+}
+
+fn displayed(path: &str) -> crate::scene::DisplayedScene {
+    let scene = steelgum::Scene::from_json(r#"{"version": 6, "objects": []}"#).expect("a scene");
+    crate::scene::DisplayedScene::new(path, Arc::new(scene))
+}
+
+/// The far planes of the rig camera and every lens camera.
+fn far_planes(app: &mut App) -> Vec<f32> {
+    let mut query = app
+        .world_mut()
+        .query_filtered::<&Projection, Or<(With<RigCamera>, With<LensCamera>)>>();
+    query
+        .iter(app.world())
+        .map(|projection| match projection {
+            Projection::Perspective(perspective) => perspective.far,
+            _ => panic!("a perspective camera"),
+        })
+        .collect()
+}
+
+#[test]
+fn the_rig_and_lens_cameras_draw_to_the_scene_far_clip() {
+    let mut app = app(true);
+    app.insert_resource(ranged_session())
+        .insert_resource(displayed("scenes/range.json"));
+    app.update();
+    let planes = far_planes(&mut app);
+    assert_eq!(planes.len(), 2, "the rig camera and the optic");
+    assert!(planes.iter().all(|far| *far == 1500.), "{planes:?}");
+    // A room without its own far clip draws to the default distance.
+    app.insert_resource(displayed("scenes/hall.json"));
+    app.update();
+    let planes = far_planes(&mut app);
+    assert!(
+        planes
+            .iter()
+            .all(|far| *far == steelgum::rendering::DEFAULT_FAR_CLIP),
+        "{planes:?}"
+    );
 }

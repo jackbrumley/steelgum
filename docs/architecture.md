@@ -1395,7 +1395,7 @@ first-person view:
 ```json
 {
   "kind": "steelgum.camera-profile",
-  "version": 1,
+  "version": 2,
   "default_rig": "overview",
   "rigs": [
     {"id": "overview",
@@ -1430,6 +1430,9 @@ Each rig has a `view`, a field of view per view mode and a `near_clip`:
   clear it eases back out with the time constant `ease_out_seconds`. It
   turns so its centre ray meets the subject's aim where the aim first meets
   a surface, between the `converge_metres` nearest and farthest distances.
+  `fallback` says what it does when a surface blocks its offset:
+  `{"kind": "pull_in"}` only pulls in, and `{"kind": "spots", ...}` moves
+  it to other spots round the eye (below).
 - `orbit` circles a `center` (the subject raised by `height`, or a fixed
   `point`) at `distance`, from `yaw_degrees` (0 looks towards -Z, 90
   towards -X, as capture shots) and `pitch_degrees` above, within
@@ -1437,6 +1440,43 @@ Each rig has a `view`, a field of view per view mode and a `near_clip`:
 - `fov` gives the vertical field of view in degrees for the `default`,
   `aim` and `zoom` modes, and `blend_seconds`, how long a change of mode or
   rig takes. A rig switch blends from the field of view in sight.
+
+A shoulder rig's fallback spots are a list of named offsets, each with an
+`aim_offset` and a score `bonus`, such as Groundsector's left shoulder,
+straight behind, swung out to either side and raised overhead:
+
+```json
+"fallback": {
+  "kind": "spots",
+  "spots": [
+    {"id": "left", "offset": [-0.62, 0.2, 2.3], "aim_offset": [-0.6, 0.12, 1.5], "bonus": 0.0},
+    {"id": "swing_left", "offset": [-2.187, 0.2, 0.944], "aim_offset": [-1.548, 0.12, 0.462], "bonus": 0.0},
+    {"id": "overhead_left", "offset": [-0.496, 1.05, 0.08], "aim_offset": [-0.48, 0.97, 0.08], "bonus": 0.0}
+  ],
+  "own_bonus": 0.1,
+  "stay_bonus": 0.05,
+  "inside_metres": 0.45,
+  "framing_axis": [0.0, 0.5, 1.0],
+  "framing_weight": 0.5,
+  "move_seconds": 0.2
+}
+```
+
+While the whole of the rig's own offset is clear, the camera stays there
+and casts nothing more. Otherwise the own offset and every spot are cast
+with the probe sphere and scored: the distance kept, from -1 at the eye
+through 0 at `inside_metres` (inside the subject's body) to 1 at the own
+offset's full length; plus `framing_weight` times the dot product of the
+spot's direction with `framing_axis`, from 0 to 1; plus the spot's `bonus`,
+`own_bonus` for the own offset and `stay_bonus` for the place in use. The
+highest score wins, and the earlier place on a tie. A change of place keeps
+the camera where it was and swings off the difference with the time
+constant `move_seconds`, while surfaces still pull it in at once. Spot IDs
+are stable IDs used once, and each offset reaches at least 5 cm.
+`CameraRuntime::shoulder_spot` names the spot in use. An open frame costs
+two casts (the offset and the aim); a blocked frame costs one per spot
+more. Against 64 boxes in a release build that is about 1.1 µs open and
+5.1 µs in a corner with Groundsector's eight spots.
 
 `lenses` draw a second camera into an image: `view` is the active camera
 (an optic) or a scene object's centre and facing (a security camera or a
@@ -1465,7 +1505,8 @@ deterministically for a given time step:
 
 The runtime holds only smoothing: the field of view and aim blends
 (`Blend`, a state machine of settled or blending) and the shoulder
-camera's eased distance, each heading for what the input asks.
+camera's eased distance, spot and swing, each heading for what the input
+asks.
 `BoxProbe` casts against boxes, such as a scene's solid objects where its
 logic has them; `hidden::Skin::kept_triangles` trims a skinned mesh.
 
@@ -1514,6 +1555,11 @@ keeps its own camera. With a profile:
 - A shoulder rig casts against the game's `CameraCollision` resource when
   it inserts one (for example a physics world), otherwise against the
   scene's solid objects where its logic has them.
+- The rig camera and the lens cameras draw out to the displayed scene's
+  `rendering.scenes` `far_clip` (`steelgum::rendering::game_far_clip`),
+  or `DEFAULT_FAR_CLIP` (1,000 m) for a scene without one, and follow it
+  when the game displays another scene. Near planes come from the rig and
+  the lens. A game never sets the camera's projection.
 - Runs that draw frames give each lens a camera drawing into an image,
   active only while its lens is shown, seeing what a camera that hides
   nothing sees. An overlay lens is a sprite on 2D layer 29.

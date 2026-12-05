@@ -28,8 +28,9 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use steelgum::camera::{
-    BoxProbe, CameraPose, CameraProfile, CameraRuntime, CollisionProbe, FOV_MODE_STATE, FovMode,
-    NoCollision, RIG_STATE, SubjectPose, subject_pose,
+    BoxProbe, CameraInput, CameraPose, CameraProfile, CameraRuntime, CollisionProbe,
+    FOV_MODE_STATE, FovMode, NoCollision, RIG_STATE, Rig, SubjectPose, UnknownRig, subject_pose,
+    yaw_pitch,
 };
 use steelgum::error_chain::ErrorChain;
 
@@ -86,10 +87,15 @@ pub enum CameraRequest {
 #[derive(Resource)]
 pub struct CameraCollision(pub Box<dyn CollisionProbe + Send + Sync>);
 
-/// The running camera: its rig, view mode and this frame's solved pose.
+/// The running camera: its input (rig, look and view mode), the smoothing
+/// state that follows it, and this frame's solved pose.
 #[derive(Resource)]
 pub struct ActiveCamera {
     runtime: CameraRuntime,
+    /// What the camera shows. Game requests and capture shots change it,
+    /// and the look follows the subject each frame; the runner publishes
+    /// its rig and mode.
+    input: CameraInput,
     /// The project-relative profile file, for live reload, or `None` for
     /// the game's default profile.
     path: Option<PathBuf>,
@@ -99,11 +105,25 @@ pub struct ActiveCamera {
 impl ActiveCamera {
     /// The active rig's ID.
     pub fn rig(&self) -> &str {
-        &self.runtime.rig().id
+        &self.input.rig
     }
 
     pub fn mode(&self) -> FovMode {
-        self.runtime.mode()
+        self.input.mode
+    }
+
+    /// This frame's camera input, the value a networked client would solve
+    /// the camera from with the subject's pose.
+    pub fn input(&self) -> &CameraInput {
+        &self.input
+    }
+
+    /// The active rig.
+    fn active_rig(&self) -> Result<&Rig, UnknownRig> {
+        let profile = self.runtime.profile();
+        profile
+            .rig_index(&self.input.rig)
+            .map(|index| &profile.rigs[index])
     }
 
     pub fn runtime(&self) -> &CameraRuntime {
@@ -166,6 +186,7 @@ impl Plugin for CameraPlugin {
             }
         };
         app.insert_resource(ActiveCamera {
+            input: runtime.default_input(),
             runtime,
             path: path.clone(),
             pose: None,
@@ -213,13 +234,14 @@ pub(crate) fn chosen_profile(
         .map_err(|message| format!("The game's default camera profile: {message}"))
 }
 
-fn spawn_camera(mut commands: Commands, active: Res<ActiveCamera>, plan: Res<LayerPlan>) {
+fn spawn_camera(mut commands: Commands, plan: Res<LayerPlan>) {
+    // `show_layers` gives it the active rig's layers on its first frame.
     commands.spawn((
         RigCamera,
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection::default()),
         Transform::default(),
-        plan.camera(active.runtime.rig()),
+        plan.unhidden(),
     ));
 }
 
@@ -232,18 +254,11 @@ fn stage_rig(stage: Option<Res<ShotStage>>, mut active: ResMut<ActiveCamera>) {
     if !stage.placing() {
         return;
     }
-    let rig = match &stage.shot.rig {
+    // The shot list was checked against the profile's rigs before the run.
+    active.input.rig = match &stage.shot.rig {
         Some(rig) => rig.clone(),
         None => active.runtime.profile().default_rig.clone(),
     };
-    if let Err(error) = active.runtime.select_rig(&rig) {
-        // The shot list was checked against these rigs before the run.
-        steelgum::log::error(format_args!(
-            "Steelgum runner: shot {:?}: {}",
-            stage.shot.name,
-            ErrorChain(&error)
-        ));
-    }
     if stage.starting() {
         active.runtime.settle();
     }
@@ -252,15 +267,14 @@ fn stage_rig(stage: Option<Res<ShotStage>>, mut active: ResMut<ActiveCamera>) {
 fn apply_requests(mut requests: MessageReader<CameraRequest>, mut active: ResMut<ActiveCamera>) {
     for request in requests.read() {
         match request {
-            CameraRequest::UseRig(rig) => {
-                if let Err(error) = active.runtime.select_rig(rig) {
-                    steelgum::log::error(format_args!(
-                        "Steelgum runner: the game asked for a camera rig: {}",
-                        ErrorChain(&error)
-                    ));
-                }
-            }
-            CameraRequest::UseMode(mode) => active.runtime.select_mode(*mode),
+            CameraRequest::UseRig(rig) => match active.runtime.profile().rig_index(rig) {
+                Ok(_) => active.input.rig.clone_from(rig),
+                Err(error) => steelgum::log::error(format_args!(
+                    "Steelgum runner: the game asked for a camera rig: {}",
+                    ErrorChain(&error)
+                )),
+            },
+            CameraRequest::UseMode(mode) => active.input.mode = *mode,
         }
     }
 }
@@ -293,7 +307,14 @@ fn solve(
     mut cameras: Query<(&mut Transform, &mut Projection), With<RigCamera>>,
     mut reported: Local<Reported>,
 ) {
-    let subject = if active.runtime.needs_subject() {
+    let rig = match active.active_rig() {
+        Ok(rig) => rig.clone(),
+        Err(error) => {
+            reported.once(ErrorChain(&error).to_string());
+            return;
+        }
+    };
+    let subject = if rig.needs_subject() {
         let Ok((entity, transform, subject)) = subjects.single() else {
             reported.once(format!(
                 "camera rig {:?} follows the entity marked CameraSubject, and there are {} of them; the game must keep exactly one",
@@ -309,13 +330,9 @@ fn solve(
                 .find(|(joint, _)| joint.as_str() == name)
                 .map(|(_, global)| global.translation())
         };
-        match subject_pose(
-            &active.runtime,
-            transform.translation,
-            transform.rotation,
-            subject.eye_height,
-            joint,
-        ) {
+        // The subject looks along its transform's forward axis.
+        active.input.look_degrees = yaw_pitch(transform.rotation);
+        match subject_pose(&rig, transform.translation, subject.eye_height, joint) {
             Ok(pose) => pose,
             Err(message) => {
                 reported.once(format!("camera rig {:?}: {message}", active.rig()));
@@ -326,7 +343,6 @@ fn solve(
         // An orbit round a fixed point reads nothing from a subject.
         SubjectPose {
             origin: Vec3::ZERO,
-            view: Quat::IDENTITY,
             eye: Vec3::ZERO,
         }
     };
@@ -340,7 +356,17 @@ fn solve(
         // No scene and no game geometry: nothing to collide with.
         (None, None) => &NoCollision,
     };
-    let pose = active.runtime.solve(&subject, probe, time.delta_secs());
+    let input = active.input.clone();
+    let pose = match active
+        .runtime
+        .solve(&subject, &input, probe, time.delta_secs())
+    {
+        Ok(pose) => pose,
+        Err(error) => {
+            reported.once(ErrorChain(&error).to_string());
+            return;
+        }
+    };
     for (mut transform, mut projection) in &mut cameras {
         *transform = Transform::from_translation(pose.position).with_rotation(pose.rotation);
         if let Projection::Perspective(perspective) = &mut *projection {
@@ -358,7 +384,11 @@ fn show_layers(
     plan: Res<LayerPlan>,
     cameras: Query<(Entity, Option<&RenderLayers>), With<RigCamera>>,
 ) {
-    let wanted = plan.camera(active.runtime.rig());
+    let Ok(rig) = active.active_rig() else {
+        // `solve` reported the unknown rig.
+        return;
+    };
+    let wanted = plan.camera(rig);
     for (camera, layers) in &cameras {
         if layers != Some(&wanted) {
             commands.entity(camera).insert(wanted.clone());
@@ -391,8 +421,8 @@ fn publish(active: Res<ActiveCamera>, mut state: ResMut<GameState>) {
     state.set(FOV_MODE_STATE, &active.mode());
 }
 
-/// An edited profile replaces the running one, keeping the active rig when
-/// it still exists.
+/// An edited profile replaces the running one. The input keeps its rig
+/// while the new profile has it, and otherwise goes to the default rig.
 fn reload(
     mut reloads: MessageReader<Reloaded<CameraProfile>>,
     mut active: ResMut<ActiveCamera>,
@@ -407,7 +437,12 @@ fn reload(
             .runtime
             .replace_profile(CameraProfile::clone(&reload.document))
         {
-            Ok(()) => *plan = LayerPlan::new(&reload.document),
+            Ok(()) => {
+                *plan = LayerPlan::new(&reload.document);
+                if reload.document.rig(&active.input.rig).is_none() {
+                    active.input.rig.clone_from(&reload.document.default_rig);
+                }
+            }
             Err(error) => {
                 let reason = ErrorChain(&error).to_string();
                 steelgum::log::warn(format_args!(

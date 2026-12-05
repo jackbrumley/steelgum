@@ -7,18 +7,45 @@
 //! as in Bevy.
 
 use glam::{Mat3, Quat, Vec3};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
-use super::rig::{EyePoint, FirstPerson, Orbit, OrbitCenter, Shoulder};
+use super::rig::{EyePoint, FirstPerson, FovMode, Orbit, OrbitCenter, Shoulder};
 
-/// Where the camera's subject is and where it looks.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Where the camera's subject is: its origin and its eye, both in world
+/// space. A client builds it from the predicted or interpolated subject,
+/// so it is plain data that crosses a network as is.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SubjectPose {
     /// The subject's origin in world space, in metres.
     pub origin: Vec3,
-    /// The direction the subject looks: its local -Z is the view.
-    pub view: Quat,
     /// The subject's eye in world space, from [`resolve_eye`].
     pub eye: Vec3,
+}
+
+/// Everything besides the subject's pose that places the camera: the rig,
+/// where the subject looks and the view mode. With the subject's pose it
+/// fixes the camera, so a client can solve from replicated or predicted
+/// values; the runner publishes the parts gameplay reads (the rig and the
+/// mode) as declared state.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CameraInput {
+    /// The ID of the rig to view through.
+    pub rig: String,
+    /// Where the subject looks: yaw and pitch in degrees, as
+    /// [`view_rotation`] takes them.
+    pub look_degrees: [f32; 2],
+    /// Default, aim or zoom.
+    pub mode: FovMode,
+}
+
+impl CameraInput {
+    /// The rotation the subject looks along.
+    pub fn view(&self) -> Quat {
+        let [yaw, pitch] = self.look_degrees;
+        view_rotation(yaw, pitch)
+    }
 }
 
 /// A solved camera for one frame.
@@ -98,20 +125,20 @@ pub fn resolve_eye(
 }
 
 /// A first-person camera: at the eye plus its offset, looking with the subject.
-pub fn first_person(rig: &FirstPerson, subject: &SubjectPose) -> (Vec3, Quat) {
-    let position = subject.eye + subject.view * Vec3::from_array(rig.offset);
-    (position, subject.view)
+pub fn first_person(rig: &FirstPerson, subject: &SubjectPose, view: Quat) -> (Vec3, Quat) {
+    let position = subject.eye + view * Vec3::from_array(rig.offset);
+    (position, view)
 }
 
 /// An orbit camera: circling its centre, looking at it.
-pub fn orbit(rig: &Orbit, subject: &SubjectPose) -> (Vec3, Quat) {
+pub fn orbit(rig: &Orbit, subject: &SubjectPose, view: Quat) -> (Vec3, Quat) {
     let center = match &rig.center {
         OrbitCenter::Subject { height } => subject.origin + Vec3::Y * *height,
         OrbitCenter::Point { position } => Vec3::from_array(*position),
     };
     let [mut yaw, mut pitch] = [rig.yaw_degrees, rig.pitch_degrees];
     if rig.follows_view {
-        let [view_yaw, view_pitch] = yaw_pitch(subject.view);
+        let [view_yaw, view_pitch] = yaw_pitch(view);
         yaw += view_yaw;
         // Looking up lowers the camera, as if it hung behind the head.
         pitch -= view_pitch;
@@ -136,12 +163,13 @@ pub struct ShoulderState {
 pub fn shoulder(
     rig: &Shoulder,
     subject: &SubjectPose,
+    view: Quat,
     aim: f32,
     previous: Option<ShoulderState>,
     probe: &dyn CollisionProbe,
     seconds: f32,
 ) -> (Vec3, Quat, ShoulderState) {
-    let [yaw, pitch] = yaw_pitch(subject.view);
+    let [yaw, pitch] = yaw_pitch(view);
     let [low, high] = rig.pitch_limits_degrees;
     let frame = view_rotation(yaw, pitch.clamp(low, high));
     let offset = Vec3::from_array(rig.offset).lerp(Vec3::from_array(rig.aim_offset), aim);
@@ -163,11 +191,11 @@ pub fn shoulder(
         _ => allowed,
     };
     let position = subject.eye + wanted.normalize_or_zero() * distance;
-    let aim_direction = subject.view * Vec3::NEG_Z;
+    let aim_direction = view * Vec3::NEG_Z;
     let [nearest, reach] = rig.converge_metres;
     let hit = probe.clear_fraction(subject.eye, subject.eye + aim_direction * reach, 0.);
     let focus = (hit.clamp(0., 1.) * reach).max(nearest);
     let target = subject.eye + aim_direction * focus;
-    let rotation = look_rotation(target - position, subject.view * Vec3::Y);
+    let rotation = look_rotation(target - position, view * Vec3::Y);
     (position, rotation, ShoulderState { distance })
 }

@@ -41,8 +41,8 @@ pub use rig::{
 };
 pub use runtime::{CameraRuntime, UnknownRig, subject_pose};
 pub use solve::{
-    CameraPose, CollisionProbe, NoCollision, ShoulderState, SubjectPose, look_rotation,
-    resolve_eye, view_rotation, yaw_pitch,
+    CameraInput, CameraPose, CollisionProbe, NoCollision, ShoulderState, SubjectPose,
+    look_rotation, resolve_eye, view_rotation, yaw_pitch,
 };
 
 /// The registered kind ID, also written at the top of every profile.

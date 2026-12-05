@@ -1453,13 +1453,32 @@ stable IDs used once, the default rig exists, pitch limits are within ±89°
 and in order, an orbit's pitch is within its limits, `converge_metres` is
 in order, hidden regions are stable IDs (at most 8 in all, and at most 8
 different sets of hidden joints) and lens images are a valid size: for
-instance `/rigs/1/view/pitch_limits_degrees`. `CameraRuntime` holds the
-active rig, the view mode, the field of view and aim blends (`Blend`, a
-state machine of settled or blending) and the shoulder camera's eased
-distance, and `solve` places the camera from a `SubjectPose` and a
-`CollisionProbe`, deterministically for a given time step. `BoxProbe`
-casts against boxes, such as a scene's solid objects where its logic has
-them; `hidden::Skin::kept_triangles` trims a skinned mesh.
+instance `/rigs/1/view/pitch_limits_degrees`. `CameraRuntime::solve`
+places the camera from two plain values and a `CollisionProbe`,
+deterministically for a given time step:
+
+- `SubjectPose { origin, eye }`: where the subject is, in world space.
+- `CameraInput { rig, look_degrees, mode }`: the rig to view through,
+  where the subject looks as yaw and pitch, and the view mode (default,
+  aim or zoom). It serialises as
+  `{"rig": "shoulder", "look_degrees": [30.0, -5.0], "mode": "aim"}`.
+
+The runtime holds only smoothing: the field of view and aim blends
+(`Blend`, a state machine of settled or blending) and the shoulder
+camera's eased distance, each heading for what the input asks.
+`BoxProbe` casts against boxes, such as a scene's solid objects where its
+logic has them; `hidden::Skin::kept_triangles` trims a skinned mesh.
+
+Steelgum is networked from the start, with dedicated servers for up to
+100 players. Cameras run on each client and are not replicated, but they
+are network-ready: a client solves its camera from a predicted or
+interpolated subject pose and a camera input, both of which serialise, so
+nothing in the camera depends on the authoritative simulation's private
+state. Whatever the camera input carries that gameplay reads, such as the
+active rig and an aim mode that narrows spread, is published as declared
+state (`camera.rig`, `camera.fov_mode`) rather than held only in the
+camera, so the simulation and its replication read it from there. The
+networking itself is not built.
 
 `steelgum_bevy::runner::CameraPlugin` drives it. The runner adds it to
 every game. A bundled game played in a project without a profile, such as
@@ -1476,9 +1495,10 @@ keeps its own camera. With a profile:
   joint eye is the named `Name` entity below the subject, one frame behind.
   An orbit round a fixed point needs no subject.
 - The game switches with `CameraRequest::UseRig(id)` and
-  `CameraRequest::UseMode(FovMode::Aim)` messages and reads
-  `Res<ActiveCamera>`: `rig()`, `mode()` and this frame's `pose()`. An
-  unknown rig is logged and refused.
+  `CameraRequest::UseMode(FovMode::Aim)` messages, which change the
+  camera input, and reads `Res<ActiveCamera>`: `rig()`, `mode()`, the
+  whole `input()` and this frame's `pose()`. The input's look follows the
+  subject's transform each frame. An unknown rig is logged and refused.
 - The runner publishes `camera.rig` and `camera.fov_mode` as declared
   state, so playtests, captures and the HUD can read them.
 - A capture shot's `rig` shows the shot through that rig while the shot is

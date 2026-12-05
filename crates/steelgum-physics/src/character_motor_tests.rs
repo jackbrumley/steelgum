@@ -249,3 +249,69 @@ fn the_same_script_moves_the_same_way_through_colliders() {
     assert_eq!((first.clone(), events.clone()), play());
     assert!(events.contains(&MotorEvent::Jumped), "{events:?}");
 }
+
+/// What a networked game relies on: intents and motor state survive a
+/// round trip through serialisation exactly, and a motor restored from a
+/// mid-run snapshot ends bit-identical to one that ran straight through.
+#[test]
+fn a_restored_snapshot_replays_to_the_same_bits() {
+    let profile = profile();
+    let colliders = scene(&[
+        COVER,
+        ("step", [3., 0.1, -2.], [2., 0.2, 2.]),
+        ("wall", [0., 1., -6.], [10., 2., 0.5]),
+    ]);
+    let script: Vec<Intent> = (0..240)
+        .map(|tick| Intent {
+            movement: [
+                ((tick / 40) % 3) as f32 - 1.,
+                if tick % 70 < 50 { 1. } else { 0. },
+            ],
+            look_pixels: [((tick % 9) as f32) - 4.5, ((tick % 5) as f32) - 2.],
+            look_scale: 0.75,
+            jump: tick % 37 == 0,
+            tier: (tick % 100 < 60).then(|| "sprint".to_owned()),
+            toggle_stance: (tick == 150).then(|| "crouch".to_owned()),
+            ..Intent::default()
+        })
+        .map(|intent| {
+            // Every intent goes over the wire and back first.
+            let text = serde_json::to_string(&intent).expect("an intent serialises");
+            serde_json::from_str(&text).expect("an intent deserialises")
+        })
+        .collect();
+    let step = |motor: &mut CharacterMotor, intents: &[Intent]| {
+        for intent in intents {
+            motor.step(&profile, intent, &queries(&colliders), TICK);
+        }
+    };
+    let mut straight = CharacterMotor::new(&profile, [0., 0., 3.], 0.);
+    step(&mut straight, &script);
+
+    let mut first_half = CharacterMotor::new(&profile, [0., 0., 3.], 0.);
+    step(&mut first_half, &script[..117]);
+    let snapshot = serde_json::to_string(&first_half).expect("the state serialises");
+    let mut restored: CharacterMotor =
+        serde_json::from_str(&snapshot).expect("the state deserialises");
+    assert_eq!(restored, first_half);
+    step(&mut restored, &script[117..]);
+
+    let bits = |motor: &CharacterMotor| {
+        let [x, y, z] = motor.feet();
+        [
+            x,
+            y,
+            z,
+            motor.yaw_degrees(),
+            motor.pitch_degrees(),
+            motor.speed(),
+        ]
+        .map(f32::to_bits)
+    };
+    assert_eq!(bits(&restored), bits(&straight));
+    assert_eq!(restored, straight);
+    assert_eq!(
+        serde_json::to_string(&restored).expect("serialises"),
+        serde_json::to_string(&straight).expect("serialises")
+    );
+}

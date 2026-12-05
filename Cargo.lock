@@ -1346,6 +1346,7 @@ name = "steelgum-physics"
 version = "0.1.1"
 dependencies = [
  "rapier3d",
+ "serde_json",
  "steelgum",
 ]
 

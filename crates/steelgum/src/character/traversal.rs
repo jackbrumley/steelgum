@@ -21,7 +21,7 @@ const LANDING_TOLERANCE: f32 = 0.01;
 const VAULT_DROP: f32 = 0.03;
 
 /// The three parts of a traversal, in order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Phase {
     Rise,
     Cross,
@@ -47,7 +47,7 @@ impl Phase {
 }
 
 /// A climb or vault under way.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Traversal {
     /// The feet at the start, above the start, above the landing and on it.
     points: [[f32; 3]; 4],

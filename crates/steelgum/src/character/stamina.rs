@@ -4,7 +4,7 @@
 use super::profile::StaminaModel;
 
 /// Whether draining tiers may be used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Reserve {
     Ready,
     /// The pool ran dry; draining tiers stay locked until it recovers to
@@ -23,7 +23,7 @@ pub(super) enum Effort {
     Busy,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Stamina {
     amount: f32,
     /// Seconds left before anything recovers.

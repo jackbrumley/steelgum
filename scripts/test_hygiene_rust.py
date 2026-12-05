@@ -247,5 +247,54 @@ class UserFolderOwnerTest(unittest.TestCase):
         self.assertEqual(found(rules.user_folder_owner, text, rules.USER_FOLDER_CRATE), [])
 
 
+class TestExecutableWriteTest(unittest.TestCase):
+    rule = rules.TEST_EXECUTABLE_WRITE
+
+    def test_execute_bits_in_test_code_are_forbidden(self):
+        text = """\
+            #[cfg(test)]
+            mod tests {
+                fn a(path: &Path) {
+                    fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
+                    permissions.set_mode(0o7_00);
+                    OpenOptions::new().mode(0o711).open(path);
+                    DirBuilder::new().mode(0o100);
+                    Permissions::from_mode(493u32);
+                    Permissions::from_mode(0x1ed);
+                    Command::new("chmod").arg("+x").arg(path);
+                    Command::new("/bin/chmod");
+                    Permissions::from_mode(mode);
+                }
+            }
+            """
+        self.assertEqual(found(rules.test_executable_writes, text),
+                         [(self.rule, n) for n in (4, 5, 6, 7, 8, 9, 12, 10, 11)])
+
+    def test_test_files_count_as_test_code(self):
+        source = RustSource("crates/demo/src/tests.rs",
+                            "fn a() { Permissions::from_mode(0o700); }\n", test_file=True)
+        self.assertEqual([(item.rule, item.line) for item in rules.test_executable_writes(source)],
+                         [(self.rule, 1)])
+
+    def test_modes_without_execute_bits_and_reads_pass(self):
+        text = """\
+            #[test]
+            fn a() {
+                Permissions::from_mode(0o644);
+                OpenOptions::new().mode(0o600);
+                let mode = metadata.permissions().mode();
+                assert_eq!(mode & 0o777, 0o755);
+                // Command::new("chmod") in a comment.
+                let text = "Permissions::from_mode(0o755)";
+                Command::new("/bin/sh").args(["-c", "chmod 755 \\"$1\\""]);
+            }
+            """
+        self.assertEqual(found(rules.test_executable_writes, text), [])
+
+    def test_code_outside_tests_is_not_checked(self):
+        text = "fn private() { builder.permissions(Permissions::from_mode(0o700)); }\n"
+        self.assertEqual(found(rules.test_executable_writes, text), [])
+
+
 if __name__ == "__main__":
     unittest.main()

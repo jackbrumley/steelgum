@@ -1,5 +1,5 @@
 """Rules over Rust code: lint bypasses, compatibility leftovers, silent
-fallbacks, panicking unwraps and the per-user folder owner.
+fallbacks, panicking unwraps, the per-user folder owner and test executables.
 
 Each check takes a `RustSource` and returns `Finding`s. Comments and string
 contents are already blanked from `source.code`, so a pattern in a message or
@@ -302,3 +302,70 @@ def user_folder_owner(source: RustSource):
         yield Finding(USER_FOLDER_OWNER, source.path, line_of(source.code, match.start()),
                       "Resolve per-user folders through steelgum_user_folders, not "
                       f"{match.group(0).strip()}.")
+
+
+TEST_EXECUTABLE_WRITE = "test-executable-write"
+TEST_EXECUTABLE_HELPER = "steelgum::test_support::write_executable"
+# `Permissions::from_mode(..)`, `PermissionsExt::set_mode(..)` and the
+# `OpenOptionsExt`/`DirBuilderExt` `.mode(..)` builders. A bare `.mode()`
+# reads a mode and is fine.
+MODE_CALL = re.compile(r"(?:\bfrom_mode|\bset_mode|\.\s*mode)\s*\(")
+CHMOD_COMMAND = re.compile(r'\bCommand\s*::\s*new\s*\(\s*"(?:/(?:usr/)?bin/)?chmod"\s*\)')
+INTEGER_LITERAL = re.compile(
+    r"(0o[0-7_]+|0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*)(?:[iu](?:8|16|32|64|128|size))?")
+EXECUTE_BITS = 0o111
+
+
+def _call_argument(code, open_index):
+    """The text between the parenthesis at `open_index` and its match."""
+    depth = 0
+    for index in range(open_index, len(code)):
+        if code[index] == "(":
+            depth += 1
+        elif code[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return code[open_index + 1:index]
+    return code[open_index + 1:]
+
+
+def _mode_value(argument):
+    """The mode an integer literal names, or None for any other expression."""
+    match = INTEGER_LITERAL.fullmatch(argument.strip())
+    if match is None:
+        return None
+    digits = match.group(1).replace("_", "")
+    return int(digits, 0) if digits[:2] in {"0o", "0x", "0b"} else int(digits, 10)
+
+
+def test_executable_writes(source: RustSource):
+    """Test code makes a program it runs only through the shared helper.
+
+    A test thread that holds a file open for writing while another thread
+    forks hands that handle to the child, and running the file then fails
+    with "text file busy" (ETXTBSY). The helper writes from a child shell.
+    """
+    for match in MODE_CALL.finditer(source.code):
+        line = line_of(source.code, match.start())
+        if not source.is_test(line):
+            continue
+        argument = _call_argument(source.code, match.end() - 1)
+        if not argument.strip():
+            continue
+        mode = _mode_value(argument)
+        if mode is None:
+            yield Finding(TEST_EXECUTABLE_WRITE, source.path, line,
+                          "Test code sets a file mode from an expression; write a mode "
+                          f"literal, or write a program with {TEST_EXECUTABLE_HELPER}.")
+        elif mode & EXECUTE_BITS:
+            yield Finding(TEST_EXECUTABLE_WRITE, source.path, line,
+                          f"Test code marks a file executable ({oct(mode)}); write it with "
+                          f"{TEST_EXECUTABLE_HELPER} so running it cannot fail with ETXTBSY.")
+    for match in CHMOD_COMMAND.finditer(source.text):
+        line = line_of(source.text, match.start())
+        # Comments and string contents are blanked in code, so a match that
+        # starts in code is a call, not text inside a comment or a string.
+        if source.code[match.start()] == "C" and source.is_test(line):
+            yield Finding(TEST_EXECUTABLE_WRITE, source.path, line,
+                          f"Test code runs chmod; write the program with "
+                          f"{TEST_EXECUTABLE_HELPER} so running it cannot fail with ETXTBSY.")

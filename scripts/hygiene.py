@@ -33,6 +33,7 @@ RUST_RULES = (
     hygiene_rust.silent_fallbacks,
     hygiene_rust.unwraps,
     hygiene_rust.user_folder_owner,
+    hygiene_rust.test_executable_writes,
     hygiene_output.diagnostic_output,
     hygiene_errors.repeated_sources,
     hygiene_error_display.errors_shown_without_chain,

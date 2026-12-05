@@ -1641,7 +1641,17 @@ Each rig has a `view`, a field of view per view mode and a `near_clip`:
   looks. `when_missing` says what a joint eye does while the subject has no
   such joint, such as in a scene without a posed body: `error` reports it
   and leaves the camera, and `subject_eye` uses the eye height, which the
-  runner publishes as `camera.eye` `missing_joint`. `hidden` lists what its camera
+  runner publishes as `camera.eye` `missing_joint`. A mount eye
+  (`{"kind": "mount", "object": "vehicle-seat", "offset": [0, 1.52, -0.2],
+  "look": "mount_and_subject"}`) rides a scene object: it sits at `offset`
+  right, up and back along the object's own axes from its centre, where
+  the scene logic has the object now (its mover's travel or where the game
+  placed it). `look` is `subject` (the subject's look in the world),
+  `mount` (along the object's facing) or `mount_and_subject` (the
+  subject's look turned with the object, so a look of zero faces along
+  it). A game moves the view onto a vehicle with
+  `CameraRequest::UseRig`, not by moving `CameraSubject`; a missing object
+  is reported, and `camera.eye` is `mount`. `hidden` lists what its camera
   leaves out of the subject's own body: `regions` the game marks on meshes,
   and skeleton `joints` whose skinned triangles it trims, with the
   `joint_weight` that hides a vertex.
@@ -1779,7 +1789,7 @@ keeps its own camera. With a profile:
   whole `input()` and this frame's `pose()`. The input's look follows the
   subject's transform each frame. An unknown rig is logged and refused.
 - The runner publishes `camera.rig`, `camera.fov_mode`, `camera.eye`
-  (`subject`, `joint` or `missing_joint`) and `camera.inside_subject` (the
+  (`subject`, `joint`, `missing_joint` or `mount`) and `camera.inside_subject` (the
   camera is pulled inside the subject's body) as declared state, so
   playtests, captures and the HUD can read them.
 - A capture shot's `rig` shows the shot through that rig while the shot is

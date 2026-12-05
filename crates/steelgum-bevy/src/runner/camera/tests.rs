@@ -13,6 +13,7 @@ use steelgum::declaration::DeclarationBuilder;
 
 use super::*;
 use crate::runner::capture::ShotStage;
+use crate::runner::logic::SceneLogic;
 use crate::runner::state::{self, GameState};
 
 fn profile() -> CameraProfile {
@@ -37,6 +38,17 @@ fn profile() -> CameraProfile {
                 "view": {
                     "kind": "first_person",
                     "eye": {"kind": "joint", "joint": "head", "when_missing": "subject_eye"},
+                    "offset": [0, 0, 0],
+                    "hidden": {"regions": [], "joints": [], "joint_weight": 0.5}
+                },
+                "fov": {"default_degrees": 70, "aim_degrees": 50, "zoom_degrees": 20, "blend_seconds": 0},
+                "near_clip": 0.02
+            },
+            {
+                "id": "rover",
+                "view": {
+                    "kind": "first_person",
+                    "eye": {"kind": "mount", "object": "rover", "offset": [0, 0.5, -0.2], "look": "mount"},
                     "offset": [0, 0, 0],
                     "hidden": {"regions": [], "joints": [], "joint_weight": 0.5}
                 },
@@ -425,4 +437,35 @@ fn a_camera_pulled_inside_the_body_hides_the_subject_and_says_so() {
     let (_, layers, _) = camera(&mut app);
     assert!(layers.intersects(&RenderLayers::layer(full_body)));
     assert_eq!(published(&app, "camera.inside_subject"), Some(json!(false)));
+}
+
+#[test]
+fn a_mount_rig_rides_a_scene_object_and_leaves_the_subject_alone() {
+    let mut app = app(false);
+    // A rover turned to face -X, which a rig request mounts the eye on.
+    let scene = steelgum::Scene::from_json(
+        r#"{"version": 6, "objects": [
+            {"id": "rover", "center": [10, 1, 0], "size": [2, 1, 3], "rotation": [0, 90, 0], "color": [90, 90, 90], "solid": false}
+        ]}"#,
+    )
+    .expect("a scene");
+    let logic = SceneLogic::new(Arc::new(scene), None).expect("scene logic");
+    app.insert_resource(logic);
+    app.world_mut()
+        .write_message(CameraRequest::UseRig("rover".into()));
+    app.update();
+    let (transform, _, _) = camera(&mut app);
+    // 0.5 m up and 0.2 m forward along the rover, looking along its facing.
+    assert!(
+        transform.translation.distance(Vec3::new(9.8, 1.5, 0.)) < 1e-4,
+        "{transform:?}"
+    );
+    assert!((transform.rotation * Vec3::NEG_Z).distance(Vec3::NEG_X) < 1e-4);
+    assert_eq!(published(&app, "camera.eye"), Some(json!("mount")));
+    let subject = app
+        .world_mut()
+        .query_filtered::<&Transform, With<CameraSubject>>()
+        .single(app.world())
+        .expect("one subject");
+    assert_eq!(subject.translation, Vec3::new(1., 0., 2.));
 }

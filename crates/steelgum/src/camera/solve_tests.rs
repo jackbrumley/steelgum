@@ -1,6 +1,7 @@
 use glam::{Mat3, Quat, Vec3};
 
 use super::tests::profile;
+use super::solve::first_person;
 use super::*;
 
 const FRAME: f32 = 1. / 60.;
@@ -13,6 +14,7 @@ fn close(a: Vec3, b: Vec3) -> bool {
 const SUBJECT: SubjectPose = SubjectPose {
     origin: Vec3::ZERO,
     eye: Vec3::new(0., 1.6, 0.),
+    mount_rotation: Quat::IDENTITY,
 };
 
 /// A runtime and the input it is solved with, as a runner keeps them.
@@ -88,6 +90,24 @@ fn first_person_sits_at_the_eye_and_looks_with_the_subject() {
     assert!(rig.needs_subject());
 }
 
+/// Anchors with the subject's joints from `joint` and no scene objects.
+fn anchors(joint: impl Fn(&str) -> Option<Vec3>) -> impl EyeAnchors {
+    Anchors {
+        joint,
+        mount: |_: &str| None,
+    }
+}
+
+/// A subject with no joints in a scene with no objects.
+fn bare() -> impl EyeAnchors {
+    anchors(|_| None)
+}
+
+/// The eye and its source of a resolved pose.
+fn eye_of(resolved: Result<(SubjectPose, EyeSource), String>) -> Result<(Vec3, EyeSource), String> {
+    resolved.map(|(pose, source)| (pose.eye, source))
+}
+
 #[test]
 fn a_joint_eye_is_found_by_name_or_reported() {
     let joint = EyePoint::Joint {
@@ -95,14 +115,15 @@ fn a_joint_eye_is_found_by_name_or_reported() {
         when_missing: MissingJoint::Error,
     };
     let head = Vec3::new(0.1, 1.7, 0.);
-    let found = resolve_eye(&joint, Vec3::ZERO, 1.6, |name| {
-        (name == "head").then_some(head)
-    });
-    assert_eq!(found, Ok((head, EyeSource::Joint)));
-    let missing = resolve_eye(&joint, Vec3::ZERO, 1.6, |_| None).expect_err("no joint");
+    let head_only = anchors(|name| (name == "head").then_some(head));
+    assert_eq!(
+        eye_of(resolve_eye(&joint, Vec3::ZERO, 1.6, &head_only)),
+        Ok((head, EyeSource::Joint))
+    );
+    let missing = resolve_eye(&joint, Vec3::ZERO, 1.6, &bare()).expect_err("no joint");
     assert!(missing.contains("\"head\""), "{missing}");
     assert_eq!(
-        resolve_eye(&EyePoint::Subject, Vec3::X, 1.5, |_| None),
+        eye_of(resolve_eye(&EyePoint::Subject, Vec3::X, 1.5, &bare())),
         Ok((Vec3::new(1., 1.5, 0.), EyeSource::Subject))
     );
 }
@@ -114,12 +135,12 @@ fn a_joint_eye_may_fall_back_to_the_eye_height_and_says_so() {
         when_missing: MissingJoint::SubjectEye,
     };
     assert_eq!(
-        resolve_eye(&joint, Vec3::X, 1.5, |_| None),
+        eye_of(resolve_eye(&joint, Vec3::X, 1.5, &bare())),
         Ok((Vec3::new(1., 1.5, 0.), EyeSource::MissingJoint))
     );
     let head = Vec3::new(0.1, 1.7, 0.);
     assert_eq!(
-        resolve_eye(&joint, Vec3::X, 1.5, |_| Some(head)),
+        eye_of(resolve_eye(&joint, Vec3::X, 1.5, &anchors(|_| Some(head)))),
         Ok((head, EyeSource::Joint))
     );
 }
@@ -263,4 +284,54 @@ fn look_rotation_has_a_frame_straight_down() {
     assert!(close(rotation * Vec3::NEG_Z, Vec3::NEG_Y));
     assert!(rotation.is_normalized());
     assert_eq!(look_rotation(Vec3::ZERO, Vec3::Y), Quat::IDENTITY);
+}
+
+/// A rover turned 90° left (facing -X) at `[10, 1, 0]`, as a mount.
+fn rover() -> MountPose {
+    MountPose::of_scene_object([10., 1., 0.], Some([0., 90., 0.]))
+}
+
+fn mounted(look: MountLook) -> FirstPerson {
+    FirstPerson {
+        eye: EyePoint::Mount {
+            object: "rover".into(),
+            offset: [0., 0.5, -0.2],
+            look,
+        },
+        offset: [0., 0., 0.],
+        hidden: HiddenParts {
+            regions: Vec::new(),
+            joints: Vec::new(),
+            joint_weight: 0.5,
+        },
+    }
+}
+
+#[test]
+fn a_mount_eye_rides_the_object_and_looks_as_its_rig_says() {
+    let scene = Anchors {
+        joint: |_: &str| None,
+        mount: |object: &str| (object == "rover").then(rover),
+    };
+    let rig = mounted(MountLook::Subject);
+    let (subject, source) =
+        resolve_eye(&rig.eye, Vec3::ZERO, 1.6, &scene).expect("the rover is in the scene");
+    assert_eq!(source, EyeSource::Mount);
+    // 0.5 m up and 0.2 m forward along the rover, which faces -X.
+    assert!(close(subject.eye, Vec3::new(9.8, 1.5, 0.)), "{subject:?}");
+    let forward = |rotation: Quat| rotation * Vec3::NEG_Z;
+    // The subject looks 30° right of -Z.
+    let look = view_rotation(-30., 0.);
+    let (position, rotation) = first_person(&rig, &subject, look);
+    assert!(close(position, subject.eye));
+    assert!(close(forward(rotation), forward(look)));
+    let (_, rotation) = first_person(&mounted(MountLook::Mount), &subject, look);
+    assert!(close(forward(rotation), Vec3::NEG_X));
+    // Turned with the rover: 30° right of the rover's -X facing.
+    let (_, rotation) = first_person(&mounted(MountLook::MountAndSubject), &subject, look);
+    assert!(close(forward(rotation), forward(rover().rotation * look)));
+    assert!(forward(rotation).x < -0.8 && forward(rotation).z < -0.4);
+    // A scene without the object is an error naming it.
+    let missing = resolve_eye(&rig.eye, Vec3::ZERO, 1.6, &bare()).expect_err("no rover");
+    assert!(missing.contains("\"rover\""), "{missing}");
 }

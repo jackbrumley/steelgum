@@ -3,7 +3,8 @@
 
 use bevy::prelude::*;
 use steelgum::camera::{
-    BoxProbe, CollisionProbe, EyeSource, NoCollision, SubjectPose, subject_pose, yaw_pitch,
+    Anchors, BoxProbe, CollisionProbe, EyeSource, MountPose, NoCollision, SubjectPose,
+    subject_pose, yaw_pitch,
 };
 use steelgum::error_chain::ErrorChain;
 
@@ -47,18 +48,27 @@ pub(super) fn solve(
             JointSearch::Subject => entity,
             JointSearch::Under(body) => body,
         };
-        let joint = |name: &str| {
-            children
-                .iter_descendants(root)
-                .filter_map(|child| joints.get(child).ok())
-                .find(|(joint, _)| joint.as_str() == name)
-                .map(|(_, global)| global.translation())
+        let anchors = Anchors {
+            joint: |name: &str| {
+                children
+                    .iter_descendants(root)
+                    .filter_map(|child| joints.get(child).ok())
+                    .find(|(joint, _)| joint.as_str() == name)
+                    .map(|(_, global)| global.translation())
+            },
+            // A mount eye rides a scene object where the scene logic has it.
+            mount: |object: &str| {
+                let logic = logic.as_ref()?;
+                let object = logic.scene().object(object)?;
+                let pose = logic.pose(object);
+                Some(MountPose::of_scene_object(pose.center, pose.rotation))
+            },
         };
         active.input.look_degrees = match subject.look {
             SubjectLook::Facing => yaw_pitch(transform.rotation),
             SubjectLook::Degrees(look) => look,
         };
-        match subject_pose(&rig, transform.translation, subject.eye_height, joint) {
+        match subject_pose(&rig, transform.translation, subject.eye_height, &anchors) {
             Ok(pose) => pose,
             Err(message) => {
                 reported.once(format!("camera rig {:?}: {message}", active.rig()));
@@ -67,10 +77,7 @@ pub(super) fn solve(
         }
     } else {
         // An orbit round a fixed point reads nothing from a subject.
-        let nowhere = SubjectPose {
-            origin: Vec3::ZERO,
-            eye: Vec3::ZERO,
-        };
+        let nowhere = SubjectPose::standing(Vec3::ZERO, Vec3::ZERO);
         (nowhere, EyeSource::Subject)
     };
     let scene_solids;

@@ -10,6 +10,7 @@ use glam::{Mat3, Quat, Vec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::mount::{EyeAnchors, mount_view};
 use super::rig::{EyePoint, EyeSource, FirstPerson, FovMode, MissingJoint, Orbit, OrbitCenter};
 
 /// Where the camera's subject is: its origin and its eye, both in world
@@ -21,6 +22,20 @@ pub struct SubjectPose {
     pub origin: Vec3,
     /// The subject's eye in world space, from [`resolve_eye`].
     pub eye: Vec3,
+    /// The rotation of the mount the eye rides on, which a mount eye's
+    /// look turns with; identity for an eye on the subject.
+    pub mount_rotation: Quat,
+}
+
+impl SubjectPose {
+    /// A subject at `origin` with its eye at `eye`, on no mount.
+    pub fn standing(origin: Vec3, eye: Vec3) -> Self {
+        Self {
+            origin,
+            eye,
+            mount_rotation: Quat::IDENTITY,
+        }
+    }
 }
 
 /// Everything besides the subject's pose that places the camera: the rig,
@@ -112,31 +127,50 @@ pub fn look_rotation(forward: Vec3, up: Vec3) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(right, up, -forward)).normalize()
 }
 
-/// The subject's eye and where it came from: its origin raised by
-/// `eye_height`, or the named joint's world position from `joint`. A
-/// missing joint is an error, or the raised origin when the eye says so.
+/// The subject's pose with its eye resolved, and where the eye came
+/// from: its origin raised by `eye_height`, the named joint from
+/// `anchors`, or the point on a scene object. A missing joint is an error,
+/// or the raised origin when the eye says so; a missing object is an
+/// error.
 pub fn resolve_eye(
     eye: &EyePoint,
     origin: Vec3,
     eye_height: f32,
-    joint: impl Fn(&str) -> Option<Vec3>,
-) -> Result<(Vec3, EyeSource), String> {
+    anchors: &dyn EyeAnchors,
+) -> Result<(SubjectPose, EyeSource), String> {
     let raised = origin + Vec3::Y * eye_height;
+    let standing = |eye, source| Ok((SubjectPose::standing(origin, eye), source));
     match eye {
-        EyePoint::Subject => Ok((raised, EyeSource::Subject)),
+        EyePoint::Subject => standing(raised, EyeSource::Subject),
         EyePoint::Joint {
             joint: name,
             when_missing,
-        } => match (joint(name), when_missing) {
-            (Some(position), _) => Ok((position, EyeSource::Joint)),
-            (None, MissingJoint::SubjectEye) => Ok((raised, EyeSource::MissingJoint)),
+        } => match (anchors.joint(name), when_missing) {
+            (Some(position), _) => standing(position, EyeSource::Joint),
+            (None, MissingJoint::SubjectEye) => standing(raised, EyeSource::MissingJoint),
             (None, MissingJoint::Error) => Err(format!("the subject has no joint named {name:?}")),
         },
+        EyePoint::Mount { object, offset, .. } => {
+            let mount = anchors
+                .mount(object)
+                .ok_or_else(|| format!("the scene has no object {object:?} to mount the eye on"))?;
+            let pose = SubjectPose {
+                origin,
+                eye: mount.eye(*offset),
+                mount_rotation: mount.rotation,
+            };
+            Ok((pose, EyeSource::Mount))
+        }
     }
 }
 
 /// A first-person camera: at the eye plus its offset, looking with the subject.
+/// A mount eye looks as its `look` says, turned with the mount.
 pub fn first_person(rig: &FirstPerson, subject: &SubjectPose, view: Quat) -> (Vec3, Quat) {
+    let view = match &rig.eye {
+        EyePoint::Mount { look, .. } => mount_view(*look, subject.mount_rotation, view),
+        EyePoint::Subject | EyePoint::Joint { .. } => view,
+    };
     let position = subject.eye + view * Vec3::from_array(rig.offset);
     (position, view)
 }

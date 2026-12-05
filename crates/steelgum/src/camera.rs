@@ -30,6 +30,7 @@ mod blend;
 pub mod hidden;
 mod lens;
 mod migration;
+mod mount;
 mod probe;
 mod rig;
 mod runtime;
@@ -38,10 +39,11 @@ mod solve;
 
 pub use blend::Blend;
 pub use lens::{Lens, LensDisplay, LensShown, LensView, TARGET_SIDE};
+pub use mount::{Anchors, EyeAnchors, MountPose};
 pub use probe::{BoxProbe, SolidBox};
 pub use rig::{
     EyePoint, EyeSource, FirstPerson, FovMode, FovModes, HiddenParts, MAX_SHOULDER_SPOTS,
-    MissingJoint, Orbit, OrbitCenter, Rig, RigView, Shoulder, ShoulderFallback, ShoulderSpot,
+    MissingJoint, MountLook, Orbit, OrbitCenter, Rig, RigView, Shoulder, ShoulderFallback, ShoulderSpot,
     ShoulderSpots,
 };
 pub use runtime::{CameraRuntime, UnknownRig, subject_pose};
@@ -223,6 +225,14 @@ fn check_view(view: &RigView) -> Vec<(String, String)> {
                 && joint.trim().is_empty()
             {
                 problems.push(("/eye/joint".into(), "must name a joint".into()));
+            }
+            if let EyePoint::Mount { object, .. } = &rig.eye
+                && !valid_label(object)
+            {
+                problems.push((
+                    "/eye/object".into(),
+                    format!("{object:?} must be a scene object's stable ID"),
+                ));
             }
             if let Some(region) = rig.hidden.regions.iter().find(|name| !valid_label(name)) {
                 problems.push((

@@ -41,6 +41,43 @@
             "when_missing"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point on a scene object the subject rides or uses, such as a\nvehicle, following the object's pose as the scene logic moves it.\nA game switches to it with a rig request; the subject stays put.",
+          "properties": {
+            "kind": {
+              "const": "mount",
+              "type": "string"
+            },
+            "look": {
+              "$ref": "#/$defs/MountLook",
+              "description": "Which way the camera looks from the mount."
+            },
+            "object": {
+              "description": "The scene object's stable ID.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "offset": {
+              "description": "Right, up and back from the object's centre along its own axes,\nin metres.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "object",
+            "offset",
+            "look"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -339,6 +376,26 @@
         {
           "const": "subject_eye",
           "description": "Use the subject's eye height instead, and report that it does\n(`camera.eye` is `missing_joint`).",
+          "type": "string"
+        }
+      ]
+    },
+    "MountLook": {
+      "description": "Which way a mount eye looks.",
+      "oneOf": [
+        {
+          "const": "subject",
+          "description": "The subject's look, in the world, whichever way the mount turns.",
+          "type": "string"
+        },
+        {
+          "const": "mount",
+          "description": "Along the mount's own facing; the subject's look is ignored.",
+          "type": "string"
+        },
+        {
+          "const": "mount_and_subject",
+          "description": "The subject's look turned with the mount, so a look of zero faces\nalong the mount and the subject turns and tilts from there.",
           "type": "string"
         }
       ]

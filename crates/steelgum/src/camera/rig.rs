@@ -64,6 +64,33 @@ pub enum EyePoint {
         /// as in a scene without a posed body.
         when_missing: MissingJoint,
     },
+    /// A point on a scene object the subject rides or uses, such as a
+    /// vehicle, following the object's pose as the scene logic moves it.
+    /// A game switches to it with a rig request; the subject stays put.
+    Mount {
+        /// The scene object's stable ID.
+        #[schemars(length(min = 1, max = 128))]
+        object: String,
+        /// Right, up and back from the object's centre along its own axes,
+        /// in metres.
+        #[serde(serialize_with = "crate::json_text::stored_f32::array")]
+        offset: [f32; 3],
+        /// Which way the camera looks from the mount.
+        look: MountLook,
+    },
+}
+
+/// Which way a mount eye looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MountLook {
+    /// The subject's look, in the world, whichever way the mount turns.
+    Subject,
+    /// Along the mount's own facing; the subject's look is ignored.
+    Mount,
+    /// The subject's look turned with the mount, so a look of zero faces
+    /// along the mount and the subject turns and tilts from there.
+    MountAndSubject,
 }
 
 /// What a joint eye does while the subject has no joint of that name.
@@ -87,6 +114,8 @@ pub enum EyeSource {
     Joint,
     /// The subject's eye height, because the joint a rig names is missing.
     MissingJoint,
+    /// A point on a scene object.
+    Mount,
 }
 
 /// Parts of the subject's own meshes one camera does not draw. Other

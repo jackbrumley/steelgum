@@ -15,6 +15,7 @@ const EYE: Vec3 = Vec3::new(0., 1.6, 0.);
 const SUBJECT: SubjectPose = SubjectPose {
     origin: Vec3::ZERO,
     eye: EYE,
+    mount_rotation: Quat::IDENTITY,
 };
 
 /// The example profile, which carries Groundsector's spots.

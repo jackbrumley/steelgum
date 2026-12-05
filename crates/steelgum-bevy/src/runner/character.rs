@@ -15,14 +15,23 @@
 //! where the character is after [`CharacterSystems`].
 //!
 //! The profile's `controls.tier_locks` lock tiers while their actions are
-//! held, and its drains run while their actions are held. A game locks a
-//! tier from its own source with [`Character::tier_locks`], holds a drain
-//! from its own rules with [`Character::held_drains`], and suspends
-//! the character while it sits in a vehicle with
-//! [`CharacterMotion::suspend`]. The runner declares the same operations
-//! as commands (`character-lock-tier`, `character-unlock-tier`,
-//! `character-start-drain`, `character-stop-drain`, `character-suspend`,
-//! `character-resume`), so routes and agents reach them too.
+//! held, its drains run while their actions are held, and its free look
+//! action turns only the head while held. A game locks a tier from its
+//! own source with [`Character::tier_locks`], holds a drain from its own
+//! rules with [`Character::held_drains`], stops the player's input
+//! reaching the character (it still falls and collides) with
+//! [`Character::input_holds`], and suspends the character while it sits
+//! in a vehicle with [`CharacterMotion::suspend`]. The runner declares
+//! the same operations as commands (`character-lock-tier`,
+//! `character-unlock-tier`, `character-start-drain`,
+//! `character-stop-drain`, `character-hold-input`,
+//! `character-release-input`, `character-suspend`, `character-resume`),
+//! so routes and agents reach them too.
+//!
+//! Mouse look reaches the character whenever play has the cursor; input
+//! contexts do not gate it, because it is not an input action a context
+//! can list. A game stops it with an input hold, which covers the
+//! movement and stance actions too.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,10 +39,11 @@ use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use steelgum::character::{
-    CharacterMotor, CharacterProfile, DRAINING_STATE, GROUNDED_STATE, Intent, LOCK_TIER_COMMAND,
-    LOCKED_TIERS_STATE, MOTION_STATE, MotorEvent, RESUME_COMMAND, SPEED_STATE, STAMINA_STATE,
-    STANCE_STATE, START_DRAIN_COMMAND, STOP_DRAIN_COMMAND, SUSPEND_COMMAND, TIER_STATE, TierLocks,
-    UNLOCK_TIER_COMMAND,
+    CharacterMotor, CharacterProfile, DRAINING_STATE, GROUNDED_STATE, HOLD_INPUT_COMMAND,
+    INPUT_HOLDS_STATE, InputHolds, Intent, LOCK_TIER_COMMAND, LOCKED_TIERS_STATE, MOTION_STATE,
+    MotorEvent, RELEASE_INPUT_COMMAND, RESUME_COMMAND, SPEED_STATE, STAMINA_STATE, STANCE_STATE,
+    START_DRAIN_COMMAND, STOP_DRAIN_COMMAND, SUSPEND_COMMAND, TIER_STATE, TierLocks,
+    UNLOCK_TIER_COMMAND, VIEW_STATE,
 };
 use steelgum::declaration::DeclarationBuilder;
 use steelgum::input::ActionId;
@@ -74,12 +84,16 @@ pub(crate) fn declare(declaration: &mut DeclarationBuilder) {
         .state(GROUNDED_STATE)
         .state(DRAINING_STATE)
         .state(LOCKED_TIERS_STATE)
+        .state(INPUT_HOLDS_STATE)
+        .state(VIEW_STATE)
         .command(LOCK_TIER_COMMAND)
         .command(UNLOCK_TIER_COMMAND)
         .command(START_DRAIN_COMMAND)
         .command(STOP_DRAIN_COMMAND)
         .command(SUSPEND_COMMAND)
-        .command(RESUME_COMMAND);
+        .command(RESUME_COMMAND)
+        .command(HOLD_INPUT_COMMAND)
+        .command(RELEASE_INPUT_COMMAND);
 }
 
 /// Marks the game's player: the runner moves it by the named profile.
@@ -98,6 +112,9 @@ pub struct Character {
     /// Stamina drains the game holds from its own rules, by drain ID,
     /// beside those the profile's actions hold.
     pub held_drains: BTreeSet<String>,
+    /// Sources stopping the player's input reaching the character, such as
+    /// an overview camera or a knockdown. It still falls and collides.
+    pub input_holds: InputHolds,
 }
 
 impl Character {
@@ -107,6 +124,7 @@ impl Character {
             look_scale: 1.,
             tier_locks: TierLocks::default(),
             held_drains: BTreeSet::new(),
+            input_holds: InputHolds::default(),
         }
     }
 }
@@ -335,12 +353,12 @@ fn drive(
         return;
     };
     let profile = &*loaded.profile;
-    let mut intent = intent(
+    let mut intent = character.input_holds.filter(intent(
         tick.input.as_deref(),
         &tick.capture,
         &loaded.controls,
         &pending,
-    );
+    ));
     intent.look_scale = character.look_scale;
     intent
         .locked_tiers
@@ -441,6 +459,9 @@ fn intent(
         .filter(|(_, actions)| actions.iter().any(|action| input.pressed(*action)))
         .map(|(tier, _)| tier.clone())
         .collect();
+    intent.free_look = controls
+        .free_look
+        .is_some_and(|action| input.pressed(action));
     intent.drains = controls
         .drains
         .iter()
@@ -548,6 +569,15 @@ fn publish(
         LOCKED_TIERS_STATE,
         &motion.locked_tiers.iter().cloned().collect::<Vec<_>>(),
     );
+    state.set(
+        INPUT_HOLDS_STATE,
+        &character
+            .input_holds
+            .sources()
+            .map(str::to_owned)
+            .collect::<Vec<_>>(),
+    );
+    state.set(VIEW_STATE, &motor.view_angles());
 }
 
 /// Apply an edited profile to every character that uses it. A profile

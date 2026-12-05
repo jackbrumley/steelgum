@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use steelgum::character::{CharacterProfile, Jump};
+use steelgum::character::{CharacterProfile, FreeLook, Jump, Look};
 use steelgum::input::{ActionId, InputMap};
 
 /// A profile and the input actions it names, resolved.
@@ -36,6 +36,8 @@ pub(super) struct Controls {
     pub tier_locks: Vec<(String, Vec<ActionId>)>,
     /// Each stamina drain with the actions that hold it while all are held.
     pub drains: Vec<(String, Vec<ActionId>)>,
+    /// The action that turns only the head while held, if the look has one.
+    pub free_look: Option<ActionId>,
 }
 
 impl Controls {
@@ -182,6 +184,17 @@ fn resolve(
         tiers: named("tiers", &controls.tiers, tier_order)?,
         tier_locks,
         drains,
+        free_look: match &profile.look {
+            Look::Free {
+                free_look: FreeLook::Held { action: id, .. },
+                ..
+            } => Some(action("/look/free_look/action", id)?),
+            Look::Fixed
+            | Look::Free {
+                free_look: FreeLook::None,
+                ..
+            } => None,
+        },
     };
     Ok(LoadedProfile {
         profile: Arc::new(profile),

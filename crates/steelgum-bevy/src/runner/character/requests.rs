@@ -1,12 +1,14 @@
-//! The character commands the runner declares: tier locks from a named
-//! source, held stamina drains, and suspending and resuming the character. Each calls the same
-//! operation a game's own system would, on [`Character::tier_locks`] or
+//! The character commands the runner declares: tier locks and input holds
+//! from a named source, held stamina drains, and suspending and resuming
+//! the character. Each calls the same operation a game's own system
+//! would, on [`Character::tier_locks`], [`Character::input_holds`] or
 //! [`CharacterMotion`].
 
 use bevy::prelude::*;
 use steelgum::character::{
-    CharacterProfile, DrainRequest, LOCK_TIER_COMMAND, RESUME_COMMAND, START_DRAIN_COMMAND,
-    STOP_DRAIN_COMMAND, SUSPEND_COMMAND, TierLockRequest, UNLOCK_TIER_COMMAND,
+    CharacterProfile, DrainRequest, HOLD_INPUT_COMMAND, LOCK_TIER_COMMAND, RELEASE_INPUT_COMMAND,
+    RESUME_COMMAND, START_DRAIN_COMMAND, STOP_DRAIN_COMMAND, SUSPEND_COMMAND, TierLockRequest,
+    UNLOCK_TIER_COMMAND,
 };
 
 use super::super::commands::GameCommand;
@@ -46,6 +48,8 @@ fn apply_one(
         STOP_DRAIN_COMMAND.name(),
         SUSPEND_COMMAND.name(),
         RESUME_COMMAND.name(),
+        HOLD_INPUT_COMMAND.name(),
+        RELEASE_INPUT_COMMAND.name(),
     ]
     .contains(&command.name.as_str());
     if !character_command {
@@ -88,6 +92,20 @@ fn apply_one(
                 Ok(())
             } else {
                 Err(format!("drain {:?} is not held", request.drain))
+            }
+        }));
+    }
+    if let Some(request) = command.read(HOLD_INPUT_COMMAND) {
+        return Some(request.map(|request| {
+            character.input_holds.hold(&request.source);
+        }));
+    }
+    if let Some(request) = command.read(RELEASE_INPUT_COMMAND) {
+        return Some(request.and_then(|request| {
+            if character.input_holds.release(&request.source) {
+                Ok(())
+            } else {
+                Err(format!("source {:?} holds no input", request.source))
             }
         }));
     }

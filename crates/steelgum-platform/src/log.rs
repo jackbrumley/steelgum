@@ -211,7 +211,10 @@ fn entry(now: SystemTime, level: Level, pid: u32, message: &str) -> String {
     )
 }
 
-fn timestamp(now: SystemTime) -> String {
+/// `now` as UTC RFC 3339 with milliseconds, the time format of every log
+/// line. Records that name a time for people, such as `cargo dev land`'s
+/// lock, use it too.
+pub fn timestamp(now: SystemTime) -> String {
     match now.duration_since(UNIX_EPOCH) {
         Ok(elapsed) => utc_rfc3339(elapsed.as_millis()),
         Err(error) => format!("clock before 1970 by {:?}", error.duration()),

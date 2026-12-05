@@ -1,39 +1,57 @@
-//! `cargo dev land BRANCH [--push] [--skip-verify]` and
+//! `cargo dev land BRANCH [--push] [--skip-verify] [--no-wait]` and
 //! `cargo dev land --check BRANCH`: rebase an agent's branch onto `dev` in a
 //! temporary worktree, verify it, then fast-forward `dev` in the main
 //! checkout and build the desktop app. `--check` stops after verification.
 //!
-//! The flow is the state machine in `flow`; this file parses arguments,
-//! opens the session and prints the summary.
+//! Landings take turns through the lock in `lock`, first come, first served;
+//! checks run at once, each in its own worktree (`session`). The flow is the
+//! state machine in `flow`; this file parses arguments, opens the session
+//! and prints the summary.
 
+mod claim;
 mod conflicts;
 mod flow;
+mod lock;
+mod process;
+mod queue;
 mod repository;
 mod session;
+mod worktree;
 
 use std::ffi::OsString;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use flow::{Mode, Outcome, Request, Verification};
+use lock::Wait;
 use repository::{Repository, Verifier, short};
-use session::Session;
+use session::{Opening, Session};
 
-pub const USAGE: &str = "       cargo dev land BRANCH [--push] [--skip-verify]
+pub const USAGE: &str = "       cargo dev land BRANCH [--push] [--skip-verify] [--no-wait]
        cargo dev land --check BRANCH [--skip-verify]";
+
+/// A parsed command line: the landing, and how it waits for the lock.
+#[derive(Debug, PartialEq)]
+struct Invocation {
+    request: Request,
+    wait: Wait,
+}
 
 /// Most commits the summary lists before it counts the rest.
 const LISTED_COMMITS: usize = 12;
 
-fn parse(arguments: &[OsString]) -> Result<Request, String> {
+fn parse(arguments: &[OsString]) -> Result<Invocation, String> {
     let mut branch = None;
     let mut check = false;
     let mut push = false;
     let mut verify = true;
+    let mut wait = Wait::Queue;
     for argument in arguments {
         match argument.to_string_lossy().as_ref() {
             "--check" => check = true,
             "--push" => push = true,
+            "--no-wait" => wait = Wait::FailFast,
             "--skip-verify" => verify = false,
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
             name => {
@@ -49,23 +67,38 @@ fn parse(arguments: &[OsString]) -> Result<Request, String> {
         (true, false) => Mode::Check,
         (false, push) => Mode::Land { push },
     };
-    Ok(Request {
-        branch,
-        mode,
-        verify,
+    if mode == Mode::Check && wait == Wait::FailFast {
+        return Err("--check takes no lock, so it never waits; drop --no-wait".into());
+    }
+    Ok(Invocation {
+        request: Request {
+            branch,
+            mode,
+            verify,
+        },
+        wait,
     })
 }
 
 pub fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn std::error::Error>> {
-    let request = parse(arguments).map_err(|problem| format!("{problem}\n{usage}"))?;
+    let Invocation { request, wait } =
+        parse(arguments).map_err(|problem| format!("{problem}\n{usage}"))?;
     // Ctrl+C stops the checks, which share the terminal, and lets land
-    // remove its worktree and release its lock on the way out.
+    // leave the queue, remove its worktree and release its lock on the way
+    // out. SIGTERM and SIGHUP do the same.
     let interrupted = Arc::new(AtomicBool::new(false));
     ctrlc::set_handler({
         let interrupted = Arc::clone(&interrupted);
         move || interrupted.store(true, Ordering::Relaxed)
     })?;
-    let session = Session::open()?;
+    let session = Session::open(&Opening {
+        start: Path::new("."),
+        branch: &request.branch,
+        mode: request.mode,
+        wait,
+        interrupted: &interrupted,
+        processes: &process::System,
+    })?;
     let mut git = Repository { session: &session };
     let mut checks = Verifier {
         session: &session,
@@ -167,18 +200,24 @@ mod tests {
     fn parses_a_landing() {
         assert_eq!(
             parse(&args(&["agent/doors", "--push"])),
-            Ok(Request {
-                branch: "agent/doors".into(),
-                mode: Mode::Land { push: true },
-                verify: true
+            Ok(Invocation {
+                request: Request {
+                    branch: "agent/doors".into(),
+                    mode: Mode::Land { push: true },
+                    verify: true
+                },
+                wait: Wait::Queue
             })
         );
         assert_eq!(
-            parse(&args(&["--skip-verify", "doors"])),
-            Ok(Request {
-                branch: "doors".into(),
-                mode: Mode::Land { push: false },
-                verify: false
+            parse(&args(&["--skip-verify", "doors", "--no-wait"])),
+            Ok(Invocation {
+                request: Request {
+                    branch: "doors".into(),
+                    mode: Mode::Land { push: false },
+                    verify: false
+                },
+                wait: Wait::FailFast
             })
         );
     }
@@ -187,11 +226,19 @@ mod tests {
     fn parses_a_check() {
         assert_eq!(
             parse(&args(&["--check", "doors"])),
-            Ok(Request {
-                branch: "doors".into(),
-                mode: Mode::Check,
-                verify: true
+            Ok(Invocation {
+                request: Request {
+                    branch: "doors".into(),
+                    mode: Mode::Check,
+                    verify: true
+                },
+                wait: Wait::Queue
             })
+        );
+        assert!(
+            parse(&args(&["--check", "--no-wait", "doors"]))
+                .unwrap_err()
+                .contains("never waits")
         );
     }
 

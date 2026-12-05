@@ -6,13 +6,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::conflicts::{ConflictReport, unmerged_files};
 use super::flow::{Checks, Failure, Git, MainCheckout, Rebase, VerifyRun};
-use super::session::{Session, git_output};
+use super::session::{Session, folder_name, git_output};
 
 const REMOTE: &str = "origin";
 const DESKTOP_APP: &str = "apps/steelgum-gpui";
 
 pub struct Repository<'session> {
-    pub session: &'session Session,
+    pub session: &'session Session<'session>,
 }
 
 impl Repository<'_> {
@@ -76,7 +76,7 @@ impl Git for Repository<'_> {
 
     fn rebase(&mut self, tip: &str, onto: &str) -> Result<Rebase, Failure> {
         self.session.add_worktree(tip)?;
-        let worktree = &self.session.worktree;
+        let worktree = &self.session.worktree.path;
         if self.succeeds(worktree, &["rebase", "--quiet", onto])? {
             return Ok(Rebase::Clean {
                 tip: git_output(worktree, &["rev-parse", "HEAD"])?,
@@ -112,7 +112,7 @@ impl Git for Repository<'_> {
 }
 
 pub struct Verifier<'session> {
-    pub session: &'session Session,
+    pub session: &'session Session<'session>,
     pub branch: String,
 }
 
@@ -122,7 +122,7 @@ impl Checks for Verifier<'_> {
         steelgum_platform::log::info(format!(
             "Verifying {} in {}…",
             short(tip),
-            self.session.worktree.display()
+            self.session.worktree.path.display()
         ));
         let python = if cfg!(windows) { "python" } else { "python3" };
         let mut command = Command::new(python);
@@ -134,7 +134,7 @@ impl Checks for Verifier<'_> {
         let status = command
             .args(["scripts/verify.py", "--log"])
             .arg(&log)
-            .current_dir(&self.session.worktree)
+            .current_dir(&self.session.worktree.path)
             .status()
             .map_err(|error| {
                 format!(
@@ -172,18 +172,9 @@ fn is_cargo_run_variable(name: &str) -> bool {
 /// A log path no other run uses: the branch, the commit, the time and this process.
 fn log_path(branch: &str, tip: &str) -> Result<PathBuf, Failure> {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let branch: String = branch
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || character == '-' {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect();
     let name = format!(
-        "{branch}-{}-{seconds}-{}.log",
+        "{}-{}-{seconds}-{}.log",
+        folder_name(branch),
         short(tip),
         std::process::id()
     );

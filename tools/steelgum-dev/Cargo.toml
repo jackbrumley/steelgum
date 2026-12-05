@@ -9,7 +9,7 @@ publish = false
 workspace = true
 
 [dependencies]
-ctrlc = "3"
+ctrlc = { version = "3", features = ["termination"] }
 serde_json.workspace = true
 steelgum = { path = "../../crates/steelgum" }
 steelgum-platform = { path = "../../crates/steelgum-platform" }

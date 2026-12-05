@@ -2,6 +2,7 @@
 
 mod install;
 pub mod prompt;
+mod tls;
 
 use std::{env, fs, io, path::PathBuf, time::Duration};
 
@@ -85,6 +86,7 @@ pub fn check_for_updates(current_version: &str) -> Result<UpdateCheck, UpdateErr
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(CHECK_TIMEOUT))
         .max_redirects(0)
+        .tls_config(tls::tls_config())
         .build()
         .into();
     let mut request = agent

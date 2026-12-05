@@ -13,7 +13,12 @@ steelgum = { path = "../steelgum" }
 steelgum-user-folders = { path = "../steelgum-user-folders" }
 thiserror.workspace = true
 semver = "1"
-ureq = { version = "3.5", default-features = false, features = ["rustls", "json"] }
+# HTTPS through rustls with the pure-Rust RustCrypto provider and the
+# compiled-in webpki roots. `rustls-no-provider` keeps ring out; deny.toml bans
+# ring and aws-lc. See src/tls.rs and docs/native-dependencies.md.
+ureq = { version = "3.5", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-rustcrypto = "0.1.0-pre.0"
 open = "5"
 tempfile = "3"
 
@@ -24,6 +29,8 @@ base64 = "0.22"
 serde_json.workspace = true
 # `steelgum::test_support::write_executable` for the installer script tests.
 steelgum = { path = "../steelgum", features = ["test-support"] }
+# The roots ureq verifies against, to show they reject an unknown issuer.
+webpki-roots = "1"
 
 [lints]
 workspace = true

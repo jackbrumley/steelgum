@@ -24,34 +24,12 @@ platform's interface.
 | `yeslogic-fontconfig-sys` | GPUI's `zed-font-kit` | Find system fonts on Linux | 2026-12-05 |
 | `freetype-sys` | GPUI's `zed-font-kit` | Rasterise fonts on Linux | 2026-12-05 |
 
-## Replaceable with pure Rust
-
-| Crate | Pulled in by | Why it is native | Pure-Rust option |
-| --- | --- | --- | --- |
-| `ring` | `rustls` through `ureq` in `steelgum-update` | C and assembly cryptography for HTTPS | Still present: no pure-Rust provider is ready for production (see below). Jack approved the replacement on 2026-12-05 |
-
-### Why `ring` stays (checked 2026-12-05)
-
-The updater makes one HTTPS request, to `api.github.com`. Its chain today is
-all ECDSA (`*.github.com` P-256, Sectigo DV E36, Sectigo Root E46, USERTrust
-ECC) over TLS 1.3 with X25519. The pure-Rust rustls providers on crates.io:
-
-| Provider | State | Verdict |
-| --- | --- | --- |
-| `rustls-rustcrypto` 0.1.0-pre.0 (RustCrypto organisation) | No stable release. Its README says "USE THIS AT YOUR OWN RISK! DO NOT USE THIS IN PRODUCTION". Builds on pre-release RustCrypto crates (`rsa` 0.10, `p256` 0.14, `digest` 0.11) | Not ready |
-| `rustls-pure` 0.15.6 | First published 2026-10-22, one maintainer, about 5,000 downloads, unaudited. TLS 1.3 only, no RSA signature verification, so it fails on any chain with an RSA signature | Not ready; GitHub moving to an RSA certificate would break the updater |
-| `rustls-graviola` 0.4.6 (by the rustls author) | Needs no C compiler, but its core is formally verified assembly from s2n-bignum in Rust `asm!`. x86-64 needs AVX2, ADX and BMI2 (about 2014 CPUs and later). Its README says "very new, so exercise due caution" | Not pure Rust: assembly would need its own approval row |
-
-Revisit when `rustls-rustcrypto` publishes a stable release without the
-production warning. Then configure ureq with `rustls-no-provider` and pass the
-provider through `TlsConfig`, keep `webpki-roots`, and add a test that the
-agent's provider is the RustCrypto one.
-
 ## Removed
 
 | Crate | Pulled in by | How |
 | --- | --- | --- |
 | `blake3` C and assembly | `bevy_asset`, `bevy_animation` | `steelgum-bevy` names `blake3` with its `pure` feature, which Cargo's feature unification applies to every build that includes `steelgum-bevy`. On x86-64 blake3 then uses its Rust SSE2, SSE4.1 and AVX2 intrinsics and drops AVX-512; on aarch64 it uses portable Rust instead of NEON C. `deny.toml` (`bans.features`, `exact`) fails any workspace where `pure` is missing. The `cc` crate is still a build dependency: on x86 the build script still probes the C compiler for AVX-512 flags, but it compiles and links no C. Without a C compiler the probe only warns. Done 2026-12-05 |
+| `ring` C and assembly cryptography | `rustls` through `ureq` in `steelgum-update`, for the update check's HTTPS | Jack's direction on 2026-12-05: "remove ring in the updater, keep it strict and use strictness to drive outcomes". `ureq` now builds with `rustls-no-provider` and `rustls-webpki-roots`, and `crates/steelgum-update/src/tls.rs` hands every request the pure-Rust `rustls-rustcrypto` provider (RustCrypto's AES-GCM, ChaCha20-Poly1305, X25519, P-256, P-384, Ed25519 and RSA). Certificates are verified against the compiled-in Mozilla roots in `webpki-roots`; the platform verifier was not used because it binds the Windows and macOS certificate APIs. `deny.toml` bans `ring`, `aws-lc-rs`, `aws-lc-sys` and `aws-lc-fips-sys` in every workspace. `rustls-rustcrypto` is still a pre-release (0.1.0-pre.0) whose README warns against production use. The switch follows Jack's direction despite that warning; move to its stable release when one ships. Tests in `src/tls_tests.rs` pin the provider, the roots and the suites `api.github.com` needs, and run an in-memory TLS 1.3 handshake. `ring` still appears as a `Cargo.lock` entry, because `rustls-webpki` names it in a weak `ring?/alloc` feature, but it is never resolved or built (`cargo tree -i ring` prints nothing). Done 2026-12-05 |
 
 ## Approved choices
 

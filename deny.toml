@@ -55,6 +55,17 @@ highlight = "simplest-path"
 # assembly. steelgum-bevy turns `pure` on; `exact` fails any workspace where
 # the enabled features differ from this list, so losing `pure` fails here.
 # See docs/native-dependencies.md.
+# Native cryptography. The updater's HTTPS uses rustls with the pure-Rust
+# RustCrypto provider (crates/steelgum-update/src/tls.rs); ring and aws-lc
+# build C and assembly. Jack removed ring on 2026-12-05. See
+# docs/native-dependencies.md.
+deny = [
+    { crate = "ring", reason = "C and assembly cryptography; use rustls-rustcrypto" },
+    { crate = "aws-lc-rs", reason = "binds the aws-lc C library; use rustls-rustcrypto" },
+    { crate = "aws-lc-sys", reason = "builds the aws-lc C library; use rustls-rustcrypto" },
+    { crate = "aws-lc-fips-sys", reason = "builds the aws-lc C library; use rustls-rustcrypto" },
+]
+
 [[bans.features]]
 crate = "blake3"
 allow = ["default", "pure", "std"]

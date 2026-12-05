@@ -62,7 +62,12 @@ Still to do: `cargo dev` does not start the log yet, and the diagnostics UI
 1. Read the canonical GitHub repository's `releases/latest` API. Compare the
    stable release tag with the installed version. The website hosts the
    installers and user-facing copy. GitHub Releases owns version discovery and
-   assets, as it does for the other apps.
+   assets, as it does for the other apps. The request uses rustls with the
+   pure-Rust RustCrypto provider and verifies GitHub's certificate against
+   the compiled-in Mozilla roots from `webpki-roots`
+   (`crates/steelgum-update/src/tls.rs`). No C or assembly cryptography is
+   linked; `deny.toml` bans `ring` and `aws-lc`. See
+   [Native dependencies](native-dependencies.md).
 2. Packaged installs check in the background and log failures. F6 and
    **Settings → Updates** run a manual check. A native dialog
    shows the result, and the Updates page shows the last check time.

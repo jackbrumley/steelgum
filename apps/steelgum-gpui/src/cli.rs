@@ -6,7 +6,7 @@ use std::ffi::OsString;
 
 use anyhow::{Context as _, Result, bail};
 
-use crate::{editor, live_bridge, mcp_supervisor, references_cli, setup, studio, updates};
+use crate::{editor, live_bridge, mcp_supervisor, recipes, references_cli, setup, studio, updates};
 
 pub(crate) const OPEN_USAGE: &str = "steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]";
 
@@ -96,6 +96,11 @@ pub(crate) static COMMANDS: &[CliCommand] = &[
             "steelgum --rebuild-skeleton ASSET.glb --skeleton REFERENCE.glb (--output OUT.glb [--overwrite] | --dry-run)",
         ),
         run: |arguments| studio::rebuild_skeleton::run_cli(&arguments[1..]),
+    },
+    CliCommand {
+        flags: &[recipes::CLI_FLAG],
+        usage: Some(recipes::USAGE),
+        run: |arguments| recipes::run_cli(&arguments[1..]),
     },
     CliCommand {
         flags: &[studio::animation::CLI_FLAG],

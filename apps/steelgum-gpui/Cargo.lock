@@ -7369,6 +7369,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "steelgum-blender"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "steelgum",
+ "steelgum-model",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "steelgum-gpui"
 version = "0.1.1"
 dependencies = [
@@ -7389,6 +7401,7 @@ dependencies = [
  "sha2",
  "steelgum",
  "steelgum-bevy",
+ "steelgum-blender",
  "steelgum-model",
  "steelgum-update",
  "steelgum-user-folders",

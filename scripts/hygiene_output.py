@@ -52,6 +52,7 @@ OUTPUT_MODULES = {
     "apps/steelgum-gpui/src/studio/animation.rs": ({"println"}, "animation strip results and help"),
     "apps/steelgum-gpui/src/studio/rebuild_skeleton.rs": (
         {"println"}, "skeleton rebuild results and help"),
+    "apps/steelgum-gpui/src/recipes.rs": ({"println"}, "steelgum --run-recipe results and help"),
     "apps/steelgum-gpui/build.rs": ({"println"}, "Cargo build-script directives"),
     "apps/door-game-bevy/build.rs": ({"println"}, "Cargo build-script directives"),
     "apps/door-game-bevy/src/game.rs": ({"println"}, "the game's --check-updates JSON"),

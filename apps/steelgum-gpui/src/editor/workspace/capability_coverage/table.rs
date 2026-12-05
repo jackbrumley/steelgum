@@ -168,6 +168,13 @@ pub(super) const OPERATIONS: &[Operation] = &[
         &["steelgum --rebuild-skeleton"],
     ),
     op(
+        "recipe.run",
+        "steelgum_blender::plan and steelgum_blender::run through recipes::execute",
+        &["steelgum_run_recipe"],
+        &["recipe.run", "recipe.cancel"],
+        &["steelgum --run-recipe"],
+    ),
+    op(
         "animation.strip",
         "studio::animation::strip",
         &["steelgum_animation_strip"],

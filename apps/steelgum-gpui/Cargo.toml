@@ -21,6 +21,7 @@ serde = { version = "1", features = ["derive"] }
 # entries written to project files read in the order the agent gave.
 serde_json = { version = "1", features = ["preserve_order"] }
 steelgum = { path = "../../crates/steelgum" }
+steelgum-blender = { path = "../../crates/steelgum-blender" }
 steelgum-model = { path = "../../crates/steelgum-model" }
 steelgum-update = { path = "../../crates/steelgum-update" }
 steelgum-user-folders = { path = "../../crates/steelgum-user-folders" }

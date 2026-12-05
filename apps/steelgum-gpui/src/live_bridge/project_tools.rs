@@ -42,6 +42,7 @@ pub(super) const RENDER_TOOL: &str = crate::studio::TOOL;
 pub(super) const INSPECT_ASSET_TOOL: &str = crate::studio::inspect::TOOL;
 pub(super) const REBUILD_SKELETON_TOOL: &str = crate::studio::rebuild_skeleton::TOOL;
 pub(super) const ANIMATION_STRIP_TOOL: &str = crate::studio::animation::TOOL;
+pub(super) const RUN_RECIPE_TOOL: &str = crate::recipes::TOOL;
 
 /// The project folder and local state that headless tools act on.
 pub(crate) struct ProjectContext {
@@ -140,6 +141,9 @@ pub(super) fn call(
         }
         ANIMATION_STRIP_TOOL => root()
             .and_then(|root| crate::studio::animation::call(root, context.state()?, arguments)),
+        RUN_RECIPE_TOOL => {
+            root().and_then(|root| crate::recipes::call(root, context.state()?, arguments))
+        }
         _ if material_tools::handles(name) => material_tools::call(name, arguments, root())?,
         _ if reference_tools::handles(name) => reference_tools::call(name, arguments, root())?,
         _ => authoring_tools::call(
@@ -157,6 +161,7 @@ pub(super) fn change_summary(name: &str, value: &Value) -> Option<String> {
         .or_else(|| material_tools::summary(name, value))
         .or_else(|| reference_tools::summary(name, value))
         .or_else(|| crate::studio::rebuild_skeleton::summary(name, value))
+        .or_else(|| crate::recipes::summary(name, value))
 }
 
 #[derive(Deserialize)]
@@ -441,6 +446,7 @@ fn base_definitions() -> Vec<Value> {
         crate::studio::inspect::definition(),
         crate::studio::rebuild_skeleton::definition(),
         crate::studio::animation::definition(),
+        crate::recipes::definition(),
         json!({
             "name": RESOLVE_FLAG_TOOL,
             "description": "Mark a review flag as handled, with a short note saying what changed.",

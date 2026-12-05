@@ -23,6 +23,15 @@ pub(super) fn text<'a>(arguments: &'a Arguments, name: &str) -> Result<Option<&'
     }
 }
 
+/// A true-or-false argument; an absent one is false.
+fn flag(arguments: &Arguments, name: &str) -> Result<bool> {
+    match arguments.get(name) {
+        None => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => bail!("{name} must be true or false."),
+    }
+}
+
 fn always(_: &ReviewWindow) -> Option<&'static str> {
     None
 }
@@ -516,4 +525,41 @@ pub(super) static COMMANDS: &[Command] = &[
         required: true,
         description: "A route file under playtests/, such as playtests/walk.json.",
     }]),
+    Command::new(
+        "recipe.run",
+        "Run Recipe",
+        project_open,
+        |view, arguments, _, cx| {
+            let recipe = text(arguments, "recipe")?.context("recipe is required")?;
+            let args = crate::recipes::RecipeArgs {
+                recipe: recipe.into(),
+                dry_run: flag(arguments, "dry_run")?,
+                overwrite: flag(arguments, "overwrite")?,
+            };
+            view.run_recipe(args, cx)
+        },
+    )
+    .arguments(&[
+        Argument {
+            name: "recipe",
+            required: true,
+            description: "A project-relative steelgum.recipe document, as the Assets panel lists it, such as recipes/crate.json.",
+        },
+        Argument {
+            name: "dry_run",
+            required: false,
+            description: "true to check the recipe and list its outputs without running Blender.",
+        },
+        Argument {
+            name: "overwrite",
+            required: false,
+            description: "true to replace outputs that already exist.",
+        },
+    ]),
+    Command::new(
+        "recipe.cancel",
+        "Stop Recipe",
+        |view| (!view.recipes.running()).then_some("No recipe is running"),
+        |view, _, _, _| view.cancel_recipe(),
+    ),
 ];

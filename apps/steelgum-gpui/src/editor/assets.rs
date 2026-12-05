@@ -74,6 +74,7 @@ impl ReviewWindow {
             importing: self.assets.importing,
             ..AssetBrowser::default()
         };
+        self.refresh_recipes();
         let (Some(source), Some(directory)) =
             (self.project.source.clone(), self.project.assets_root())
         else {
@@ -257,6 +258,7 @@ impl ReviewWindow {
                         )
                     }),
             )
+            .child(self.recipe_rows(cx))
             .child(
                 sidebar_command("refresh-assets", "Refresh", false)
                     .tab_stop(self.menu_open)

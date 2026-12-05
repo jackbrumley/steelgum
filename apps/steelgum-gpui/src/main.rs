@@ -4,6 +4,7 @@ mod editor;
 mod game_capture;
 mod live_bridge;
 mod mcp_supervisor;
+mod recipes;
 mod references_cli;
 mod review_flags;
 mod settings;

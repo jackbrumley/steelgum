@@ -25,6 +25,7 @@ mod pause_menu;
 mod position_display;
 mod projects;
 pub(crate) mod recent;
+mod recipes;
 mod review_request;
 mod runner;
 mod scenes;
@@ -163,6 +164,7 @@ pub(crate) struct ReviewWindow {
     extra_selection: Vec<String>,
     review_draft: ReviewDraft,
     assets: assets::AssetBrowser,
+    recipes: recipes::RecipePanel,
     studio: asset_studio::AssetStudio,
     rename: Option<object_rename::RenameDraft>,
     references: Option<object_references::ObjectReferences>,
@@ -241,6 +243,7 @@ impl ReviewWindow {
             extra_selection: Vec::new(),
             review_draft: ReviewDraft::default(),
             assets: assets::AssetBrowser::default(),
+            recipes: recipes::RecipePanel::default(),
             studio,
             rename: None,
             references: None,

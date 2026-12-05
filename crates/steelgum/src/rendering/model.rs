@@ -24,6 +24,38 @@ const fn bottom_center() -> [f32; 3] {
     [0., -0.5, 0.]
 }
 
+impl ModelBinding {
+    /// The model's origin in the object's own axes, from the object's
+    /// center: the anchor's fractions of `size`. A renderer turns it with
+    /// the object, so the model turns with its box.
+    pub fn offset(&self, size: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|axis| self.anchor[axis] * size[axis])
+    }
+}
+
+/// What kind of file a model binding's asset is. The file extension
+/// decides it: every reader of a binding goes through [`ModelFormat::of`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelFormat {
+    /// A `.glb` or `.gltf` file, drawn at rest with its textures.
+    Gltf,
+    /// A baked preview model `.json` ([`StaticModel`]).
+    Preview,
+}
+
+impl ModelFormat {
+    pub fn of(asset: &Path) -> Result<Self, String> {
+        match asset.extension().and_then(|extension| extension.to_str()) {
+            Some("glb" | "gltf") => Ok(Self::Gltf),
+            Some("json") => Ok(Self::Preview),
+            _ => Err(format!(
+                "{} is not a .glb, .gltf or preview model .json file",
+                asset.display()
+            )),
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct StaticModel {
@@ -199,6 +231,32 @@ mod tests {
             0.5,
             0.,
         )
+    }
+
+    #[test]
+    fn a_binding_names_its_format_by_extension_and_offsets_by_its_anchor() {
+        assert_eq!(
+            ModelFormat::of(Path::new("a/rifle.glb")),
+            Ok(ModelFormat::Gltf)
+        );
+        assert_eq!(
+            ModelFormat::of(Path::new("a/rifle.gltf")),
+            Ok(ModelFormat::Gltf)
+        );
+        assert_eq!(
+            ModelFormat::of(Path::new("a/rifle.preview.json")),
+            Ok(ModelFormat::Preview)
+        );
+        for wrong in ["a/rifle.obj", "a/rifle"] {
+            let reason = ModelFormat::of(Path::new(wrong)).unwrap_err();
+            assert!(
+                reason.contains(wrong) && reason.contains(".glb"),
+                "{reason}"
+            );
+        }
+        let binding: ModelBinding =
+            serde_json::from_str(r#"{"asset":"m.glb","objects":["crate"]}"#).unwrap();
+        assert_eq!(binding.offset([2., 4., 6.]), [0., -2., 0.]);
     }
 
     #[test]

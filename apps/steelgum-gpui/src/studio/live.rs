@@ -31,8 +31,9 @@ use super::animation::overlay::{self, Overlay};
 use super::animation::plan::{Frame, Plan, Shown};
 use super::animation::request::{StripArgs, Travel, validate};
 use super::camera::Bounds;
-use super::posed::{Rig, attachment_parts, load, transformed};
+use super::posed::{Rig, load, transformed};
 use super::posed_request::SkinnedAsset;
+use steelgum_model::static_model;
 
 mod clip;
 pub(crate) mod orbit;
@@ -172,8 +173,9 @@ impl LiveSubject {
                 Ok(JointAttachment {
                     joint,
                     offset: attachment.offset,
-                    parts: attachment_parts(root, &attachment.asset)
-                        .with_context(|| format!("Attachment {}", attachment.id))?,
+                    parts: static_model::read(root, &attachment.asset)
+                        .with_context(|| format!("Attachment {}", attachment.id))?
+                        .parts,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

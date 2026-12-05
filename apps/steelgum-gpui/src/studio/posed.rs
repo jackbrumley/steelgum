@@ -15,7 +15,8 @@ use steelgum::animation::{Clip, ClipFile, Pose, Skeleton};
 use steelgum::project::resolve_project_path;
 use steelgum::rendering::model::{MeshPart, StaticModel};
 use steelgum_model::clearance::{Pairs, Surface, measure};
-use steelgum_model::skinning::{PosedPart, rest, skin};
+use steelgum_model::skinning::{PosedPart, skin};
+use steelgum_model::static_model;
 use steelgum_model::{Aabb, Model};
 
 use super::camera::Bounds;
@@ -152,7 +153,8 @@ pub(crate) fn resolve(root: &Path, args: &RenderArgs, directory: &Path) -> Resul
     let mut attachments = Vec::new();
     for attachment in &pose.attachments {
         let matrix = Skeleton::attachment_world(&pose, attachment, &world);
-        let parts = attachment_parts(root, &attachment.asset)?
+        let parts = static_model::read(root, &attachment.asset)?
+            .parts
             .into_iter()
             .map(|part| transformed(part, matrix))
             .collect();
@@ -261,24 +263,6 @@ fn pose(root: &Path, rig: &Rig, args: &PoseArgs) -> Result<(Pose, Vec<Vec<MeshPa
     }
     extras.retain(|parts: &Vec<MeshPart>| !parts.is_empty());
     Ok((pose, extras, report))
-}
-
-/// An attachment's geometry in its own space.
-pub(super) fn attachment_parts(root: &Path, asset: &Path) -> Result<Vec<MeshPart>> {
-    let path = resolve_project_path(root, asset)?;
-    match asset.extension().and_then(|extension| extension.to_str()) {
-        Some("glb" | "gltf") => Ok(rest(&Model::load(&path)?)?
-            .iter()
-            .map(PosedPart::to_mesh_part)
-            .collect()),
-        Some("json") => Ok(StaticModel::read(&path)
-            .with_context(|| format!("Reading {}", path.display()))?
-            .parts),
-        _ => bail!(
-            "Attachment {} is not a .glb, .gltf or preview model .json",
-            asset.display()
-        ),
-    }
 }
 
 pub(super) fn transformed(mut part: MeshPart, matrix: Mat4) -> MeshPart {

@@ -20,9 +20,10 @@ use steelgum_model::motion::{
 use steelgum_model::skinning::PosedPart;
 
 use super::super::camera::{self, Bounds};
-use super::super::posed::{Rig, attachment_parts, joint_region, transformed};
+use super::super::posed::{Rig, joint_region, transformed};
 use super::overlay::{self, Overlay};
 use super::request::{StripArgs, Travel, check_image_count, sample_times};
+use steelgum_model::static_model;
 
 /// One joint followed by an overlay, by name and skeleton index.
 #[derive(Clone, Debug)]
@@ -162,7 +163,10 @@ impl Plan {
         let mut attachments = BTreeMap::new();
         for track in &clip.attachments {
             if !attachments.contains_key(&track.asset) {
-                attachments.insert(track.asset.clone(), attachment_parts(root, &track.asset)?);
+                attachments.insert(
+                    track.asset.clone(),
+                    static_model::read(root, &track.asset)?.parts,
+                );
             }
         }
         Ok(Self {

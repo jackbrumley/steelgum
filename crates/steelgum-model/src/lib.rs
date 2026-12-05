@@ -11,6 +11,8 @@
 //!   recovers a pose from a mesh posed elsewhere.
 //! - [`skinning`] skins meshes on the CPU, binding every skinned asset to
 //!   one skeleton by joint name.
+//! - [`static_model`] reads a model asset as fixed geometry: the one reader
+//!   of a scene's model bindings.
 //! - [`clearance`] measures how close one posed mesh comes to another.
 //! - [`rebuild_skeleton`] rebuilds a skinned asset's joint hierarchy from a reference
 //!   skeleton, keeping its bind pose.
@@ -34,6 +36,7 @@ pub mod pose;
 pub mod rebuild_skeleton;
 mod skeleton;
 pub mod skinning;
+pub mod static_model;
 mod tangents;
 
 #[cfg(test)]

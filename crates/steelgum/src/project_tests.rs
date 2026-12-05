@@ -362,3 +362,57 @@ fn discovers_shared_rendering_and_rejects_duplicate_scene_profiles() {
         })
     ));
 }
+
+#[test]
+fn model_bindings_need_a_model_format_and_objects_in_their_scene() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let path = root.join(MANIFEST_FILE);
+    let mut project = serde_json::json!({
+        "version": 1,
+        "name": "Model fixture",
+        "scene": "room.json",
+        "rendering": {
+            "environment": {
+                "background": [0, 0, 0], "ambient_brightness": 1.0,
+                "sun_illuminance": 1.0, "sun_from": [0.0, 1.0, 0.0], "sun_shadows": false
+            },
+            "scenes": [{
+                "scene": "room.json",
+                "preview_models": [
+                    {"asset": "models/crate.preview.json", "objects": ["crate"]},
+                    {"asset": "models/lamp.glb", "objects": ["lamp"], "anchor": [0.0, 0.5, 0.0]}
+                ]
+            }]
+        }
+    });
+    std::fs::write(&path, project.to_string()).unwrap();
+    let manifest = ProjectManifest::discover(root).unwrap().unwrap();
+    let rendering = manifest.rendering.unwrap();
+    let profile = rendering.scene(&manifest.scene).unwrap();
+    let lamp = profile.model_binding("lamp").unwrap();
+    assert_eq!(lamp.asset, std::path::Path::new("models/lamp.glb"));
+    assert_eq!(lamp.offset([1., 2., 1.]), [0., 1., 0.]);
+    assert!(profile.model_binding("wall").is_none());
+
+    let room = Scene::from_json(
+        r#"{"version":1,"objects":[{"id":"crate","center":[0,0.5,0],
+            "size":[1,1,1],"color":[0,0,0],"solid":true}]}"#,
+    )
+    .unwrap();
+    let reason = profile.check_model_objects(&room).unwrap_err();
+    assert!(
+        reason.contains("lamp")
+            && reason.contains("models/lamp.glb")
+            && reason.contains("room.json"),
+        "{reason}"
+    );
+
+    project["rendering"]["scenes"][0]["preview_models"][1]["asset"] =
+        serde_json::json!("models/lamp.obj");
+    std::fs::write(&path, project.to_string()).unwrap();
+    assert!(matches!(
+        ProjectManifest::discover(root),
+        Err(ProjectError::Invalid { reason, .. }) if reason.contains(".gltf")
+    ));
+}

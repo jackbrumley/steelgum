@@ -52,6 +52,31 @@ pub struct SceneRendering {
     pub preview_models: Vec<model::ModelBinding>,
 }
 
+impl SceneRendering {
+    /// The model binding that draws object `id`, if one does. Validation
+    /// keeps an object to one binding.
+    pub fn model_binding(&self, id: &str) -> Option<&model::ModelBinding> {
+        self.preview_models
+            .iter()
+            .find(|binding| binding.objects.iter().any(|bound| bound == id))
+    }
+
+    /// Check that every object a model binding names is in `scene`, the
+    /// scene this entry renders.
+    pub fn check_model_objects(&self, scene: &Scene) -> Result<(), String> {
+        for (index, binding) in self.preview_models.iter().enumerate() {
+            if let Some(missing) = binding.objects.iter().find(|id| scene.object(id).is_none()) {
+                return Err(format!(
+                    "preview model {index} ({}) binds object {missing}, which {} does not have",
+                    binding.asset.display(),
+                    self.scene.display()
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditorCameraStart {
@@ -204,6 +229,11 @@ impl ProjectRendering {
             let mut modeled = HashSet::new();
             for model in &appearance.preview_models {
                 validate_relative(&model.asset)?;
+                if model::ModelFormat::of(&model.asset).is_err() {
+                    return Err(invalid(
+                        "preview model assets must be .glb, .gltf or preview model .json files",
+                    ));
+                }
                 if model.objects.is_empty()
                     || !model
                         .objects

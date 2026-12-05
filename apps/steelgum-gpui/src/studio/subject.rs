@@ -8,7 +8,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use steelgum::materials::{MaterialLibrary, check_references};
 use steelgum::project::{ProjectManifest, resolve_project_path};
-use steelgum::rendering::model::StaticModel;
+use steelgum::rendering::model::{ModelFormat, StaticModel};
 use steelgum::scene_links::read_scene;
 
 use super::request::{Piece, RenderArgs};
@@ -104,23 +104,15 @@ fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
         .rendering
         .as_ref()
         .and_then(|rendering| rendering.scene(&scene_path));
-    // A scene without a rendering profile binds no preview models.
-    let bindings = match profile {
-        Some(profile) => profile.preview_models.as_slice(),
-        None => &[],
-    };
     objects
         .into_iter()
         .map(|object| {
             let id = object.id.as_str();
-            match bindings
-                .iter()
-                .find(|binding| binding.objects.iter().any(|bound| bound == id))
-            {
+            // A scene without a rendering profile binds no preview models.
+            match profile.and_then(|profile| profile.model_binding(id)) {
                 Some(binding) => {
-                    let origin = std::array::from_fn(|axis| {
-                        object.center[axis] + binding.anchor[axis] * object.size[axis]
-                    });
+                    let offset = binding.offset(object.size);
+                    let origin = std::array::from_fn(|axis| object.center[axis] + offset[axis]);
                     model(root, &binding.asset, origin)
                         .with_context(|| format!("Loading the preview model for {id}"))
                 }
@@ -139,20 +131,16 @@ fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
 /// A model asset, checked to exist inside the project before the renderer starts.
 fn model(root: &Path, asset: &Path, origin: [f32; 3]) -> Result<Piece> {
     let path = resolve_project_path(root, asset)?;
-    match asset.extension().and_then(|extension| extension.to_str()) {
-        Some("glb" | "gltf") => Ok(Piece::Gltf {
+    match ModelFormat::of(asset).map_err(anyhow::Error::msg)? {
+        ModelFormat::Gltf => Ok(Piece::Gltf {
             path: asset.to_owned(),
             origin,
         }),
-        Some("json") => {
+        ModelFormat::Preview => {
             // Read it now so a bad file is reported here rather than in the render log.
             StaticModel::read(&path).with_context(|| format!("Reading {}", path.display()))?;
             Ok(Piece::Preview { path, origin })
         }
-        _ => bail!(
-            "{} is not a .glb, .gltf or preview model .json file",
-            asset.display()
-        ),
     }
 }
 

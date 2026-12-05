@@ -8,7 +8,9 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use steelgum::SceneObject;
 use steelgum::materials::{MaterialLibrary, SurfaceMaterial, UvMapping};
+use steelgum::rendering::material::{ImageRef, PbrMaterial, Sampler, TextureSlot, UvTransform};
 
+use super::pbr::{SlotImages, standard_material};
 use super::texture::load_texture;
 
 /// Drawn on an object whose material the library lacks, so the gap is obvious.
@@ -74,33 +76,33 @@ impl SurfaceMaterials {
         for ((_, path, srgb), image) in wanted.iter().zip(decoded) {
             handles.insert((path.to_path_buf(), *srgb), images.add(image));
         }
-        let texture = |path: &Option<PathBuf>, srgb: bool| {
-            path.as_ref()
-                .map(|path| handles[&(path.clone(), srgb)].clone())
-        };
         let surfaces = library
             .materials
             .iter()
             .map(|material| {
-                let orm = texture(&material.textures.orm, false);
+                let description = description(material);
+                let images = SlotImages::resolve(&description, |slot, srgb| match &slot.image {
+                    ImageRef::File { path } => {
+                        handles.get(&(path.clone(), srgb)).cloned().ok_or_else(|| {
+                            format!("{} was not decoded as this kind of map", path.display())
+                        })
+                    }
+                    ImageRef::Gltf { .. } => Err("surface materials read image files".into()),
+                })
+                .map_err(|reason| SurfaceError {
+                    material: material.id.clone(),
+                    path: root.to_owned(),
+                    reason,
+                })?;
                 let surface = Surface {
-                    template: StandardMaterial {
-                        base_color: srgb(material.base_color),
-                        base_color_texture: texture(&material.textures.base_color, true),
-                        normal_map_texture: texture(&material.textures.normal, false),
-                        metallic_roughness_texture: orm.clone(),
-                        occlusion_texture: orm,
-                        perceptual_roughness: material.roughness,
-                        metallic: material.metallic,
-                        ..default()
-                    },
+                    template: standard_material(&description, images),
                     base_color: material.base_color,
                     uv: material.uv,
                     object_tint: material.object_tint,
                 };
-                (material.id.clone(), surface)
+                Ok((material.id.clone(), surface))
             })
-            .collect();
+            .collect::<Result<_, SurfaceError>>()?;
         Ok(Self {
             library: Some(library),
             surfaces,
@@ -139,14 +141,7 @@ impl SurfaceMaterials {
             return (flat(object.color, unlit), None);
         };
         let Some(surface) = self.surfaces.get(id) else {
-            return (
-                StandardMaterial {
-                    base_color: MISSING,
-                    unlit,
-                    ..default()
-                },
-                None,
-            );
+            return (plain(MISSING, unlit), None);
         };
         let mut material = surface.template.clone();
         if surface.object_tint {
@@ -158,13 +153,43 @@ impl SurfaceMaterials {
 }
 
 /// The untextured look of an object without a material.
-pub(super) fn flat(color: [u8; 3], unlit: bool) -> StandardMaterial {
+fn flat(color: [u8; 3], unlit: bool) -> StandardMaterial {
+    plain(srgb(color), unlit)
+}
+
+fn plain(color: Color, unlit: bool) -> StandardMaterial {
+    let mut description = PbrMaterial::plain(0.9, 0.);
+    description.base_color = color.to_linear().to_f32_array();
+    description.unlit = unlit;
     StandardMaterial {
-        base_color: srgb(color),
-        perceptual_roughness: 0.9,
-        unlit,
-        ..default()
+        // The same colour, kept in the authored sRGB form, so a game that
+        // compares an object's material colour with its `color` matches.
+        base_color: color,
+        ..standard_material(&description, SlotImages::default())
     }
+}
+
+/// A library material as the description every renderer draws.
+///
+/// The ORM texture packs occlusion, roughness and metalness as glTF does,
+/// so it fills both the occlusion and the metallic-roughness slot.
+fn description(material: &SurfaceMaterial) -> PbrMaterial {
+    let file = |path: &Option<PathBuf>| {
+        path.as_ref().map(|path| TextureSlot {
+            image: ImageRef::File { path: path.clone() },
+            uv_set: 0,
+            transform: UvTransform::IDENTITY,
+            sampler: Sampler::default(),
+        })
+    };
+    let mut description = PbrMaterial::plain(material.roughness, material.metallic);
+    description.name = material.id.clone();
+    description.base_color = srgb(material.base_color).to_linear().to_f32_array();
+    description.base_color_texture = file(&material.textures.base_color);
+    description.normal_texture = file(&material.textures.normal);
+    description.metallic_roughness_texture = file(&material.textures.orm);
+    description.occlusion_texture = file(&material.textures.orm);
+    description
 }
 
 /// The material's base colour multiplied by an object's colour.

@@ -16,8 +16,10 @@ use sha2::{Digest as _, Sha256};
 use crate::editor::ReviewWindow;
 use steelgum::error_chain::ErrorChain;
 
-/// Bump when the thumbnail camera or size changes, so old images are not reused.
-const CACHE: &str = "asset-thumbnails-v2";
+/// Bump when the thumbnail camera, lighting or size changes, so old images
+/// are not reused. Version 3 faces the glTF front and draws glTF textures
+/// under the studio's environment lighting.
+const CACHE: &str = "asset-thumbnails-v3";
 const SIZE: [u32; 2] = [160, 160];
 
 /// One model's thumbnail.

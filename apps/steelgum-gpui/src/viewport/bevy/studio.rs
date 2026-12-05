@@ -18,7 +18,8 @@ use super::worker::{Frame, Painter, Request, Worker};
 use crate::studio::animation::overlay::Overlay;
 use crate::studio::animation::render::{draw_gizmos, overlay_style};
 use crate::studio::live::orbit::OrbitCamera;
-use crate::studio::render::{camera_components, spawn_static, studio_lights};
+use crate::studio::preview_images::preview_materials;
+use crate::studio::render::{camera_components, spawn_static, studio_lighting};
 use crate::viewport::StudioView;
 
 pub(super) type StudioWorker = Worker<StudioPainter>;
@@ -73,11 +74,7 @@ impl Painter for StudioPainter {
         let world = host.apps.main.world_mut();
         let [r, g, b] = BACKGROUND;
         world.insert_resource(ClearColor(Color::srgb_u8(r, g, b)));
-        world.insert_resource(GlobalAmbientLight {
-            brightness: 450.,
-            ..default()
-        });
-        studio_lights(world, camera);
+        studio_lighting(world, camera);
         overlay_style(world);
         Ok(Self {
             host,
@@ -93,12 +90,22 @@ impl Painter for StudioPainter {
             .as_ref()
             .is_none_or(|(_, shown)| !shown.same_pose(&request.view));
         if changed {
-            let frame = request.view.subject.frame(&request.view.staging)?;
+            let subject = &request.view.subject;
+            let frame = subject.frame(&request.view.staging)?;
             let world = self.host.apps.main.world_mut();
+            let new_subject = self
+                .shown
+                .as_ref()
+                .is_none_or(|(_, shown)| !Arc::ptr_eq(&shown.subject, subject));
             if let Some((entity, _)) = self.shown.take() {
                 world.despawn(entity);
             }
-            let entity = spawn_static(world, StaticModel { parts: frame.parts }, [0.; 3]);
+            if new_subject {
+                // Frames of one subject share its materials and textures;
+                // a new subject starts afresh so the last one's are freed.
+                world.insert_resource(preview_materials(&subject.root));
+            }
+            let entity = spawn_static(world, StaticModel { parts: frame.parts }, [0.; 3])?;
             world.insert_resource(LiveOverlay(frame.overlay));
             self.shown = Some((entity, request.view.clone()));
         }

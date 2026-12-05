@@ -3,7 +3,7 @@
 //! material swatches.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use steelgum::materials::{MaterialLibrary, check_references};
@@ -141,7 +141,7 @@ fn model(root: &Path, asset: &Path, origin: [f32; 3]) -> Result<Piece> {
     let path = resolve_project_path(root, asset)?;
     match asset.extension().and_then(|extension| extension.to_str()) {
         Some("glb" | "gltf") => Ok(Piece::Gltf {
-            path: asset_path(asset)?,
+            path: asset.to_owned(),
             origin,
         }),
         Some("json") => {
@@ -156,19 +156,12 @@ fn model(root: &Path, asset: &Path, origin: [f32; 3]) -> Result<Piece> {
     }
 }
 
-/// Bevy's asset server reads paths with forward slashes, relative to the project.
-fn asset_path(asset: &Path) -> Result<PathBuf> {
-    let text = asset
-        .to_str()
-        .with_context(|| format!("{} is not valid UTF-8", asset.display()))?;
-    Ok(PathBuf::from(text.replace('\\', "/")))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::studio::request::validate;
     use serde_json::json;
+    use std::path::PathBuf;
 
     const MODEL: &str = r#"{"parts":[{"positions":[[0,0,0],[1,0,0],[0,1,0]],
         "normals":[[0,0,1],[0,0,1],[0,0,1]],"colors":[[1,1,1,1],[1,1,1,1],[1,1,1,1]],

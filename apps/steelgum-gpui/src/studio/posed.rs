@@ -294,6 +294,15 @@ pub(super) fn transformed(mut part: MeshPart, matrix: Mat4) -> MeshPart {
             .unwrap_or(Vec3::Y)
             .to_array();
     }
+    for tangent in part.tangents.iter_mut().flatten() {
+        let [x, y, z, _] = *tangent;
+        let [x, y, z] = matrix
+            .transform_vector3(Vec3::new(x, y, z))
+            .try_normalize()
+            .unwrap_or(Vec3::X)
+            .to_array();
+        tangent[..3].copy_from_slice(&[x, y, z]);
+    }
     part
 }
 

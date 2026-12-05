@@ -91,7 +91,7 @@ pub(crate) enum Side {
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum Piece {
-    /// A glTF scene, by path relative to the project root.
+    /// A glTF model drawn in its rest pose, by path relative to the project root.
     Gltf { path: PathBuf, origin: [f32; 3] },
     /// A Steelgum static preview model, by absolute path.
     Preview { path: PathBuf, origin: [f32; 3] },

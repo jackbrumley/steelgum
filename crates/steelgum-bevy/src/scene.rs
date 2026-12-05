@@ -8,6 +8,7 @@ mod environment;
 mod grid;
 mod lights;
 mod model;
+mod pbr;
 #[cfg(feature = "live-reload")]
 mod reload;
 mod surface;
@@ -16,7 +17,8 @@ pub use box_mesh::box_mesh;
 pub use environment::{SceneLighting, dress_camera, dress_camera_in, sky_box};
 pub use grid::{EnclosureGuide, enclosure_grid};
 pub use lights::{SceneLight, SceneLightParts, SceneLightSource, scene_light};
-pub use model::{ModelPart, static_model_parts};
+pub use model::{ImageSource, ModelPart, PreviewError, PreviewMaterials, static_model_parts};
+pub use pbr::{SlotImages, standard_material};
 #[cfg(feature = "live-reload")]
 pub use reload::{DisplayedScene, SceneReloadPlugin};
 pub use surface::{SurfaceError, SurfaceMaterials};

@@ -123,7 +123,7 @@ sudo apt install libxkbcommon-x11-dev
   every `.glb` and `.gltf` model in the project with a thumbnail, filtered
   by **All**, **Skinned** or **Rigid** and by the menu's search.
   Thumbnails render in the background through `steelgum_render`'s job and
-  are cached by the file's SHA-256 under `asset-thumbnails-v1/` in the
+  are cached by the file's SHA-256 under `asset-thumbnails-v3/` in the
   Steelgum state folder, so an unchanged model renders once. Choose a
   model and the centre shows it in a live 3D view: drag to orbit,
   middle-drag or Shift-drag to pan, scroll to zoom and press **F** to

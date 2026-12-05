@@ -5,16 +5,15 @@
 //! Bevy's screenshot readback.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use bevy::app::{PluginsState, TerminalCtrlCHandlerPlugin};
-use bevy::asset::{AssetPlugin, RecursiveDependencyLoadState};
 use bevy::camera::RenderTarget;
 use bevy::camera::primitives::Aabb;
 use bevy::ecs as bevy_ecs;
-use bevy::gltf::GltfAssetLabel;
 use bevy::input::InputPlugin;
+use bevy::light::EnvironmentMapLight;
 use bevy::log::{Level, LogPlugin};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
@@ -22,19 +21,23 @@ use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::ExitCondition;
-use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+use steelgum::project::resolve_project_path;
 use steelgum::rendering::model::StaticModel;
 use steelgum_bevy::scene::{SceneAssets, SurfaceMaterials, scene_mesh, static_model_parts};
+use steelgum_model::Model;
+use steelgum_model::skinning::{PosedPart, rest};
 
 use super::camera::{Bounds, Pose, Projection};
+use super::preview_images::preview_materials;
 use super::request::{Job, Piece};
 use steelgum::error_chain::ErrorChain;
 
-const LOAD_TIMEOUT: Duration = Duration::from_secs(90);
 const CAPTURE_FRAMES: usize = 600;
-/// Frames after loading for spawned glTF scenes to gain transforms and bounds.
+/// Frames after spawning for the subject's meshes to gain transforms and bounds.
 const SETTLE_FRAMES: usize = 4;
+/// The studio environment's brightness in candela per square metre.
+const ENVIRONMENT_NITS: f32 = 900.;
 
 #[derive(Component)]
 struct StudioCamera;
@@ -57,8 +60,7 @@ pub(super) struct Rendered {
 pub(super) fn render(job: &Job) -> Result<Rendered> {
     let mut app = studio_app(&job.root, job.size, job.background)?;
     app.add_systems(Update, draw_overlay);
-    let scenes = spawn_pieces(&mut app, job)?;
-    wait_for_assets(&mut app, &scenes)?;
+    spawn_pieces(&mut app, job)?;
     for _ in 0..SETTLE_FRAMES {
         app.update();
     }
@@ -81,22 +83,16 @@ pub(super) fn render(job: &Job) -> Result<Rendered> {
 }
 
 /// A windowless app that renders `size` pixels on a `background` colour,
-/// with studio lights that follow its one camera.
+/// with studio lights that follow its one camera. Preview parts read
+/// their textures from the project at `root`.
 pub(super) fn studio_app(
     root: &std::path::Path,
     size: [u32; 2],
     background: [u8; 3],
 ) -> Result<App> {
-    let root = root
-        .to_str()
-        .ok_or_else(|| anyhow!("The project path must be valid UTF-8 for the asset server"))?;
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
-            .set(AssetPlugin {
-                file_path: root.to_owned(),
-                ..default()
-            })
             .set(WindowPlugin {
                 primary_window: None,
                 exit_condition: ExitCondition::DontExit,
@@ -124,10 +120,7 @@ pub(super) fn studio_app(
 
     let [r, g, b] = background;
     app.insert_resource(ClearColor(Color::srgb_u8(r, g, b)));
-    app.insert_resource(GlobalAmbientLight {
-        brightness: 450.,
-        ..default()
-    });
+    app.insert_resource(preview_materials(root));
     let [width, height] = size;
     let mut target = Image::new_target_texture(width, height, TextureFormat::Rgba8UnormSrgb, None);
     target.texture_descriptor.usage |= TextureUsages::COPY_SRC;
@@ -141,17 +134,23 @@ pub(super) fn studio_app(
             Transform::default(),
         ))
         .id();
-    studio_lights(world, camera);
+    studio_lighting(world, camera);
     Ok(app)
 }
 
-/// Studio lights that follow `camera`, so every view is lit from the same
-/// angles. Isolated renders and the Asset Studio's live view share them.
-pub(crate) fn studio_lights(world: &mut World, camera: Entity) {
+/// The studio's lighting, which isolated renders, strips and the Asset
+/// Studio's live view share, so a material looks the same in each.
+///
+/// Three directional lights follow `camera`, so every view is lit from
+/// the same angles: a key high on the left, a fill low on the right and a
+/// rim behind the subject. A sky-to-ground gradient environment lights
+/// what they miss and gives metal and gloss something to reflect: pale
+/// sky above, a neutral horizon and a darker ground below.
+pub(crate) fn studio_lighting(world: &mut World, camera: Entity) {
     for (illuminance, from) in [
-        (7000., Vec3::new(-1.2, 1.6, 1.4)), // key, high on the left
-        (2600., Vec3::new(1.5, 0.3, 1.0)),  // fill, low on the right
-        (3200., Vec3::new(0.3, 1.0, -1.6)), // rim, behind the subject
+        (6000., Vec3::new(-1.2, 1.6, 1.4)), // key, high on the left
+        (2200., Vec3::new(1.5, 0.3, 1.0)),  // fill, low on the right
+        (2800., Vec3::new(0.3, 1.0, -1.6)), // rim, behind the subject
     ] {
         world.spawn((
             DirectionalLight {
@@ -163,9 +162,21 @@ pub(crate) fn studio_lights(world: &mut World, camera: Entity) {
             ChildOf(camera),
         ));
     }
+    // The environment takes the place of flat ambient light.
+    world.insert_resource(GlobalAmbientLight::NONE);
+    let environment = EnvironmentMapLight {
+        intensity: ENVIRONMENT_NITS,
+        ..EnvironmentMapLight::hemispherical_gradient(
+            &mut world.resource_mut::<Assets<Image>>(),
+            Color::srgb(0.78, 0.84, 0.92),
+            Color::srgb(0.62, 0.62, 0.6),
+            Color::srgb(0.24, 0.22, 0.2),
+        )
+    };
+    world.entity_mut(camera).insert(environment);
 }
 
-fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
+fn spawn_pieces(app: &mut App, job: &Job) -> Result<()> {
     let world = app.world_mut();
     let cube = world
         .resource_mut::<Assets<Mesh>>()
@@ -178,31 +189,32 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
         )?,
         None => SurfaceMaterials::default(),
     };
-    let mut scenes = Vec::new();
     for piece in &job.pieces {
+        let reading = |path: &std::path::Path| format!("Reading {}", path.display());
+        let drawing = |path: &std::path::Path| format!("Drawing {}", path.display());
         match piece {
             Piece::Gltf { path, origin } => {
-                let handle = world
-                    .resource::<AssetServer>()
-                    .load(GltfAssetLabel::Scene(0).from_asset(path.clone()));
-                world.spawn((
-                    WorldAssetRoot(handle.clone()),
-                    Transform::from_translation(Vec3::from_array(*origin)),
-                ));
-                scenes.push(handle);
+                // Drawn in its rest pose through the same skinning and
+                // materials as posed renders.
+                let full = resolve_project_path(&job.root, path)?;
+                let parts = Context::with_context(
+                    Model::load(&full).and_then(|model| rest(&model)),
+                    || reading(path),
+                )?;
+                let parts = parts.iter().map(PosedPart::to_mesh_part).collect();
+                Context::with_context(spawn_static(world, StaticModel { parts }, *origin), || {
+                    drawing(path)
+                })?;
             }
             Piece::Preview { path, origin } => {
-                let model = anyhow::Context::with_context(StaticModel::read(path), || {
-                    format!("Reading {}", path.display())
-                })?;
-                spawn_static(world, model, *origin);
+                let model = Context::with_context(StaticModel::read(path), || reading(path))?;
+                Context::with_context(spawn_static(world, model, *origin), || drawing(path))?;
             }
             Piece::Posed { path } => {
                 // Written by the MCP server for this job, so the preview size limit does not apply.
-                let bytes = anyhow::Context::with_context(std::fs::read(path), || {
-                    format!("Reading {}", path.display())
-                })?;
-                spawn_static(world, serde_json::from_slice(&bytes)?, [0.; 3]);
+                let bytes = Context::with_context(std::fs::read(path), || reading(path))?;
+                let model = serde_json::from_slice(&bytes)?;
+                Context::with_context(spawn_static(world, model, [0.; 3]), || drawing(path))?;
             }
             Piece::Box {
                 center,
@@ -242,19 +254,17 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<Vec<Handle<WorldAsset>>> {
             }
         }
     }
-    Ok(scenes)
+    Ok(())
 }
 
 /// Spawn a static model's parts under one parent, and return the parent.
-pub(crate) fn spawn_static(world: &mut World, model: StaticModel, origin: [f32; 3]) -> Entity {
-    let parts = world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
-        static_model_parts(
-            model,
-            &mut meshes,
-            &mut world.resource_mut::<Assets<StandardMaterial>>(),
-            false,
-        )
-    });
+/// The world holds the [`preview_materials`] the parts are drawn with.
+pub(crate) fn spawn_static(
+    world: &mut World,
+    model: StaticModel,
+    origin: [f32; 3],
+) -> Result<Entity> {
+    let parts = static_model_parts(world, model, false)?;
     let parent = world
         .spawn((
             Transform::from_translation(Vec3::from_array(origin)),
@@ -264,37 +274,7 @@ pub(crate) fn spawn_static(world: &mut World, model: StaticModel, origin: [f32; 
     for part in parts {
         world.spawn((part, Transform::IDENTITY, ChildOf(parent)));
     }
-    parent
-}
-
-fn wait_for_assets(app: &mut App, scenes: &[Handle<WorldAsset>]) -> Result<()> {
-    let started = Instant::now();
-    loop {
-        app.update();
-        let server = app.world().resource::<AssetServer>();
-        let mut pending = false;
-        for scene in scenes {
-            match server.recursive_dependency_load_state(scene) {
-                RecursiveDependencyLoadState::Loaded => {}
-                RecursiveDependencyLoadState::Failed(error) => {
-                    let path = server
-                        .get_path(scene)
-                        .map_or_else(|| "a glTF asset".to_owned(), |path| path.to_string());
-                    bail!("Could not load {path}: {}", ErrorChain(&error));
-                }
-                _ => pending = true,
-            }
-        }
-        if !pending {
-            return Ok(());
-        }
-        ensure!(
-            started.elapsed() < LOAD_TIMEOUT,
-            "Assets did not finish loading within {} s",
-            LOAD_TIMEOUT.as_secs()
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    Ok(parent)
 }
 
 /// The union of every subject mesh's world-space bounding box.

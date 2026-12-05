@@ -28,6 +28,8 @@ pub(super) fn load<'a>(world: &mut World, view: &'a View, unlit: bool) -> Models
     let Some((root, profile)) = view.project_root.as_deref().zip(view.scene_rendering()) else {
         return models;
     };
+    // Each load starts afresh, so a reloaded scene frees the last one's textures.
+    world.insert_resource(crate::studio::preview_images::preview_materials(root));
     for binding in &profile.preview_models {
         let asset = binding.asset.as_path();
         let parts = models.assets.entry(asset).or_insert_with(|| {
@@ -83,14 +85,5 @@ fn load_asset(world: &mut World, root: &Path, asset: &Path, unlit: bool) -> Resu
     let model = Context::with_context(StaticModel::read(&path), || {
         format!("Reading {}", path.display())
     })?;
-    Ok(
-        world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
-            static_model_parts(
-                model,
-                &mut meshes,
-                &mut world.resource_mut::<Assets<StandardMaterial>>(),
-                unlit,
-            )
-        }),
-    )
+    Ok(static_model_parts(world, model, unlit)?)
 }

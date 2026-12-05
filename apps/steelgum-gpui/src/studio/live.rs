@@ -53,7 +53,7 @@ enum Posing {
     /// A model without a skin, drawn as it is.
     Still(Vec<PosedPart>),
     /// Skinned assets on the base skeleton in its rest pose.
-    Rest(Rig),
+    Rest(Box<Rig>),
     /// Skinned assets playing a clip, with the trail joints' paths.
     Clip { plan: Box<Plan>, trails: Track },
 }
@@ -108,6 +108,8 @@ struct Body {
 
 pub(crate) struct LiveSubject {
     body: Body,
+    /// The project the look's files are in, where textures are read from.
+    pub(crate) root: PathBuf,
     /// Height of the lowest rest-pose vertex, where the ground is drawn.
     pub(crate) ground: f32,
     /// Bounds of the whole motion with root motion, and on the spot.
@@ -139,14 +141,14 @@ impl LiveSubject {
                 posing: Posing::Still(parts),
                 attachments: Vec::new(),
             };
-            return Self::measure(body, &look.base);
+            return Self::measure(root, body, &look.base);
         }
         let posing = match clip {
-            None => Posing::Rest(Rig::load(
+            None => Posing::Rest(Box::new(Rig::load(
                 root,
                 skinned_assets(look),
                 Some(look.base.as_path()),
-            )?),
+            )?)),
             Some(clip) => {
                 let args = strip_args(look, clip, followed)?;
                 let plan = Plan::resolve(root, &args)?;
@@ -176,6 +178,7 @@ impl LiveSubject {
             })
             .collect::<Result<Vec<_>>>()?;
         Self::measure(
+            root,
             Body {
                 posing,
                 attachments,
@@ -186,7 +189,7 @@ impl LiveSubject {
 
     /// Measure the ground and the motion's bounds, which framing and the
     /// ground plane need before any frame is drawn.
-    fn measure(body: Body, base: &Path) -> Result<Self> {
+    fn measure(root: &Path, body: Body, base: &Path) -> Result<Self> {
         let (ground, clip) = match &body.posing {
             Posing::Clip { plan, .. } => (
                 plan.ground,
@@ -221,6 +224,7 @@ impl LiveSubject {
             travelling: body.motion_bounds(&times, Travel::RootMotion)?,
             in_place: body.motion_bounds(&times, Travel::InPlace)?,
             body,
+            root: root.to_owned(),
             ground,
             joints,
             clip,

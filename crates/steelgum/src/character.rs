@@ -21,8 +21,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::declaration::StateKey;
-use crate::error_chain::ErrorChain;
 use crate::kinds::{KindContext, NamedFiles};
+use steelgum_platform::error_chain::ErrorChain;
 
 mod checks;
 mod drains;

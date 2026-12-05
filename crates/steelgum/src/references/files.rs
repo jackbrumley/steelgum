@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::{CodeReference, IdKind, Problem, RefKind, Reference, ReferenceError, code};
-use crate::error_chain::ErrorChain;
 use crate::playtest::RouteInfo;
 use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path, validate_relative};
 use crate::scene_links::{LinkError, SceneFile};
 use crate::{Behavior, Scene};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The folder scenes live in by convention, besides the starting scene's own.
 const SCENE_FOLDER: &str = "scenes";

@@ -9,7 +9,7 @@ use gpui::{Div, FocusHandle, IntoElement, Modifiers, Window, prelude::*};
 use super::View;
 use super::camera::Orbit;
 use crate::settings::MovementSpeed;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[cfg(target_os = "linux")]
 mod x11;
@@ -128,7 +128,7 @@ impl NavigationInput {
     pub fn observe_window(&self, window: &Window, cx: &gpui::App) {
         match x11::Keyboard::connect(window, cx) {
             Ok(keyboard) => *self.x11_keyboard.borrow_mut() = keyboard,
-            Err(error) => steelgum::log::warn(format_args!(
+            Err(error) => steelgum_platform::log::warn(format_args!(
                 "Could not check X11 viewport key state: {}",
                 ErrorChain(error.as_ref())
             )),
@@ -234,7 +234,7 @@ impl NavigationInput {
         if let Some(checker) = keyboard.as_mut()
             && let Err(error) = check(checker)
         {
-            steelgum::log::warn(format_args!(
+            steelgum_platform::log::warn(format_args!(
                 "Could not check X11 viewport key state: {}",
                 ErrorChain(error.as_ref())
             ));

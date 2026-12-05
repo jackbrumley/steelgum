@@ -9,7 +9,7 @@ use steelgum_model::motion::{ground_height, ground_joints};
 use steelgum_model::skinning::skin;
 
 use crate::studio::live::ClipChoice;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Folders that never hold game assets.
 const SKIPPED: [&str; 3] = ["target", "node_modules", "dist"];

@@ -28,11 +28,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Deserializer};
 
-use crate::error_chain::ErrorChain;
 use crate::object_properties::PropertyValue;
 use crate::references::{Dangling, dangling_references};
 use crate::scene_edit::{SceneEditError, edit_scene, refuse_trigger_targets};
 use crate::{Behavior, Scene};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The most operations one batch may hold.
 pub const MAX_SCENE_OPS: usize = 500;

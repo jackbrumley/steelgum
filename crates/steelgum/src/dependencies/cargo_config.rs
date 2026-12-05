@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::Environment;
-use crate::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The wrapper Cargo would use, and where that choice was made.
 #[derive(Debug, PartialEq, Eq)]

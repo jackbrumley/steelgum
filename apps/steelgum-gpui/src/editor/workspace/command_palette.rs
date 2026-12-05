@@ -13,7 +13,7 @@ use crate::ui::tokens::{
     TOOLBAR_HEIGHT, TYPE_CONTROL,
 };
 use crate::ui::{LineInput, note};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const PALETTE_ID: &str = "workspace.command_palette";
 const VISIBLE_ROWS: usize = 12;

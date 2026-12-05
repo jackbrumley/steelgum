@@ -9,7 +9,7 @@ use crate::images::{Image, read_images};
 use crate::material::{Material, read_material};
 use crate::mesh::read_mesh;
 use crate::{ModelError, Result};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Larger files are almost certainly not a game model, and reading them would stall a tool call.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;

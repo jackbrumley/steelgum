@@ -54,7 +54,7 @@ pub enum PlayerBindingsError {
     #[error("no configuration folder for {game}'s player bindings")]
     Folder {
         game: String,
-        source: steelgum_user_folders::FolderError,
+        source: steelgum_platform::user_folders::FolderError,
     },
     #[error("could not save player bindings {path}")]
     Write {
@@ -89,7 +89,7 @@ impl PlayerBindings {
         if !crate::identity::valid_file_stem(game) {
             return Err(PlayerBindingsError::GameId(game.to_owned()));
         }
-        steelgum_user_folders::game_config(game)
+        steelgum_platform::user_folders::game_config(game)
             .map(|folder| folder.join(PLAYER_BINDINGS_FILE))
             .map_err(|source| PlayerBindingsError::Folder {
                 game: game.to_owned(),

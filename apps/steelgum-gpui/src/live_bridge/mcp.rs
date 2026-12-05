@@ -13,7 +13,7 @@ use super::project_tools::{self, ProjectContext};
 use super::{MAX_REQUEST_BYTES, Query, Revision, query_live};
 use crate::agent_activity;
 use crate::settings::Settings;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The MCP protocol versions Steelgum speaks, newest first. A client that
 /// asks for another version is offered the newest, as MCP specifies.
@@ -243,7 +243,7 @@ impl Session {
                 Ok(value)
             }
             Err(failure) => {
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "Steelgum could not log a failed {name} call: {problem}"
                 ));
                 Err(failure)

@@ -7,7 +7,7 @@ use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, Window, div, prelude:
 use steelgum::{pause_menu::PauseMenuConfig, project::save_pause_menu};
 
 use super::{ReviewWindow, Tool};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const FIELDS: [(&str, bool); 7] = [
     ("Title", false),

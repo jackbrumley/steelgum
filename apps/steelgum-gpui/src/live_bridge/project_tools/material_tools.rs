@@ -16,7 +16,7 @@ use steelgum::scene_links::read_scene;
 
 use super::manifest;
 use crate::editor::scene_sha256;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 pub(in crate::live_bridge) const MATERIALS_TOOL: &str = "steelgum_materials";
 pub(super) const EDIT_MATERIAL_TOOL: &str = "steelgum_edit_material";

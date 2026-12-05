@@ -23,7 +23,7 @@ use crate::ui::tokens::{
 use crate::ui::{
     action, disabled_action, note, sidebar_heading, sidebar_item, sidebar_list, text_tooltip,
 };
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const SPEED_IDS: [&str; 5] = [
     "studio-speed-0-1",

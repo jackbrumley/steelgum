@@ -13,8 +13,8 @@ def package(name, directory, *dependencies):
 
 
 PACKAGES = {
-    "crates/steelgum-user-folders": package("steelgum-user-folders", "crates/steelgum-user-folders"),
-    "crates/steelgum": package("steelgum", "crates/steelgum", "crates/steelgum-user-folders"),
+    "crates/steelgum-platform": package("steelgum-platform", "crates/steelgum-platform"),
+    "crates/steelgum": package("steelgum", "crates/steelgum", "crates/steelgum-platform"),
     "crates/steelgum-model": package("steelgum-model", "crates/steelgum-model", "crates/steelgum"),
     "examples/door-game": package("door-game", "examples/door-game", "crates/steelgum"),
     "tools/steelgum-dev": package("steelgum-dev", "tools/steelgum-dev", "crates/steelgum"),
@@ -25,7 +25,7 @@ PACKAGES = {
         "door-game-bevy", "apps/door-game-bevy", "examples/door-game", "crates/steelgum-bevy"),
 }
 WORKSPACES = {
-    "": ["crates/steelgum-user-folders", "crates/steelgum", "crates/steelgum-model",
+    "": ["crates/steelgum-platform", "crates/steelgum", "crates/steelgum-model",
          "examples/door-game", "tools/steelgum-dev"],
     "apps/door-game-bevy": ["apps/door-game-bevy"],
     "apps/steelgum-gpui": ["apps/steelgum-gpui"],

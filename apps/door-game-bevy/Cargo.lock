@@ -2552,6 +2552,7 @@ dependencies = [
  "serde_json",
  "steelgum",
  "steelgum-physics",
+ "steelgum-platform",
  "thiserror 2.0.21",
 ]
 
@@ -2565,6 +2566,7 @@ dependencies = [
  "serde_json",
  "steelgum",
  "steelgum-bevy",
+ "steelgum-platform",
  "steelgum-update",
  "tempfile",
 ]
@@ -5824,7 +5826,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "steelgum-user-folders",
+ "steelgum-platform",
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
@@ -5840,6 +5842,7 @@ dependencies = [
  "serde_json",
  "steelgum",
  "steelgum-physics",
+ "steelgum-platform",
 ]
 
 [[package]]
@@ -5848,6 +5851,13 @@ version = "0.1.1"
 dependencies = [
  "rapier3d",
  "steelgum",
+]
+
+[[package]]
+name = "steelgum-platform"
+version = "0.1.1"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5861,18 +5871,10 @@ dependencies = [
  "rustls-rustcrypto",
  "semver",
  "serde",
- "steelgum",
- "steelgum-user-folders",
+ "steelgum-platform",
  "tempfile",
  "thiserror 2.0.21",
  "ureq",
-]
-
-[[package]]
-name = "steelgum-user-folders"
-version = "0.1.1"
-dependencies = [
- "thiserror 2.0.21",
 ]
 
 [[package]]

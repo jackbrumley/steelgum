@@ -20,13 +20,13 @@ use std::sync::Arc;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use steelgum::error_chain::ErrorChain;
 use steelgum::interaction::{
     AVAILABLE_STATE, Available, Interactions, PROGRESS_STATE, check_actions, check_requirements,
 };
 use steelgum::logic::{Logic, LogicEvent, MOVERS_STATE, PlaceError, Pose, TRIGGERS_STATE};
 use steelgum::subject::Subject as Body;
 use steelgum::{Scene, SceneError, SceneObject};
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::events::GameEvents;
 use super::placement::{GamePlaced, place_game_objects};
@@ -195,7 +195,7 @@ fn body(subjects: &Query<(&Subject, &Transform)>, warned: &mut bool) -> Option<B
     let (subject, transform) = found.next()?;
     if found.next().is_some() {
         if !*warned {
-            steelgum::log::error(
+            steelgum_platform::log::error(
                 "Steelgum runner: more than one entity is a Subject, so scene logic follows none",
             );
             *warned = true;
@@ -301,7 +301,7 @@ fn report(logic: &SceneLogic, events: &mut GameEvents, kind: &str, label: &str, 
         .object(object)
         .map(|object| logic.position(object));
     if let Err(message) = events.scene_event(path, kind, label, Some(object), position) {
-        steelgum::log::error(format_args!("Steelgum runner: {message}"));
+        steelgum_platform::log::error(format_args!("Steelgum runner: {message}"));
     }
 }
 
@@ -342,7 +342,7 @@ fn reload(mut reloaded: MessageReader<SceneReloaded>, mut logic: ResMut<SceneLog
         }
         match SceneLogic::new(Arc::clone(&message.scene), logic.path.clone()) {
             Ok(fresh) => *logic = fresh,
-            Err(problem) => steelgum::log::error(format_args!(
+            Err(problem) => steelgum_platform::log::error(format_args!(
                 "Steelgum runner: kept the scene logic of {}: {problem}",
                 message.path.display()
             )),

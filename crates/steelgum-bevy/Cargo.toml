@@ -13,6 +13,7 @@ resolver = "3"
 [dependencies]
 bevy = { version = "=0.20.1", default-features = false, features = ["std", "default_app"] }
 steelgum = { path = "../steelgum", optional = true }
+steelgum-platform = { path = "../steelgum-platform", optional = true }
 serde_json = { version = "1", optional = true }
 serde = { version = "1", optional = true }
 # Not used directly. Bevy's asset and animation crates hash with blake3, and
@@ -25,14 +26,14 @@ steelgum-physics = { path = "../steelgum-physics", optional = true }
 [features]
 default = ["fps-overlay"]
 fps-overlay = ["bevy/2d_bevy_render", "bevy/default_font"]
-scene-rendering = ["bevy/3d_bevy_render", "bevy/png", "dep:steelgum"]
-input-actions = ["bevy/keyboard", "bevy/mouse", "dep:steelgum"]
+scene-rendering = ["bevy/3d_bevy_render", "bevy/png", "dep:steelgum", "dep:steelgum-platform"]
+input-actions = ["bevy/keyboard", "bevy/mouse", "dep:steelgum", "dep:steelgum-platform"]
 offscreen-capture = ["bevy/bevy_render", "bevy/bevy_window"]
 # Play the project's sound banks when the game emits sound events. On Linux
 # it links ALSA (libasound2-dev to build, libasound2 to run).
-audio = ["dep:steelgum", "bevy/bevy_audio", "bevy/wav"]
+audio = ["dep:steelgum", "dep:steelgum-platform", "bevy/bevy_audio", "bevy/wav"]
 # Apply edits to registered documents and scenes while the game runs.
-live-reload = ["dep:steelgum", "dep:serde_json"]
+live-reload = ["dep:steelgum", "dep:steelgum-platform", "dep:serde_json"]
 # The standard game binary: window, offscreen capture, headless playtests,
 # telemetry and live reload, with the game plugged in. See `runner`.
 runner = [

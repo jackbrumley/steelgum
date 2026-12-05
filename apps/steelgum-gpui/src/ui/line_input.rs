@@ -11,7 +11,7 @@ use gpui::{
 
 use super::field::{field_frame, focus_text_field};
 use super::tokens::{FOCUS, SELECTED, TYPE_CONTROL};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 mod native;
 mod words;
@@ -404,7 +404,7 @@ fn paint(
                 window,
                 cx,
             ) {
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "Could not draw an input field: {}",
                     ErrorChain(error.as_ref())
                 ));

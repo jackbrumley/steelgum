@@ -19,7 +19,7 @@ class ShownErrorTest(unittest.TestCase):
     def test_inline_display_in_each_shown_form_counts(self):
         text = """\
             fn show(error: io::Error) {
-                steelgum::log::error(format_args!("could not save: {error}"));
+                steelgum_platform::log::error(format_args!("could not save: {error}"));
                 self.status = Some(format!("{err}"));
                 println!("{e}");
                 anyhow::bail!("could not read: {error}");

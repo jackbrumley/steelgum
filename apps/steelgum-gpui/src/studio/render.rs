@@ -31,7 +31,7 @@ use steelgum_model::skinning::{PosedPart, rest};
 use super::camera::{Bounds, Pose, Projection};
 use super::preview_images::preview_materials;
 use super::request::{Job, Piece};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const CAPTURE_FRAMES: usize = 600;
 /// Frames after spawning for the subject's meshes to gain transforms and bounds.

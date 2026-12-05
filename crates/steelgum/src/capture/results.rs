@@ -11,8 +11,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::error_chain::ErrorChain;
 use crate::frame_times::FrameTimes;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The results file in the capture directory.
 pub const RESULTS_FILE: &str = "capture-results.json";

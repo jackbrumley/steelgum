@@ -13,11 +13,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
-use crate::error_chain::ErrorChain;
 use crate::identity;
 use crate::object_properties::{
     PropertyDefinition, PropertyValue, describe, expected_value, validate_definitions,
 };
+use steelgum_platform::error_chain::ErrorChain;
 
 mod results;
 mod shot_list;

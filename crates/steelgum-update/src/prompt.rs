@@ -7,7 +7,7 @@
 
 use std::mem;
 
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use crate::{
     Installation, UpdateCheck, UpdateError, VersionLabel, check_for_updates, installed_app,
@@ -445,7 +445,7 @@ fn local_time() -> String {
 /// update log fails.
 fn record(message: &str) {
     if let Err(error) = log_message(message) {
-        steelgum::log::error(format_args!(
+        steelgum_platform::log::error(format_args!(
             "{message} (the update log could not record it: {})",
             ErrorChain(&error)
         ));

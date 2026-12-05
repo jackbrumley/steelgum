@@ -19,8 +19,8 @@ use std::time::Instant;
 use serde::Serialize;
 
 use crate::compatibility::{CompatibilityReport, check_project};
-use crate::error_chain::ErrorChain;
 use crate::job::{JobControl, spawn, take_pipe, wait};
+use steelgum_platform::error_chain::ErrorChain;
 
 mod cargo_output;
 mod dependency;

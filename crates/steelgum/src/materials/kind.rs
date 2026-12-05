@@ -3,7 +3,7 @@
 use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
 
 use super::{LIBRARY_VERSION, MATERIALS_FILE, MaterialError, MaterialLibrary};
-use crate::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 impl EngineKind for MaterialLibrary {
     const ID: &'static str = "steelgum.surface-materials";

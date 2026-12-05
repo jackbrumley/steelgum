@@ -6,8 +6,8 @@ use std::path::Path;
 
 use super::files::ProjectFiles;
 use super::{Problem, RefKind, Reference, token};
-use crate::error_chain::ErrorChain;
 use crate::json_text::Node;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// String values and object keys equal to `id`, and the data documents that
 /// are not valid JSON. In playtest routes, the values the typed scan read

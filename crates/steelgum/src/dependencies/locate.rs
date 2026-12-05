@@ -48,12 +48,12 @@ impl Environment {
     /// This process's environment. A folder that cannot be read is left
     /// out of the search and logged, so the report still covers the rest.
     pub fn current() -> Self {
-        let home = match steelgum_user_folders::home() {
+        let home = match steelgum_platform::user_folders::home() {
             Ok(home) => Some(home),
             Err(error) => {
-                crate::log::warn(format_args!(
+                steelgum_platform::log::warn(format_args!(
                     "The dependency check skips install locations in the home folder: {}",
-                    crate::error_chain::ErrorChain(&error)
+                    steelgum_platform::error_chain::ErrorChain(&error)
                 ));
                 None
             }
@@ -101,12 +101,12 @@ fn system_root(os: Os) -> PathBuf {
 
 #[cfg(windows)]
 fn local_app_data() -> Option<PathBuf> {
-    match steelgum_user_folders::local_app_data() {
+    match steelgum_platform::user_folders::local_app_data() {
         Ok(folder) => Some(folder),
         Err(error) => {
-            crate::log::warn(format_args!(
+            steelgum_platform::log::warn(format_args!(
                 "The dependency check skips install locations in the local app data folder: {}",
-                crate::error_chain::ErrorChain(&error)
+                steelgum_platform::error_chain::ErrorChain(&error)
             ));
             None
         }

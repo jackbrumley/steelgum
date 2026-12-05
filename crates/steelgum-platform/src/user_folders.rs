@@ -1,11 +1,10 @@
 //! Steelgum's per-user folders: local state, configuration and the home
 //! folder. Nothing in them enters a project's Git history.
 //!
-//! This crate is the only code that reads the platform variables naming
+//! This module is the only code that reads the platform variables naming
 //! these folders (`HOME`, `USERPROFILE`, `XDG_*`, `APPDATA`,
 //! `LOCALAPPDATA`, `STEELGUM_STATE_DIR`). The `user-folder-owner` rule in
-//! `scripts/hygiene.py` enforces it. It depends on nothing else in
-//! Steelgum, so the engine tools, the updater and the apps can all use it.
+//! `scripts/hygiene.py` enforces it.
 
 use std::{
     env,

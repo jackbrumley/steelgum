@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const MANIFEST: &str = r#"{
   "version": 1,

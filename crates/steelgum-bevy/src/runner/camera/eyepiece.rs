@@ -104,7 +104,7 @@ pub(super) fn spawn(
             let reticle = part(OverlayPart::Reticle, Sprite::from_image(assets.load(path)));
             commands.entity(reticle).insert(ReticleImage(path.clone()));
         }
-        (Reticle::Image { path }, None) => steelgum::log::error(format_args!(
+        (Reticle::Image { path }, None) => steelgum_platform::log::error(format_args!(
             "Steelgum runner: lens {lens:?} has the reticle {path:?}, but this run loads no assets"
         )),
     }

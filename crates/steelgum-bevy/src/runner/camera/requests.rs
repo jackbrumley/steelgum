@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use steelgum::camera::{MAGNIFICATION, OrbitView, RigView};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::{ActiveCamera, CameraRequest};
 use crate::runner::capture::ShotStage;
@@ -27,7 +27,7 @@ pub(super) fn stage_rig(stage: Option<Res<ShotStage>>, mut active: ResMut<Active
             None => active.input.orbit = Some(*view),
             Some(problem) => {
                 if stage.starting() {
-                    steelgum::log::error(format_args!(
+                    steelgum_platform::log::error(format_args!(
                         "Steelgum runner: shot {:?} rig_orbit: {problem}",
                         stage.shot.name
                     ));
@@ -69,7 +69,7 @@ pub(super) fn apply_requests(
         match request {
             CameraRequest::UseRig(rig) => match active.runtime.profile().rig_index(rig) {
                 Ok(_) => use_rig(&mut active, rig),
-                Err(error) => steelgum::log::error(format_args!(
+                Err(error) => steelgum_platform::log::error(format_args!(
                     "Steelgum runner: the game asked for a camera rig: {}",
                     ErrorChain(&error)
                 )),
@@ -82,13 +82,13 @@ pub(super) fn apply_requests(
                 None => {
                     active.magnifications.insert(lens.clone(), *magnification);
                 }
-                Some(problem) => steelgum::log::error(format_args!(
+                Some(problem) => steelgum_platform::log::error(format_args!(
                     "Steelgum runner: the game asked for a lens magnification: {problem}"
                 )),
             },
             CameraRequest::Orbit(view) => match orbit_problem(&active, view) {
                 None => active.input.orbit = Some(*view),
-                Some(problem) => steelgum::log::error(format_args!(
+                Some(problem) => steelgum_platform::log::error(format_args!(
                     "Steelgum runner: the game asked for an orbit view: {problem}"
                 )),
             },

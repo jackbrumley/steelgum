@@ -9,7 +9,7 @@ use steelgum::{
 };
 
 use super::{ReviewWindow, Tool, label};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 pub(super) struct RenameDraft {
     object_id: String,

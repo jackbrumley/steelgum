@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 
 use super::files::ProjectFiles;
 use super::{IdKind, Problem, RefKind, Reference, token};
-use crate::error_chain::ErrorChain;
 use crate::materials::{MATERIALS_FILE, MaterialLibrary};
 use crate::playtest::RouteInfo;
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 use crate::scene_links::LinkedScenes;
 use crate::{Behavior, Scene};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Every typed definition and reference in the loaded files, and the files
 /// whose text no longer parses.

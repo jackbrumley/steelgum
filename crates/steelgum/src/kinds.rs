@@ -41,10 +41,10 @@ use serde_json::{Value, json};
 pub mod header;
 pub mod history;
 
-use crate::error_chain::ErrorChain;
 pub use crate::json_schema::Problem;
 pub use crate::json_schema::identity::{IdentitySite, SiteRole};
 pub use header::{FileHeader, HeaderError, Scope, UPGRADE_COMMAND, Unheaded};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The ID namespace of kinds the engine defines, as in `steelgum.surface-materials`.
 pub const ENGINE_NAMESPACE: &str = "steelgum";

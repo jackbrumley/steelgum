@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use steelgum::error_chain::ErrorChain;
 use steelgum::rendering::material::{ImageRef, Pixels};
+use steelgum_platform::error_chain::ErrorChain;
 
 use crate::{Model, ModelError, Result};
 

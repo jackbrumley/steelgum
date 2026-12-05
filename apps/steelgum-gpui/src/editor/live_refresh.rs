@@ -9,7 +9,7 @@ use steelgum::reload::ProjectWatcher;
 use steelgum::review::SceneReview;
 
 use super::{Project, ReviewDraft, ReviewWindow, Tool, read_manifest, read_materials};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(750);
 

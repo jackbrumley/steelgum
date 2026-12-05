@@ -15,7 +15,7 @@ use super::recent::{RecentProject, forget_active_project, recent_projects};
 use super::{
     LoadedProject, Project, ReviewWindow, RunState, SourceWatch, Tool, first_selection, starter,
 };
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 pub(super) struct ProjectControls {
     pub(super) closed: bool,

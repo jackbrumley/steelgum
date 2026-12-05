@@ -8,9 +8,9 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::path::Path;
 
-use steelgum::error_chain::ErrorChain;
 use steelgum::job::JobControl;
 use steelgum::playtest::{TRACE_STATE_FLAG, run_and_record};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Print the run as JSON and return whether the route passed.
 pub(crate) fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn Error>> {
@@ -32,7 +32,7 @@ pub(crate) fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn E
             ErrorChain(&error)
         )
     })?;
-    let state = steelgum_user_folders::state().map_err(|error| {
+    let state = steelgum_platform::user_folders::state().map_err(|error| {
         format!(
             "No Steelgum state folder is available ({}). Set STEELGUM_STATE_DIR",
             ErrorChain(&error)

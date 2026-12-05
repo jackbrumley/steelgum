@@ -12,8 +12,8 @@ use thiserror::Error;
 use crate::object_properties::PropertyValue;
 use crate::{Behavior, Scene, SceneError, SceneObject, valid_name};
 
-use crate::error_chain::ErrorChain;
 pub use crate::scene_groups::GroupEdit;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[derive(Debug, Error)]
 pub enum SceneEditError {

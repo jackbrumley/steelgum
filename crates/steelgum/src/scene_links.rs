@@ -171,7 +171,7 @@ mod tests {
             .err()
             .unwrap();
         assert!(
-            crate::error_chain::ErrorChain(&error)
+            steelgum_platform::error_chain::ErrorChain(&error)
                 .to_string()
                 .contains("missing")
         );

@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use crate::{ModelError, Result};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const MAGIC: &[u8; 4] = b"glTF";
 const JSON: &[u8; 4] = b"JSON";

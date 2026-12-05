@@ -24,7 +24,7 @@ steelgum = { path = "../../crates/steelgum" }
 steelgum-blender = { path = "../../crates/steelgum-blender" }
 steelgum-model = { path = "../../crates/steelgum-model" }
 steelgum-update = { path = "../../crates/steelgum-update" }
-steelgum-user-folders = { path = "../../crates/steelgum-user-folders" }
+steelgum-platform = { path = "../../crates/steelgum-platform" }
 tempfile = "3"
 
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]

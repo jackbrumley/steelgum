@@ -4,7 +4,7 @@ use gpui::Context;
 use steelgum::playtest::ObservedRoute;
 
 use super::ReviewWindow;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(super) fn save_observed_route(

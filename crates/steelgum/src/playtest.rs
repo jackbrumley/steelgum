@@ -17,10 +17,10 @@ use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
 use crate::check_exit::CheckExit;
-use crate::error_chain::ErrorChain;
 use crate::job::{CargoBuild, Executable, JobControl, JobError, read_diagnostics, spawn, wait};
 use crate::project::{ProjectError, ProjectManifest, resolve_project_path};
 use crate::review::SceneReview;
+use steelgum_platform::error_chain::ErrorChain;
 
 pub mod history;
 mod observed_route;

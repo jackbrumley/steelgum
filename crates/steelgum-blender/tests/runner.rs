@@ -131,7 +131,7 @@ fn failures_write_nothing_and_say_why() -> TestResult {
     ] {
         let project = Project::new(mode, 60)?;
         let error = run(&project.request(false), &JobControl::default()).unwrap_err();
-        let message = steelgum::error_chain::ErrorChain(&error).to_string();
+        let message = steelgum_platform::error_chain::ErrorChain(&error).to_string();
         assert!(message.contains(expected), "{mode}: {message}");
         assert!(!project.output().exists(), "{mode} wrote an output");
     }

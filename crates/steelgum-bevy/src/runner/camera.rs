@@ -36,7 +36,7 @@ use steelgum::camera::{
     CameraInput, CameraPose, CameraProfile, CameraRuntime, CollisionProbe, EYE_STATE, EyeSource,
     FOV_MODE_STATE, FovMode, INSIDE_SUBJECT_STATE, Lens, OrbitView, RIG_STATE, Rig, UnknownRig,
 };
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::session::Project;
 use super::setup::GameSetup;
@@ -242,7 +242,7 @@ impl Plugin for CameraPlugin {
             Ok(runtime) => runtime,
             Err(error) => {
                 // Profile validation already checked the default rig.
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "Steelgum runner: the camera profile: {}",
                     ErrorChain(&error)
                 ));
@@ -324,7 +324,7 @@ struct Reported(Vec<String>);
 impl Reported {
     fn once(&mut self, message: String) {
         if !self.0.contains(&message) {
-            steelgum::log::error(format_args!("Steelgum runner: {message}"));
+            steelgum_platform::log::error(format_args!("Steelgum runner: {message}"));
             self.0.push(message);
         }
     }
@@ -409,7 +409,7 @@ fn reload(
             }
             Err(error) => {
                 let reason = ErrorChain(&error).to_string();
-                steelgum::log::warn(format_args!(
+                steelgum_platform::log::warn(format_args!(
                     "Steelgum live reload kept the last camera profile: {}: {reason}",
                     reload.path.display()
                 ));

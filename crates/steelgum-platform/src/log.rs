@@ -3,7 +3,7 @@
 //!
 //! A program calls [`init`] first thing in `main`. From then on each entry
 //! goes to `logs/<program>.log` in the per-user state folder
-//! ([`steelgum_user_folders::state`]) and to standard error, and a panic is
+//! ([`crate::user_folders::state`]) and to standard error, and a panic is
 //! written to the log before the default panic hook prints it. Before
 //! `init`, and in tests, entries go to standard error only.
 //!
@@ -99,7 +99,7 @@ fn open(program: &str) -> Result<PathBuf, String> {
             "{program:?} is not a log name; use ASCII letters, digits, '-' and '_'"
         ));
     }
-    let state = steelgum_user_folders::state()
+    let state = crate::user_folders::state()
         .map_err(|error| format!("no per-user state folder: {}", ErrorChain(&error)))?;
     let directory = state.join("logs");
     fs::create_dir_all(&directory).map_err(|error| {

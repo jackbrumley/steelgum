@@ -18,7 +18,7 @@ use steelgum::input::{ActionId, Input, InputMap, Wheel};
 
 use super::commands::GameCommand;
 use crate::input::{InputActions, InputActionsSystems, key_code, mouse_button};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Advance one fixed step per frame and press scripted input.
 pub(crate) fn plugin(app: &mut App, step: Duration) {

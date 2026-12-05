@@ -28,7 +28,7 @@ pub enum UpdateError {
     #[error("could not resolve {0} for this user")]
     MissingPath(&'static str),
     #[error(transparent)]
-    Folder(#[from] steelgum_user_folders::FolderError),
+    Folder(#[from] steelgum_platform::user_folders::FolderError),
     #[error("{context}")]
     Io { context: String, source: io::Error },
     #[error("the updater exited before Steelgum could hand off ({0})")]
@@ -148,7 +148,7 @@ fn compare_release(current: Version, release: Option<Release>) -> Result<UpdateC
 }
 
 pub fn update_log_path() -> Result<PathBuf, UpdateError> {
-    Ok(steelgum_user_folders::config()?
+    Ok(steelgum_platform::user_folders::config()?
         .join("debug")
         .join("update.log"))
 }

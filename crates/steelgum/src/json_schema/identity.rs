@@ -15,9 +15,9 @@
 use serde_json::{Map, Value};
 
 use super::{MAX_DEPTH, Validator, escape, resolve};
-use crate::error_chain::ErrorChain;
 use crate::identity::index::{UuidStorage, kind_identity};
 use crate::references::IdKind;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Marks an object schema whose values are records of a kind.
 pub const RECORD: &str = "x-steelgum-record";

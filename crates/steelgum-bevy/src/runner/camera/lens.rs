@@ -16,7 +16,7 @@ use super::eyepiece::{self, LensOverlay, ReticleImage};
 use super::{ActiveCamera, CameraSystems, LayerPlan, Reported};
 use crate::runner::logic::SceneLogic;
 use crate::scene::{SceneMesh, authored_rotation};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The 2D layer lens overlays draw on, below the prompt's 30 and the
 /// frame-rate overlay's 31.

@@ -11,7 +11,7 @@ use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
 use steelgum::camera::JointSet;
 use steelgum::camera::hidden::{Skin, joint_indices};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::{LayerPlan, SubjectMesh};
 
@@ -60,7 +60,7 @@ pub(super) fn subject_meshes(
         let twins = match twins {
             Ok(twins) => twins,
             Err(problem) => {
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "Steelgum runner: subject mesh {entity}: {problem}; first-person rigs see it whole"
                 ));
                 continue;

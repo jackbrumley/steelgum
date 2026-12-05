@@ -55,7 +55,7 @@ fn saved_setup() -> Result<SetupSettings> {
 /// computer's GPU driver works.
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) fn probe_renderer() -> RendererProbe {
-    use steelgum::error_chain::ErrorChain;
+    use steelgum_platform::error_chain::ErrorChain;
 
     // The editor draws with Vulkan on Linux and Direct3D 12 or Vulkan on Windows.
     let backends = if cfg!(windows) {

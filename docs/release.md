@@ -31,11 +31,11 @@ Keep project data in the project, separate from application settings and logs.
 
 ## Logging and crashes
 
-`steelgum::log` (`crates/steelgum/src/log.rs`) owns diagnostic logging for
+`steelgum_platform::log` (`crates/steelgum-platform/src/log.rs`) owns diagnostic logging for
 the editor, the MCP server, game runners and their command lines. These
 are intentional variations from App Standard section 3:
 
-- Logs live in the per-user state folder (`steelgum_user_folders::state`),
+- Logs live in the per-user state folder (`steelgum_platform::user_folders::state`),
   as `logs/<program>.log`, not in `<config>/debug/`. Logs are state, and the
   state folder already holds playtest history. The update log, which
   `steelgum-update` owns, stays at `<config>/debug/update.log`.

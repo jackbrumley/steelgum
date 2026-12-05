@@ -4,8 +4,8 @@ use std::f32::consts::FRAC_PI_2;
 use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Vec3};
-use steelgum::error_chain::ErrorChain;
 use steelgum::rendering::material::{AlphaMode, ImageRef, UvTransform, Wrap};
+use steelgum_platform::error_chain::ErrorChain;
 
 use crate::images::ImageReader;
 use crate::skinning::{rest, skin};

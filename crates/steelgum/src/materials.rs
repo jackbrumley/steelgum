@@ -9,9 +9,9 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use crate::error_chain::ErrorChain;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use steelgum_platform::error_chain::ErrorChain;
 use thiserror::Error;
 
 #[cfg(test)]

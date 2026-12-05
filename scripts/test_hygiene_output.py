@@ -33,8 +33,8 @@ class DiagnosticOutputTest(unittest.TestCase):
     def test_owner_calls_strings_and_comments_pass(self):
         text = """\
             fn a() {
-                steelgum::log::warn(format_args!("could not {}", x));
-                steelgum::log::error("eprintln!(\\"no\\")");
+                steelgum_platform::log::warn(format_args!("could not {}", x));
+                steelgum_platform::log::error("eprintln!(\\"no\\")");
                 // println!("commented out")
                 let message = format!("{}", "error!(x)");
             }

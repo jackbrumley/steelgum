@@ -9,7 +9,7 @@ use super::{ReviewWindow, Tool};
 use crate::settings::{AgentSettings, Settings};
 use crate::ui::tokens::{SPACE_1, SPACE_2};
 use crate::ui::{action, note};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(super) fn agent_settings(&self, cx: &mut Context<Self>) -> Div {

@@ -7,7 +7,7 @@ use crate::settings::{
 };
 use crate::ui::tokens::{SPACE_1, SPACE_2, SPACE_3};
 use crate::ui::{action, note, sidebar_item, sidebar_scroll_list};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::editor) enum SettingsPage {

@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use anyhow::{Result, anyhow};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 pub(super) const SERVER_TOOL: &str = "steelgum_server";
 /// The `_meta` key under which a worker's initialize reply reports its build.

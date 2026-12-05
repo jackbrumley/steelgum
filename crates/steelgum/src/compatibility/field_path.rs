@@ -70,7 +70,7 @@ pub(super) fn field_problems(
 
 /// The JSON Pointer at a serde error's position and its message without the position.
 pub(super) fn locate(text: &str, error: &serde_json::Error) -> (String, String) {
-    let full = crate::error_chain::ErrorChain(error).to_string();
+    let full = steelgum_platform::error_chain::ErrorChain(error).to_string();
     let suffix = format!(" at line {} column {}", error.line(), error.column());
     let message = full.strip_suffix(&suffix).unwrap_or(&full).to_owned();
     if error.line() == 0 {

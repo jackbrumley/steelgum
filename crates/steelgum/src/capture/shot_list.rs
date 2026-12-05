@@ -14,8 +14,8 @@ use serde_json::{Map, Value};
 
 use super::{CaptureError, CaptureInterface, SHOT_LIST_VERSION, check_shot};
 use crate::camera::OrbitView;
-use crate::error_chain::ErrorChain;
 use crate::identity;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Frames before the first shot, while models, textures and shaders load.
 pub const WARM_UP_FRAMES: u32 = 240;

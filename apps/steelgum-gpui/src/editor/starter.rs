@@ -9,7 +9,7 @@ use steelgum::dependencies::{DependencyId, needs_setup};
 use steelgum::project::{BundledRunner, MANIFEST_FILE, ProjectManifest};
 
 use super::LoadedProject;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const SCENE: &str = "scenes/room.json";
 

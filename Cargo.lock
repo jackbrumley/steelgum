@@ -500,6 +500,7 @@ dependencies = [
  "serde_json",
  "steelgum",
  "steelgum-physics",
+ "steelgum-platform",
  "thiserror",
 ]
 
@@ -2084,7 +2085,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "steelgum-user-folders",
+ "steelgum-platform",
  "tempfile",
  "thiserror",
  "uuid",
@@ -2098,6 +2099,7 @@ dependencies = [
  "serde_json",
  "steelgum",
  "steelgum-model",
+ "steelgum-platform",
  "tempfile",
  "thiserror",
 ]
@@ -2109,7 +2111,7 @@ dependencies = [
  "ctrlc",
  "serde_json",
  "steelgum",
- "steelgum-user-folders",
+ "steelgum-platform",
  "tempfile",
 ]
 
@@ -2125,6 +2127,7 @@ dependencies = [
  "serde",
  "serde_json",
  "steelgum",
+ "steelgum-platform",
  "tempfile",
  "thiserror",
 ]
@@ -2140,6 +2143,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "steelgum-platform"
+version = "0.1.1"
+dependencies = [
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "steelgum-update"
 version = "0.1.1"
 dependencies = [
@@ -2152,18 +2163,11 @@ dependencies = [
  "serde",
  "serde_json",
  "steelgum",
- "steelgum-user-folders",
+ "steelgum-platform",
  "tempfile",
  "thiserror",
  "ureq",
  "webpki-roots",
-]
-
-[[package]]
-name = "steelgum-user-folders"
-version = "0.1.1"
-dependencies = [
- "thiserror",
 ]
 
 [[package]]

@@ -10,7 +10,7 @@ use steelgum::scene_edit::{SceneEditReceipt, restore_scene};
 use crate::editor::live_refresh::{ProjectRefresh, SourceWatch};
 use crate::editor::{ReviewWindow, Tool};
 use crate::ui::{action, tokens::SPACE_1};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const HISTORY_LIMIT: usize = 32;
 

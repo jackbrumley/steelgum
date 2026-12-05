@@ -1,4 +1,4 @@
-"""Diagnostic output has one owner: `steelgum::log` (crates/steelgum/src/log.rs).
+"""Diagnostic output has one owner: `steelgum_platform::log` (crates/steelgum-platform/src/log.rs).
 
 Printing macros and the Bevy/`log`/`tracing` logging macros are allowed only
 in the logging owner and in the modules below, whose printing is a
@@ -24,7 +24,7 @@ STDERR = {"eprintln", "eprint"}
 
 # path: (macros allowed, why its printing is output and not a diagnostic)
 OUTPUT_MODULES = {
-    "crates/steelgum/src/log.rs": (
+    "crates/steelgum-platform/src/log.rs": (
         STDERR, "the logging owner mirrors each entry to standard error"),
     "crates/steelgum/src/job.rs": (
         STDERR, "relays Cargo's diagnostics while a build runs"),
@@ -67,7 +67,7 @@ OUTPUT_MODULES = {
 
 
 def diagnostic_output(source: RustSource):
-    """Diagnostics go through `steelgum::log`; only listed modules print."""
+    """Diagnostics go through `steelgum_platform::log`; only listed modules print."""
     allowed, _reason = OUTPUT_MODULES.get(source.path, (set(), ""))
     used = set()
     for pattern, kind in ((PRINT_MACRO, "print"), (LOGGING_MACRO, "logging")):
@@ -80,8 +80,8 @@ def diagnostic_output(source: RustSource):
                 used.add(name)
                 continue
             yield Finding(DIAGNOSTIC_OUTPUT, source.path, line,
-                          f"{name}! writes a diagnostic outside steelgum::log; call "
-                          "steelgum::log::error, warn or info. A command's own output "
+                          f"{name}! writes a diagnostic outside steelgum_platform::log; call "
+                          "steelgum_platform::log::error, warn or info. A command's own output "
                           "belongs in a module listed in scripts/hygiene_output.py.")
     for name in sorted(allowed - used):
         yield Finding(DIAGNOSTIC_OUTPUT, source.path, 0,

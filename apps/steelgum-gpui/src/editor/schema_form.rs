@@ -11,7 +11,7 @@
 use gpui::{Context, Div, FocusHandle, KeyDownEvent, SharedString, Window, div, prelude::*};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use crate::editor::ReviewWindow;
 use crate::ui::tokens::{SPACE_1, TYPE_CONTROL, WEIGHT_HEADING};

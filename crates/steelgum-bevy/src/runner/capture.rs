@@ -22,7 +22,7 @@ use super::lockstep::{FrameClock, PressInput, ScriptedInput, resolve};
 use super::state::{GameState, RunnerSystems};
 use crate::capture::OffscreenTarget;
 use crate::input::{InputActions, InputActionsSystems};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Frames to wait for every screenshot file before giving up.
 const SAVE_TIMEOUT_FRAMES: u32 = 600;
@@ -131,7 +131,7 @@ fn resolve_inputs(
             match pressed {
                 Ok(pressed) => steps.push(pressed),
                 Err(message) => {
-                    steelgum::log::error(format_args!("Steelgum runner: {message}"));
+                    steelgum_platform::log::error(format_args!("Steelgum runner: {message}"));
                     exit.write(AppExit::error());
                     return;
                 }
@@ -248,7 +248,7 @@ fn finish(mut run: ResMut<CaptureRun>, mut exit: MessageWriter<AppExit>) {
     if !run.saved.iter().all(|path| path.is_file()) {
         if waited >= SAVE_TIMEOUT_FRAMES {
             let missing: Vec<_> = run.saved.iter().filter(|path| !path.is_file()).collect();
-            steelgum::log::error(format_args!(
+            steelgum_platform::log::error(format_args!(
                 "Steelgum runner: screenshots were not written: {missing:?}"
             ));
             exit.write(AppExit::error());
@@ -270,7 +270,7 @@ fn finish(mut run: ResMut<CaptureRun>, mut exit: MessageWriter<AppExit>) {
             std::fs::write(&path, json).map_err(|error| ErrorChain(&error).to_string())
         });
     if let Err(message) = written {
-        steelgum::log::error(format_args!(
+        steelgum_platform::log::error(format_args!(
             "Steelgum runner: could not write {}: {message}",
             path.display()
         ));

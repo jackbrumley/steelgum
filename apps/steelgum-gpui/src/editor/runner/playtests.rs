@@ -7,7 +7,7 @@ use gpui::{Context, Image, ImageFormat};
 use steelgum::playtest::{Outcome, RunResult, history, routes};
 
 use super::{Job, ReviewWindow, RunState};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[derive(Default)]
 pub(in crate::editor) struct Playtests {

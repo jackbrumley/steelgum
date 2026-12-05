@@ -7,10 +7,10 @@
 
 use std::path::Path;
 
-use steelgum::error_chain::ErrorChain;
 use steelgum::rendering::material::{ImageRef, Pixels};
 use steelgum_bevy::scene::{ImageSource, PreviewMaterials};
 use steelgum_model::images::ImageReader;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Preview materials whose relative image paths resolve against `root`.
 pub(crate) fn preview_materials(root: &Path) -> PreviewMaterials {

@@ -18,11 +18,11 @@ use super::{
     CodeReference, IdKind, Index, Reference, ReferenceError, ReferenceReport, Scenes, Search,
     Searched, path_list, scan, token,
 };
-use crate::error_chain::ErrorChain;
 use crate::file_edit::{self, ReplaceError, Replacement};
 use crate::json_patch::{self, PatchOp};
 use crate::json_text::{Node, Numbers, rewrite};
 use crate::playtest::fingerprint;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// A rename of one ID.
 #[derive(Clone, Debug, Deserialize)]

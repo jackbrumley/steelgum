@@ -13,8 +13,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::error_chain::ErrorChain;
 use serde::Serialize;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Folders never searched, as in the game audit's `SKIPPED_DIRECTORIES`.
 const SKIPPED_FOLDERS: [&str; 7] = [

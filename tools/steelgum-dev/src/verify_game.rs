@@ -7,11 +7,11 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use steelgum::error_chain::ErrorChain;
 use steelgum::job::JobControl;
 use steelgum::verify_game::{
     GameVerification, Options as VerifyOptions, Progress, STEPS, StepResult, select_steps, verify,
 };
+use steelgum_platform::error_chain::ErrorChain;
 
 pub const USAGE: &str = "       cargo dev verify-game GAME_FOLDER [--json] [--verbose] [--only STEP[,STEP]] [--skip STEP[,STEP]]
          steps: compatibility, steelgum-dependency, format, clippy, test, sounds";

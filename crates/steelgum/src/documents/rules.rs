@@ -6,9 +6,9 @@ use serde_json::Value;
 
 use super::files::read_text;
 use super::{DataDocument, Document, DocumentError, DocumentKind, FILE_PLACEHOLDER};
-use crate::error_chain::ErrorChain;
 use crate::kinds::{self, KindContext, KindRegistry, Location};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Check the `data_documents` declarations in the manifest.
 pub fn validate_declarations(documents: &[DataDocument]) -> Result<(), String> {

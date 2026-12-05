@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use steelgum::animation::{Pose, Skeleton};
 
 use crate::{ModelError, Result};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// One joint's override in local space, relative to its parent joint.
 /// Give a rotation as a quaternion or as Euler angles, not both.

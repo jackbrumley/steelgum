@@ -14,8 +14,8 @@ use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
-use steelgum::error_chain::ErrorChain;
 use steelgum::rendering::material::{Pixels, Sampler, Wrap};
+use steelgum_platform::error_chain::ErrorChain;
 
 const ANISOTROPY: u16 = 8;
 

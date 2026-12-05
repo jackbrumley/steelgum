@@ -306,7 +306,7 @@ fn rebuild_game_grid(world: &mut World, view: &View) {
                 world.spawn(bundle);
             }
         }
-        Err(message) => steelgum::log::warn(format_args!(
+        Err(message) => steelgum_platform::log::warn(format_args!(
             "Could not draw the enclosure grid in {}: {message}",
             profile.scene.display()
         )),

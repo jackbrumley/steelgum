@@ -4,9 +4,9 @@ use std::path::Path;
 
 use super::{CompatibilityReport, Problem, ProblemKind, field_problems, read_json};
 use crate::documents::{self, DocumentError};
-use crate::error_chain::ErrorChain;
 use crate::playtest::{self, PlaytestError};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
+use steelgum_platform::error_chain::ErrorChain;
 
 pub(super) fn check_documents(
     root: &Path,

@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use super::Project;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const RECENT_LIMIT: usize = 8;
 pub(super) const DEFAULT_SIDEBAR_WIDTH: f32 = 182.;

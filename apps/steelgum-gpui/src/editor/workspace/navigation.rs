@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, Context, DispatchPhase, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Window, canvas, div, prelude::*, px,
 };
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const MIN_WIDTH: f32 = 152.;
 const MAX_NAVIGATION_WIDTH: f32 = 540.;

@@ -14,12 +14,12 @@ use anyhow::Result;
 /// reason is logged, since callers report only that the folder is missing.
 #[cfg(not(test))]
 pub(crate) fn state() -> Option<PathBuf> {
-    match steelgum_user_folders::state() {
+    match steelgum_platform::user_folders::state() {
         Ok(folder) => Some(folder),
         Err(error) => {
-            steelgum::log::error(format_args!(
+            steelgum_platform::log::error(format_args!(
                 "No Steelgum state folder: {}",
-                steelgum::error_chain::ErrorChain(&error)
+                steelgum_platform::error_chain::ErrorChain(&error)
             ));
             None
         }
@@ -29,7 +29,7 @@ pub(crate) fn state() -> Option<PathBuf> {
 /// The configuration folder that holds `settings.json`.
 #[cfg(not(test))]
 pub(crate) fn config() -> Result<PathBuf> {
-    Ok(steelgum_user_folders::config()?)
+    Ok(steelgum_platform::user_folders::config()?)
 }
 
 #[cfg(test)]
@@ -89,10 +89,10 @@ mod tests {
                 folder.display()
             );
         }
-        if let Ok(real) = steelgum_user_folders::state() {
+        if let Ok(real) = steelgum_platform::user_folders::state() {
             assert_ne!(state().unwrap(), real);
         }
-        if let Ok(real) = steelgum_user_folders::config() {
+        if let Ok(real) = steelgum_platform::user_folders::config() {
             assert_ne!(config().unwrap(), real);
         }
     }
@@ -105,7 +105,7 @@ mod tests {
         let mut offenders = Vec::new();
         visit(&source, &mut |path, text| {
             let own = path.ends_with("user_dirs.rs");
-            if !own && text.contains("steelgum_user_folders::") {
+            if !own && text.contains("steelgum_platform::user_folders") {
                 offenders.push(path.display().to_string());
             }
         });

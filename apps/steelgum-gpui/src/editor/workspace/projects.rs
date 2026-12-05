@@ -11,7 +11,7 @@ use crate::ui::tokens::{
 use crate::ui::{Icon, LineInput, action, note, primary_button, sidebar_action, text_tooltip};
 
 use super::{ReviewWindow, Tool};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(super) fn project_menu(&self, cx: &mut Context<Self>) -> Div {

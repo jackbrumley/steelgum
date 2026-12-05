@@ -12,7 +12,7 @@ use crate::ui::{
     sidebar_command, sidebar_heading, sidebar_list, sidebar_note, sidebar_row, sidebar_run_command,
     text_tooltip,
 };
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(in crate::editor) fn playtest_controls(

@@ -29,7 +29,7 @@ use steelgum_bevy::runner::{
 use steelgum_bevy::scene::{DisplayedScene, SceneAssets, SurfaceMaterials, scene_mesh};
 
 use crate::updates;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const TITLE: &str = "Steelgum | Door Game";
 const UPDATE_FAILED: &str = "--update-failed";
@@ -245,7 +245,7 @@ fn report_goal(
             Some(GOAL_ID),
             position,
         ) {
-            steelgum::log::error(format_args!("Door game: {message}"));
+            steelgum_platform::log::error(format_args!("Door game: {message}"));
         }
     }
     *reported = won;

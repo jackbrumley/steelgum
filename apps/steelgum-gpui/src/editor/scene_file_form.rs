@@ -6,7 +6,7 @@ use steelgum::scene_create::{SceneSeed, create_scene, scene_path};
 use super::super::{ReviewWindow, Tool};
 use crate::ui::tokens::{ERROR, SPACE_2};
 use crate::ui::{LineInput, action, note, primary_button};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 pub(super) struct SceneFileDraft {
     name: LineInput,

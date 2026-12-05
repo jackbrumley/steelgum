@@ -312,7 +312,7 @@ fn play(
                 .any(|pattern| matches_pattern(pattern, id))
         {
             if reported.insert(id.to_owned()) {
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "Sound event {id:?} is not among the sounds the game declares, so it does not play"
                 ));
             }
@@ -320,7 +320,7 @@ fn play(
         }
         let Some(loaded) = banks.events.get(id) else {
             if reported.insert(id.to_owned()) {
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "Sound event {id:?} is not defined in any of the project's sound banks"
                 ));
             }
@@ -331,7 +331,7 @@ fn play(
             (Playback::Global, _) => None,
             (Playback::Spatial { .. }, Some(position)) => Some(position),
             (Playback::Spatial { .. }, None) => {
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "Sound event {id:?} is spatial, so it needs a position"
                 ));
                 continue;
@@ -392,7 +392,7 @@ fn reload_bank(
             None => next.push((reload.path.clone(), SoundBank::clone(&reload.document))),
         }
         if let Err(reason) = banks.set(root, next, &mut sources) {
-            steelgum::log::warn(format_args!(
+            steelgum_platform::log::warn(format_args!(
                 "Steelgum live reload kept the last valid sound banks: {}: {reason}",
                 reload.path.display()
             ));
@@ -401,7 +401,7 @@ fn reload_bank(
                 reason,
             });
         } else {
-            steelgum::log::info(format_args!(
+            steelgum_platform::log::info(format_args!(
                 "Steelgum reloaded sound bank {}",
                 reload.path.display()
             ));

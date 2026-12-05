@@ -20,7 +20,7 @@ use crate::settings::ViewportSettings;
 use crate::ui::tokens::{ERROR, SPACE_4, VIEWPORT_SURFACE};
 use crate::viewport::{PendingScreenshot, PendingTransform, TransformPreview, View, ViewportEvent};
 use crate::viewport::{camera::Inspection, navigation::NavigationInput};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[cfg(all(test, target_os = "linux"))]
 type SurfaceBounds = (gpui::Bounds<gpui::Pixels>, f32);
@@ -329,7 +329,7 @@ impl Surface {
                     Err(failure) => {
                         let message =
                             format!("Viewport could not start: {}", ErrorChain(failure.as_ref()));
-                        steelgum::log::error(&message);
+                        steelgum_platform::log::error(&message);
                         *error.borrow_mut() = Some(message);
                         let _ = ready.try_send(());
                         return;

@@ -7,7 +7,7 @@ use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use super::{AnimationError, Pose, PosedAttachment, Skeleton, Transform, invalid};
-use crate::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// How a curve moves between keyframes.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]

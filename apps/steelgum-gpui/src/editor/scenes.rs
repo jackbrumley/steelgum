@@ -11,7 +11,7 @@ use crate::ui::{
     sidebar_command, sidebar_create_row, sidebar_item, sidebar_list, sidebar_note,
     sidebar_scroll_list,
 };
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[path = "scene_file_form.rs"]
 mod form;

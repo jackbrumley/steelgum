@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use crate::editor::ReviewWindow;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Bump when the thumbnail camera, lighting or size changes, so old images
 /// are not reused. Version 3 faces the glTF front and draws glTF textures

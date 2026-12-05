@@ -301,7 +301,7 @@ fn point_of_use_errors_name_the_dependency_and_the_setup_page() {
         DependencyId::Cargo,
         std::io::Error::new(std::io::ErrorKind::NotFound, "No such file or directory"),
     );
-    let text = crate::error_chain::ErrorChain(&error).to_string();
+    let text = steelgum_platform::error_chain::ErrorChain(&error).to_string();
     assert!(
         text.starts_with(
             "Rust toolchain (Cargo) could not be found. Steelgum needs it to build and play games."

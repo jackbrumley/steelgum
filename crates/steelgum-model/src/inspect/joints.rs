@@ -9,7 +9,7 @@ use steelgum::animation::Skeleton;
 use crate::load::Model;
 use crate::math::{round, rounded};
 use crate::{ModelError, Result};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// A flat rig's estimated tail must lie within this angle of the joint's bind +Y axis.
 const TAIL_CONE_DEGREES: f32 = 20.;

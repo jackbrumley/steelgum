@@ -24,7 +24,7 @@ use super::lockstep::{ScriptedInput, resolve};
 use super::rules_only::SkippedAssets;
 use super::state::GameState;
 use crate::input::InputActions;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Frames the runner gives the game to start before the route's first tick.
 const START_FRAMES: u32 = 1;
@@ -113,7 +113,7 @@ pub(crate) fn play(
     }
     app.world_mut().resource_mut::<ScriptedInput>().clear();
     if let Some(skipped) = app.world().get_resource::<SkippedAssets>() {
-        steelgum::log::info(format_args!(
+        steelgum_platform::log::info(format_args!(
             "Rules-only playtest: {} asset file(s) the game asked for were not read",
             skipped.count()
         ));

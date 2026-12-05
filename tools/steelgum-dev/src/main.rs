@@ -11,7 +11,7 @@ use std::sync::{
 use std::thread;
 use std::time::{Duration, SystemTime};
 use steelgum::check_exit::CheckExit;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 mod land;
 mod playtest;
@@ -30,7 +30,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
         Err(error) => {
-            steelgum::log::error(ErrorChain(&*error));
+            steelgum_platform::log::error(ErrorChain(&*error));
             ExitCode::FAILURE
         }
     }
@@ -108,7 +108,7 @@ fn check_exit(outcome: Result<bool, Box<dyn std::error::Error>>) -> ExitCode {
     let outcome = match outcome {
         Ok(passed) => CheckExit::ran(passed),
         Err(error) => {
-            steelgum::log::error(ErrorChain(&*error));
+            steelgum_platform::log::error(ErrorChain(&*error));
             CheckExit::CouldNotRun
         }
     };

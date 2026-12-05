@@ -15,7 +15,7 @@ use gpui::{Context, Task};
 
 use super::ReviewWindow;
 use crate::agent_activity::{self, Log};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;

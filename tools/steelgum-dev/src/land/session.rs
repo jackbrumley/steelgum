@@ -14,7 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::flow::Failure;
 
@@ -117,13 +117,13 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         if let Err(error) = self.remove_worktree() {
-            steelgum::log::error(format!(
+            steelgum_platform::log::error(format!(
                 "Could not remove the landing worktree: {}",
                 ErrorChain(&*error)
             ));
         }
         if let Err(error) = fs::remove_file(&self.lock) {
-            steelgum::log::error(format!(
+            steelgum_platform::log::error(format!(
                 "Could not release {}: {}",
                 self.lock.display(),
                 ErrorChain(&error)

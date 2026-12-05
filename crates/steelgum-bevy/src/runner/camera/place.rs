@@ -6,7 +6,7 @@ use steelgum::camera::{
     Anchors, BoxProbe, CollisionProbe, EyeSource, MountPose, NoCollision, SubjectPose,
     subject_pose, yaw_pitch,
 };
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::{
     ActiveCamera, CameraCollision, CameraSubject, JointSearch, Reported, RigCamera, SubjectLook,

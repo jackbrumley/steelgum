@@ -12,7 +12,7 @@ use crate::ui::{
     action, note, sidebar_children, sidebar_group, sidebar_item, sidebar_list, sidebar_note,
     sidebar_row, sidebar_subsection,
 };
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[path = "project_diff.rs"]
 mod diff;

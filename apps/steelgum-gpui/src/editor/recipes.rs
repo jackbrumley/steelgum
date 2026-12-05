@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, bail};
 use gpui::{AnyElement, Context, SharedString, prelude::*};
 use serde_json::{Map, Value, json};
-use steelgum::error_chain::ErrorChain;
 use steelgum::job::JobControl;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::ReviewWindow;
 use crate::recipes::{RecipeArgs, execute};
@@ -104,7 +104,7 @@ impl ReviewWindow {
                 view.refresh_assets(cx);
             });
             if updated.is_err() {
-                steelgum::log::info(format_args!(
+                steelgum_platform::log::info(format_args!(
                     "A recipe run finished after its window closed"
                 ));
             }

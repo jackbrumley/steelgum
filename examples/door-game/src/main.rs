@@ -1,7 +1,7 @@
 use std::{env, error::Error, io, process::ExitCode};
 
 use door_game::DoorGame;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 const USAGE: &str = "Usage: door-game --demo [scene.json] | --inspect [scene.json] | --version";
 
@@ -9,7 +9,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            steelgum::log::error(ErrorChain(&*error));
+            steelgum_platform::log::error(ErrorChain(&*error));
             ExitCode::FAILURE
         }
     }

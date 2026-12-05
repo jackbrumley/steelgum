@@ -18,7 +18,7 @@ use crate::ui::{
     LineInput, action, note,
     tokens::{ACCENT, BORDER, SPACE_1, SPACE_2},
 };
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[path = "scene_environment.rs"]
 mod scene_environment;

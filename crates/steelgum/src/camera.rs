@@ -20,11 +20,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::declaration::StateKey;
-use crate::error_chain::ErrorChain;
 use crate::identity::valid_label;
 use crate::kinds::{
     EngineKind, KindContext, Location, Migration, NamedFiles, Problem, Scope, Unheaded,
 };
+use steelgum_platform::error_chain::ErrorChain;
 
 mod blend;
 pub mod hidden;

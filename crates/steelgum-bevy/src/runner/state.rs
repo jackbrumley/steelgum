@@ -11,7 +11,7 @@ use steelgum::declaration::{GameDeclaration, StateKey};
 
 use super::capture::ShotStage;
 use crate::input::InputActionsSystems;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Where game systems run in the runner's frame.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -91,7 +91,7 @@ impl GameState {
     /// Each problem is reported once, however often the game repeats it.
     fn problem(&mut self, message: String) {
         if !self.problems.contains(&message) {
-            steelgum::log::error(format_args!("Steelgum runner: state {message}"));
+            steelgum_platform::log::error(format_args!("Steelgum runner: state {message}"));
             self.problems.push(message);
         }
     }

@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{CompatibilityReport, Problem, ProblemKind, check_version, field_problems, read_json};
-use crate::error_chain::ErrorChain;
 use crate::gameplay_bindings::validate_gameplay_bindings;
 use crate::materials::{MaterialError, MaterialLibrary, check_references};
 use crate::project::{MANIFEST_FILE, ProjectManifest, validate_relative};
 use crate::scene_links::LinkedScenes;
 use crate::{SCENE_VERSION, Scene, SceneDocument, SceneError};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The folder every project keeps its scenes in.
 const SCENE_FOLDER: &str = "scenes";

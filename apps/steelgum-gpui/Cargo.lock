@@ -7925,7 +7925,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "steelgum-user-folders",
+ "steelgum-platform",
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
@@ -7938,6 +7938,7 @@ dependencies = [
  "bevy",
  "blake3",
  "steelgum",
+ "steelgum-platform",
 ]
 
 [[package]]
@@ -7948,6 +7949,7 @@ dependencies = [
  "serde_json",
  "steelgum",
  "steelgum-model",
+ "steelgum-platform",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -7975,8 +7977,8 @@ dependencies = [
  "steelgum-bevy",
  "steelgum-blender",
  "steelgum-model",
+ "steelgum-platform",
  "steelgum-update",
- "steelgum-user-folders",
  "sysinfo",
  "tempfile",
  "wgpu",
@@ -7996,6 +7998,14 @@ dependencies = [
  "serde",
  "serde_json",
  "steelgum",
+ "steelgum-platform",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "steelgum-platform"
+version = "0.1.1"
+dependencies = [
  "thiserror 2.0.21",
 ]
 
@@ -8010,18 +8020,10 @@ dependencies = [
  "rustls-rustcrypto",
  "semver",
  "serde",
- "steelgum",
- "steelgum-user-folders",
+ "steelgum-platform",
  "tempfile",
  "thiserror 2.0.21",
  "ureq",
-]
-
-[[package]]
-name = "steelgum-user-folders"
-version = "0.1.1"
-dependencies = [
- "thiserror 2.0.21",
 ]
 
 [[package]]

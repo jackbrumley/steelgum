@@ -10,7 +10,7 @@ use steelgum::{
 
 use super::workspace::matches_entry;
 use super::{ReviewWindow, Tool};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[path = "project_changes.rs"]
 mod project_changes;

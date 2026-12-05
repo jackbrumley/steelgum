@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::*;
-use crate::error_chain::ErrorChain;
 use crate::kinds::{EngineKind, KindContext, Migration, Problem, Scope, UPGRADE_COMMAND, Unheaded};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Shipped as version 1 with the sun's strength in `sun`, and no `kind`.
 #[derive(Serialize, Deserialize, JsonSchema)]

@@ -12,7 +12,7 @@ use steelgum::references::{IdKind, Query, Reference, ReferenceReport, find_refer
 use super::ReviewWindow;
 use crate::ui::tokens::{SPACE_1, SPACE_2};
 use crate::ui::{action, note, sidebar_action};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The references shown for one object, while they load and once they have.
 pub(super) enum ObjectReferences {

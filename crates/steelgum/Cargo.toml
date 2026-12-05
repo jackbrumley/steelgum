@@ -12,7 +12,7 @@ schemars = { version = "1.2.3", default-features = false, features = ["derive", 
 serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.10"
-steelgum-user-folders = { path = "../steelgum-user-folders" }
+steelgum-platform = { path = "../steelgum-platform" }
 tempfile = "3"
 thiserror.workspace = true
 # Record identity: mints UUIDv7 and derives migration UUIDv5. Only

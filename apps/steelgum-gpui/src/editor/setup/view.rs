@@ -12,7 +12,7 @@ use crate::ui::tokens::{
     SPACE_3, SPACE_4, TYPE_CONTROL, TYPE_HEADING, WEIGHT_HEADING,
 };
 use crate::ui::{action, note, pending_button, primary_button};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Where a dependency is shown, which decides its buttons.
 #[derive(Clone, Copy, PartialEq, Eq)]

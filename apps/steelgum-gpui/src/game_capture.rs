@@ -26,7 +26,7 @@ use steelgum::playtest::project_runner;
 use steelgum::project::resolve_project_path;
 
 use crate::editor::{capture_directory, tail};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 mod source;
 mod strip;

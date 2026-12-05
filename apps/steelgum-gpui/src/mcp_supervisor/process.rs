@@ -17,7 +17,7 @@ use super::watch::{Fingerprint, Watch};
 use super::{CLIENT_PID_ENV, Options, WORKER_ENV, worktree_binary};
 use crate::live_bridge::{ACCESS_OFF, MAX_REQUEST_BYTES};
 use crate::settings::Settings;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// How often the supervisor checks the watched binary.
 const WATCH_INTERVAL: Duration = Duration::from_millis(500);
@@ -120,7 +120,7 @@ fn read_client(events: &Sender<Event>) {
             Ok(_) if line.trim_ascii().is_empty() => continue,
             Ok(_) => Event::Client(trim_line(line)),
             Err(error) => {
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "steelgum mcp: could not read from the MCP client: {}",
                     ErrorChain(&error)
                 ));
@@ -322,7 +322,7 @@ impl Host for ProcessHost {
     }
 
     fn log(&mut self, message: &str) {
-        steelgum::log::warn(format_args!("steelgum mcp: {message}"));
+        steelgum_platform::log::warn(format_args!("steelgum mcp: {message}"));
     }
 }
 
@@ -338,7 +338,7 @@ fn read_worker(generation: u64, stdout: impl Read, events: &Sender<Event>, done:
         let line = match line {
             Ok(line) => trim_line(line),
             Err(error) => {
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "steelgum mcp: could not read from MCP worker {generation}: {}",
                     ErrorChain(&error)
                 ));
@@ -379,7 +379,7 @@ impl Waiter {
                 if since.elapsed() > STOP_GRACE
                     && let Err(error) = self.child.kill()
                 {
-                    steelgum::log::error(format_args!(
+                    steelgum_platform::log::error(format_args!(
                         "steelgum mcp: could not stop MCP worker {}: {}",
                         self.generation,
                         ErrorChain(&error)
@@ -394,7 +394,7 @@ impl Waiter {
         if let Some(copy) = &self.copy
             && let Err(error) = std::fs::remove_file(copy)
         {
-            steelgum::log::warn(format_args!(
+            steelgum_platform::log::warn(format_args!(
                 "steelgum mcp: could not remove {}: {}",
                 copy.display(),
                 ErrorChain(&error)
@@ -424,7 +424,9 @@ fn client_pid() -> Option<u32> {
         );
         let parent = system.process(own).and_then(|process| process.parent());
         if parent.is_none() {
-            steelgum::log::warn("steelgum mcp: could not find the MCP client's process ID");
+            steelgum_platform::log::warn(
+                "steelgum mcp: could not find the MCP client's process ID",
+            );
         }
         parent.map(|pid| pid.as_u32())
     }

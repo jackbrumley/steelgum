@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::error_chain::ErrorChain;
 use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
+use steelgum_platform::error_chain::ErrorChain;
 
 mod check;
 pub mod exchange;

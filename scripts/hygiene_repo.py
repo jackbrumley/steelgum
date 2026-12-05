@@ -35,7 +35,7 @@ def headless_boundary(metadata):
     No crate named `bevy` or `bevy_*` may enter its dependency graph, directly
     or through another crate, whatever it does. The Bevy-free crates
     (steelgum, steelgum-model, steelgum-physics, steelgum-update,
-    steelgum-user-folders) live here, so this keeps every one of them free.
+    steelgum-platform) live here, so this keeps every one of them free.
     """
     by_id = {package["id"]: package for package in metadata["packages"]}
     members = [by_id[member] for member in metadata["workspace_members"]]

@@ -8,7 +8,7 @@ use steelgum::{
 
 use super::{Draft, ReviewWindow, object_label};
 use crate::ui::{action, note, sidebar_row, tokens::SPACE_1};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[derive(Default)]
 pub(super) struct ExitDraft {

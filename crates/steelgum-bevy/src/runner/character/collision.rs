@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use steelgum::Scene;
-use steelgum::error_chain::ErrorChain;
 use steelgum_physics::SceneColliders;
+use steelgum_platform::error_chain::ErrorChain;
 
 use crate::runner::SceneLogic;
 
@@ -66,7 +66,7 @@ pub(super) fn follow_logic(
         Ok(()) => *reported = false,
         Err(error) => {
             if !*reported {
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "Steelgum runner: character colliders could not follow the scene logic: {}",
                     ErrorChain(&error)
                 ));

@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use super::Tool;
 use crate::editor::ReviewWindow;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 mod asset_studio;
 mod project;
@@ -267,7 +267,7 @@ impl ReviewWindow {
             Ok(command) => command,
             Err(error) => {
                 let message = ErrorChain(error.as_ref()).to_string();
-                steelgum::log::error(&message);
+                steelgum_platform::log::error(&message);
                 self.status = Some(message);
                 return false;
             }

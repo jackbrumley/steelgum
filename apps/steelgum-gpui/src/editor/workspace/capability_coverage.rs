@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use super::commands;
 use crate::{cli, live_bridge, mcp_supervisor};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 mod naming;
 mod table;

@@ -11,7 +11,7 @@ use gpui::{ClipboardItem, Context, PathPromptOptions};
 use serde_json::{Value, json};
 use steelgum::dependencies::launch::{Attention, LaunchCheck, Step};
 use steelgum::dependencies::{DependencyId, Entry, Feature, Requirement};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::ReviewWindow;
 use crate::settings::{Settings, SetupSettings};
@@ -36,7 +36,7 @@ impl SetupState {
             Err(error) => {
                 // The launch check then treats this editor as installed,
                 // which only leaves out the source-build speed-ups.
-                steelgum::log::warn(format_args!(
+                steelgum_platform::log::warn(format_args!(
                     "Could not tell whether this editor is installed: {}",
                     ErrorChain(&error)
                 ));
@@ -90,7 +90,7 @@ impl ReviewWindow {
                 .await;
             // The window may have closed while the check ran.
             if let Err(error) = view.update(cx, |view, cx| view.setup_finished(result, cx)) {
-                steelgum::log::warn(format_args!(
+                steelgum_platform::log::warn(format_args!(
                     "The setup check finished after its window closed: {}",
                     ErrorChain(error.as_ref())
                 ));
@@ -119,7 +119,7 @@ impl ReviewWindow {
                     "Steelgum could not check its dependencies: {}",
                     ErrorChain(error.as_ref())
                 );
-                steelgum::log::error(&message);
+                steelgum_platform::log::error(&message);
                 self.setup.check.failed();
                 self.status = Some(message.clone());
                 self.setup.error = Some(message);
@@ -241,7 +241,7 @@ impl ReviewWindow {
                     cx.notify();
                 }
             }) {
-                steelgum::log::warn(format_args!(
+                steelgum_platform::log::warn(format_args!(
                     "The chosen path arrived after its window closed: {}",
                     ErrorChain(error.as_ref())
                 ));

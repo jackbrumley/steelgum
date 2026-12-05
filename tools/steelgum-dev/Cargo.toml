@@ -12,7 +12,7 @@ workspace = true
 ctrlc = "3"
 serde_json.workspace = true
 steelgum = { path = "../../crates/steelgum" }
-steelgum-user-folders = { path = "../../crates/steelgum-user-folders" }
+steelgum-platform = { path = "../../crates/steelgum-platform" }
 
 [target.'cfg(windows)'.dependencies]
 tempfile = "3"

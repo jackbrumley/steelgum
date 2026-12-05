@@ -10,8 +10,8 @@
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::error_chain::ErrorChain;
 use crate::json_text::{Node, array_index, pointer_tokens};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// One patch operation.
 #[derive(Clone, Debug, Deserialize, PartialEq)]

@@ -8,9 +8,7 @@ publish = false
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde.workspace = true
-# Logs a failure the update log could not record.
-steelgum = { path = "../steelgum" }
-steelgum-user-folders = { path = "../steelgum-user-folders" }
+steelgum-platform = { path = "../steelgum-platform" }
 thiserror.workspace = true
 semver = "1"
 # HTTPS through rustls with the pure-Rust RustCrypto provider and the

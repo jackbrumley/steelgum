@@ -17,7 +17,7 @@ use steelgum::scene_links::read_scene;
 use super::authoring_tools;
 use crate::editor::{discover_scenes, scene_sha256};
 use crate::review_flags;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[cfg(test)]
 mod animation_tests;

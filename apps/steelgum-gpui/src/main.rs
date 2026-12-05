@@ -28,17 +28,17 @@ use std::rc::Rc;
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, AppContext, Bounds, BoundsExt, WindowBounds, WindowOptions, px, size};
 use steelgum::Scene;
-use steelgum::error_chain::ErrorChain;
 use steelgum::review::SceneReview;
+use steelgum_platform::error_chain::ErrorChain;
 
 const DEMO: &str = include_str!("../../../examples/door-game/scenes/room.json");
 
 fn main() -> ExitCode {
-    steelgum::log::init("steelgum");
+    steelgum_platform::log::init("steelgum");
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            steelgum::log::error(ErrorChain(error.as_ref()));
+            steelgum_platform::log::error(ErrorChain(error.as_ref()));
             ExitCode::FAILURE
         }
     }

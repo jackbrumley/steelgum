@@ -6,7 +6,7 @@ use glam::Vec3;
 use crate::load::{Mesh, MorphTarget, Primitive};
 use crate::material::Material;
 use crate::{ModelError, Result};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 pub(crate) fn read_mesh<'s, F>(mesh: &gltf::Mesh, data: &F, materials: &[Material]) -> Result<Mesh>
 where

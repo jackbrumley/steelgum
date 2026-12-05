@@ -21,6 +21,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 serde.workspace = true
 serde_json.workspace = true
 steelgum = { path = "../steelgum" }
+steelgum-platform = { path = "../steelgum-platform" }
 thiserror.workspace = true
 
 [dev-dependencies]

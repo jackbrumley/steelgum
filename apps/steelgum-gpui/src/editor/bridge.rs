@@ -18,7 +18,7 @@ use crate::viewport::PendingScreenshot;
 
 use super::{Job, ReviewWindow, RunState};
 use settle::settle_live_views;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 enum Reply {
     Json(Value),
@@ -44,7 +44,7 @@ impl ReviewWindow {
             .and_then(|path| Session::start(&path));
         match result {
             Ok(session) => self.serve_agent_bridge(session, cx),
-            Err(error) => steelgum::log::error(format_args!(
+            Err(error) => steelgum_platform::log::error(format_args!(
                 "Could not start the Steelgum live agent bridge: {}",
                 ErrorChain(error.as_ref())
             )),
@@ -64,7 +64,7 @@ impl ReviewWindow {
                 {
                     Ok(requests) => requests,
                     Err(error) => {
-                        steelgum::log::error(format_args!(
+                        steelgum_platform::log::error(format_args!(
                             "Could not read Steelgum live requests: {}",
                             ErrorChain(error.as_ref())
                         ));
@@ -328,7 +328,7 @@ async fn answer(incoming: Incoming, result: Result<Value>, background: &Backgrou
         })
         .await;
     if let Err(error) = answered {
-        steelgum::log::error(format_args!(
+        steelgum_platform::log::error(format_args!(
             "Could not answer a Steelgum live request: {}",
             ErrorChain(error.as_ref())
         ));

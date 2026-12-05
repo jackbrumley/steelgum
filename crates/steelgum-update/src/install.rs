@@ -80,7 +80,7 @@ pub fn installed_app() -> Result<Option<Installation>, UpdateError> {
             }));
         }
         let executable = appimage.unwrap_or(running);
-        let installed = steelgum_user_folders::home()?.join(".local/bin/steelgum");
+        let installed = steelgum_platform::user_folders::home()?.join(".local/bin/steelgum");
         Ok((executable == installed).then_some(Installation {
             executable,
             mode: LinuxInstallMode::AppImage,
@@ -94,7 +94,7 @@ pub fn installed_app() -> Result<Option<Installation>, UpdateError> {
 
     #[cfg(windows)]
     {
-        let installed = steelgum_user_folders::local_app_data()?
+        let installed = steelgum_platform::user_folders::local_app_data()?
             .join("Programs")
             .join("Steelgum")
             .join("steelgum.exe");

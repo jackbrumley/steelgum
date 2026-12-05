@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use super::*;
-use crate::error_chain::ErrorChain;
 use crate::project::{ProjectError, ProjectManifest, save_input_bindings};
+use steelgum_platform::error_chain::ErrorChain;
 
 const INPUT: &str = r#"{
   "contexts": [

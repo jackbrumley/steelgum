@@ -28,10 +28,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::capture::{CaptureInterface, SHOT_LIST_VERSION, engine_shot_field};
-use crate::error_chain::ErrorChain;
 use crate::identity::valid_label;
 use crate::json_schema::{Problem, check_schema, validate};
 use crate::object_properties::{PropertyDefinition, validate_definitions};
+use steelgum_platform::error_chain::ErrorChain;
 
 mod builder;
 

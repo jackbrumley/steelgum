@@ -15,7 +15,7 @@ use steelgum::rendering::model::MeshPart;
 use crate::Material;
 use crate::load::Model;
 use crate::{ModelError, Result};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// One posed primitive, ready to draw or measure.
 #[derive(Clone, Debug)]

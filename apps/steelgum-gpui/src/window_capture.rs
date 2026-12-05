@@ -7,7 +7,7 @@
 
 use anyhow::{Result, bail, ensure};
 use image::RgbaImage;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// A rectangle in device pixels, from the window's top-left corner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

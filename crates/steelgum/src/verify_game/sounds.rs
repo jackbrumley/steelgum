@@ -11,9 +11,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::declaration::{DESCRIBE_FLAG, GameDeclaration};
-use crate::error_chain::ErrorChain;
 use crate::job::{JobControl, spawn, take_pipe, wait};
 use crate::project::ProjectManifest;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Whether every declared sound fits a bank event, and what was found.
 pub(super) fn check(game: &Path, locked: bool, control: &JobControl) -> (bool, String) {

@@ -77,7 +77,7 @@ impl CharacterProfiles {
             if profiles.contains_key(id) {
                 continue;
             }
-            steelgum::log::info(format_args!(
+            steelgum_platform::log::info(format_args!(
                 "Character profile {id:?}: the project lists none, so the game's own profile is used"
             ));
             profiles.insert(id.clone(), resolve(profile.clone(), None, map)?);

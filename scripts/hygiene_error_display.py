@@ -23,7 +23,7 @@ from hygiene_source import Finding, RustSource, line_of
 ERROR_SHOWN_WITHOUT_CHAIN = "error-shown-without-chain"
 
 # `ErrorChain` is the one place that prints an error with `{}`.
-ERROR_CHAIN_OWNER = "crates/steelgum/src/error_chain.rs"
+ERROR_CHAIN_OWNER = "crates/steelgum-platform/src/error_chain.rs"
 ERROR_NAMES = ("e", "err", "error")
 # The format macros, each with the index of its format string argument.
 FORMAT_MACROS = {
@@ -39,7 +39,7 @@ ERROR_TO_STRING = re.compile(
     r"(?<![\w.])(?:" + "|".join(ERROR_NAMES) + r")\s*\.\s*to_string\s*\(\s*\)"
     r"|\bmap_err\s*\(\s*ToString::to_string\s*\)")
 MESSAGE = ("an error shown with {} or .to_string() drops its causes; format it with "
-           "steelgum::error_chain::ErrorChain. Name a value that is already text "
+           "steelgum_platform::error_chain::ErrorChain. Name a value that is already text "
            "message, problem or reason.")
 
 

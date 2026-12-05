@@ -36,8 +36,8 @@ working method, not a replacement for those rules.
   are named `message`, `problem` or `reason`. No `unwrap`/`expect` outside
   tests, no silent fallbacks, no `#[allow]` (use
   `#[expect(lint, reason = "...")]`).
-- **Logging** through `steelgum::log`. **Per-user files** through
-  `steelgum-user-folders` and `file_edit`.
+- **Logging** through `steelgum_platform::log`. **Per-user files** through
+  `steelgum_platform::user_folders` and `file_edit`.
 - **Flows** are enum state machines, not booleans that can disagree.
 - **Size:** plan a split at 600 lines; never 1,000. Functions well under
   ~150 lines. Split by domain, never by squashing lines.

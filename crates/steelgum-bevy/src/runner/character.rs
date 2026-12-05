@@ -276,7 +276,7 @@ fn attach(
     for (entity, character, transform) in &added {
         let Some(profile) = profiles.get(&character.profile) else {
             if !missing.contains(&character.profile) {
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "Character profile {:?} is not a steelgum.character-profile document the project lists, nor one the game ships, so the character does not move",
                     character.profile
                 ));
@@ -337,7 +337,7 @@ fn drive(
     let pending = std::mem::take(&mut *tick.pending);
     let count = characters.iter().count();
     if count > 1 && !*warned {
-        steelgum::log::error(
+        steelgum_platform::log::error(
             "Steelgum runner: more than one entity is a Character, so none is driven",
         );
         *warned = true;
@@ -523,13 +523,13 @@ fn reload(
                         motion.motor.refit(&reload.document);
                     }
                 }
-                steelgum::log::info(format_args!(
+                steelgum_platform::log::info(format_args!(
                     "Steelgum reloaded character profile {}",
                     reload.path.display()
                 ));
             }
             Err(reason) => {
-                steelgum::log::warn(format_args!(
+                steelgum_platform::log::warn(format_args!(
                     "Steelgum live reload kept the last valid character profile: {reason}"
                 ));
                 rejected.write(ReloadRejected {

@@ -10,7 +10,7 @@ use steelgum::{
 };
 
 use super::{ReviewWindow, Tool, object_rename::object_label};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum DeleteTarget {

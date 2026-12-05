@@ -20,7 +20,7 @@ use bevy::prelude::*;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use steelgum::declaration::CommandKey;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// One declared game command and its arguments, already checked against
 /// the declared schema when the route was loaded.

@@ -47,7 +47,7 @@ impl Git for Repository<'_> {
             .lines()
             .any(|remote| remote == REMOTE)
         {
-            steelgum::log::warn(format!(
+            steelgum_platform::log::warn(format!(
                 "No {REMOTE} remote: landing on the local dev only."
             ));
             return Ok(None);
@@ -119,7 +119,7 @@ pub struct Verifier<'session> {
 impl Checks for Verifier<'_> {
     fn verify(&mut self, tip: &str) -> Result<VerifyRun, Failure> {
         let log = log_path(&self.branch, tip)?;
-        steelgum::log::info(format!(
+        steelgum_platform::log::info(format!(
             "Verifying {} in {}…",
             short(tip),
             self.session.worktree.display()
@@ -139,7 +139,7 @@ impl Checks for Verifier<'_> {
             .map_err(|error| {
                 format!(
                     "Could not start {python} for scripts/verify.py: {}",
-                    steelgum::error_chain::ErrorChain(&error)
+                    steelgum_platform::error_chain::ErrorChain(&error)
                 )
             })?;
         Ok(VerifyRun {
@@ -149,7 +149,7 @@ impl Checks for Verifier<'_> {
     }
 
     fn build(&mut self) -> Result<bool, Failure> {
-        steelgum::log::info(format!(
+        steelgum_platform::log::info(format!(
             "Building the desktop app in {}…",
             self.session.main.display()
         ));

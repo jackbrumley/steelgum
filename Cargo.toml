@@ -6,7 +6,7 @@ members = [
     "crates/steelgum-blender",
     "crates/steelgum-physics",
     "crates/steelgum-update",
-    "crates/steelgum-user-folders",
+    "crates/steelgum-platform",
     "examples/door-game",
     "tools/steelgum-dev",
 ]

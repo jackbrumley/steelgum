@@ -18,7 +18,7 @@ use image::{ImageReader, Limits};
 
 use super::workspace::matches_entry;
 use super::{Project, ReviewWindow, Tool};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[derive(Default)]
 pub(super) struct AssetBrowser {

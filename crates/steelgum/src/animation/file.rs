@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{AnimationError, Clip, Skeleton, invalid};
-use crate::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 pub const CLIP_FORMAT: &str = "steelgum-clip";
 pub const CLIP_VERSION: u32 = 1;

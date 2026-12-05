@@ -11,7 +11,7 @@ use crate::editor::{ReviewWindow, Tool, object_rename::object_label};
 use crate::ui::tokens::{SPACE_1, SPACE_2, TYPE_CONTROL, WEIGHT_HEADING};
 use crate::ui::{LineInput, action, note};
 use crate::viewport::TransformCommit;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[path = "scene_exit_edit.rs"]
 mod exit_edit;

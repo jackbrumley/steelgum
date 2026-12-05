@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy::prelude::Resource;
-use steelgum::error_chain::ErrorChain;
 use steelgum::playtest::scripted::PlaytestMode;
 use steelgum::project::{MANIFEST_FILE, ProjectManifest};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The Steelgum project a game runs in: the folder with its `steelgum.json`.
 #[derive(Clone, Debug)]

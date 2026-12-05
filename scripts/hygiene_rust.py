@@ -279,7 +279,7 @@ def unwraps(source: RustSource):
 
 
 USER_FOLDER_OWNER = "user-folder-owner"
-USER_FOLDER_CRATE = "crates/steelgum-user-folders/src/lib.rs"
+USER_FOLDER_CRATE = "crates/steelgum-platform/src/user_folders.rs"
 # The variables that name per-user folders, as whole string literals. Other
 # XDG variables, such as XDG_SESSION_TYPE, name no folder.
 USER_FOLDER_VARIABLE = re.compile(
@@ -288,7 +288,7 @@ USER_FOLDER_CALL = re.compile(r"\b(?:dirs(?:_next|_sys)?\s*::|home_dir\s*\()")
 
 
 def user_folder_owner(source: RustSource):
-    """Only `steelgum-user-folders` reads the variables that name per-user folders."""
+    """Only `steelgum_platform::user_folders` reads the variables that name per-user folders."""
     if source.path == USER_FOLDER_CRATE:
         return
     for match in USER_FOLDER_VARIABLE.finditer(source.text):
@@ -297,10 +297,10 @@ def user_folder_owner(source: RustSource):
         if source.code[match.start()] == '"' and source.code[match.end() - 1] == '"':
             yield Finding(USER_FOLDER_OWNER, source.path, line_of(source.text, match.start()),
                           f"{match.group(1)} names a per-user folder; use "
-                          "steelgum_user_folders instead.")
+                          "steelgum_platform::user_folders instead.")
     for match in USER_FOLDER_CALL.finditer(source.code):
         yield Finding(USER_FOLDER_OWNER, source.path, line_of(source.code, match.start()),
-                      "Resolve per-user folders through steelgum_user_folders, not "
+                      "Resolve per-user folders through steelgum_platform::user_folders, not "
                       f"{match.group(0).strip()}.")
 
 

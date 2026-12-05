@@ -38,10 +38,16 @@ Bevy runner  ---------------------------> window and screenshot
   upstream as a dependency.
 - `crates/steelgum-update` owns desktop update discovery, logging and handoff
   to the installers. It has no dependency on the game or renderer.
-- `crates/steelgum-user-folders` resolves the per-user state,
-  configuration and home folders from the platform's variables. It depends
-  on nothing else in Steelgum, so the updater, the editor and the
-  development tools share it.
+- `crates/steelgum-platform` holds the process foundations every Steelgum
+  program needs before it loads any project data: `user_folders` resolves
+  the per-user state, configuration and home folders from the platform's
+  variables, `log` writes diagnostics, and `error_chain` shows an error with
+  each cause once. It depends on nothing else in Steelgum, so the engine,
+  the updater, the editor, game runners and the development tools share it
+  without the updater or the tools pulling in the engine. The three
+  concerns live in one crate, not three, because logging needs the state
+  folder and error display, and each is too small to stand alone; each
+  module stays the single owner of its concern.
 - `crates/steelgum-physics` answers collision queries over authored scenes
   with Rapier, without Bevy. Games ask by world position and get stable
   object IDs back. It builds static colliders from scene boxes, casts rays,
@@ -964,7 +970,7 @@ not know a game's reasons. A value the game stops publishing shows as
 key bindings from `input.json` in its per-user configuration folder,
 beside Steelgum's: `~/.config/groundsector/input.json` (or under
 `$XDG_CONFIG_HOME`), `%USERPROFILE%\.config\groundsector\input.json` on
-Windows. `steelgum_user_folders::game_config` owns the folder and
+Windows. `steelgum_platform::user_folders::game_config` owns the folder and
 `PlayerBindings::path_for_game` the file. In play, the only mode with live
 input, the runner applies the file over the project's defaults before the
 game's plugin builds, so every system and the interaction prompt see the

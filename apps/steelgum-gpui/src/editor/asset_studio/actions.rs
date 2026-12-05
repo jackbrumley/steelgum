@@ -14,7 +14,7 @@ use crate::editor::ReviewWindow;
 use crate::editor::workspace::Tool;
 use crate::studio::live::orbit::OrbitCamera;
 use crate::studio::live::{ClipChoice, LiveSubject};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 impl ReviewWindow {
     pub(in crate::editor) fn studio_project_root(&self) -> Result<PathBuf> {

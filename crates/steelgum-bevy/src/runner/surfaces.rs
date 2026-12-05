@@ -11,7 +11,7 @@ use steelgum::materials::{MaterialLibrary, check_references};
 use steelgum::scene_links::LinkedScenes;
 
 use crate::scene::SurfaceMaterials;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Load `materials.json`, reject any scene linked from `start` that names a
 /// material it lacks, and, when `decode` is set, decode the textures into

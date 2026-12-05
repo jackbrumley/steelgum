@@ -17,9 +17,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::error_chain::ErrorChain;
 use crate::materials::{LIBRARY_VERSION, MATERIALS_FILE, MaterialLibrary};
 use crate::project::{MANIFEST_FILE, PROJECT_VERSION, ProjectManifest};
+use steelgum_platform::error_chain::ErrorChain;
 
 mod field_path;
 mod files;

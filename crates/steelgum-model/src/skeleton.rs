@@ -13,7 +13,7 @@ use steelgum::animation::{Clip, Curve, Interpolation, Joint, Skeleton, Transform
 
 use crate::load::{self, Model, Property};
 use crate::{ModelError, Result};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Cubic spline curves are resampled to linear keys at this rate.
 const CUBIC_SAMPLES_PER_SECOND: f32 = 60.;

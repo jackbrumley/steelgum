@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 use thiserror::Error;
 
 const OUTPUT_LINES: usize = 100;

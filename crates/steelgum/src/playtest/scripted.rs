@@ -29,9 +29,9 @@ use serde_json::{Map, Value, json};
 
 use super::report::{Assertion, SceneTransition};
 use crate::declaration::GameDeclaration;
-use crate::error_chain::ErrorChain;
 use crate::json_schema::{Problem, validate};
 use crate::telemetry::SceneEvent;
+use steelgum_platform::error_chain::ErrorChain;
 
 mod step;
 

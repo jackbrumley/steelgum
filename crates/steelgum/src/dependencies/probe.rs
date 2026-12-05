@@ -11,7 +11,7 @@ use super::cargo_config;
 use super::locate::{in_known_places, is_executable, on_search_path};
 use super::registry::InUse;
 use super::{Context, Dependency, Location, Probe, Status, Version};
-use crate::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// How long a program may take to print its version. Blender's first start
 /// on a new machine can take several seconds.
@@ -275,7 +275,7 @@ fn wait_with_timeout(
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
             Ok(None) => {
                 if let Err(error) = child.kill().and_then(|()| child.wait().map(drop)) {
-                    crate::log::warn(format_args!(
+                    steelgum_platform::log::warn(format_args!(
                         "Could not stop `{invocation}` after it timed out: {}",
                         ErrorChain(&error)
                     ));

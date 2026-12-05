@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use serde::Serialize;
-use steelgum::error_chain::ErrorChain;
 use steelgum::recipe::{FileFormat, FileUse};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// What a checked output holds.
 #[derive(Clone, Debug, PartialEq, Serialize)]

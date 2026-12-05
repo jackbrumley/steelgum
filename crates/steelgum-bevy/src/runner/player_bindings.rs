@@ -19,8 +19,8 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use steelgum::error_chain::ErrorChain;
 use steelgum::input::{PlayerBindingIssue, PlayerBindings};
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::session::RunMode;
 use crate::input::InputActions;
@@ -82,7 +82,7 @@ fn apply(app: &mut App, path: &Path) -> Result<Vec<PlayerBindingIssue>, String> 
         })?;
     let issues = input.map_mut().apply_player_bindings(&saved);
     for issue in &issues {
-        steelgum::log::warn(format_args!(
+        steelgum_platform::log::warn(format_args!(
             "{}: {}; that action keeps its default binding",
             path.display(),
             ErrorChain(issue)

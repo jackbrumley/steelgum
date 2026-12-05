@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{Kind, MigrationContext};
-use crate::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The folder, relative to the repository root, that holds every kind's history.
 pub const SCHEMAS_FOLDER: &str = "schemas";

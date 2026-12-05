@@ -26,7 +26,7 @@ pub(super) fn apply(
             continue;
         };
         if let Err(problem) = result {
-            steelgum::log::error(format_args!(
+            steelgum_platform::log::error(format_args!(
                 "Steelgum runner: command {:?} did nothing: {problem}",
                 command.name
             ));

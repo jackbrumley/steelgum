@@ -8,9 +8,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::error_chain::ErrorChain;
 use serde::Serialize;
 use serde_json::Value;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The engine checkout doing the check, as Git describes it.
 #[derive(Debug, Serialize)]

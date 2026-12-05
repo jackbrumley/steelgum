@@ -14,7 +14,7 @@ use gpui_wgpu::WgpuRenderer;
 
 use super::{presentation, screenshot};
 use crate::viewport::PendingScreenshot;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 pub(super) const GPU_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_QUEUED_CAPTURES: usize = 4;
@@ -151,7 +151,7 @@ impl<P: Painter> Worker<P> {
                         .unwrap_or("The render thread panicked")
                         .to_owned(),
                 };
-                steelgum::log::error(format_args!("Viewport could not render: {message}"));
+                steelgum_platform::log::error(format_args!("Viewport could not render: {message}"));
                 let mut state = requests.lock();
                 state.stopped = true;
                 state.error = Some(message);

@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use steelgum::error_chain::ErrorChain;
 use steelgum::job::JobControl;
 use steelgum_blender::{Request, plan};
+use steelgum_platform::error_chain::ErrorChain;
 
 use steelgum::dependencies::{self, DependencyId};
 

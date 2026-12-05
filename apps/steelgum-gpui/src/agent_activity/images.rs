@@ -12,7 +12,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, ensure};
 
 use super::{Entry, Image, NewImage};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The largest image the log copies.
 const MAX_SINGLE_IMAGE_BYTES: u64 = 16 * 1024 * 1024;

@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use serde::Deserialize;
-use steelgum::error_chain::ErrorChain;
 use steelgum::rendering::material::{
     AlphaMode, ImageRef, PbrMaterial, Sampler, TextureSlot, UvTransform, Wrap,
 };
+use steelgum_platform::error_chain::ErrorChain;
 
 use crate::{ModelError, Result};
 

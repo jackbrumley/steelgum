@@ -13,7 +13,7 @@ use steelgum::SceneObject;
 use super::object_rename::object_label;
 
 use super::{Project, ReviewWindow, label};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[derive(Default)]
 pub(super) struct ReviewDraft {

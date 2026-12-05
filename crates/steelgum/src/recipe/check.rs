@@ -8,8 +8,8 @@ use super::{
     Bake, BakeSource, Blockout, DecalPlacement, FileRole, Lods, PbrMap, ProceduralTexture, Recipe,
     RenderPreview, Shape, Step, Surface,
 };
-use crate::error_chain::ErrorChain;
 use crate::kinds::{KindContext, NamedFiles, Problem};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Every problem in a recipe that parsed against its schema.
 pub(super) fn recipe(recipe: &Recipe, context: &KindContext<'_>) -> Vec<Problem> {

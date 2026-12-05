@@ -27,7 +27,7 @@ use crate::capture::OffscreenTargetPlugin;
 use crate::input::InputActionsPlugin;
 use crate::live_reload::LiveReloadPlugin;
 use crate::scene::SceneReloadPlugin;
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Where frames go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

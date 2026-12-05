@@ -7,7 +7,7 @@ use crate::file_edit;
 use crate::project::{ProjectError, resolve_project_path};
 
 use super::{LIBRARY_VERSION, MATERIALS_FILE, MaterialError, MaterialLibrary, SurfaceMaterial};
-use crate::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The library text on either side of an edit.
 #[derive(Debug)]

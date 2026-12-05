@@ -21,9 +21,9 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 use serde_json::Value;
 use steelgum::Scene;
-use steelgum::error_chain::ErrorChain;
 use steelgum::kinds::EngineKind;
 use steelgum::reload::{ProjectWatcher, Reload};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// The environment variable that turns polling on when set to `1`.
 pub const ENABLE_VARIABLE: &str = "STEELGUM_LIVE_RELOAD";
@@ -74,7 +74,7 @@ impl Plugin for LiveReloadPlugin {
         }
         // A missing or broken manifest is reported by the first poll, as a
         // rejected change, and followed again once it reads.
-        steelgum::log::info(format_args!(
+        steelgum_platform::log::info(format_args!(
             "Steelgum live reload follows {}",
             self.root.display()
         ));
@@ -214,7 +214,7 @@ fn poll(
     for reload in live.watcher.poll() {
         match reload {
             Reload::Document { path, kind, value } => {
-                steelgum::log::info(format_args!(
+                steelgum_platform::log::info(format_args!(
                     "Steelgum live reload: {} changed",
                     path.display()
                 ));
@@ -225,7 +225,7 @@ fn poll(
                 });
             }
             Reload::Scene { path, scene } => {
-                steelgum::log::info(format_args!(
+                steelgum_platform::log::info(format_args!(
                     "Steelgum live reload: {} changed",
                     path.display()
                 ));
@@ -235,7 +235,7 @@ fn poll(
                 });
             }
             Reload::Rejected { path, reason } => {
-                steelgum::log::warn(format_args!(
+                steelgum_platform::log::warn(format_args!(
                     "Steelgum live reload kept the last valid {}: {reason}",
                     path.display()
                 ));
@@ -267,7 +267,7 @@ fn dispatch<T: EngineKind + Send + Sync + 'static>(
                     T::ID,
                     ErrorChain(&error)
                 );
-                steelgum::log::error(format_args!(
+                steelgum_platform::log::error(format_args!(
                     "Steelgum live reload: {}: {reason}",
                     changed.path.display()
                 ));

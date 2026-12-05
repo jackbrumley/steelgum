@@ -13,7 +13,7 @@ use steelgum::playtest::Outcome;
 use steelgum::project::{BundledRunner, resolve_project_path};
 
 use super::{Project, ReviewWindow, Tool};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 mod agent_playtest;
 mod playtests;

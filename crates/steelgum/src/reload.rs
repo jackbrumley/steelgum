@@ -20,11 +20,11 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::error_chain::ErrorChain;
 use crate::kinds::{self, KindContext};
 use crate::materials::{MaterialLibrary, check_references};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 use crate::{Scene, SceneError};
+use steelgum_platform::error_chain::ErrorChain;
 
 /// What changed on disk since the last poll.
 #[derive(Debug)]

@@ -29,9 +29,9 @@ use serde_json::json;
 use steelgum::capture::{CaptureInterface, Shot, ShotList};
 use steelgum::check_exit::CheckExit;
 use steelgum::declaration::GameDeclaration;
-use steelgum::error_chain::ErrorChain;
 use steelgum::playtest::Report;
 use steelgum::playtest::scripted::ScriptedRoute;
+use steelgum_platform::error_chain::ErrorChain;
 
 mod app;
 mod camera;
@@ -131,10 +131,10 @@ impl Runner {
     }
 
     /// Run with the process's command line, logging to the program's
-    /// Steelgum log (see `steelgum::log`).
+    /// Steelgum log (see `steelgum_platform::log`).
     pub fn run(self) -> AppExit {
         let arguments: Vec<OsString> = std::env::args_os().collect();
-        steelgum::log::init(&program_name(arguments.first()));
+        steelgum_platform::log::init(&program_name(arguments.first()));
         self.run_with(arguments)
     }
 
@@ -148,7 +148,7 @@ impl Runner {
         match self.dispatch(&program, arguments.collect()) {
             Ok(exit) => exit,
             Err(message) => {
-                steelgum::log::error(format_args!("{program}: {message}"));
+                steelgum_platform::log::error(format_args!("{program}: {message}"));
                 check_exit(CheckExit::CouldNotRun)
             }
         }
@@ -315,7 +315,7 @@ fn warn_unused_time_of_day(session: &Session, hour: f32) -> Result<(), String> {
         format!(
             "{}: {}",
             scene.file.display(),
-            steelgum::error_chain::ErrorChain(&error)
+            steelgum_platform::error_chain::ErrorChain(&error)
         )
     })?;
     let rendering = session

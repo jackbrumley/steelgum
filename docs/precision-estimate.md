@@ -75,7 +75,7 @@ Counts from `grep` over `src/` (excluding `target/`):
 | `steelgum-bevy` (runner) | 7,830 | 65 | ~10 | 57 | Authoritative position component; camera-relative render |
 | `steelgum-model` | 4,783 | 110 | — | 157 | None: asset-local meshes and skeletons. `fit.rs` already uses `DVec3` |
 | `apps/steelgum-gpui` (editor, studio) | 47,757 | — | 59 | 235 | Viewport camera, gizmo, grid and scene authoring |
-| `steelgum-update`, `steelgum-user-folders` | 1,359 | 0 | 0 | 0 | None |
+| `steelgum-update`, `steelgum-platform` | 1,359 | 0 | 0 | 0 | None |
 
 `center` appears 284 times in the crates and 196 times in the editor. Most
 of those are uses, not declarations.

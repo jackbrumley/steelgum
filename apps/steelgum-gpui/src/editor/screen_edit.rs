@@ -9,7 +9,7 @@ use steelgum::project::{
 use super::super::{ReviewWindow, Tool};
 use crate::ui::tokens::{ERROR, SPACE_2};
 use crate::ui::{LineInput, action, create_action, note, primary_button, sidebar_row};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 #[path = "screen_draft.rs"]
 mod draft;

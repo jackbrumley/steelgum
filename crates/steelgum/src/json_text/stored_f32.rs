@@ -20,7 +20,7 @@ fn decimal<E: serde::ser::Error>(value: f32) -> Result<f64, E> {
     value.to_string().parse().map_err(|error| {
         E::custom(format!(
             "could not widen {value}: {}",
-            crate::error_chain::ErrorChain(&error)
+            steelgum_platform::error_chain::ErrorChain(&error)
         ))
     })
 }

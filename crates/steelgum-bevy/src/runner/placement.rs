@@ -11,8 +11,8 @@
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;
-use steelgum::error_chain::ErrorChain;
 use steelgum::logic::Pose;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::logic::SceneLogic;
 use crate::scene::rotation_degrees;
@@ -45,7 +45,7 @@ pub(super) fn place_game_objects(
             }
             Err(error) => {
                 if refused.insert(marker.object.clone()) {
-                    steelgum::log::error(format_args!(
+                    steelgum_platform::log::error(format_args!(
                         "Steelgum runner: could not place a game-moved object: {}",
                         ErrorChain(&error)
                     ));

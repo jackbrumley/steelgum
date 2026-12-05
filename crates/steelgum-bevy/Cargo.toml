@@ -22,11 +22,12 @@ serde = { version = "1", optional = true }
 # deny.toml requires the feature in every workspace.
 blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 steelgum-physics = { path = "../steelgum-physics", optional = true }
+steelgum-model = { path = "../steelgum-model", optional = true }
 
 [features]
 default = ["fps-overlay"]
 fps-overlay = ["bevy/2d_bevy_render", "bevy/default_font"]
-scene-rendering = ["bevy/3d_bevy_render", "bevy/png", "dep:steelgum", "dep:steelgum-platform"]
+scene-rendering = ["bevy/3d_bevy_render", "bevy/png", "dep:steelgum", "dep:steelgum-platform", "dep:steelgum-model"]
 input-actions = ["bevy/keyboard", "bevy/mouse", "dep:steelgum", "dep:steelgum-platform"]
 offscreen-capture = ["bevy/bevy_render", "bevy/bevy_window"]
 # Play the project's sound banks when the game emits sound events. On Linux

@@ -322,7 +322,8 @@ fn update_mesh_transform(world: &mut World, view: &View, geometry: Option<Transf
         meshes.iter_mut(world).find(|(mesh, _, _)| mesh.id == id)
     {
         if let Some(anchor) = anchor {
-            transform.translation = anchor.origin(geometry.center, geometry.size);
+            transform.translation =
+                anchor.translation(geometry.center, geometry.size, transform.rotation);
         } else {
             transform.translation = Vec3::from_array(geometry.center);
             transform.scale = Vec3::from_array(geometry.size);

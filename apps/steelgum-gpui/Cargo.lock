@@ -7923,6 +7923,7 @@ dependencies = [
  "bevy",
  "blake3",
  "steelgum",
+ "steelgum-model",
  "steelgum-platform",
 ]
 

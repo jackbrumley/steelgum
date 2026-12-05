@@ -26,7 +26,6 @@ pub(crate) mod live;
 mod posed;
 mod posed_request;
 #[cfg(any(target_os = "linux", windows))]
-pub(crate) mod preview_images;
 pub(crate) mod rebuild_skeleton;
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) mod render;

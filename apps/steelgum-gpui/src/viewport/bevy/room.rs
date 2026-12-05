@@ -25,7 +25,7 @@ pub(super) fn rebuild(world: &mut World, view: &View, frame: &FrameInput<'_>) {
         if let Some(light) = scene_light(object) {
             light.spawn_in(world);
         }
-        if models.spawn(world, object) {
+        if models::spawn(&models, world, object) {
             continue;
         }
         let bundle = world.resource_scope(|world, surfaces: Mut<SurfaceMaterials>| {

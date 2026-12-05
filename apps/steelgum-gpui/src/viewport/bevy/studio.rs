@@ -18,9 +18,9 @@ use super::worker::{Frame, Painter, Request, Worker};
 use crate::studio::animation::overlay::Overlay;
 use crate::studio::animation::render::{draw_gizmos, overlay_style};
 use crate::studio::live::orbit::OrbitCamera;
-use crate::studio::preview_images::preview_materials;
 use crate::studio::render::{camera_components, spawn_static, studio_lighting};
 use crate::viewport::StudioView;
+use steelgum_bevy::scene::PreviewMaterials;
 
 pub(super) type StudioWorker = Worker<StudioPainter>;
 pub(super) type StudioFrame = Frame<StudioRequest>;
@@ -103,7 +103,7 @@ impl Painter for StudioPainter {
             if new_subject {
                 // Frames of one subject share its materials and textures;
                 // a new subject starts afresh so the last one's are freed.
-                world.insert_resource(preview_materials(&subject.root));
+                world.insert_resource(PreviewMaterials::new(&subject.root));
             }
             let entity = spawn_static(world, StaticModel { parts: frame.parts }, [0.; 3])?;
             world.insert_resource(LiveOverlay(frame.overlay));

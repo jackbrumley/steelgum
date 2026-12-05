@@ -3,14 +3,17 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::path::Path;
 
 use bevy::{
     asset::RenderAssetUsages,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
-use steelgum::rendering::material::{ImageRef, PbrMaterial, Pixels, Sampler};
+use steelgum::rendering::material::{ImageRef, PbrMaterial, Sampler};
 use steelgum::rendering::model::{MeshPart, StaticModel};
+use steelgum_model::images::ImageReader;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::pbr::{SlotImages, standard_material};
 use super::texture::texture_image;
@@ -18,18 +21,15 @@ use super::texture::texture_image;
 /// One drawable part of a preview model.
 pub type ModelPart = (Mesh3d, MeshMaterial3d<StandardMaterial>);
 
-/// Reads the pixels a texture slot names. The editor reads glTF images
-/// through `steelgum-model`, which this crate does not depend on.
-pub trait ImageSource: Send + Sync + 'static {
-    fn pixels(&mut self, image: &ImageRef) -> Result<Pixels, String>;
-}
-
 /// The Bevy materials and images preview parts are drawn with, made once
 /// for each distinct material and image, so a live view that respawns its
-/// geometry every frame reuses them.
+/// geometry every frame reuses them. Every Bevy world that draws preview
+/// parts (the runner's bound models, isolated renders, strips, the Asset
+/// Studio's live view and the scene viewport) holds one, so glTF images and
+/// image files are decoded by one reader, `steelgum-model`'s [`ImageReader`].
 #[derive(Resource)]
 pub struct PreviewMaterials {
-    source: Box<dyn ImageSource>,
+    reader: ImageReader,
     images: HashMap<(ImageRef, bool, Sampler), Handle<Image>>,
     materials: Vec<(PbrMaterial, bool, Handle<StandardMaterial>)>,
 }
@@ -58,9 +58,10 @@ impl fmt::Display for PreviewError {
 impl std::error::Error for PreviewError {}
 
 impl PreviewMaterials {
-    pub fn new(source: impl ImageSource) -> Self {
+    /// Relative image paths resolve against `root`, the project folder.
+    pub fn new(root: &Path) -> Self {
         Self {
-            source: Box::new(source),
+            reader: ImageReader::new(root),
             images: HashMap::new(),
             materials: Vec::new(),
         }
@@ -92,7 +93,10 @@ impl PreviewMaterials {
             if let Some(handle) = self.images.get(&key) {
                 return Ok(handle.clone());
             }
-            let pixels = self.source.pixels(&slot.image)?;
+            let pixels = self
+                .reader
+                .pixels(&slot.image)
+                .map_err(|error| ErrorChain(&error).to_string())?;
             let handle = images.add(texture_image(pixels, srgb, slot.sampler)?);
             self.images.insert(key, handle.clone());
             Ok(handle)

@@ -3,6 +3,7 @@
 use bevy::{core_pipeline::tonemapping::Tonemapping, prelude::*, render::view::DebandDither};
 use steelgum::SceneObject;
 
+mod bound;
 mod box_mesh;
 mod environment;
 mod grid;
@@ -13,11 +14,12 @@ mod pbr;
 mod reload;
 mod surface;
 mod texture;
+pub use bound::{BoundModel, BoundModelError, SceneModels};
 pub use box_mesh::box_mesh;
 pub use environment::{SceneLighting, dress_camera, dress_camera_in, sky_box};
 pub use grid::{EnclosureGuide, enclosure_grid};
 pub use lights::{SceneLight, SceneLightParts, SceneLightSource, scene_light};
-pub use model::{ImageSource, ModelPart, PreviewError, PreviewMaterials, static_model_parts};
+pub use model::{ModelPart, PreviewError, PreviewMaterials, static_model_parts};
 pub use pbr::{SlotImages, standard_material};
 #[cfg(feature = "live-reload")]
 pub use reload::{DisplayedScene, SceneReloadPlugin};

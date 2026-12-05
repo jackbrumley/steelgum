@@ -1,89 +1,66 @@
-use std::{collections::HashMap, path::Path};
+//! The scene's bound models in the viewport, loaded through the same
+//! [`SceneModels`] the game runner draws from.
 
-use anyhow::{Context, Result};
 use bevy::{ecs as bevy_ecs, prelude::*};
-use steelgum::{SceneObject, project::resolve_project_path, rendering::model::StaticModel};
-use steelgum_bevy::scene::{ModelPart, SceneMesh, static_model_parts};
+use steelgum::SceneObject;
+use steelgum_bevy::scene::{BoundModel, PreviewMaterials, SceneMesh, SceneModels};
 
 use super::View;
 use steelgum_platform::error_chain::ErrorChain;
 
-#[derive(Component, Clone, Copy)]
-pub(super) struct Anchor(Vec3);
+/// Where a bound model's origin sits in its object, so a transform preview
+/// moves it with the box.
+#[derive(Component, Clone)]
+pub(super) struct Anchor(BoundModel);
 
 impl Anchor {
-    pub(super) fn origin(self, center: [f32; 3], size: [f32; 3]) -> Vec3 {
-        Vec3::from_array(center) + self.0 * Vec3::from_array(size)
+    pub(super) fn translation(&self, center: [f32; 3], size: [f32; 3], rotation: Quat) -> Vec3 {
+        Vec3::from_array(center) + rotation * self.0.offset(size)
     }
 }
 
-#[derive(Default)]
-pub(super) struct Models<'a> {
-    objects: HashMap<&'a str, (&'a Path, Anchor)>,
-    assets: HashMap<&'a Path, Vec<ModelPart>>,
-}
-
-pub(super) fn load<'a>(world: &mut World, view: &'a View, unlit: bool) -> Models<'a> {
-    let mut models = Models::default();
+pub(super) fn load(world: &mut World, view: &View, unlit: bool) -> SceneModels {
     let Some((root, profile)) = view.project_root.as_deref().zip(view.scene_rendering()) else {
-        return models;
+        return SceneModels::default();
     };
     // Each load starts afresh, so a reloaded scene frees the last one's textures.
-    world.insert_resource(crate::studio::preview_images::preview_materials(root));
-    for binding in &profile.preview_models {
-        let asset = binding.asset.as_path();
-        let parts = models.assets.entry(asset).or_insert_with(|| {
-            load_asset(world, root, asset, unlit).unwrap_or_else(|error| {
-                steelgum_platform::log::warn(format_args!(
-                    "Could not load preview model {}: {}",
-                    asset.display(),
-                    ErrorChain(error.as_ref())
-                ));
-                Vec::new()
-            })
-        });
-        if !parts.is_empty() {
-            let anchor = Anchor(Vec3::from_array(binding.anchor));
-            for id in &binding.objects {
-                models.objects.insert(id, (asset, anchor));
-            }
-        }
+    world.insert_resource(PreviewMaterials::new(root));
+    let (models, errors) = SceneModels::load(world, root, profile, unlit);
+    // The editor keeps showing the scene: an object whose model fails draws
+    // as its box, and the log names the file and the reason.
+    for error in errors {
+        steelgum_platform::log::warn(format_args!(
+            "Drawing the box instead: {}",
+            ErrorChain(&error)
+        ));
     }
     models
 }
 
-impl Models<'_> {
-    pub(super) fn spawn(&self, world: &mut World, object: &SceneObject) -> bool {
-        let Some(&(asset, anchor)) = self.objects.get(object.id.as_str()) else {
-            return false;
-        };
-        let parent = world
-            .spawn((
-                SceneMesh {
-                    id: object.id.clone(),
-                    rest_y: object.center[1],
-                },
-                anchor,
-                Transform::from_translation(anchor.origin(object.center, object.size)),
-                Visibility::default(),
-            ))
-            .id();
-        for (mesh, material) in &self.assets[asset] {
-            world.spawn((
-                mesh.clone(),
-                material.clone(),
-                Transform::IDENTITY,
-                ChildOf(parent),
-            ));
-        }
-        true
+/// Spawn `object`'s bound model in place of its box. Returns false when it
+/// has none.
+pub(super) fn spawn(models: &SceneModels, world: &mut World, object: &SceneObject) -> bool {
+    let Some(model) = models.get(object.id.as_str()) else {
+        return false;
+    };
+    let parent = world
+        .spawn((
+            SceneMesh {
+                id: object.id.clone(),
+                rest_y: object.center[1],
+            },
+            Anchor(model.clone()),
+            model.transform(object),
+            Visibility::default(),
+        ))
+        .id();
+    for (mesh, material) in model.parts() {
+        world.spawn((
+            mesh.clone(),
+            material.clone(),
+            Transform::IDENTITY,
+            ChildOf(parent),
+        ));
     }
-}
-
-fn load_asset(world: &mut World, root: &Path, asset: &Path, unlit: bool) -> Result<Vec<ModelPart>> {
-    let path = resolve_project_path(root, asset)?;
-    let model = Context::with_context(StaticModel::read(&path), || {
-        format!("Reading {}", path.display())
-    })?;
-    Ok(static_model_parts(world, model, unlit)?)
+    true
 }

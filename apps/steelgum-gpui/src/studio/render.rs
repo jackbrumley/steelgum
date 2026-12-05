@@ -29,8 +29,8 @@ use steelgum_model::Model;
 use steelgum_model::skinning::{PosedPart, rest};
 
 use super::camera::{Bounds, Pose, Projection};
-use super::preview_images::preview_materials;
 use super::request::{Job, Piece};
+use steelgum_bevy::scene::PreviewMaterials;
 use steelgum_platform::error_chain::ErrorChain;
 
 const CAPTURE_FRAMES: usize = 600;
@@ -120,7 +120,7 @@ pub(super) fn studio_app(
 
     let [r, g, b] = background;
     app.insert_resource(ClearColor(Color::srgb_u8(r, g, b)));
-    app.insert_resource(preview_materials(root));
+    app.insert_resource(PreviewMaterials::new(root));
     let [width, height] = size;
     let mut target = Image::new_target_texture(width, height, TextureFormat::Rgba8UnormSrgb, None);
     target.texture_descriptor.usage |= TextureUsages::COPY_SRC;

@@ -7364,6 +7364,7 @@ name = "steelgum-bevy"
 version = "0.1.1"
 dependencies = [
  "bevy",
+ "blake3",
  "steelgum",
 ]
 

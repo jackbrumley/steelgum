@@ -51,6 +51,16 @@ wildcards = "deny"
 allow-wildcard-paths = true
 highlight = "simplest-path"
 
+# blake3 (through Bevy) must build in its pure-Rust mode, without C or
+# assembly. steelgum-bevy turns `pure` on; `exact` fails any workspace where
+# the enabled features differ from this list, so losing `pure` fails here.
+# See docs/native-dependencies.md.
+[[bans.features]]
+crate = "blake3"
+allow = ["default", "pure", "std"]
+exact = true
+reason = "Steelgum is pure Rust; blake3's pure feature drops its C and assembly SIMD paths"
+
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"

@@ -156,7 +156,8 @@ cargo install --locked cargo-deny cargo-machete
 - `cargo deny check` applies [`deny.toml`](../deny.toml): advisories
   (vulnerable, unmaintained or unsound crates fail), licences (permissive
   licences and MPL-2.0 only), bans (duplicate crate versions warn; wildcard
-  versions fail) and sources (crates.io only). An advisory ignore needs its ID
+  versions fail; `blake3` must build with exactly its `pure` feature set, see
+  [Native dependencies](native-dependencies.md)) and sources (crates.io only). An advisory ignore needs its ID
   and a reason.
 - `cargo machete` fails on a dependency that no source file uses. If the
   dependency is genuinely used without being named in code, list it under

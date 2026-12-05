@@ -15,6 +15,11 @@ bevy = { version = "=0.20.1", default-features = false, features = ["std", "defa
 steelgum = { path = "../steelgum", optional = true }
 serde_json = { version = "1", optional = true }
 serde = { version = "1", optional = true }
+# Not used directly. Bevy's asset and animation crates hash with blake3, and
+# naming it here turns on its `pure` feature for every build that includes
+# steelgum-bevy, so blake3 compiles no C or assembly (docs/native-dependencies.md).
+# deny.toml requires the feature in every workspace.
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 
 [features]
 default = ["fps-overlay"]
@@ -42,6 +47,10 @@ runner = [
     "bevy/wayland",
     "bevy/multi_threaded",
 ]
+
+[package.metadata.cargo-machete]
+# Named only to set blake3's `pure` feature; see [dependencies].
+ignored = ["blake3"]
 
 [dev-dependencies]
 serde_json = "1"

@@ -54,6 +54,28 @@ the agent's process ID in `STEELGUM_MCP_CLIENT_PID`, because its own parent
 is the supervisor. See
 [Fresh tools after a rebuild](../apps/steelgum-gpui/README.md#fresh-tools-after-a-rebuild).
 
+### Working in a game worktree
+
+An agent on a game branch works in a game worktree, but its MCP server
+started with the main checkout as `--project`. `steelgum_server` with
+`{"project": "/absolute/game-worktree"}` points every project tool
+(`steelgum_run_recipe`, `steelgum_edit_document`, `steelgum_validate` and
+the rest) at the worktree without restarting the session. The folder must
+hold a valid `steelgum.json`; otherwise the call names the problem and keeps
+the current project. The switch waits until the worker is idle, reports the
+`previous_project` and the new `project`, and lasts for the session,
+through worker restarts after a rebuild or a crash. It never writes the
+person's settings, and `{"project": null}` returns to the configured
+project. With no arguments `steelgum_server` reports the current project
+root. Agent Access and every per-call check still apply. Live window tools
+refuse while the open window shows another project, naming both folders;
+`steelgum_status` and `steelgum_list_commands` report `session_project` and
+`project_mismatch` instead, and `steelgum_run_command` `project.open` with
+the session's folder opens it in the window. A person without an agent
+passes `--project PATH` to each CLI command, such as
+`steelgum --run-recipe`, or opens the worktree in the editor. See
+[Working in a game worktree](../apps/steelgum-gpui/README.md#working-in-a-game-worktree).
+
 Claude Code keeps each tool's input schema from the time it connected.
 After a schema change, such as a new argument, the supervisor's hot swap
 and `list_changed` may not refresh the schemas the client shows, so the
@@ -85,7 +107,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_rename_id` | No | Rename an object, group or material and every typed reference to it in one validated edit, with a `dry_run` plan. Game code string literals block the write unless allowed. `steelgum --rename-id` runs it from a shell |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
-| `steelgum_server` | No | The worker's binary, build time, commit and protocol versions; `engine_worktree` switches to another Steelgum worktree's build |
+| `steelgum_server` | No | The worker's binary, build time, commit and protocol versions, and the session's project root; `engine_worktree` switches to another Steelgum worktree's build, `project` points the project tools at another project folder for the rest of the session |
 | `steelgum_status` | Yes | Open project, selection, build state, and `setup`: the setup check of the external tools this computer needs (see [Setup check](#setup-check)) |
 | `steelgum_list_objects` | Yes | Displayed objects and changes against Git |
 | `steelgum_capture` | Yes | PNG of the viewport or a framed object; with `target`, the whole editor window or one panel as drawn (Linux X11): `toolbar`, `navigation`, `workspace` (the centre with its toolbars and the Properties pane over it), `scene` (the viewport alone, left of Properties), `properties` or `asset_studio` (the Asset Studio's live view, inspector and transport). Viewport and window captures wait while the viewports draw until they show the last command, and fail with the stalled step instead of capturing an earlier frame: after 20 s with no new frame, or 60 s of frames that never settle |
@@ -144,9 +166,9 @@ The MCP worker appends one entry per tool call to its worktree's activity
 log, `agent-activity-v3/<sha256 of the worktree path>.jsonl` in the
 Steelgum state directory. Calls refused because agent access is off, and
 calls with an invalid `agent`, are not logged. Nor is `steelgum_server`,
-which the supervisor answers itself: it reports on the server rather than
-acting on the project, and the supervisor has no project context to log
-against. It still accepts and checks `agent`. The log keeps the latest 500
+which the supervisor answers itself: it reports on or switches the server
+rather than acting on a project's files, and the worker owns the log. It
+still accepts and checks `agent`. The log keeps the latest 500
 entries. Images are copied to `<sha256>.images/` beside it, named
 `<seq>-<index>.png`, because capture folders are reused. When the copies
 pass 64 MB, the oldest entries lose their images first and count them in
@@ -1155,6 +1177,7 @@ entry into **Planned tools** once it is scheduled.
 
 | Date | Task | Missing | Tool that would help |
 |---|---|---|---|
+| 2026-12-06 | Running Groundsector's prop recipes with `steelgum_run_recipe` on the `props` branch in its worktree | The agent's MCP server was started with `--project ../groundsector`, so recipe outputs, document edits and validation went to the main checkout, and pointing it at the worktree needed a new agent session | Done: `steelgum_server` with `project` switches the session's project folder at runtime |
 | 2026-12-05 | Building the recipe runner (porting item 15) | UV-placed decals land on whichever island sits at that UV, and nothing shows a model's UV layout, so placing one meant a test bake and a render | A `uv_layout` style for `render_preview`, or a UV view in the Asset Studio |
 | 2026-12-05 | Building the recipe runner (porting item 15) | Groundsector's `convert_weapon_pack.py` opens third-party `.blend` files, merges them, scales each to a real length, orients it and gives it one material; no recipe step does that | A `convert` recipe step: import a `.blend`, `.fbx` or `.obj`, merge, scale to a length along an axis, orient, assign a flat material |
 | 2026-12-05 | Swapping a Groundsector door's `open_door_on_enter` trigger for a `mover` and an `activate` trigger | `steelgum_edit_scene` checked the scene rules after every operation, so no order of the two changes could pass and the swap took three calls | Done: `steelgum_edit_scene` checks the scene rules once, on the batch's result |

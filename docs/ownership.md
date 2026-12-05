@@ -127,7 +127,8 @@ checks. That page plans the rest.
 | --- | --- | --- | --- |
 | MCP protocol, tool list and dispatch | `gpui/live_bridge/mcp.rs` | `tools` lists and `call_tool` routes every tool | Answer JSON-RPC or list tools elsewhere. |
 | MCP project tools | `gpui/live_bridge/project_tools.rs` (with `authoring_tools.rs`, `editor_tools.rs`) | Each group's `definitions` and `call` or `parse` | Register a tool outside a tool group, or give a tool its own copy of an engine operation. |
-| MCP worker restarts and engine switching | `gpui/mcp_supervisor.rs` | `mcp_supervisor::run` | Restart or replace the MCP worker elsewhere. |
+| MCP worker restarts, engine switching and the session's project switch (`steelgum_server` `project`) | `gpui/mcp_supervisor.rs` | `mcp_supervisor::run` | Restart or replace the MCP worker elsewhere, or change the folder a worker serves other than through `steelgum_server`. |
+| The MCP session's project folder: which folder is a valid project, and keeping live window tools on it | `gpui/live_bridge/project_root.rs`, `gpui/live_bridge/window_project.rs` | `project_root::resolve` (the worker's `--project` and the supervisor's switch), `window_project::query` (every live window query from MCP) | Accept a project folder for MCP without `project_root::resolve`, or send a live tool's query to the window without `window_project::query`. |
 | Agent queries to the open editor window | `gpui/live_bridge.rs` (`Query`), `gpui/editor/bridge.rs` | `live_bridge::Query` | Reach into editor state from the MCP server. |
 | Agent activity log | `gpui/agent_activity.rs` | `agent_activity::record`, `read_log`, `log_path` | Write tool-call history elsewhere. |
 | Review flags | `gpui/review_flags.rs` | `review_flags::record`, `list`, `resolve` | Store flags in the project. |

@@ -314,6 +314,36 @@ worktree's build in a running session, or `{"engine_worktree": null}` to go
 back to the configured binary. The tool list then changes. A worker built
 before build reporting shows a `null` commit.
 
+The report also names the session's `project`: its `root`, whether
+`steelgum_server` `switched` it, and a `problem` when the folder is not a
+valid project. `configured_project` is the `--project` the supervisor
+started with.
+
+### Working in a game worktree
+
+Pass `{"project": "/absolute/path/to/groundsector-props"}` to
+`steelgum_server` to point every project tool (`steelgum_run_recipe`,
+`steelgum_edit_document`, `steelgum_validate` and the rest) at another
+project folder, such as a game worktree on a branch. The folder must hold a
+`steelgum.json` this build validates; otherwise the call fails, names the
+problem and keeps the current project. The switch waits until the worker is
+idle, as an engine switch does, and the reply gives the new `project` and
+the `previous_project`. It lasts for the session, through restarts after a
+rebuild or a crash, and never changes the person's settings.
+`{"project": null}` returns to the configured project. Both arguments can
+be given in one call.
+
+Agent Access and every per-call check still apply. Live window tools
+(`steelgum_list_objects`, `steelgum_capture`, `steelgum_run_command`) refuse
+while the open window shows another project than the session's, and name
+both folders. `steelgum_status` and `steelgum_list_commands` still answer
+and report `session_project` and `project_mismatch`. `steelgum_run_command`
+`project.open` with the session's folder still runs, so the agent can open
+its project in the window. A person does the same from a shell by passing
+`--project PATH` to each command, such as `steelgum --run-recipe`,
+`steelgum --find-references` or `steelgum --check-setup`, or by opening the
+worktree in the editor.
+
 The supervisor itself is not replaced, so a change to the supervisor needs
 a new session. A worker's parent process is the supervisor. The supervisor
 gives each worker the coding agent's process ID in

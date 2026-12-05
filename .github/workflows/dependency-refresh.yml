@@ -1,0 +1,139 @@
+# Weekly Cargo lockfile refresh. Updates every workspace within its
+# Cargo.toml ranges, verifies the result on Linux and Windows with the CI
+# jobs, and opens or updates one pull request to dev. A person merges it.
+# See "Dependency maintenance" in docs/release.md.
+name: Dependency refresh
+run-name: Dependency refresh of dev
+
+on:
+  schedule:
+    # Mondays at 03:23 UTC.
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-refresh
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: 1.99.1
+  BRANCH: deps/weekly
+
+jobs:
+  # Crate build scripts run during verification, so no job that runs them
+  # holds a token that can write. Only the pull-request job can, and it runs
+  # nothing from the project or its dependencies.
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      changed: ${{ steps.refresh.outputs.changed }}
+      base: ${{ steps.refresh.outputs.base }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+
+      - name: Refresh lockfiles
+        id: refresh
+        shell: bash
+        run: |
+          python scripts/dependency_refresh.py --body "$RUNNER_TEMP/body.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'base=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if git diff --quiet -- '*Cargo.lock'; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Keep the lockfiles
+        if: steps.refresh.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dependency-lockfiles
+          path: |
+            Cargo.lock
+            apps/door-game-bevy/Cargo.lock
+            apps/steelgum-gpui/Cargo.lock
+            crates/steelgum-bevy/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the pull request body
+        if: steps.refresh.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dependency-summary
+          path: ${{ runner.temp }}/body.md
+          if-no-files-found: error
+          retention-days: 7
+
+  # verify.py on Linux and Windows, which includes cargo deny check for all
+  # four workspaces. A pull request opened with the workflow token does not
+  # start CI itself, so the run verifies before it opens one.
+  verify:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.update.outputs.base }}
+      lockfiles: dependency-lockfiles
+
+  pull-request:
+    needs: [update, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # Keeps the workflow token to push the branch.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.update.outputs.base }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dependency-lockfiles
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dependency-summary
+          path: ${{ runner.temp }}
+
+      # The person who scheduled or started the run authors the commit, so
+      # no bot becomes a contributor. Auto-merge is never enabled.
+      - name: Push the branch and open or update the pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHOR: ${{ github.actor }}
+          AUTHOR_ID: ${{ github.actor_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          email="$AUTHOR_ID+$AUTHOR@users.noreply.github.com"
+          git -c user.name="$AUTHOR" -c user.email="$email" commit --quiet \
+            -m 'chore(deps): refresh Cargo lockfiles' \
+            -m 'Weekly refresh within the Cargo.toml version ranges. The pull request lists every changed crate.' \
+            -- Cargo.lock apps/door-game-bevy/Cargo.lock apps/steelgum-gpui/Cargo.lock crates/steelgum-bevy/Cargo.lock
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          body="$RUNNER_TEMP/body.md"
+          printf '\n---\n\n[This run](%s) passed `scripts/verify.py`, including `cargo deny check`, on Linux and Windows. Review and merge by hand.\n' "$RUN_URL" >> "$body"
+          number=$(gh pr list --base dev --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [[ -n "$number" ]]; then
+            gh pr edit "$number" --body-file "$body"
+          else
+            gh pr create --base dev --head "$BRANCH" --title 'chore(deps): weekly Cargo lockfile refresh' --body-file "$body"
+          fi

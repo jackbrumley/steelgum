@@ -6,12 +6,25 @@ on:
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
+  # The Dependency refresh workflow verifies its lockfiles with these jobs.
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to check out. Empty checks out the triggering ref.
+        type: string
+        default: ''
+      lockfiles:
+        description: Artifact whose Cargo lockfiles replace the checked-out ones.
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A called run shares its caller's ref, so the workflow name keeps the
+  # Dependency refresh run from cancelling a CI run on the same branch.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -30,7 +43,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
+
+      - name: Use the refreshed lockfiles
+        if: inputs.lockfiles
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.lockfiles }}
 
       - uses: actions/setup-python@v7
         with:

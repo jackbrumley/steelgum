@@ -964,7 +964,15 @@ stdout and exits with success once every file exists. The shot list is:
 `position` is the player's feet as world X and Z. Yaw 0 faces −Z and 90
 faces −X. Pitch is within ±88°. `aim` raises the weapon to the sights, and
 the optional `weapon` names a game catalogue weapon to equip first. The
-optional `stance` is `stand` (the default), `crouch` or `prone`. The
+optional `stance` names a stance of the player's character profile, such
+as `crouch`. The runner places the character and then puts it in that
+stance at once, through the same fit check a toggled stance uses
+(`CharacterMotor::set_stance`). A shot without `stance` places it in the
+profile's start stance, so each shot starts the same whatever the one
+before it left. A stance the profile lacks fails the capture and lists the
+profile's stances; a stance that does not fit where the character stands
+fails it too. `examples/door-game/shots/crouch.json` shows the door game
+standing and crouched through its `first_person` and `inspect` rigs. The
 first shot waits at least 240 frames while assets load.
 
 The optional `orbit` (`{"yaw_degrees": 90, "pitch_degrees": 5, "distance": 2}`)
@@ -1046,8 +1054,9 @@ The runner interface is the command line the editor uses to launch a game
 (`--scene PATH --playtest PATH`). `steelgum::capture::ShotList` is the
 shared typed parser for shot lists, with the timing of warm-ups, scripts and
 step screenshots. Games on the runner kit use it; they receive every field
-Steelgum does not time, such as `aim`, `stance`, `orbit`, `pose` and their
-declared fields, in `ShotStage`. Steelgum asks a runner for `--describe`
+Steelgum does not time or place, such as `aim`, `orbit`, `pose` and their
+declared fields, in `ShotStage`. The runner reads `rig`, `rig_orbit` and
+`stance` itself. Steelgum asks a runner for `--describe`
 before `--capture-interface` (see
 [Game declaration and scripted playtests](#game-declaration-and-scripted-playtests)).
 
@@ -1184,6 +1193,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-06 | Groundsector's scene authoring test (logged as `gs-project-fixture`) | A test that plays a project copy had to list the files to copy by hand, and missed new ones such as bound models and sound clips | Done: `steelgum::project::copy_closure(root, destination)` behind the `test-support` feature copies the manifest, scenes, routes, data documents and every file they name; a missing file names its referrer |
 | 2026-12-06 | Drawing bound models in the runner | Live reload follows scenes and materials, not model files or `steelgum.json` bindings, so a re-baked `.preview.json` or `.glb`, or an edited binding, needs a restart of Play | Live reload of bound model files and the manifest's rendering section, redrawing the bound objects in place |
 | 2026-12-06 | Drawing bound models in the runner | A binding has an anchor but no rotation, so a `.glb` authored muzzle-forward cannot lie flat in its box without turning the box; Groundsector keeps baked laid-flat previews instead of its textured `.glb` files | A `rotation` on a model binding (a `steelgum.project` format version with its migration) |
+| 2026-12-06 | Switching Groundsector's movement to the character controller (porting item 8) | Capture shots could not put the runner's character in a stance: `CharacterMotor` changed stance only through actions, so Groundsector kept `set_stance_for_capture` for the training lane's crouch shot | Done: `CharacterMotor::set_stance`, and the runner applies a shot's `stance` from the character profile |
 | 2026-12-05 | Building the recipe runner (porting item 15) | UV-placed decals land on whichever island sits at that UV, and nothing shows a model's UV layout, so placing one meant a test bake and a render | A `uv_layout` style for `render_preview`, or a UV view in the Asset Studio |
 | 2026-12-05 | Building the recipe runner (porting item 15) | Groundsector's `convert_weapon_pack.py` opens third-party `.blend` files, merges them, scales each to a real length, orients it and gives it one material; no recipe step does that | A `convert` recipe step: import a `.blend`, `.fbx` or `.obj`, merge, scale to a length along an axis, orient, assign a flat material |
 | 2026-12-05 | Swapping a Groundsector door's `open_door_on_enter` trigger for a `mover` and an `activate` trigger | `steelgum_edit_scene` checked the scene rules after every operation, so no order of the two changes could pass and the swap took three calls | Done: `steelgum_edit_scene` checks the scene rules once, on the batch's result |

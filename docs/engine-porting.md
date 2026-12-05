@@ -593,9 +593,17 @@ Item 8 replaces `src/movement.rs` (except the walk cycle),
    `ResMut<SceneCollision>::colliders_mut()`, and the runner rebuilds it on
    a room change. The player now stands on and is blocked by loose pieces
    through the same colliders.
+   Capture shots stop placing the player in `stage_shot`: the runner
+   places the character at the shot's `position` and view and in its
+   `stance` (the profile's `stand` when the shot names none), refusing a
+   stance the profile lacks or one that does not fit, so the training
+   lane's crouch shot keeps its `"stance": "crouch"` and `ShotFields`
+   drops its `stance`, which the runner now reads as `Shot::stance`.
 5. **Deletes.** `Stance`, `Player`'s position, speed, yaw, pitch,
    `vertical`, `stance_requested`, `sprinting`, `stamina`, `travel`,
    `step_among`, `turn`, `request_stance`, `request_jump`, `set_pace`,
+   `set_stance_for_capture` (and its use in `training/tests.rs`, which
+   calls `CharacterMotor::set_stance` instead),
    `check_spawn` (the runner's `character_fits` covers spawn clearance),
    `body_extent` and `half_extents` in `src/movement.rs`; all of
    `src/movement/traversal.rs` and `src/movement/rubble.rs`; `Stamina` in

@@ -1404,7 +1404,8 @@ moves the entity the game marks with `Character { profile }`:
   recovery while it runs, and once its limit passes or the pool runs dry
   it waits for its actions to be released. Drains need a pool.
 - **Controls** name input actions from the project's input map. Each
-  stance other than the start stance toggles on its action. The runner
+  stance other than the start stance toggles on its action. A capture
+  shot's `stance` sets a stance directly. The runner
   refuses to start when an action is not in the input map.
 - `jump`, `climb` and `vault` are each `none` or set. Pressing the jump
   action on the ground in a stance that `can_jump` vaults when moving
@@ -1481,7 +1482,10 @@ writes the body's centre and facing to the `Transform`. It makes the
 character the scene logic's `Subject`, sized to the stance's extent
 along the world axes, and carries it with the lift or door it stands on.
 Capture shots place it at `position`, facing `yaw_degrees` and
-`pitch_degrees`. It publishes `character.stance`, `character.motion`,
+`pitch_degrees`, in the shot's `stance` or the profile's start stance,
+through `CharacterMotor::set_stance`, which changes a grounded
+character's stance at once under the same fit check as a toggle and
+refuses an unknown stance or one that does not fit. It publishes `character.stance`, `character.motion`,
 `character.tier`, `character.speed`, `character.stamina`,
 `character.grounded`, `character.draining` (running drains),
 `character.locked-tiers`, `character.input-holds` (the sources holding

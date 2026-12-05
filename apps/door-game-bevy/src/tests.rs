@@ -276,3 +276,11 @@ fn the_profile_limits_locks_drains_and_suspends_the_player() {
     assert_eq!(report.state["character.motion"], "grounded");
     assert_eq!(report.state["character.draining"], serde_json::json!([]));
 }
+
+#[test]
+fn free_look_turns_the_head_and_an_input_hold_stills_the_player() {
+    let report = play("playtests/door-character-look.json");
+    assert!(report.goal_reached, "{:?}", report.assertions);
+    assert_eq!(report.ticks, 92);
+    assert_eq!(report.state["character.input-holds"], serde_json::json!([]));
+}

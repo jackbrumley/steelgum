@@ -1,0 +1,47 @@
+{
+  "scene": "examples/door-game/scenes/room.json",
+  "steps": [
+    {
+      "ticks": 10,
+      "actions": ["free-look"],
+      "turn_degrees": [60, 10],
+      "expect": [
+        {"state": "character.view", "near": [60, 10], "within": 0.01, "label": "Free look turns the head"},
+        {"state": "character.speed", "at_most": 0.001, "label": "The body stays put"}
+      ]
+    },
+    {
+      "ticks": 30,
+      "expect": [
+        {"state": "character.view", "near": [0, 0], "within": 0.1, "label": "Released, the head eases back to the body's facing"}
+      ]
+    },
+    {
+      "ticks": 1,
+      "commands": [{"command": "character-hold-input", "arguments": {"source": "overview"}}]
+    },
+    {
+      "ticks": 30,
+      "actions": ["move-forward"],
+      "turn_degrees": [45, 0],
+      "expect": [
+        {"state": "character.input-holds", "equals": ["overview"], "label": "The overview holds input"},
+        {"state": "character.speed", "at_most": 0.001, "label": "Held input does not walk"},
+        {"state": "character.view", "near": [0, 0], "within": 0.1, "label": "Held input does not turn"},
+        {"state": "character.grounded", "equals": true, "label": "Gravity still holds the body down"}
+      ]
+    },
+    {
+      "ticks": 1,
+      "commands": [{"command": "character-release-input", "arguments": {"source": "overview"}}]
+    },
+    {
+      "ticks": 20,
+      "actions": ["move-forward"],
+      "expect": [
+        {"state": "character.input-holds", "equals": [], "label": "Released"},
+        {"state": "character.speed", "at_least": 2.79, "at_most": 2.81, "label": "The player walks again"}
+      ]
+    }
+  ]
+}

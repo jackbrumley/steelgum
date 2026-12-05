@@ -85,6 +85,31 @@ impl StaticModel {
 }
 
 impl MeshPart {
+    /// An untextured part coloured per vertex, with a plain surface: no UV
+    /// sets, no tangents and no material. Code that builds geometry (floors,
+    /// overlays, exported previews) uses this, so a new optional texture
+    /// field does not break every caller.
+    pub fn vertex_coloured(
+        positions: Vec<[f32; 3]>,
+        normals: Vec<[f32; 3]>,
+        colors: Vec<[f32; 4]>,
+        indices: Vec<u32>,
+        roughness: f32,
+        metallic: f32,
+    ) -> Self {
+        Self {
+            positions,
+            normals,
+            colors,
+            indices,
+            roughness,
+            metallic,
+            uvs: Vec::new(),
+            tangents: None,
+            material: None,
+        }
+    }
+
     /// The part's surface: its material, or a plain one from its factors.
     pub fn surface(&self) -> PbrMaterial {
         match &self.material {
@@ -166,17 +191,14 @@ mod tests {
     use crate::rendering::material::{ImageRef, TextureSlot};
 
     fn triangle() -> MeshPart {
-        MeshPart {
-            positions: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
-            normals: vec![[0., 0., 1.]; 3],
-            colors: vec![[1.; 4]; 3],
-            indices: vec![0, 1, 2],
-            roughness: 0.5,
-            metallic: 0.,
-            uvs: Vec::new(),
-            tangents: None,
-            material: None,
-        }
+        MeshPart::vertex_coloured(
+            vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+            vec![[0., 0., 1.]; 3],
+            vec![[1.; 4]; 3],
+            vec![0, 1, 2],
+            0.5,
+            0.,
+        )
     }
 
     #[test]

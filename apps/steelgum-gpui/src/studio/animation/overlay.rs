@@ -165,17 +165,8 @@ pub(crate) fn ground(bounds: &Bounds, y: f32, scroll: Vec3) -> MeshPart {
     // The first tile edge at or before the floor's edge, on the scrolled grid.
     let first = |low: f32, shift: f32| ((low - shift) / tile).floor();
     let (first_x, first_z) = (first(min.x, offset.x), first(min.y, offset.y));
-    let mut part = MeshPart {
-        positions: Vec::new(),
-        normals: Vec::new(),
-        colors: Vec::new(),
-        indices: Vec::new(),
-        roughness: 1.,
-        metallic: 0.,
-        uvs: Vec::new(),
-        tangents: None,
-        material: None,
-    };
+    let mut part =
+        MeshPart::vertex_coloured(Vec::new(), Vec::new(), Vec::new(), Vec::new(), 1., 0.);
     let mut column = first_x;
     while offset.x + column * tile < max.x {
         let mut row = first_z;

@@ -8,7 +8,7 @@
 //! and every tick checks it again, so a door closing on the path stops it.
 
 use super::profile::TraversalSeconds;
-use super::world::{Body, CharacterWorld};
+use super::world::{Body, CharacterWorld, POSITION_QUANTUM};
 
 /// Rays and casts start this far inside an obstacle's face or above its
 /// top, so they do not graze the surface they measure.
@@ -19,6 +19,11 @@ const PATH_SAMPLES: u32 = 16;
 const LANDING_TOLERANCE: f32 = 0.01;
 /// A vault lands at least this far below the top, or it is a climb.
 const VAULT_DROP: f32 = 0.03;
+// Each tolerance stays well above the position step at the world's edge,
+// so a climb or vault plans the same anywhere in the world.
+const _: () = assert!(PROBE >= 8. * POSITION_QUANTUM);
+const _: () = assert!(LANDING_TOLERANCE >= 8. * POSITION_QUANTUM);
+const _: () = assert!(VAULT_DROP >= 8. * POSITION_QUANTUM);
 
 /// The three parts of a traversal, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

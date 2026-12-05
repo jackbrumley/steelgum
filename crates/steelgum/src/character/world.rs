@@ -7,6 +7,15 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// How far from the origin, in metres along each axis, characters are
+/// built to move exactly as they do at the origin. Positions are `f32`.
+pub const WORLD_EXTENT: f32 = 8192.;
+/// The spacing between neighbouring `f32` positions at [`WORLD_EXTENT`],
+/// about 1 mm. Every motor tolerance on a position is a multiple of it,
+/// so rounding at the edge of the world never reads as movement, contact
+/// or a ceiling.
+pub const POSITION_QUANTUM: f32 = WORLD_EXTENT * f32::EPSILON;
+
 /// The collision shape of a stance, standing on its feet.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

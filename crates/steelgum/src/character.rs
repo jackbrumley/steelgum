@@ -34,7 +34,9 @@ pub use profile::{
     CHARACTER_PROFILE_KIND, CharacterProfile, Climb, Controls, Jump, Look, MAX_SPEED, MAX_STANCES,
     SpeedTier, StaminaModel, Stance, TraversalSeconds, Vault,
 };
-pub use world::{Body, BodyMove, BodyShape, CharacterWorld, MoveLimits};
+pub use world::{
+    Body, BodyMove, BodyShape, CharacterWorld, MoveLimits, POSITION_QUANTUM, WORLD_EXTENT,
+};
 
 /// The player character's stance, as runners publish it.
 pub const STANCE_STATE: StateKey<String> =

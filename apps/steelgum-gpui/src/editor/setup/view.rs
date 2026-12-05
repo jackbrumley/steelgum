@@ -229,7 +229,7 @@ impl ReviewWindow {
         for (index, download) in entry.install.downloads.iter().enumerate() {
             let url = download.url;
             steps = steps.child(
-                div().id(("setup-download", index)).child(
+                div().id(("setup-download", index)).flex().child(
                     action(
                         "open-link",
                         format!("Open {}: {url}", download.label),

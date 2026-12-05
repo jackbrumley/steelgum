@@ -1,8 +1,10 @@
+mod settle;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use gpui::{AppContext as _, Context, Task, Window};
+use gpui::{AppContext as _, BackgroundExecutor, Context, Task, Window};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use steelgum::review::{ObjectChange, ObjectChanges};
@@ -10,11 +12,12 @@ use steelgum::scene_edit::SceneEditReceipt;
 use steelgum::scene_ops::{SceneOp, apply_scene_ops};
 
 use crate::live_bridge::{
-    EDITOR_POLL_INTERVAL, Query, Revision, Session, scene_ops_reply, take_requests,
+    EDITOR_POLL_INTERVAL, Incoming, Query, Revision, Session, scene_ops_reply, take_requests,
 };
 use crate::viewport::PendingScreenshot;
 
 use super::{Job, ReviewWindow, RunState};
+use settle::settle_live_views;
 use steelgum::error_chain::ErrorChain;
 
 enum Reply {
@@ -22,10 +25,6 @@ enum Reply {
     Edit(Task<Result<Value>>),
     Screenshot(PendingScreenshot, Value),
 }
-
-/// How long a capture waits for the viewport to draw the current camera.
-const VIEWPORT_SETTLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
-const VIEWPORT_SETTLE_POLL: std::time::Duration = std::time::Duration::from_millis(16);
 
 /// Captures that read the drawn viewport, which lags a command by a frame or more.
 fn shows_viewport(query: &Query) -> bool {
@@ -39,13 +38,6 @@ fn shows_viewport(query: &Query) -> bool {
 }
 
 impl ReviewWindow {
-    /// Whether the scene viewport, and the Asset Studio's view when it is
-    /// open, show what the last command asked for.
-    fn live_views_settled(&self) -> bool {
-        self.viewport.settled(&self.viewport_view())
-            && (!self.asset_studio_visible() || self.studio.settled(self.settings.viewport.quality))
-    }
-
     pub(crate) fn start_agent_bridge(&mut self, cx: &mut Context<Self>) {
         let result = crate::user_dirs::state()
             .context("No Steelgum state directory is available")
@@ -81,19 +73,15 @@ impl ReviewWindow {
                 };
                 for incoming in requests {
                     let query = &incoming.query;
+                    // Capture what a command just changed, not the frame before it.
                     if shows_viewport(query) {
-                        // Capture what a command just changed, not the frame before it.
-                        let started = std::time::Instant::now();
-                        while started.elapsed() < VIEWPORT_SETTLE_TIMEOUT {
-                            let Ok(settled) =
-                                window.read_with(cx, |view, _| view.live_views_settled())
-                            else {
-                                return;
-                            };
-                            if settled {
-                                break;
-                            }
-                            background.timer(VIEWPORT_SETTLE_POLL).await;
+                        let Some(settled) = settle_live_views(&window, cx, &background).await
+                        else {
+                            return;
+                        };
+                        if let Err(error) = settled {
+                            answer(incoming, Err(error), &background).await;
+                            continue;
                         }
                     }
                     let Ok(handle) = window.read_with(cx, |view, _| view.window_handle) else {
@@ -123,19 +111,7 @@ impl ReviewWindow {
                         }
                         Err(error) => Err(error),
                     };
-                    let answered = background
-                        .spawn(async move {
-                            incoming.respond(
-                                result.map_err(|error| ErrorChain(error.as_ref()).to_string()),
-                            )
-                        })
-                        .await;
-                    if let Err(error) = answered {
-                        steelgum::log::error(format_args!(
-                            "Could not answer a Steelgum live request: {}",
-                            ErrorChain(error.as_ref())
-                        ));
-                    }
+                    answer(incoming, result, &background).await;
                 }
             }
         });
@@ -341,6 +317,21 @@ impl ReviewWindow {
             "revision": revision_label(before),
             "git_base": self.project.review.base_revision(),
         })
+    }
+}
+
+/// Write a live request's reply, logging a reply that cannot be written.
+async fn answer(incoming: Incoming, result: Result<Value>, background: &BackgroundExecutor) {
+    let answered = background
+        .spawn(async move {
+            incoming.respond(result.map_err(|error| ErrorChain(error.as_ref()).to_string()))
+        })
+        .await;
+    if let Err(error) = answered {
+        steelgum::log::error(format_args!(
+            "Could not answer a Steelgum live request: {}",
+            ErrorChain(error.as_ref())
+        ));
     }
 }
 

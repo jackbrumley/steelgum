@@ -13,6 +13,10 @@ use super::stamina::{Effort, Reserve, Stamina};
 use super::traversal::{Advance, Traversal};
 use super::world::{Body, BodyShape, CharacterWorld, GroundContact, POSITION_QUANTUM};
 
+mod stance;
+
+pub use stance::StanceError;
+
 /// A body that rose this much less than asked, in metres, hit a ceiling.
 /// Four position steps at the world's edge, so rounding never reads as a
 /// ceiling anywhere in the world.
@@ -161,7 +165,8 @@ impl CharacterMotor {
 
     /// Put the character somewhere at rest, as a capture shot or a restart
     /// does, with the head facing ahead. It keeps its stance and stamina,
-    /// and stays suspended if it is.
+    /// and stays suspended if it is. [`Self::set_stance`] then puts it in
+    /// another stance where that fits.
     pub fn place(&mut self, feet: [f32; 3], yaw_degrees: f32, pitch_degrees: f32) {
         self.feet = feet;
         self.yaw_degrees = yaw_degrees;
@@ -404,43 +409,6 @@ impl CharacterMotor {
         self.yaw_degrees = view.yaw;
         self.pitch_degrees = view.pitch;
         self.head_degrees = view.head;
-    }
-
-    fn toggle_stance(
-        &mut self,
-        profile: &CharacterProfile,
-        intent: &Intent,
-        world: &impl CharacterWorld,
-        events: &mut Vec<MotorEvent>,
-    ) {
-        let Some(toggled) = &intent.toggle_stance else {
-            return;
-        };
-        if self.motion != Motion::Grounded {
-            return;
-        }
-        let target = if *toggled == self.stance {
-            &profile.start_stance
-        } else {
-            toggled
-        };
-        let Some(stance) = profile.stance(target) else {
-            return;
-        };
-        let body = Body {
-            shape: stance.shape,
-            ..self.body(profile)
-        };
-        if world.body_fits(body) {
-            self.stance.clone_from(target);
-            events.push(MotorEvent::StanceChanged {
-                stance: target.clone(),
-            });
-        } else {
-            events.push(MotorEvent::StanceBlocked {
-                stance: target.clone(),
-            });
-        }
     }
 
     /// Jump, climb or vault when the jump action asks for it. Returns

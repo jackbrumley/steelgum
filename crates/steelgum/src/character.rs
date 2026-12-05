@@ -40,7 +40,7 @@ mod traversal;
 mod world;
 
 pub use input_holds::InputHolds;
-pub use motor::{CharacterMotor, Intent, MotionPhase, MotorEvent};
+pub use motor::{CharacterMotor, Intent, MotionPhase, MotorEvent, StanceError};
 pub use profile::{
     CHARACTER_PROFILE_KIND, CharacterProfile, Climb, Controls, FreeLook, Jump, Look, MAX_SPEED,
     MAX_STANCES, SpeedTier, StaminaDrain, StaminaModel, Stance, TierDirections, TraversalSeconds,
@@ -168,6 +168,8 @@ mod look_tests;
 mod motor_tests;
 #[cfg(test)]
 mod profile_tests;
+#[cfg(test)]
+mod stance_tests;
 #[cfg(test)]
 mod suspend_tests;
 #[cfg(test)]

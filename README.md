@@ -340,7 +340,7 @@ cargo run --manifest-path apps/door-game-bevy/Cargo.toml
 ```
 
 Use WASD or the arrow keys to step on the blue plate and reach the green goal
-through the orange door. The door stays open for three seconds after you leave
+through the orange door, and C to crouch. The door stays open for three seconds after you leave
 the plate. Press R to restart and Esc to quit.
 
 The Bevy game is built on Steelgum's runner kit, so it takes the standard
@@ -351,6 +351,14 @@ with no window, and needs a graphics adapter. It writes each PNG and
 ```sh
 echo '{"version": 2, "offscreen": true, "shots": [{"name": "room", "position": [0, 1.5]}]}' > shots.json
 cargo run --manifest-path apps/door-game-bevy/Cargo.toml -- --capture shots.json --capture-dir captures
+```
+
+`examples/door-game/shots/crouch.json` places the player standing, then
+crouched by the shot's `stance`, and shows each through the camera
+profile's rigs:
+
+```sh
+cargo run --manifest-path apps/door-game-bevy/Cargo.toml -- --capture examples/door-game/shots/crouch.json --capture-dir captures
 ```
 
 The playtest route in `playtests/door-room.json` walks through the door and

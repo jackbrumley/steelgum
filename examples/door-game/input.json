@@ -8,6 +8,7 @@
     {"id": "move-left", "label": "Move left", "context": "play", "bindings": ["KeyA", "ArrowLeft"]},
     {"id": "move-right", "label": "Move right", "context": "play", "bindings": ["KeyD", "ArrowRight"]},
     {"id": "sprint", "label": "Sprint", "context": "play", "bindings": ["ShiftLeft"]},
+    {"id": "crouch", "label": "Crouch", "context": "play", "bindings": ["KeyC"]},
     {"id": "aim", "label": "Aim", "context": "play", "bindings": ["MouseRight"]},
     {"id": "free-look", "label": "Free look", "context": "play", "bindings": ["AltLeft"]},
     {"id": "interact", "label": "Interact", "context": "play", "bindings": ["KeyE"]},

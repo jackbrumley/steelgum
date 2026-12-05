@@ -1,0 +1,5 @@
+{"version": 2, "offscreen": true, "shots": [
+  {"name": "standing", "position": [0, 3.7], "rig": "first_person", "wait_frames": 30},
+  {"name": "crouched", "position": [0, 3.7], "stance": "crouch", "rig": "first_person", "wait_frames": 30},
+  {"name": "crouched-inspect", "position": [0, 3.7], "stance": "crouch", "rig": "inspect", "wait_frames": 30}
+]}

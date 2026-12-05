@@ -26,6 +26,7 @@
 //! one ships its own through `GameSetup::default_camera`. Without either
 //! the runner adds no camera, and the game keeps its own.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bevy::camera::visibility::RenderLayers;
@@ -33,7 +34,7 @@ use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use steelgum::camera::{
     CameraInput, CameraPose, CameraProfile, CameraRuntime, CollisionProbe, EYE_STATE, EyeSource,
-    FOV_MODE_STATE, FovMode, INSIDE_SUBJECT_STATE, OrbitView, RIG_STATE, Rig, UnknownRig,
+    FOV_MODE_STATE, FovMode, INSIDE_SUBJECT_STATE, Lens, OrbitView, RIG_STATE, Rig, UnknownRig,
 };
 use steelgum::error_chain::ErrorChain;
 
@@ -43,6 +44,7 @@ use super::state::{GameState, RunnerApp, RunnerSystems};
 use crate::live_reload::{LiveReloadApp, ReloadRejected, Reloaded};
 
 mod clip;
+mod eyepiece;
 pub mod layers;
 mod lens;
 mod place;
@@ -114,6 +116,9 @@ pub enum CameraRequest {
     /// within its limits, as a drag round a character asks. A change of
     /// rig drops it; a rig that is not an orbit refuses it.
     Orbit(OrbitView),
+    /// Set how many times a lens enlarges, from 1 to 100, such as the
+    /// magnification of the optic the subject holds now.
+    LensMagnification { lens: String, magnification: f32 },
 }
 
 /// What blocks a shoulder camera, when the game has better geometry than
@@ -136,6 +141,9 @@ pub struct ActiveCamera {
     pose: Option<CameraPose>,
     /// Where this frame's eye came from.
     eye: EyeSource,
+    /// Lens magnifications the game asked for by lens ID, in place of each
+    /// lens's own. A profile reload drops them.
+    magnifications: BTreeMap<String, f32>,
 }
 
 impl ActiveCamera {
@@ -175,6 +183,15 @@ impl ActiveCamera {
     /// Where the camera is this frame, once it has been placed.
     pub fn pose(&self) -> Option<&CameraPose> {
         self.pose.as_ref()
+    }
+
+    /// How many times `lens` enlarges now: the magnification the game
+    /// asked for, or the lens's own until it asks.
+    pub fn magnification(&self, lens: &Lens) -> f32 {
+        match self.magnifications.get(&lens.id) {
+            Some(asked) => *asked,
+            None => lens.magnification,
+        }
     }
 }
 
@@ -233,6 +250,7 @@ impl Plugin for CameraPlugin {
             path: path.clone(),
             pose: None,
             eye: EyeSource::Subject,
+            magnifications: BTreeMap::new(),
         })
         .insert_resource(LayerPlan::new(profile))
         .configure_sets(
@@ -379,6 +397,7 @@ fn reload(
         {
             Ok(()) => {
                 *plan = LayerPlan::new(&reload.document);
+                active.magnifications.clear();
                 if reload.document.rig(&active.input.rig).is_none() {
                     active.input.rig.clone_from(&reload.document.default_rig);
                 }

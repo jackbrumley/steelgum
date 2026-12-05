@@ -12,9 +12,11 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::window::PrimaryWindow;
 use steelgum::camera::{CameraProfile, Lens, LensDisplay, LensView};
 
+use super::eyepiece::{self, LensOverlay, ReticleImage};
 use super::{ActiveCamera, CameraSystems, LayerPlan, Reported};
 use crate::runner::logic::SceneLogic;
 use crate::scene::{SceneMesh, authored_rotation};
+use steelgum::error_chain::ErrorChain;
 
 /// The 2D layer lens overlays draw on, below the prompt's 30 and the
 /// frame-rate overlay's 31.
@@ -26,13 +28,6 @@ const OVERLAY_CAMERA_ORDER: isize = 98;
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct LensCamera {
     pub lens: String,
-}
-
-/// The eyepiece sprite of an overlay lens.
-#[derive(Component)]
-struct LensOverlay {
-    lens: String,
-    screen_fraction: f32,
 }
 
 /// A scene object already showing a lens's image.
@@ -50,13 +45,16 @@ pub(super) fn plugin(app: &mut App, profile: &CameraProfile) {
     let lenses = profile.lenses.clone();
     app.add_systems(
         Startup,
-        move |commands: Commands, images: ResMut<Assets<Image>>, plan: Res<LayerPlan>| {
-            spawn(commands, images, &plan, &lenses);
+        move |commands: Commands,
+              images: ResMut<Assets<Image>>,
+              assets: Option<Res<AssetServer>>,
+              plan: Res<LayerPlan>| {
+            spawn(commands, images, assets.as_deref(), &plan, &lenses);
         },
     )
     .add_systems(
         PostUpdate,
-        (follow, show_overlays, dress_screens)
+        (follow, show_overlays, report_reticles, dress_screens)
             .after(CameraSystems)
             .before(bevy::transform::TransformSystems::Propagate),
     );
@@ -65,6 +63,7 @@ pub(super) fn plugin(app: &mut App, profile: &CameraProfile) {
 fn spawn(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
+    assets: Option<&AssetServer>,
     plan: &LayerPlan,
     lenses: &[Lens],
 ) {
@@ -98,17 +97,20 @@ fn spawn(
             Transform::default(),
             plan.unhidden(),
         ));
-        if let LensDisplay::Overlay { screen_fraction } = lens.display {
-            commands.spawn((
-                LensOverlay {
-                    lens: lens.id.clone(),
-                    screen_fraction,
-                },
-                Sprite::from_image(image.clone()),
-                Transform::default(),
-                Visibility::Hidden,
-                RenderLayers::layer(OVERLAY_LAYER),
-            ));
+        if let LensDisplay::Overlay {
+            screen_fraction,
+            eyepiece,
+        } = &lens.display
+        {
+            eyepiece::spawn(
+                &mut commands,
+                &mut images,
+                assets,
+                (&lens.id, *screen_fraction),
+                eyepiece,
+                image.clone(),
+                OVERLAY_LAYER,
+            );
         }
         drawn.push((lens.clone(), image));
     }
@@ -145,13 +147,13 @@ fn follow(
     lenses: Res<Lenses>,
     active: Res<ActiveCamera>,
     logic: Option<Res<SceneLogic>>,
-    mut cameras: Query<(&LensCamera, &mut Camera, &mut Transform)>,
+    mut cameras: Query<(&LensCamera, &mut Camera, &mut Transform, &mut Projection)>,
     mut reported: Local<Reported>,
 ) {
     let Some(camera_pose) = active.pose() else {
         return;
     };
-    for (lens_camera, mut camera, mut transform) in &mut cameras {
+    for (lens_camera, mut camera, mut transform, mut projection) in &mut cameras {
         let Some((lens, _)) = lenses
             .0
             .iter()
@@ -168,6 +170,12 @@ fn follow(
         if camera.is_active != shown {
             camera.is_active = shown;
         }
+        let fov = lens.fov_degrees_at(active.magnification(lens)).to_radians();
+        if let Projection::Perspective(perspective) = &mut *projection
+            && perspective.fov != fov
+        {
+            perspective.fov = fov;
+        }
         match pose {
             Some((position, rotation)) => {
                 *transform = Transform::from_translation(position).with_rotation(rotation);
@@ -180,7 +188,8 @@ fn follow(
     }
 }
 
-/// Size each eyepiece to its share of the screen and show it with its lens.
+/// Size each eyepiece part to its share of the screen, the surround to the
+/// whole window, and show them with their lens.
 fn show_overlays(
     lenses: Res<Lenses>,
     active: Res<ActiveCamera>,
@@ -190,7 +199,8 @@ fn show_overlays(
     let Ok(window) = window.single() else {
         return;
     };
-    let side = window.width().min(window.height());
+    let window = Vec2::new(window.width(), window.height());
+    let side = window.min_element();
     for (overlay, mut sprite, mut visibility) in &mut overlays {
         let shown = lenses
             .0
@@ -201,9 +211,29 @@ fn show_overlays(
         } else {
             Visibility::Hidden
         });
-        let size = Some(Vec2::splat(side * overlay.screen_fraction));
+        let size = Some(overlay.part.size(window, side * overlay.screen_fraction));
         if sprite.custom_size != size {
             sprite.custom_size = size;
+        }
+    }
+}
+
+/// Report a reticle image that failed to load, once.
+fn report_reticles(
+    assets: Option<Res<AssetServer>>,
+    reticles: Query<(&ReticleImage, &Sprite)>,
+    mut reported: Local<Reported>,
+) {
+    let Some(assets) = assets else {
+        return;
+    };
+    for (reticle, sprite) in &reticles {
+        if let Some(bevy::asset::LoadState::Failed(error)) = assets.get_load_state(&sprite.image) {
+            reported.once(format!(
+                "the lens reticle {:?} did not load from the assets folder: {}",
+                reticle.0,
+                ErrorChain(&*error)
+            ));
         }
     }
 }

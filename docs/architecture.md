@@ -1742,7 +1742,16 @@ mirror), `fov_degrees` narrowed by `magnification`, `near_clip`,
 `target_size` in pixels (16 to 4096 a side), `display` an `overlay` in the
 middle of the screen, `screen_fraction` of its shorter side across, or a
 scene `object` whose faces show the image, and `shown` `always` or only in
-one `fov_mode`. Lenses do not yet reflect like a mirror: an object lens
+one `fov_mode`. An overlay's `eyepiece` is `{"kind": "square"}`, the bare
+picture, or `{"kind": "round", "surround_color": [0, 0, 0], "reticle":
+{"kind": "image", "path": "textures/reticle.png"}}`: a round picture with
+the rest of the screen covered in the surround colour, and a PNG from the
+assets folder stretched over it (`{"kind": "none"}` for no reticle; a
+reticle that fails to load is reported). `CameraRequest::LensMagnification
+{ lens, magnification }` sets a lens's magnification at run time, from 1
+to 100, such as for the optic the subject holds; an unknown lens or a
+value out of range is refused, and a profile reload goes back to each
+lens's own. Lenses do not yet reflect like a mirror: an object lens
 looks along the object's facing.
 
 `steelgum::camera` owns the kind and the maths, with no Bevy. Loading a

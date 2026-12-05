@@ -81,6 +81,57 @@
         }
       ]
     },
+    "Eyepiece": {
+      "description": "How an overlay lens's picture is framed on the screen.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The square picture alone, over the view.",
+          "properties": {
+            "kind": {
+              "const": "square",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A round picture, with the rest of the screen covered in an opaque\nsurround, as looking through a tube.",
+          "properties": {
+            "kind": {
+              "const": "round",
+              "type": "string"
+            },
+            "reticle": {
+              "$ref": "#/$defs/Reticle",
+              "description": "Marks drawn over the picture."
+            },
+            "surround_color": {
+              "description": "The surround's colour, as red, green and blue from 0 to 255.",
+              "items": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "surround_color",
+            "reticle"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "FovMode": {
       "description": "A view mode a game switches, which picks the field of view.",
       "oneOf": [
@@ -249,8 +300,12 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "A square picture in the middle of the screen, `screen_fraction` of\nthe screen's shorter side across, as a scope's eyepiece.",
+          "description": "A picture in the middle of the screen, `screen_fraction` of the\nscreen's shorter side across, as a scope's eyepiece.",
           "properties": {
+            "eyepiece": {
+              "$ref": "#/$defs/Eyepiece",
+              "description": "How the picture is framed."
+            },
             "kind": {
               "const": "overlay",
               "type": "string"
@@ -264,7 +319,8 @@
           },
           "required": [
             "kind",
-            "screen_fraction"
+            "screen_fraction",
+            "eyepiece"
           ],
           "type": "object"
         },
@@ -528,6 +584,45 @@
           "required": [
             "kind",
             "radius"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Reticle": {
+      "description": "Marks drawn over a round eyepiece's picture.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A PNG image, stretched over the eyepiece, whose transparent parts\nshow the picture.",
+          "properties": {
+            "kind": {
+              "const": "image",
+              "type": "string"
+            },
+            "path": {
+              "description": "The image's path inside the project's assets folder, such as\n`textures/reticle.png`.",
+              "maxLength": 256,
+              "minLength": 5,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
           ],
           "type": "object"
         }

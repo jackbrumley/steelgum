@@ -56,12 +56,14 @@ pub enum LensView {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LensDisplay {
-    /// A square picture in the middle of the screen, `screen_fraction` of
-    /// the screen's shorter side across, as a scope's eyepiece.
+    /// A picture in the middle of the screen, `screen_fraction` of the
+    /// screen's shorter side across, as a scope's eyepiece.
     Overlay {
         #[schemars(range(min = 0.05, max = 1))]
         #[serde(serialize_with = "crate::json_text::stored_f32::value")]
         screen_fraction: f32,
+        /// How the picture is framed.
+        eyepiece: Eyepiece,
     },
     /// A scene object's faces, such as a screen or a mirror's glass.
     Object {
@@ -69,6 +71,41 @@ pub enum LensDisplay {
         object: String,
     },
 }
+
+/// How an overlay lens's picture is framed on the screen.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Eyepiece {
+    /// The square picture alone, over the view.
+    Square,
+    /// A round picture, with the rest of the screen covered in an opaque
+    /// surround, as looking through a tube.
+    Round {
+        /// The surround's colour, as red, green and blue from 0 to 255.
+        surround_color: [u8; 3],
+        /// Marks drawn over the picture.
+        reticle: Reticle,
+    },
+}
+
+/// Marks drawn over a round eyepiece's picture.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Reticle {
+    None,
+    /// A PNG image, stretched over the eyepiece, whose transparent parts
+    /// show the picture.
+    Image {
+        /// The image's path inside the project's assets folder, such as
+        /// `textures/reticle.png`.
+        #[schemars(length(min = 5, max = 256))]
+        path: String,
+    },
+}
+
+/// The lowest and highest magnification a lens may have, by its profile
+/// or a run-time request.
+pub const MAGNIFICATION: std::ops::RangeInclusive<f32> = 1.0..=100.0;
 
 /// When a lens draws.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -88,7 +125,13 @@ impl Lens {
     /// The lens's vertical field of view after magnification, in degrees:
     /// magnifying N times shrinks the tangent of half the angle N times.
     pub fn magnified_fov_degrees(&self) -> f32 {
-        let half = (self.fov_degrees.to_radians() / 2.).tan() / self.magnification;
+        self.fov_degrees_at(self.magnification)
+    }
+
+    /// The lens's vertical field of view at `magnification`, as a run-time
+    /// request sets it. See [`Self::magnified_fov_degrees`].
+    pub fn fov_degrees_at(&self, magnification: f32) -> f32 {
+        let half = (self.fov_degrees.to_radians() / 2.).tan() / magnification;
         (2. * half.atan()).to_degrees()
     }
 

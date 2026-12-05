@@ -21,7 +21,8 @@ pub(super) fn to_version_2(profile: &mut Value) -> Result<(), String> {
 /// - joint eyes: `when_missing` `error`, as a missing joint was before;
 /// - orbit rigs: `framing_offset` 0, which frames the centre in the
 ///   middle, `distance_limits_metres` at the distance at both ends, which
-///   keeps it fixed, and `pull_in` `none`, which never pulled in.
+///   keeps it fixed, and `pull_in` `none`, which never pulled in;
+/// - overlay lenses: `eyepiece` `square`, the bare picture they drew.
 pub(super) fn to_version_3(profile: &mut Value) -> Result<(), String> {
     for view in views(profile)? {
         match kind(view) {
@@ -53,7 +54,27 @@ pub(super) fn to_version_3(profile: &mut Value) -> Result<(), String> {
             _ => {}
         }
     }
+    for display in displays(profile)? {
+        if kind(display) == Some("overlay") {
+            display.insert("eyepiece".into(), json!({"kind": "square"}));
+        }
+    }
     Ok(())
+}
+
+/// The `display` object of every lens.
+fn displays(profile: &mut Value) -> Result<Vec<&mut Map<String, Value>>, String> {
+    profile
+        .get_mut("lenses")
+        .and_then(Value::as_array_mut)
+        .ok_or("expected a lenses list")?
+        .iter_mut()
+        .map(|lens| {
+            lens.get_mut("display")
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| "expected each lens to have a display object".to_owned())
+        })
+        .collect()
 }
 
 /// The `view` object of every rig.

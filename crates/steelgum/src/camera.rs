@@ -39,7 +39,9 @@ mod shoulder;
 mod solve;
 
 pub use blend::Blend;
-pub use lens::{Lens, LensDisplay, LensShown, LensView, TARGET_SIDE};
+pub use lens::{
+    Eyepiece, Lens, LensDisplay, LensShown, LensView, MAGNIFICATION, Reticle, TARGET_SIDE,
+};
 pub use mount::{Anchors, EyeAnchors, MountPose};
 pub use orbit::OrbitView;
 pub use probe::{BoxProbe, SolidBox};
@@ -202,9 +204,29 @@ impl EngineKind for CameraProfile {
                     problem(at(field), format!("{object:?} must be a scene object ID"));
                 }
             }
+            if let LensDisplay::Overlay {
+                eyepiece:
+                    Eyepiece::Round {
+                        reticle: Reticle::Image { path },
+                        ..
+                    },
+                ..
+            } = &lens.display
+                && !reticle_path(path)
+            {
+                problem(
+                    at("/display/eyepiece/reticle/path"),
+                    format!("{path:?} must be a .png path inside the assets folder"),
+                );
+            }
         }
         problems
     }
+}
+
+/// Whether `path` names a PNG inside the assets folder, without leaving it.
+fn reticle_path(path: &str) -> bool {
+    path.ends_with(".png") && crate::project::validate_relative(Path::new(path)).is_ok()
 }
 
 /// Rules a rig's view breaks, as pointers below `/view` and messages.

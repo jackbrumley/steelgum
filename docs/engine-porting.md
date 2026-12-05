@@ -389,10 +389,10 @@ In one change set, Groundsector:
 
 1. **Profile.** Writes `camera.json`, a `steelgum.camera-profile` listed in
    `steelgum.json` `data_documents`, with the game's constants as data:
-   - `first_person`: `"eye": {"kind": "joint", "joint": "head"}` with the
-     offset from the head joint to the eye that `infantry::body::posed`
-     uses for `body.eye`, or `{"kind": "subject"}` while the controller
-     reports `eye_height`; `near_clip` 0.02 (`NEAR`); `fov` default 45°
+   - `first_person`: `"eye": {"kind": "joint", "joint": "head",
+     "when_missing": "subject_eye"}` with the offset from the head joint to
+     the eye that `infantry::body::posed` uses for `body.eye`, so rooms
+     without a posed body use the controller's `eye_height`; `near_clip` 0.02 (`NEAR`); `fov` default 45°
      (`HIP_FOV`), aim 30.94° (`SIGHT_FOV`, 0.54 rad) and zoom 13.18°
      (`OPTIC_FOV`, 0.23 rad); `blend_seconds` near the 16 per second aim
      ease (about 0.15); `hidden` `"joints": ["head", "neck_01"]`,
@@ -411,33 +411,47 @@ In one change set, Groundsector:
      `high_left`, `overhead_right`, `overhead_left`, from `Spot::offset`
      with `SWING` 0.9 and `RAISE` 0.85 for both offsets), `own_bonus` 0.1
      (`PREFERRED`), `stay_bonus` 0.05 (`STAY`), `inside_metres` 0.45
-     (`INSIDE_BODY`), `framing_axis` `[0, 0.5, 1]` and `framing_weight`
+     (`INSIDE_BODY`), `hide_subject_metres` 0.45 (`ShoulderCamera::inside_body`
+     hides the soldier inside that distance), `framing_axis` `[0, 0.5, 1]` and `framing_weight`
      0.5 (`FRAMING_WEIGHT`), `move_seconds` 0.2 (`EASE_OUT`).
    - `overview` and `cover`: `orbit` rigs round fixed points that give the
      cameras `scene_presentation::overview` places today (the training
      range's overview from `RangeBounds`, and 12 m left, 5.3 m up and 8 m
      back from `cover-partition-demo`), `fov` 60.16° (1.05 rad).
+   - `rover_driver` and `rover_mast`: first-person rigs with mount eyes on
+     the rover object: the driver's `"offset": [0, 1.52, -0.2]` with
+     `"look": "mount"`, and the mast's `[0, 2.1, 0]` with `"look":
+     "mount_and_subject"` (the rover's yaw plus the mast's swivel and
+     tilt), replacing `field_view::rover_camera`.
+   - `arsenal`: an orbit with a `facing` or `eye` centre,
+     `framing_offset` 0.32, `distance_limits_metres` from the arsenal's
+     drag limits and `"pull_in": {"kind": "sphere", ...}`.
    - `default_rig` `first_person`.
    - A lens `scope`: `"view": {"kind": "active_camera"}`, `fov_degrees` 45
-     with the optic's `magnification`, `"display": {"kind": "overlay",
-     "screen_fraction": 0.74}` (`LENS_FRACTION`), `"shown": {"kind":
-     "fov_mode", "mode": "zoom"}`.
-2. **Subject.** Adds `CameraSubject` to the player's `Character` entity.
-   The character runner keeps its eye height per stance and its
-   `Transform` at the body centre turned to the motor's yaw, replacing
-   `Player::eye_height`; the game no longer sets either. The motor's pitch
-   and the head yaw and pitch (the look `display_aim` uses) do not reach
-   the rig yet: it reads look from the subject's `Transform`, which the
-   character runner turns by yaw only (a Tool requests row). While
-   seated in the rover, the game moves `CameraSubject` to the rover's
-   `GamePlaced` entity, or a `seated` rig follows a joint, replacing
-   `field_view::rover_camera`.
+     with a `magnification` of 4, `"display": {"kind": "overlay",
+     "screen_fraction": 0.74, "eyepiece": {"kind": "round",
+     "surround_color": [0, 0, 0], "reticle": {"kind": "image", "path":
+     ...}}}` (`LENS_FRACTION` and `scope.rs`'s eyepiece, with its reticle
+     marks drawn into a PNG), `"shown": {"kind": "fov_mode", "mode":
+     "zoom"}`.
+2. **Subject.** Adds `CameraSubject { eye_height, look, joints }` to the
+   player's `Character` entity. The character runner keeps its eye height
+   per stance and its `look` at the motor's yaw and pitch each tick,
+   replacing `Player::eye_height`; the game adds the head yaw and pitch
+   (the look `display_aim` uses) to that look. `joints:
+   JointSearch::Under(model)` names the posed soldier model, so the
+   trigger body keeps its own transform. Seated in the rover, the game
+   sends `CameraRequest::UseRig("rover_driver")` or `"rover_mast"`; it
+   never moves `CameraSubject`.
 3. **Requests.** Sends `CameraRequest::UseRig` from the view keys in
    `training_view::Controls::capture` (`third_person` cycles first person
    and shoulder, `overview` and `cover_view` pick their orbits) and
    `CameraRequest::UseMode(FovMode::Aim)` while aiming,
    `FovMode::Zoom` while aimed at a magnification of 3 or more
-   (`scope::active`), `FovMode::Default` otherwise. The look scale and
+   (`scope::active`), `FovMode::Default` otherwise, and
+   `CameraRequest::LensMagnification { lens: "scope", magnification }`
+   from the equipped optic's `ordnance` data. The arsenal sends
+   `CameraRequest::Orbit` from its drag. The look scale and
    movement checks read `ActiveCamera::rig()` instead of `Controls`.
 4. **Body.** Marks each skinned mesh of the player's body `SubjectMesh`,
    and each held weapon mesh `CameraRegion("weapon")`, hidden by a zoom-only
@@ -448,18 +462,22 @@ In one change set, Groundsector:
 5. **Delete** `src/training_view/shoulder_camera.rs` and its tests,
    `scene_presentation::overview` and `display_view` (fields of view and
    the near plane), `src/training_view/scope.rs` except the reticle marks
-   (a HUD widget once item 6 lands), `spawn_view`'s `Camera3d`,
+   (the eyepiece is profile data), `spawn_view`'s `Camera3d`,
    `camera_style`, `camera_pose`, `update_camera` and `display_aim`.
    The player's aim ray reads `ActiveCamera::pose()`.
 6. **Shots.** Turns the declared `view` shot field into the engine `rig`
    (`"view": "third_person"` becomes `"rig": "shoulder"`) and deletes the
-   field from `src/game/shot.rs`. The capture `orbit` stays a game field
-   until orbit shots become rig requests.
+   field from `src/game/shot.rs`. Capture `orbit` shots become an orbit
+   rig with `rig_orbit` (`{"yaw_degrees", "pitch_degrees", "distance"}`),
+   with one orbit rig per centre the game frames (a `facing` point for
+   `height` and `focus`, an `eye` joint for `target`).
 7. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
    --update-baseline` and checks the playtests and `steelgum_play`
    captures, with `"rig": "shoulder"` and `"rig": "overview"` shots.
 
-Not built yet: the shoulder camera's push off surfaces a grazing cast missed
+Not built yet: per-object collision layers (`BoxProbe::camera_blockers`
+reads the scene's `solid` flag through `blocks_cameras`, the one place a
+layer filter goes); the shoulder camera's push off surfaces a grazing cast missed
 (`keep_off_surfaces`), which the probe sphere covers; mirror reflection for lenses (an
 object lens looks along the object's facing); relayering marked meshes and
 rebuilding lens cameras on a live profile edit; an editor camera preview;

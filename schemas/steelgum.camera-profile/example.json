@@ -104,7 +104,11 @@
       "magnification": 4.0,
       "near_clip": 0.05,
       "target_size": [768, 768],
-      "display": {"kind": "overlay", "screen_fraction": 0.74},
+      "display": {
+        "kind": "overlay",
+        "screen_fraction": 0.74,
+        "eyepiece": {"kind": "round", "surround_color": [0, 0, 0], "reticle": {"kind": "none"}}
+      },
       "shown": {"kind": "fov_mode", "mode": "zoom"}
     },
     {

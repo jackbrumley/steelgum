@@ -66,7 +66,7 @@ pub(super) fn profile_json() -> Value {
             "magnification": 4,
             "near_clip": 0.05,
             "target_size": [512, 512],
-            "display": {"kind": "overlay", "screen_fraction": 0.7},
+            "display": {"kind": "overlay", "screen_fraction": 0.7, "eyepiece": {"kind": "square"}},
             "shown": {"kind": "fov_mode", "mode": "zoom"}
         }]
     })
@@ -221,6 +221,35 @@ fn the_magnified_lens_narrows_its_field_of_view() {
     assert!(lens.shown_in(FovMode::Zoom));
     assert!(!lens.shown_in(FovMode::Aim));
     assert_eq!(lens.aspect_ratio(), 1.);
+    assert!((lens.fov_degrees_at(4.) - narrowed).abs() < 1e-6);
+    assert!(lens.fov_degrees_at(8.) < narrowed);
+    assert_eq!(lens.fov_degrees_at(1.), lens.fov_degrees);
+}
+
+#[test]
+fn a_round_eyepiece_reticle_must_be_a_png_inside_the_assets_folder() {
+    let with_reticle = |path: &str| {
+        let mut value = profile_json();
+        value["lenses"][0]["display"]["eyepiece"] = json!({
+            "kind": "round",
+            "surround_color": [0, 0, 0],
+            "reticle": {"kind": "image", "path": path}
+        });
+        value
+    };
+    assert!(check(with_reticle("textures/reticle.png")).is_ok());
+    let with_reticle = |path: &str| pointers(with_reticle(path));
+    for path in [
+        "../reticle.png",
+        "/textures/reticle.png",
+        "textures/reticle.jpg",
+    ] {
+        assert_eq!(
+            with_reticle(path),
+            ["/lenses/0/display/eyepiece/reticle/path"],
+            "{path}"
+        );
+    }
 }
 
 const MANIFEST: &str = r#"{"version":1,"name":"Cameras","scene":"scenes/room.json",

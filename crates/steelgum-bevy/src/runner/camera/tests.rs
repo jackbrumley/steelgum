@@ -11,6 +11,7 @@ use steelgum::camera::{CameraProfile, FovMode};
 use steelgum::capture::{CaptureInterface, ShotList};
 use steelgum::declaration::DeclarationBuilder;
 
+use super::eyepiece;
 use super::*;
 use crate::runner::capture::ShotStage;
 use crate::runner::logic::SceneLogic;
@@ -99,7 +100,7 @@ fn profile() -> CameraProfile {
             "magnification": 4,
             "near_clip": 0.05,
             "target_size": [256, 128],
-            "display": {"kind": "overlay", "screen_fraction": 0.7},
+            "display": {"kind": "overlay", "screen_fraction": 0.7, "eyepiece": {"kind": "round", "surround_color": [0, 0, 0], "reticle": {"kind": "none"}}},
             "shown": {"kind": "fov_mode", "mode": "zoom"}
         }]
     });
@@ -531,4 +532,65 @@ fn a_capture_shot_shows_an_orbit_rig_from_its_rig_orbit() {
         transform.translation.distance(Vec3::new(3., 0., 0.)) < 1e-4,
         "{transform:?}"
     );
+}
+
+#[test]
+fn a_lens_magnification_request_narrows_the_lens_within_its_range() {
+    let mut app = app(true);
+    let fov = |app: &mut App| {
+        let mut lenses = app.world_mut().query::<(&LensCamera, &Projection)>();
+        match lenses.single(app.world()).expect("one lens camera").1 {
+            Projection::Perspective(perspective) => perspective.fov,
+            _ => panic!("a perspective lens"),
+        }
+    };
+    let optic = profile().lenses[0].clone();
+    app.world_mut()
+        .write_message(CameraRequest::LensMagnification {
+            lens: "optic".into(),
+            magnification: 8.,
+        });
+    app.update();
+    assert!((fov(&mut app) - optic.fov_degrees_at(8.).to_radians()).abs() < 1e-6);
+    assert_eq!(
+        app.world().resource::<ActiveCamera>().magnification(&optic),
+        8.
+    );
+    // An unknown lens and a magnification out of range are refused.
+    for (lens, magnification) in [("mirror", 2.), ("optic", 0.5), ("optic", f32::NAN)] {
+        app.world_mut()
+            .write_message(CameraRequest::LensMagnification {
+                lens: lens.into(),
+                magnification,
+            });
+        app.update();
+        assert_eq!(
+            app.world().resource::<ActiveCamera>().magnification(&optic),
+            8.
+        );
+    }
+}
+
+#[test]
+fn a_round_eyepiece_frames_the_lens_picture_in_a_surround() {
+    let mut app = app(true);
+    let mut parts: Vec<_> = app
+        .world_mut()
+        .query::<(&eyepiece::LensOverlay, &Visibility)>()
+        .iter(app.world())
+        .map(|(overlay, visibility)| (overlay.part, *visibility))
+        .collect();
+    parts.sort_by_key(|(part, _)| format!("{part:?}"));
+    assert_eq!(
+        parts,
+        [
+            (eyepiece::OverlayPart::Mask, Visibility::Hidden),
+            (eyepiece::OverlayPart::Picture, Visibility::Hidden),
+            (eyepiece::OverlayPart::Surround, Visibility::Hidden),
+        ]
+    );
+    let surround = eyepiece::OverlayPart::Surround.size(Vec2::new(1920., 1080.), 756.);
+    assert_eq!(surround, Vec2::new(1920., 1080.));
+    let mask = eyepiece::OverlayPart::Mask.size(Vec2::new(1920., 1080.), 756.);
+    assert_eq!(mask, Vec2::splat(756.));
 }

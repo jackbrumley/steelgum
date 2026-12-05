@@ -1,7 +1,7 @@
 //! What changes the camera input: game requests and capture shots.
 
 use bevy::prelude::*;
-use steelgum::camera::{OrbitView, RigView};
+use steelgum::camera::{MAGNIFICATION, OrbitView, RigView};
 use steelgum::error_chain::ErrorChain;
 
 use super::{ActiveCamera, CameraRequest};
@@ -75,6 +75,17 @@ pub(super) fn apply_requests(
                 )),
             },
             CameraRequest::UseMode(mode) => active.input.mode = *mode,
+            CameraRequest::LensMagnification {
+                lens,
+                magnification,
+            } => match magnification_problem(&active, lens, *magnification) {
+                None => {
+                    active.magnifications.insert(lens.clone(), *magnification);
+                }
+                Some(problem) => steelgum::log::error(format_args!(
+                    "Steelgum runner: the game asked for a lens magnification: {problem}"
+                )),
+            },
             CameraRequest::Orbit(view) => match orbit_problem(&active, view) {
                 None => active.input.orbit = Some(*view),
                 Some(problem) => steelgum::log::error(format_args!(
@@ -83,4 +94,28 @@ pub(super) fn apply_requests(
             },
         }
     }
+}
+
+/// Why `lens` cannot enlarge `magnification` times, or `None` when it can.
+fn magnification_problem(active: &ActiveCamera, lens: &str, magnification: f32) -> Option<String> {
+    let lenses = &active.runtime.profile().lenses;
+    if !lenses.iter().any(|known| known.id == lens) {
+        let known: Vec<_> = lenses.iter().map(|known| known.id.as_str()).collect();
+        return Some(format!(
+            "there is no lens {lens:?}; the camera profile has {}",
+            if known.is_empty() {
+                "none".to_owned()
+            } else {
+                known.join(", ")
+            }
+        ));
+    }
+    if !MAGNIFICATION.contains(&magnification) {
+        return Some(format!(
+            "{magnification} is outside {} to {}",
+            MAGNIFICATION.start(),
+            MAGNIFICATION.end()
+        ));
+    }
+    None
 }

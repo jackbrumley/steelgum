@@ -67,6 +67,8 @@ Do not run a full `verify.py` or `cargo dev land --check` on your branch. The
 full verification runs once, when the coordinator lands the branch with
 `cargo dev land`; a second full run of every branch doubles the shared CPU
 load (Jack, 2026-12-06). List the targeted checks you ran in your report.
+A `cargo dev land` (coordinators only) queues behind the current landing,
+first come, first served, and prints who holds the lock while it waits.
 `cargo dev` works in worktrees under `.claude/worktrees`. Give every log you
 name a unique path; scratchpads are shared, and `--log` refuses an existing
 file. Use isolated

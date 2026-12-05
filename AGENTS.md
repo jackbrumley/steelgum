@@ -35,8 +35,12 @@ implementation details do not apply.
   Push, tag, or promote only when requested.
 - Land a finished branch with `cargo dev land BRANCH` (add `--push` when
   pushing is requested). It rebases, verifies outside the repository,
-  fast-forwards `dev` and builds. `cargo dev land --check BRANCH` verifies a
-  branch without moving `dev`.
+  fast-forwards `dev` and builds. Landings take turns: one that finds the
+  lock held prints the holder and waits in a first-come, first-served queue
+  (`--no-wait` stops instead), and a lock whose process has ended is taken
+  over with a notice. `cargo dev land --check BRANCH` verifies a branch
+  without moving `dev`; it takes no lock and runs in its own worktree, so
+  checks never hold up landings.
 - The weekly Dependency refresh pull request from `deps/weekly` is merged
   only by Jack or a coordinator. Fix its failures on `dev`, because the
   workflow replaces that branch. Upgrade a crate past its `Cargo.toml`

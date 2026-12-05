@@ -389,6 +389,16 @@ packets.
 | Game declaration | `steelgum/declaration.rs` | 1 |
 | Recipe job and result | `steelgum/recipe/exchange.rs`, `crates/steelgum-blender/scripts/steelgum_recipe.py` | 1 (headed: `steelgum.recipe-job`, `steelgum.recipe-result`) |
 | Render and animation strip jobs and results | `gpui/studio.rs`, `gpui/studio/animation.rs` | none |
+| `cargo dev land` lock and queue tickets (`steelgum.land-claim`) | `tools/steelgum-dev/src/land/claim.rs` | 1 |
+
+The land claim carries `kind` and `version` because `cargo dev` processes
+built from different revisions share one lock. A claim of another kind or
+version is reported as unreadable and waited on, never guessed at or
+removed. Like the other exchange formats it lives only while its process
+runs, so it has no migrations. It is not in the kind registry and has no
+`schemas/` snapshot until step X1 adds the `Exchange` scope; the machine's
+verify slot files (`scripts/verify_slots.py`) are the same kind of runtime
+record.
 
 ### Not Steelgum's
 

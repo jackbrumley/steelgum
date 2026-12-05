@@ -161,6 +161,7 @@ cargo dev land BRANCH              # rebase, verify, fast-forward dev, build
 cargo dev land BRANCH --push       # and push dev to origin
 cargo dev land --check BRANCH      # rebase and verify only; dev stays put
 cargo dev land BRANCH --skip-verify
+cargo dev land BRANCH --no-wait    # stop at once if another landing holds the lock
 ```
 
 `land` refuses a main checkout with uncommitted changes to tracked files;
@@ -175,7 +176,26 @@ only with `--push`. `land` never force-pushes or rewrites `dev`, and leaves
 `BRANCH` itself untouched. If `dev` moves while the checks run, it stops and
 asks for another run. The worktree is removed at the end. Its Cargo target
 folders move to `../steelgum-land-cache`, so the next landing builds
-incrementally. A lock in the Git folder keeps two landings apart.
+incrementally.
+
+Landings take turns. The lock is `.git/steelgum-land.lock`, a
+`steelgum.land-claim` JSON document naming the holder's process ID, branch
+and start time. A landing that finds it held prints the holder and waits;
+waiting landings queue in `.git/steelgum-land-queue/` and take the lock in
+order of arrival. A lock or queue entry whose process has ended (on Linux,
+also a process ID reused by a newer process) is taken over or removed with
+a notice, so nobody deletes it by hand. Ctrl+C, SIGTERM and SIGHUP leave
+the queue cleanly. `--no-wait` stops at once instead of queueing.
+
+`--check` never moves `dev`, so it takes no lock and does not queue. Each
+check gets its own worktree, `../steelgum-checks/BRANCH-PID-N`, removed when
+it ends, even after a failure or Ctrl+C; one left by a killed check is
+removed by the next check. Checks share the build cache
+`../steelgum-checks-cache` folder by folder: a target folder another check
+holds is built afresh through `sccache`. Every verification still holds one
+of the machine-wide [verify slots](docs/hygiene.md#verify-slots).
+`python3 scripts/demo_land_queue.py` runs two checks and two landings at
+once against a temporary repository and prints the timings.
 
 `cargo dev` works from worktrees under `.claude/worktrees` too: Cargo joins
 the alias from both `.cargo/config.toml` files there, and `steelgum-dev`

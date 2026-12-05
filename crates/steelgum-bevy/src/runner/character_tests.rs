@@ -50,3 +50,33 @@ fn the_body_centre_and_facing_drive_the_transform() {
     // Facing 90 degrees looks towards -X.
     assert!((transform.forward().as_vec3() - Vec3::NEG_X).length() < 1e-5);
 }
+
+#[test]
+fn the_camera_eye_sits_at_the_stance_eye_above_the_body_centre() {
+    let mut profile = profile();
+    let feet = [1., 0.5, 2.];
+    let mut heights = Vec::new();
+    for stance in ["stand", "prone"] {
+        profile.start_stance = stance.to_owned();
+        let motor = CharacterMotor::new(&profile, feet, 0.);
+        let mut transform = Transform::default();
+        place_transform(&motor, &profile, &mut transform);
+        let height = eye_height(&motor, &profile, &transform);
+        let eye = profile
+            .stances
+            .iter()
+            .find(|candidate| candidate.id == stance)
+            .expect("declared stance")
+            .eye_height;
+        // The rig adds the height to the body centre and reaches the eye.
+        assert!(
+            (transform.translation.y + height - (feet[1] + eye)).abs() < 1e-5,
+            "{stance}: {height}"
+        );
+        heights.push(height);
+    }
+    assert!(
+        heights[0] > heights[1],
+        "lying down lowers the eye: {heights:?}"
+    );
+}

@@ -93,8 +93,10 @@ wall and in corners to show them, with shots such as
 [Camera rigs](architecture.md#camera-rigs).
 
 Item 7 reads the subject's eye height from `CameraSubject { eye_height }`,
-a component the game or the character controller (item 8, built in
-parallel) keeps up to date per stance, not from the controller's types.
+not from the controller's types. On an entity that is also a `Character`,
+the character runner sets it each tick to the stance's eye above the body
+centre the `Transform` sits at (`CharacterMotor::eye(profile)` minus the
+transform's height), so it follows crouching and lying down.
 
 Item 8 is built in Steelgum; Groundsector switches next (see
 [Switching Groundsector to the character controller](#switching-groundsector-to-the-character-controller)).
@@ -418,10 +420,13 @@ In one change set, Groundsector:
      with the optic's `magnification`, `"display": {"kind": "overlay",
      "screen_fraction": 0.74}` (`LENS_FRACTION`), `"shown": {"kind":
      "fov_mode", "mode": "zoom"}`.
-2. **Subject.** Adds `CameraSubject { eye_height }` to the `PlayerBody`
-   entity that carries `Subject`, from `Player::eye_height`, and keeps its
-   `Transform` at the player's feet turned to `yaw + head yaw` and
-   `pitch + head pitch` each tick (the look `display_aim` uses). While
+2. **Subject.** Adds `CameraSubject` to the player's `Character` entity.
+   The character runner keeps its eye height per stance and its
+   `Transform` at the body centre turned to the motor's yaw, replacing
+   `Player::eye_height`; the game no longer sets either. The motor's pitch
+   and the head yaw and pitch (the look `display_aim` uses) do not reach
+   the rig yet: it reads look from the subject's `Transform`, which the
+   character runner turns by yaw only (a Tool requests row). While
    seated in the rover, the game moves `CameraSubject` to the rover's
    `GamePlaced` entity, or a `seated` rig follows a joint, replacing
    `field_view::rover_camera`.

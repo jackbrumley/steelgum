@@ -190,8 +190,10 @@ fn setup_scene(
             entity.insert((
                 PlayerMesh,
                 Character::new(CHARACTER_PROFILE_ID),
-                // The eye sits on top of the player's box, and a
-                // first-person view hides the box it looks out of.
+                // The character runner sets the eye height from the
+                // stance each tick; this covers the frames before the
+                // first one. A first-person view hides the box it looks
+                // out of.
                 CameraSubject {
                     eye_height: object.size[1] / 2.,
                 },

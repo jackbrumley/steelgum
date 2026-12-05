@@ -39,6 +39,7 @@ use steelgum::declaration::DeclarationBuilder;
 use steelgum::input::ActionId;
 use steelgum_physics::{CharacterQueries, ColliderFilter};
 
+use super::camera::CameraSubject;
 use super::capture::ShotStage;
 use super::cursor::CursorCapture;
 use super::logic::{SceneLogic, Subject};
@@ -297,16 +298,21 @@ struct TickInput<'w> {
     collision: Option<Res<'w, SceneCollision>>,
 }
 
+/// What `drive` moves: the character, its motion, its entity's place and
+/// scene logic view, and the camera eye a rig reads, when it has one.
+type Driven = (
+    Entity,
+    &'static Character,
+    &'static mut CharacterMotion,
+    &'static mut Transform,
+    &'static mut Subject,
+    Option<&'static mut CameraSubject>,
+);
+
 /// Step the player character's motor one tick.
 fn drive(
     mut tick: TickInput,
-    mut characters: Query<(
-        Entity,
-        &Character,
-        &mut CharacterMotion,
-        &mut Transform,
-        &mut Subject,
-    )>,
+    mut characters: Query<Driven>,
     mut events: MessageWriter<CharacterEvent>,
     mut warned: Local<bool>,
 ) {
@@ -318,7 +324,8 @@ fn drive(
         );
         *warned = true;
     }
-    let Ok((entity, character, mut motion, mut transform, mut subject)) = characters.single_mut()
+    let Ok((entity, character, mut motion, mut transform, mut subject, camera)) =
+        characters.single_mut()
     else {
         return;
     };
@@ -356,7 +363,19 @@ fn drive(
     if !motion.motor.suspended() {
         place_transform(&motion.motor, profile, &mut transform);
         *subject = self::subject(profile, &motion.motor);
+        if let Some(mut camera) = camera {
+            let eye_height = eye_height(&motion.motor, profile, &transform);
+            if camera.eye_height != eye_height {
+                camera.eye_height = eye_height;
+            }
+        }
     }
+}
+
+/// The eye's height above the body centre the transform sits at, which a
+/// camera rig adds to the subject's origin. It follows the stance.
+fn eye_height(motor: &CharacterMotor, profile: &CharacterProfile, transform: &Transform) -> f32 {
+    motor.eye(profile)[1] - transform.translation.y
 }
 
 /// The intent from the profile's actions, when play input is live.

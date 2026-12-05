@@ -96,7 +96,9 @@ Item 7 reads the subject's eye height from `CameraSubject { eye_height }`,
 not from the controller's types. On an entity that is also a `Character`,
 the character runner sets it each tick to the stance's eye above the body
 centre the `Transform` sits at (`CharacterMotor::eye(profile)` minus the
-transform's height), so it follows crouching and lying down.
+transform's height), so it follows crouching and lying down. It also sets `look` to `SubjectLook::Degrees` of the motor's yaw and
+pitch, and keeps the game's `joints`. A suspended character's camera
+subject is left as it is, since the game places a seated entity.
 
 Item 8 is built in Steelgum; Groundsector switches next (see
 [Switching Groundsector to the character controller](#switching-groundsector-to-the-character-controller)).

@@ -39,7 +39,7 @@ use steelgum::declaration::DeclarationBuilder;
 use steelgum::input::ActionId;
 use steelgum_physics::{CharacterQueries, ColliderFilter};
 
-use super::camera::CameraSubject;
+use super::camera::{CameraSubject, SubjectLook};
 use super::capture::ShotStage;
 use super::cursor::CursorCapture;
 use super::logic::{SceneLogic, Subject};
@@ -363,13 +363,39 @@ fn drive(
     if !motion.motor.suspended() {
         place_transform(&motion.motor, profile, &mut transform);
         *subject = self::subject(profile, &motion.motor);
-        if let Some(mut camera) = camera {
-            let eye_height = eye_height(&motion.motor, profile, &transform);
-            if camera.eye_height != eye_height {
-                camera.eye_height = eye_height;
-            }
+    }
+    if let Some(mut camera) = camera {
+        let followed = follow_camera(&motion.motor, profile, &transform, &camera);
+        if *camera != followed {
+            *camera = followed;
         }
     }
+}
+
+/// The camera subject a character's motor gives this tick: the eye at its
+/// stance eye and the look at its yaw and pitch. A suspended character
+/// keeps `camera` as it is, since its entity is the game's to place, as
+/// in a seat.
+fn follow_camera(
+    motor: &CharacterMotor,
+    profile: &CharacterProfile,
+    transform: &Transform,
+    camera: &CameraSubject,
+) -> CameraSubject {
+    if motor.suspended() {
+        return *camera;
+    }
+    CameraSubject {
+        eye_height: eye_height(motor, profile, transform),
+        look: SubjectLook::Degrees(view_look(motor)),
+        joints: camera.joints,
+    }
+}
+
+/// Where the character looks, as yaw and pitch in degrees: the one place
+/// the camera reads the motor's view direction.
+fn view_look(motor: &CharacterMotor) -> [f32; 2] {
+    [motor.yaw_degrees(), motor.pitch_degrees()]
 }
 
 /// The eye's height above the body centre the transform sits at, which a

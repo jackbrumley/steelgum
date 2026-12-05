@@ -1808,7 +1808,9 @@ keeps its own camera. With a profile:
   body that does not turn with its look. A joint eye is the named `Name`
   entity below the subject (`JointSearch::Subject`) or below another
   entity (`JointSearch::Under(body)`), such as a posed model kept apart
-  from the subject's box, one frame behind.
+  from the subject's box, one frame behind. On a `Character`, the
+  character runner sets `eye_height` and `look` from the motor each tick
+  while it is not suspended.
   An orbit round a fixed point needs no subject.
 - The game switches with `CameraRequest::UseRig(id)` and
   `CameraRequest::UseMode(FovMode::Aim)` messages, which change the

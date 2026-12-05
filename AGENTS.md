@@ -29,6 +29,10 @@ implementation details do not apply.
   go, in small commits. Every commit must build. If your change depends on
   another agent's uncommitted work, say so and commit after that work lands.
   Push, tag, or promote only when requested.
+- The weekly Dependency refresh pull request from `deps/weekly` is merged
+  only by Jack or a coordinator. Fix its failures on `dev`, because the
+  workflow replaces that branch. Upgrade a crate past its `Cargo.toml`
+  range in its own change. See [Release and updates](docs/release.md).
 - Use Conventional Commit subjects and explain the reason for the change.
   Jack Brumley is the sole author of record. Keep AI attribution out of
   commits, tags, pull requests and release notes.

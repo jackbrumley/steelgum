@@ -119,6 +119,50 @@ to the package manager. The uninstall script supports both formats and keeps
 settings, projects and logs. Use `--appimage` or `--system` to remove just that
 format when both are present.
 
+## Dependency maintenance
+
+The **Dependency refresh** workflow (`.github/workflows/dependency-refresh.yml`)
+runs every Monday at 03:23 UTC and on demand from the Actions tab. It:
+
+1. Runs `python3 scripts/dependency_refresh.py` on `dev`. The script runs
+   `cargo +VERSION update --verbose` in the root, `apps/door-game-bevy`,
+   `apps/steelgum-gpui` and `crates/steelgum-bevy` workspaces with the
+   toolchain from `rust-toolchain.toml`. Cargo stays within the version
+   ranges in each `Cargo.toml` and the pinned Rust version.
+2. Verifies the new lockfiles with the CI jobs on Linux and Windows:
+   `scripts/verify.py`, which includes `cargo deny check` for all four
+   workspaces.
+3. Force-pushes one commit to `deps/weekly` and opens or updates one pull
+   request to `dev`. The body lists every changed crate, old to new, and
+   every crate that **needs a manual upgrade**: a newer release that is
+   semver-incompatible, pinned, or needs a newer Rust.
+
+Nothing merges the pull request automatically. Jack or a coordinator reviews
+and merges it. The workflow replaces `deps/weekly` each week, so fix a failure
+on `dev` rather than on that branch. A failed verification fails the run and
+opens no pull request; the job summary still lists the updates. Upgrade a
+crate past its `Cargo.toml` range in its own change, with its code changes.
+
+Run the same refresh locally from the repository root:
+
+```sh
+python3 scripts/dependency_refresh.py --dry-run   # report only
+python3 scripts/dependency_refresh.py             # update the four lockfiles
+python3 scripts/verify.py
+```
+
+`--body FILE` also writes the summary, cut to fit a pull request body.
+`scripts/test_dependency_refresh.py` tests the summary, and `verify.py` runs
+it. `npm run release:prepare` also refreshes the workspace packages' own
+lockfile entries when it bumps the version.
+
+The workflow needs these repository settings:
+
+- **Settings → Actions → General → Workflow permissions:** allow GitHub
+  Actions to create pull requests.
+- The workflow file must be on the default branch for the schedule to run.
+  It always refreshes `dev`.
+
 ## Before publishing the packaged workspace
 
 - Choose the open-source licence, update the RPM `License` field, and verify

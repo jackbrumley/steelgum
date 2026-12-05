@@ -10,18 +10,18 @@
 //! state machine in `flow`; this file parses arguments, opens the session
 //! and prints the summary.
 
-mod claim;
+pub(crate) mod claim;
 mod conflicts;
-mod flow;
+pub(crate) mod flow;
 mod game_advance;
-mod games;
-mod lock;
-mod process;
-mod queue;
+pub(crate) mod games;
+pub(crate) mod lock;
+pub(crate) mod process;
+pub(crate) mod queue;
 mod repository;
-mod session;
-mod workspace;
-mod worktree;
+pub(crate) mod session;
+pub(crate) mod workspace;
+pub(crate) mod worktree;
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -137,11 +137,18 @@ pub fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn std::err
         branch: request.branch.clone(),
     };
     let outcome = flow::run(&request, &mut git, &mut checks)?;
+    let main = session.main.clone();
     drop(session);
     print_summary(&request, &outcome);
     if interrupted.load(Ordering::Relaxed) {
         println!("Interrupted.");
         return Ok(false);
+    }
+    if matches!(outcome, Outcome::Landed { .. }) && outcome.succeeded() {
+        // dev has moved (and been pushed when asked): the branch's own
+        // worktree and the oversized build output go.
+        println!("\nCleaning up after the landing:");
+        crate::clean::print_lines(&crate::clean::after_landing(&main, &request.branch)?);
     }
     Ok(outcome.succeeded())
 }

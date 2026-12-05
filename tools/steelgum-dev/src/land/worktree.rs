@@ -17,11 +17,10 @@ use std::path::{Path, PathBuf};
 
 use steelgum::error_chain::ErrorChain;
 
+use crate::clean::targets::target_folders;
+
 use super::flow::Failure;
 use super::session::git_output;
-
-/// Cargo writes this file into every target folder it creates.
-const CARGO_CACHE_TAG: &str = "CACHEDIR.TAG";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Worktree {
@@ -93,55 +92,5 @@ impl Worktree {
             )
         })?;
         Ok(())
-    }
-}
-
-/// Cargo target folders below `root`, without descending into them.
-fn target_folders(root: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut found = Vec::new();
-    if !root.is_dir() {
-        return Ok(found);
-    }
-    let mut pending = vec![root.to_path_buf()];
-    while let Some(folder) = pending.pop() {
-        for entry in fs::read_dir(&folder)? {
-            let entry = entry?;
-            if !entry.file_type()?.is_dir() || entry.file_name() == ".git" {
-                continue;
-            }
-            let path = entry.path();
-            if path.join(CARGO_CACHE_TAG).is_file() {
-                found.push(path);
-            } else {
-                pending.push(path);
-            }
-        }
-    }
-    Ok(found)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finds_cargo_target_folders_without_entering_them() {
-        let root =
-            std::env::temp_dir().join(format!("steelgum-land-targets-{}", std::process::id()));
-        for folder in [
-            "target",
-            "apps/app/target",
-            "apps/app/src",
-            "target/debug/nested",
-        ] {
-            fs::create_dir_all(root.join(folder)).unwrap();
-        }
-        fs::write(root.join("target").join(CARGO_CACHE_TAG), "").unwrap();
-        fs::write(root.join("apps/app/target").join(CARGO_CACHE_TAG), "").unwrap();
-        fs::write(root.join("target/debug/nested").join(CARGO_CACHE_TAG), "").unwrap();
-        let mut found = target_folders(&root).unwrap();
-        found.sort();
-        fs::remove_dir_all(&root).unwrap();
-        assert_eq!(found, [root.join("apps/app/target"), root.join("target")]);
     }
 }

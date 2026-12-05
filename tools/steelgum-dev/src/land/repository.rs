@@ -162,6 +162,9 @@ impl Checks for Verifier<'_> {
                 command.env_remove(name);
             }
         }
+        // The candidate is built once and thrown away, so incremental
+        // data would only fill the disk. Developer builds keep it.
+        command.env("CARGO_INCREMENTAL", "0");
         command.args(["scripts/verify.py", "--log"]).arg(&log);
         // verify.py runs `cargo dev verify-game` for each paired game inside
         // its slot, from the candidate, so the games build against it.

@@ -59,6 +59,22 @@ impl Queue {
         Self { folder }
     }
 
+    /// How many tickets wait in the queue, live or not.
+    pub fn waiting(&self) -> Result<usize, Failure> {
+        let entries = match fs::read_dir(&self.folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(error.into()),
+        };
+        let mut count = 0;
+        for entry in entries {
+            if ticket_pid(&entry?.file_name().to_string_lossy()).is_some() {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
     /// Join the queue now.
     pub fn join(&self, claim: &Claim) -> Result<Ticket, Failure> {
         let arrival = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();

@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime};
 use steelgum::check_exit::CheckExit;
 use steelgum_platform::error_chain::ErrorChain;
 
+mod clean;
 mod land;
 mod playtest;
 
@@ -38,10 +39,16 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut arguments = without_nested_alias(std::env::args_os().skip(1).collect());
-    let usage = format!("{USAGE}\n{}\n{}", verify_game::USAGE, land::USAGE);
+    let usage = format!(
+        "{USAGE}\n{}\n{}\n{}",
+        verify_game::USAGE,
+        land::USAGE,
+        clean::USAGE
+    );
     let subcommand: Option<SubCommand> = match arguments.first() {
         Some(first) if first == "verify-game" => Some(verify_game::run),
         Some(first) if first == "land" => Some(land::run),
+        Some(first) if first == "clean" => Some(clean::run),
         Some(first) if first == "--playtest" => Some(playtest::run),
         _ => None,
     };

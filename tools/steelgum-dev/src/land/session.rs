@@ -76,16 +76,17 @@ pub struct Opening<'a, 'run> {
     pub processes: &'run dyn Processes,
 }
 
-/// The main checkout and the names derived from it.
-struct Places {
-    main: PathBuf,
+/// The main checkout and the folders land names after it. `cargo dev
+/// clean` finds leftovers through the same names.
+pub(crate) struct Places {
+    pub main: PathBuf,
     common: PathBuf,
     name: String,
     parent: PathBuf,
 }
 
 impl Places {
-    fn find(start: &Path) -> Result<Self, Failure> {
+    pub fn find(start: &Path) -> Result<Self, Failure> {
         let main = main_checkout(start)?;
         let common = PathBuf::from(git_output(
             &main,
@@ -112,6 +113,30 @@ impl Places {
         self.parent.join(format!("{}-{suffix}", self.name))
     }
 
+    /// `../steelgum-landing`, the landing workspace.
+    pub fn landing_root(&self) -> PathBuf {
+        self.sibling("landing")
+    }
+
+    /// `../steelgum-land`, the single worktree landings used before they
+    /// verified paired games. Only leftovers remain.
+    pub fn single_landing_root(&self) -> PathBuf {
+        self.sibling("land")
+    }
+
+    /// `../steelgum-checks`, which holds one workspace per running check.
+    pub fn checks_root(&self) -> PathBuf {
+        self.sibling("checks")
+    }
+
+    pub fn land_caches(&self) -> Caches {
+        self.caches("land")
+    }
+
+    pub fn check_caches(&self) -> Caches {
+        self.caches("checks")
+    }
+
     fn caches(&self, mode: &str) -> Caches {
         Caches {
             steelgum: self.sibling(&format!("{mode}-cache")),
@@ -119,7 +144,15 @@ impl Places {
         }
     }
 
-    fn workspace(&self, root: PathBuf, caches: &Caches, games: &[GameCheckout]) -> Workspace {
+    pub fn landing_lock(&self) -> LockFiles {
+        LockFiles {
+            name: "landing lock",
+            path: self.common.join(LOCK_FILE),
+            queue: Queue::new(self.common.join(QUEUE_FOLDER)),
+        }
+    }
+
+    pub fn workspace(&self, root: PathBuf, caches: &Caches, games: &[GameCheckout]) -> Workspace {
         Workspace::new(root, &self.main, &self.name, caches, games)
     }
 }
@@ -131,8 +164,8 @@ impl<'run> Session<'run> {
         let places = Places::find(opening.start)?;
         let games = games::find(&places.main, opening.games, opening.game_branches)?;
         let (workspace, access) = if opening.mode == Mode::Check {
-            let checks = places.sibling("checks");
-            let caches = places.caches("checks");
+            let checks = places.checks_root();
+            let caches = places.check_caches();
             remove_abandoned_checks(&places, &checks, &caches, &games, opening.processes)?;
             let folder = format!(
                 "{}-{}-{}",
@@ -143,15 +176,13 @@ impl<'run> Session<'run> {
             let workspace = places.workspace(checks.join(folder), &caches, &games);
             (workspace, Access::Check { checks })
         } else {
-            let files = LockFiles {
-                name: "landing lock",
-                path: places.common.join(LOCK_FILE),
-                queue: Queue::new(places.common.join(QUEUE_FOLDER)),
-            };
-            let mut lock = LandLock::join(files, Claim::own(opening.branch)?, opening.processes)?;
+            let mut lock = LandLock::join(
+                places.landing_lock(),
+                Claim::own(opening.branch)?,
+                opening.processes,
+            )?;
             lock.acquire(opening.wait, opening.interrupted, lock::POLL)?;
-            let workspace =
-                places.workspace(places.sibling("landing"), &places.caches("land"), &games);
+            let workspace = places.workspace(places.landing_root(), &places.land_caches(), &games);
             let access = Access::Landing {
                 _lock: Box::new(lock),
             };
@@ -233,11 +264,7 @@ fn remove_abandoned_checks(
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned());
-        let Some(pid) = name
-            .as_deref()
-            .and_then(|name| name.rsplit('-').nth(1))
-            .and_then(|pid| pid.parse::<u32>().ok())
-        else {
+        let Some(pid) = name.as_deref().and_then(check_pid) else {
             continue;
         };
         let owner = Claim {
@@ -256,6 +283,12 @@ fn remove_abandoned_checks(
         places.workspace(path, caches, games).remove()?;
     }
     Ok(())
+}
+
+/// The process that runs the check in a check workspace folder named
+/// `BRANCH-PID-N`.
+pub(crate) fn check_pid(folder: &str) -> Option<u32> {
+    folder.rsplit('-').nth(1)?.parse().ok()
 }
 
 /// The first worktree Git lists is the main checkout, wherever land runs from.

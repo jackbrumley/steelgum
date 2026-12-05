@@ -396,7 +396,7 @@ fn agent_change(change: &ObjectChange) -> Value {
 mod tests {
     use std::sync::Arc;
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use gpui::{AppContext, HeadlessAppContext};
     use gpui_wgpu::CosmicTextSystem;
@@ -461,12 +461,10 @@ mod tests {
     ) -> Result<Value> {
         thread::scope(|scope| -> Result<Value> {
             let client = scope.spawn(|| crate::live_bridge::query_at(directory, query));
-            let started = Instant::now();
+            // Drive the window until the client ends. The client bounds its own
+            // wait by the window's progress and names the stalled step, so a
+            // wall-clock deadline here would only fail a slow, loaded machine.
             while !client.is_finished() {
-                ensure!(
-                    started.elapsed() < Duration::from_secs(3),
-                    "Live editor did not answer the test client"
-                );
                 app.advance_clock(EDITOR_POLL_INTERVAL);
                 app.run_until_parked();
                 thread::sleep(Duration::from_millis(10));

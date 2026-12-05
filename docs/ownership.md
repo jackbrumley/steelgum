@@ -127,6 +127,7 @@ checks. That page plans the rest.
 
 | Concern | Owner | Use | Never elsewhere |
 | --- | --- | --- | --- |
+| Machine-wide limit on concurrent `verify.py` runs: the slot folder, slot files and stale-slot cleanup | `scripts/verify_slots.py` | `verify_slots.held_slot`, `verify_slots.slot_count` | Add a second build throttle, or read, write or delete slot files elsewhere. |
 | Desktop app settings | `gpui/settings.rs` | `Settings::path`, `Settings::load` | Read or write `settings.json` elsewhere. |
 | Diagnostic logging: log files, line format, levels, rotation and the panic hook | `steelgum/log.rs` | `steelgum::log::init` first in each program's `main` (`gpui/main.rs`, `Runner::run`), then `steelgum::log::error`, `warn` and `info` | Print a diagnostic with `eprintln!`, `println!` or a Bevy, `log` or `tracing` macro. Only the modules listed in `scripts/hygiene_output.py`, whose printing is a command's own output, may print; `scripts/hygiene.py` enforces this. |
 | Per-user folders: local state, configuration, home and `%LOCALAPPDATA%` | `crates/steelgum-user-folders/src/lib.rs` | `steelgum_user_folders::state`, `config`, `game_config`, `home`, `local_app_data` | Read `HOME`, `USERPROFILE`, the `XDG_*_HOME` and `XDG_*_DIR(S)` folder variables, `APPDATA`, `LOCALAPPDATA` or `STEELGUM_STATE_DIR`, or call `dirs::` or `home_dir`, elsewhere. `scripts/hygiene.py` enforces this (`user-folder-owner`). |

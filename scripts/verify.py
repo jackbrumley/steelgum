@@ -1,6 +1,7 @@
 """Run the same verification commands locally and in CI."""
 
 import argparse
+import contextlib
 import os
 from pathlib import Path
 import shutil
@@ -8,6 +9,7 @@ import subprocess
 import sys
 
 import verify_changed
+import verify_slots
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -141,6 +143,30 @@ def record_verified_commit():
         passed.write(commit + "\n")
 
 
+def slot_count_argument(text):
+    try:
+        return verify_slots.parse_slot_count(text, "--slots")
+    except verify_slots.SlotError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+
+
+def machine_slot_count(args):
+    """How many runs may build at once, or None for CI, whose runners do not
+    share a machine. Checked before anything runs, so a bad value fails fast."""
+    if args.no_slot:
+        verify_slots.require_ci_for_no_slot(os.environ)
+        return None
+    return verify_slots.slot_count(args.slots, os.environ)
+
+
+def machine_slot(count):
+    """Every run that builds holds one of the machine-wide slots, so parallel
+    sessions cannot exhaust memory."""
+    if count is None:
+        return contextlib.nullcontext()
+    return verify_slots.held_slot(count)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless-only", action="store_true", help="Skip the desktop and Bevy builds.")
@@ -152,7 +178,16 @@ def main():
     parser.add_argument(
         "--log", metavar="PATH",
         help="Write the checks' output to PATH, a new file, and show only progress.")
+    slots = parser.add_mutually_exclusive_group()
+    slots.add_argument(
+        "--slots", type=slot_count_argument, metavar="N",
+        help=f"Runs allowed at once on this machine (default {verify_slots.DEFAULT_SLOTS}, "
+             f"or ${verify_slots.SLOTS_VARIABLE}).")
+    slots.add_argument(
+        "--no-slot", action="store_true",
+        help="Skip the machine-wide limit. Only for CI, where runners do not share a machine.")
     args = parser.parse_args()
+    slot_count = machine_slot_count(args)
 
     env = os.environ.copy()
     if args.offline:
@@ -169,6 +204,8 @@ def main():
                 "-p", "test_dependency_refresh.py"]),
         (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                 "-p", "test_verify_changed.py"]),
+        (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
+                "-p", "test_verify_slots.py"]),
         *dependency_checks(args.offline),
         *workspace_checks(ROOT, ["--locked"]),
         DEMO_CHECK,
@@ -184,7 +221,8 @@ def main():
 
     log = open_log(args.log)
     try:
-        run_checks(checks, env, log)
+        with machine_slot(slot_count):
+            run_checks(checks, env, log)
     finally:
         if log is not None:
             log.close()
@@ -203,6 +241,9 @@ if __name__ == "__main__":
         main()
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)
-    except (OSError, MissingTool) as error:
+    except (OSError, MissingTool, verify_slots.SlotError) as error:
         print(f"Could not run verification: {error}", file=sys.stderr)
         sys.exit(1)
+    except KeyboardInterrupt:
+        print("Verification interrupted.", file=sys.stderr)
+        sys.exit(130)

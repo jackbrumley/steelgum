@@ -3,7 +3,6 @@ use std::path::Path;
 use steelgum::character::parse_profile;
 
 use super::*;
-use crate::runner::camera::JointSearch;
 
 fn profile() -> CharacterProfile {
     parse_profile(
@@ -88,22 +87,15 @@ fn the_camera_looks_with_the_motor_until_the_character_is_suspended() {
     let mut motor = CharacterMotor::new(&profile, [1., 0.5, 2.], 90.);
     let mut transform = Transform::default();
     place_transform(&motor, &profile, &mut transform);
-    let body = Entity::from_raw_u32(7).expect("an entity");
-    let before = CameraSubject {
-        eye_height: 0.,
-        look: SubjectLook::Facing,
-        joints: JointSearch::Under(body),
-    };
     assert_eq!(view_look(&motor), [90., motor.pitch_degrees()]);
-    let followed = follow_camera(&motor, &profile, &transform, &before);
-    assert_eq!(followed.look, SubjectLook::Degrees(view_look(&motor)));
     assert_eq!(
-        followed.eye_height,
-        eye_height(&motor, &profile, &transform)
+        follow_camera(&motor, &profile, &transform),
+        Some((
+            eye_height(&motor, &profile, &transform),
+            SubjectLook::Degrees(view_look(&motor))
+        ))
     );
-    // The game's choice of body for joints stays.
-    assert_eq!(followed.joints, JointSearch::Under(body));
     // Seated, the game places the entity, and the camera subject is kept.
     motor.suspend();
-    assert_eq!(follow_camera(&motor, &profile, &transform, &before), before);
+    assert_eq!(follow_camera(&motor, &profile, &transform), None);
 }

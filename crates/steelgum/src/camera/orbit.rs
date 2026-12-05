@@ -20,6 +20,10 @@ pub struct OrbitView {
     pub pitch_degrees: f32,
     /// Kept within the rig's distance limits.
     pub distance: f32,
+    /// Moves the rig's centre right, up and back in the subject's facing
+    /// frame (turned by its look's yaw), in metres, such as a capture shot
+    /// framing a point above the feet.
+    pub center_offset: [f32; 3],
 }
 
 impl OrbitView {
@@ -27,6 +31,7 @@ impl OrbitView {
     pub fn is_finite(&self) -> bool {
         [self.yaw_degrees, self.pitch_degrees, self.distance]
             .iter()
+            .chain(&self.center_offset)
             .all(|value| value.is_finite())
     }
 }
@@ -41,7 +46,8 @@ pub fn orbit(
     asked: Option<&OrbitView>,
     probe: &dyn CollisionProbe,
 ) -> (Vec3, Quat) {
-    let center = center(&rig.center, subject, view);
+    let center = center(&rig.center, subject, view)
+        + asked.map_or(Vec3::ZERO, |asked| facing(view, asked.center_offset));
     let (mut yaw, mut pitch, distance) = match asked {
         Some(asked) => {
             let [nearest, farthest] = rig.distance_limits_metres;
@@ -73,11 +79,14 @@ fn center(center: &OrbitCenter, subject: &SubjectPose, view: Quat) -> Vec3 {
     match center {
         OrbitCenter::Subject { height } => subject.origin + Vec3::Y * *height,
         OrbitCenter::Point { position } => Vec3::from_array(*position),
-        OrbitCenter::Facing { offset } => {
-            let [yaw, _] = yaw_pitch(view);
-            subject.origin + view_rotation(yaw, 0.) * Vec3::from_array(*offset)
-        }
+        OrbitCenter::Facing { offset } => subject.origin + facing(view, *offset),
         // The runner resolved the eye point onto the subject's pose.
         OrbitCenter::Eye { .. } => subject.eye,
     }
+}
+
+/// `offset` right, up and back in the frame of the look's yaw alone.
+fn facing(view: Quat, offset: [f32; 3]) -> Vec3 {
+    let [yaw, _] = yaw_pitch(view);
+    view_rotation(yaw, 0.) * Vec3::from_array(offset)
 }

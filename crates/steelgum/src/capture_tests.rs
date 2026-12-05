@@ -177,7 +177,7 @@ fn a_shot_names_one_of_the_project_camera_rigs() {
 fn a_shot_shows_an_orbit_rig_from_its_rig_orbit() {
     let mut interface = interface();
     interface.rigs = vec!["inspect".into()];
-    let view = json!({"yaw_degrees": 120, "pitch_degrees": 10, "distance": 1.5});
+    let view = json!({"yaw_degrees": 120, "pitch_degrees": 10, "distance": 1.5, "center_offset": [0, 0.9, 0]});
     let shot = json!({"name": "a", "position": [0, 0], "rig": "inspect", "rig_orbit": view});
     assert!(plan(&interface, vec![shot]).is_ok());
     let alone = plan_error(

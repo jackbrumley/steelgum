@@ -57,7 +57,7 @@ pub use lens::LensCamera;
 /// The entity the camera follows: the game's player, or whatever it
 /// views. A game keeps exactly one while a rig needs it. Its `Transform`
 /// is read as world space, so it must be a top-level entity.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Debug, PartialEq)]
 pub struct CameraSubject {
     /// The eye's height above the entity's origin, in metres. A character
     /// controller keeps it up to date, for example per stance.
@@ -66,6 +66,11 @@ pub struct CameraSubject {
     pub look: SubjectLook,
     /// Where the joints a rig names, such as a `head` eye, are found.
     pub joints: JointSearch,
+    /// Named points in world space the game or an engine module that
+    /// poses the body supplies each frame, such as an eye on a held item's
+    /// sight line or a held item's grip, for `subject_point` eyes and
+    /// orbit centres. Empty when it supplies none.
+    pub points: BTreeMap<String, Vec3>,
 }
 
 /// Where a [`CameraSubject`] looks.

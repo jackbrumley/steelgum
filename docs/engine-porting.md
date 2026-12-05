@@ -417,15 +417,17 @@ In one change set, Groundsector:
 
 1. **Profile.** Writes `camera.json`, a `steelgum.camera-profile` listed in
    `steelgum.json` `data_documents`, with the game's constants as data:
-   - `first_person`: `"eye": {"kind": "joint", "joint": "head",
-     "when_missing": "subject_eye"}` with the offset from the head joint to
-     the eye that `infantry::body::posed` uses for `body.eye`, so rooms
-     without a posed body use the controller's `eye_height`; `near_clip` 0.02 (`NEAR`); `fov` default 45°
+   - `first_person`: `"eye": {"kind": "subject_point", "point": "eye",
+     "when_missing": "subject_eye"}` with `offset` `[0, 0, 0]`: the posed
+     `body.eye`, which blends from the head eye at ready onto the sight
+     line when aimed, so sights sit at the screen centre; rooms without a
+     posed body use the controller's `eye_height`; `near_clip` 0.02 (`NEAR`); `fov` default 45°
      (`HIP_FOV`), aim 30.94° (`SIGHT_FOV`, 0.54 rad) and zoom 13.18°
      (`OPTIC_FOV`, 0.23 rad); `blend_seconds` near the 16 per second aim
      ease (about 0.15); `hidden` `"joints": ["head", "neck_01"]`,
      `"joint_weight": 0.5` (`HEAD_JOINTS`, `HEAD_WEIGHT`).
-   - `shoulder`: `offset` `[0.62, 0.2, 2.3]` (`HIP_OFFSET`), `aim_offset`
+   - `shoulder`: `pivot` the same `subject_point` `eye` as first person
+     (the shoulder camera pivots on `body.eye`), `offset` `[0.62, 0.2, 2.3]` (`HIP_OFFSET`), `aim_offset`
      `[0.6, 0.12, 1.5]` (`AIM_OFFSET`), `pitch_limits_degrees` `[-60.16, 0]`
      (`ORBIT_PITCH`, -1.05 to 0 rad), `probe_radius` 0.22 (`MARGIN`),
      `ease_out_seconds` 0.2 (`EASE_OUT`, 5 per second), `converge_metres`
@@ -462,13 +464,15 @@ In one change set, Groundsector:
      ...}}}` (`LENS_FRACTION` and `scope.rs`'s eyepiece, with its reticle
      marks drawn into a PNG), `"shown": {"kind": "fov_mode", "mode":
      "zoom"}`.
-2. **Subject.** Adds `CameraSubject { eye_height, look, joints }` to the
+2. **Subject.** Adds `CameraSubject { eye_height, look, joints, points }` to the
    player's `Character` entity. The character runner keeps its eye height
    per stance and its `look` at the motor's yaw and pitch each tick,
    replacing `Player::eye_height`; the game adds the head yaw and pitch
    (the look `display_aim` uses) to that look. `joints:
    JointSearch::Under(model)` names the posed soldier model, so the
-   trigger body keeps its own transform. Seated in the rover, the game
+   trigger body keeps its own transform. Each frame the game writes
+   `points` `eye` (`body.eye`) and `grip` (the weapon frame's grip) until
+   the aim port (item 12) owns sight alignment and supplies them. Seated in the rover, the game
    sends `CameraRequest::UseRig("rover_driver")` or `"rover_mast"`; it
    never moves `CameraSubject`.
 3. **Requests.** Sends `CameraRequest::UseRig` from the view keys in
@@ -496,9 +500,12 @@ In one change set, Groundsector:
 6. **Shots.** Turns the declared `view` shot field into the engine `rig`
    (`"view": "third_person"` becomes `"rig": "shoulder"`) and deletes the
    field from `src/game/shot.rs`. Capture `orbit` shots become an orbit
-   rig with `rig_orbit` (`{"yaw_degrees", "pitch_degrees", "distance"}`),
-   with one orbit rig per centre the game frames (a `facing` point for
-   `height` and `focus`, an `eye` joint for `target`).
+   rig with `rig_orbit` (`{"yaw_degrees", "pitch_degrees", "distance",
+   "center_offset"}`): a rig centred on the feet takes `height` as
+   `[0, height, 0]` and `focus` `[right, up, forward]` as `[right, up,
+   -forward]`, and `target` picks a rig per body point (`feet` and `hands`
+   as `midpoint` eyes of two joints, `head` a `joint`, and `weapon` a
+   `subject_point` the game supplies from the weapon frame's grip).
 7. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
    --update-baseline` and checks the playtests and `steelgum_play`
    captures, with `"rig": "shoulder"` and `"rig": "overview"` shots.

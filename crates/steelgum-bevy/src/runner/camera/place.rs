@@ -56,6 +56,7 @@ pub(super) fn solve(
                     .find(|(joint, _)| joint.as_str() == name)
                     .map(|(_, global)| global.translation())
             },
+            point: |name: &str| subject.points.get(name).copied(),
             // A mount eye rides a scene object where the scene logic has it.
             mount: |object: &str| {
                 let logic = logic.as_ref()?;

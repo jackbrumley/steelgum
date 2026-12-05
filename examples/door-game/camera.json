@@ -1,6 +1,6 @@
 {
   "kind": "steelgum.camera-profile",
-  "version": 3,
+  "version": 4,
   "default_rig": "overview",
   "rigs": [
     {
@@ -63,6 +63,7 @@
       "id": "shoulder",
       "view": {
         "kind": "shoulder",
+        "pivot": {"kind": "subject"},
         "offset": [0.4, 0.35, 1.6],
         "aim_offset": [0.35, 0.25, 1.0],
         "aim_blend_seconds": 0.12,

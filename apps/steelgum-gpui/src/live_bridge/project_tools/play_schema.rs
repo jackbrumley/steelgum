@@ -70,12 +70,13 @@ fn orbit() -> Value {
 fn rig_orbit() -> Value {
     json!({
         "type": "object", "additionalProperties": false,
-        "required": ["yaw_degrees", "pitch_degrees", "distance"],
+        "required": ["yaw_degrees", "pitch_degrees", "distance", "center_offset"],
         "description": "Show an orbit rig named by rig from this yaw, pitch and distance, in the rig's own terms, kept within its limits.",
         "properties": {
             "yaw_degrees": {"type": "number"},
             "pitch_degrees": {"type": "number"},
-            "distance": {"type": "number", "exclusiveMinimum": 0}
+            "distance": {"type": "number", "exclusiveMinimum": 0},
+            "center_offset": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Moves the rig's centre [right, up, back] metres in the player's facing frame, such as [0, 0.9, 0] for 0.9 m higher."}
         }
     })
 }

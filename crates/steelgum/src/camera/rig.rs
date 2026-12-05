@@ -62,7 +62,24 @@ pub enum EyePoint {
         joint: String,
         /// What the camera does while the subject has no such joint, such
         /// as in a scene without a posed body.
-        when_missing: MissingJoint,
+        when_missing: WhenMissing,
+    },
+    /// The midpoint of two or more joints of the subject, such as both
+    /// feet or both hands.
+    Midpoint {
+        #[schemars(length(min = 2, max = 8))]
+        joints: Vec<String>,
+        /// What the camera does while any of the joints is missing.
+        when_missing: WhenMissing,
+    },
+    /// A named point the subject supplies each frame, such as an eye on a
+    /// held item's sight line or the grip of a held item, from the game
+    /// or an engine module that poses the body.
+    SubjectPoint {
+        #[schemars(length(min = 1, max = 64))]
+        point: String,
+        /// What the camera does while the subject does not supply it.
+        when_missing: WhenMissing,
     },
     /// A point on a scene object the subject rides or uses, such as a
     /// vehicle, following the object's pose as the scene logic moves it.
@@ -93,14 +110,15 @@ pub enum MountLook {
     MountAndSubject,
 }
 
-/// What a joint eye does while the subject has no joint of that name.
+/// What an eye does while the subject lacks the joint, joints or point it
+/// names, such as in a scene without a posed body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum MissingJoint {
-    /// Report the missing joint and leave the camera where it was.
+pub enum WhenMissing {
+    /// Report what is missing and leave the camera where it was.
     Error,
     /// Use the subject's eye height instead, and report that it does
-    /// (`camera.eye` is `missing_joint`).
+    /// (`camera.eye` is `missing`).
     SubjectEye,
 }
 
@@ -112,8 +130,13 @@ pub enum EyeSource {
     Subject,
     /// A joint of the subject.
     Joint,
-    /// The subject's eye height, because the joint a rig names is missing.
-    MissingJoint,
+    /// The midpoint of several joints of the subject.
+    Midpoint,
+    /// A point the subject supplies this frame.
+    SubjectPoint,
+    /// The subject's eye height, because the joint, joints or subject
+    /// point a rig names is missing.
+    Missing,
     /// A point on a scene object.
     Mount,
 }
@@ -141,7 +164,11 @@ pub struct HiddenParts {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Shoulder {
-    /// Right, up and back from the eye in the view's frame, in metres.
+    /// The eye point the camera pivots round and is offset from: the
+    /// subject's eye, a joint, the midpoint of joints or a point the
+    /// subject supplies. Not a mount.
+    pub pivot: EyePoint,
+    /// Right, up and back from the pivot in the view's frame, in metres.
     #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub offset: [f32; 3],
     /// The offset in the aim and zoom view modes, usually tighter.

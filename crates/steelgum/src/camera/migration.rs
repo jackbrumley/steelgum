@@ -62,6 +62,19 @@ pub(super) fn to_version_3(profile: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Version 4 gave shoulder rigs a `pivot` eye point. A version 3 shoulder
+/// rig pivoted on the subject's eye height, which `{"kind": "subject"}`
+/// keeps. It also added `midpoint` and `subject_point` eyes, which no
+/// version 3 profile uses.
+pub(super) fn to_version_4(profile: &mut Value) -> Result<(), String> {
+    for view in views(profile)? {
+        if kind(view) == Some("shoulder") {
+            view.insert("pivot".into(), json!({"kind": "subject"}));
+        }
+    }
+    Ok(())
+}
+
 /// The `display` object of every lens.
 fn displays(profile: &mut Value) -> Result<Vec<&mut Map<String, Value>>, String> {
     profile

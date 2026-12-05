@@ -64,12 +64,13 @@ fn the_camera_input_is_plain_data() {
             yaw_degrees: 90.,
             pitch_degrees: 10.,
             distance: 2.,
+            center_offset: [0., 0., 0.],
         }),
     };
     let text = serde_json::to_string(&input).expect("serialisable");
     assert_eq!(
         text,
-        r#"{"rig":"shoulder","look_degrees":[30.0,-5.0],"mode":"aim","orbit":{"yaw_degrees":90.0,"pitch_degrees":10.0,"distance":2.0}}"#
+        r#"{"rig":"shoulder","look_degrees":[30.0,-5.0],"mode":"aim","orbit":{"yaw_degrees":90.0,"pitch_degrees":10.0,"distance":2.0,"center_offset":[0.0,0.0,0.0]}}"#
     );
     assert_eq!(serde_json::from_str::<CameraInput>(&text).ok(), Some(input));
     let subject: SubjectPose =
@@ -95,10 +96,12 @@ fn first_person_sits_at_the_eye_and_looks_with_the_subject() {
     assert!(rig.needs_subject());
 }
 
-/// Anchors with the subject's joints from `joint` and no scene objects.
+/// Anchors with the subject's joints from `joint`, no points and no
+/// scene objects.
 fn anchors(joint: impl Fn(&str) -> Option<Vec3>) -> impl EyeAnchors {
     Anchors {
         joint,
+        point: |_: &str| None,
         mount: |_: &str| None,
     }
 }
@@ -117,7 +120,7 @@ fn eye_of(resolved: Result<(SubjectPose, EyeSource), String>) -> Result<(Vec3, E
 fn a_joint_eye_is_found_by_name_or_reported() {
     let joint = EyePoint::Joint {
         joint: "head".into(),
-        when_missing: MissingJoint::Error,
+        when_missing: WhenMissing::Error,
     };
     let head = Vec3::new(0.1, 1.7, 0.);
     let head_only = anchors(|name| (name == "head").then_some(head));
@@ -137,11 +140,11 @@ fn a_joint_eye_is_found_by_name_or_reported() {
 fn a_joint_eye_may_fall_back_to_the_eye_height_and_says_so() {
     let joint = EyePoint::Joint {
         joint: "head".into(),
-        when_missing: MissingJoint::SubjectEye,
+        when_missing: WhenMissing::SubjectEye,
     };
     assert_eq!(
         eye_of(resolve_eye(&joint, Vec3::X, 1.5, &bare())),
-        Ok((Vec3::new(1., 1.5, 0.), EyeSource::MissingJoint))
+        Ok((Vec3::new(1., 1.5, 0.), EyeSource::Missing))
     );
     let head = Vec3::new(0.1, 1.7, 0.);
     assert_eq!(
@@ -316,6 +319,7 @@ fn mounted(look: MountLook) -> FirstPerson {
 fn a_mount_eye_rides_the_object_and_looks_as_its_rig_says() {
     let scene = Anchors {
         joint: |_: &str| None,
+        point: |_: &str| None,
         mount: |object: &str| (object == "rover").then(rover),
     };
     let rig = mounted(MountLook::Subject);
@@ -339,4 +343,59 @@ fn a_mount_eye_rides_the_object_and_looks_as_its_rig_says() {
     // A scene without the object is an error naming it.
     let missing = resolve_eye(&rig.eye, Vec3::ZERO, 1.6, &bare()).expect_err("no rover");
     assert!(missing.contains("\"rover\""), "{missing}");
+}
+
+#[test]
+fn a_midpoint_eye_sits_between_its_joints_and_a_subject_point_where_supplied() {
+    let joints = |name: &str| match name {
+        "foot_l" => Some(Vec3::new(-0.1, 0.05, 0.)),
+        "foot_r" => Some(Vec3::new(0.3, 0.15, 0.2)),
+        _ => None,
+    };
+    let sight = Vec3::new(0.05, 1.55, -0.3);
+    let anchors = Anchors {
+        joint: joints,
+        point: |name: &str| (name == "eye").then_some(sight),
+        mount: |_: &str| None,
+    };
+    let feet = EyePoint::Midpoint {
+        joints: vec!["foot_l".into(), "foot_r".into()],
+        when_missing: WhenMissing::Error,
+    };
+    let (between, source) =
+        eye_of(resolve_eye(&feet, Vec3::ZERO, 1.6, &anchors)).expect("both feet");
+    assert!(close(between, Vec3::new(0.1, 0.1, 0.1)), "{between}");
+    assert_eq!(source, EyeSource::Midpoint);
+    let point = |name: &str, when_missing| EyePoint::SubjectPoint {
+        point: name.into(),
+        when_missing,
+    };
+    assert_eq!(
+        eye_of(resolve_eye(
+            &point("eye", WhenMissing::Error),
+            Vec3::ZERO,
+            1.6,
+            &anchors
+        )),
+        Ok((sight, EyeSource::SubjectPoint))
+    );
+    // A point the subject does not supply falls back or is reported.
+    assert_eq!(
+        eye_of(resolve_eye(
+            &point("grip", WhenMissing::SubjectEye),
+            Vec3::X,
+            1.6,
+            &anchors
+        )),
+        Ok((Vec3::new(1., 1.6, 0.), EyeSource::Missing))
+    );
+    let missing = resolve_eye(&point("grip", WhenMissing::Error), Vec3::X, 1.6, &anchors)
+        .expect_err("no grip");
+    assert!(missing.contains("\"grip\""), "{missing}");
+    // One missing joint makes the whole midpoint missing.
+    let hands = EyePoint::Midpoint {
+        joints: vec!["hand_l".into(), "foot_r".into()],
+        when_missing: WhenMissing::Error,
+    };
+    assert!(resolve_eye(&hands, Vec3::ZERO, 1.6, &anchors).is_err());
 }

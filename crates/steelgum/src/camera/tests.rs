@@ -9,7 +9,7 @@ use crate::kinds::{self, KindContext};
 pub(super) fn profile_json() -> Value {
     json!({
         "kind": "steelgum.camera-profile",
-        "version": 3,
+        "version": 4,
         "default_rig": "eyes",
         "rigs": [
             {
@@ -27,6 +27,7 @@ pub(super) fn profile_json() -> Value {
                 "id": "shoulder",
                 "view": {
                     "kind": "shoulder",
+                    "pivot": {"kind": "subject"},
                     "offset": [0.6, 0.2, 2.3],
                     "aim_offset": [0.6, 0.1, 1.5],
                     "aim_blend_seconds": 0.2,
@@ -159,7 +160,13 @@ fn a_version_1_profile_upgrades_to_its_old_behaviour() {
     let added = [
         (
             1,
-            ["fallback", "converge_seconds", "hide_subject_metres"].as_slice(),
+            [
+                "pivot",
+                "fallback",
+                "converge_seconds",
+                "hide_subject_metres",
+            ]
+            .as_slice(),
         ),
         (
             2,
@@ -303,4 +310,18 @@ fn a_project_without_a_profile_has_no_rigs() {
     .expect("the manifest");
     assert_eq!(load_profile(root).expect("no profile"), None);
     assert!(rig_names(root).expect("no rigs").is_empty());
+}
+
+#[test]
+fn a_shoulder_pivots_on_an_eye_point_but_never_a_mount() {
+    let mut value = profile_json();
+    value["rigs"][1]["view"]["pivot"] =
+        json!({"kind": "subject_point", "point": "eye", "when_missing": "subject_eye"});
+    assert!(check(value.clone()).is_ok());
+    value["rigs"][1]["view"]["pivot"] =
+        json!({"kind": "subject_point", "point": "Eye", "when_missing": "error"});
+    assert_eq!(pointers(value.clone()), ["/rigs/1/view/pivot/point"]);
+    value["rigs"][1]["view"]["pivot"] = json!({"kind": "mount", "object": "rover",
+        "offset": [0, 0, 0], "look": "subject"});
+    assert_eq!(pointers(value), ["/rigs/1/view/pivot"]);
 }

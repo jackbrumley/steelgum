@@ -364,32 +364,31 @@ fn drive(
         place_transform(&motion.motor, profile, &mut transform);
         *subject = self::subject(profile, &motion.motor);
     }
-    if let Some(mut camera) = camera {
-        let followed = follow_camera(&motion.motor, profile, &transform, &camera);
-        if *camera != followed {
-            *camera = followed;
-        }
+    if let Some(mut camera) = camera
+        && let Some((eye_height, look)) = follow_camera(&motion.motor, profile, &transform)
+        && (camera.eye_height, camera.look) != (eye_height, look)
+    {
+        camera.eye_height = eye_height;
+        camera.look = look;
     }
 }
 
-/// The camera subject a character's motor gives this tick: the eye at its
-/// stance eye and the look at its yaw and pitch. A suspended character
-/// keeps `camera` as it is, since its entity is the game's to place, as
-/// in a seat.
+/// The eye height and look a character's motor gives its camera subject
+/// this tick: the eye at its stance eye and the look along its view. A
+/// suspended character gives none, since its entity is the game's to
+/// place, as in a seat.
 fn follow_camera(
     motor: &CharacterMotor,
     profile: &CharacterProfile,
     transform: &Transform,
-    camera: &CameraSubject,
-) -> CameraSubject {
+) -> Option<(f32, SubjectLook)> {
     if motor.suspended() {
-        return *camera;
+        return None;
     }
-    CameraSubject {
-        eye_height: eye_height(motor, profile, transform),
-        look: SubjectLook::Degrees(view_look(motor)),
-        joints: camera.joints,
-    }
+    Some((
+        eye_height(motor, profile, transform),
+        SubjectLook::Degrees(view_look(motor)),
+    ))
 }
 
 /// Where the character looks, as yaw and pitch in degrees: the one place

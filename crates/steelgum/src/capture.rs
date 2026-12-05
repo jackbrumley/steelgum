@@ -358,7 +358,7 @@ fn check_rig_orbit(view: &Value, has_rig: bool) -> Result<(), String> {
     }
     let view: crate::camera::OrbitView = serde_json::from_value(view.clone()).map_err(|error| {
         format!(
-            "rig_orbit must be {{\"yaw_degrees\", \"pitch_degrees\", \"distance\"}}: {}",
+            "rig_orbit must be {{\"yaw_degrees\", \"pitch_degrees\", \"distance\", \"center_offset\"}}: {}",
             ErrorChain(&error)
         )
     })?;

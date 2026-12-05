@@ -1,6 +1,7 @@
 //! The camera plugin in a bare app: no window or renderer, so it runs
 //! without a GPU, as headless playtests do.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -21,7 +22,7 @@ use steelgum::camera::OrbitView;
 fn profile() -> CameraProfile {
     let value = json!({
         "kind": "steelgum.camera-profile",
-        "version": 3,
+        "version": 4,
         "default_rig": "overview",
         "rigs": [
             {
@@ -47,6 +48,17 @@ fn profile() -> CameraProfile {
                 "near_clip": 0.02
             },
             {
+                "id": "sight",
+                "view": {
+                    "kind": "first_person",
+                    "eye": {"kind": "subject_point", "point": "eye", "when_missing": "subject_eye"},
+                    "offset": [0, 0, 0],
+                    "hidden": {"regions": [], "joints": [], "joint_weight": 0.5}
+                },
+                "fov": {"default_degrees": 70, "aim_degrees": 50, "zoom_degrees": 20, "blend_seconds": 0},
+                "near_clip": 0.02
+            },
+            {
                 "id": "rover",
                 "view": {
                     "kind": "first_person",
@@ -61,6 +73,7 @@ fn profile() -> CameraProfile {
                 "id": "close",
                 "view": {
                     "kind": "shoulder",
+                    "pivot": {"kind": "subject"},
                     "offset": [0.4, 0.35, 1.6],
                     "aim_offset": [0.35, 0.25, 1.0],
                     "aim_blend_seconds": 0,
@@ -133,6 +146,7 @@ fn app(renders: bool) -> App {
             eye_height: 1.5,
             look: SubjectLook::Facing,
             joints: JointSearch::Subject,
+            points: BTreeMap::new(),
         },
         Transform::from_xyz(1., 0., 2.),
     ));
@@ -385,6 +399,7 @@ fn a_subject_looks_by_its_own_angles_and_finds_joints_on_its_body() {
         eye_height: 1.5,
         look: SubjectLook::Degrees([30., -10.]),
         joints: JointSearch::Under(body),
+        points: BTreeMap::new(),
     });
     app.world_mut()
         .write_message(CameraRequest::UseRig("head".into()));
@@ -410,7 +425,7 @@ fn a_missing_joint_falls_back_to_the_eye_height_and_says_so() {
     // The subject has no head joint: its eye is 1.5 m above its origin.
     let (transform, _, _) = camera(&mut app);
     assert!(transform.translation.distance(Vec3::new(1., 1.5, 2.)) < 1e-4);
-    assert_eq!(published(&app, "camera.eye"), Some(json!("missing_joint")));
+    assert_eq!(published(&app, "camera.eye"), Some(json!("missing")));
 }
 
 #[test]
@@ -483,6 +498,7 @@ fn an_orbit_request_turns_the_orbit_rig_until_the_rig_changes() {
         yaw_degrees: 90.,
         pitch_degrees: 0.,
         distance: 4.,
+        center_offset: [0., 0., 0.],
     };
     app.world_mut().write_message(CameraRequest::Orbit(left));
     app.update();
@@ -517,7 +533,7 @@ fn a_capture_shot_shows_an_orbit_rig_from_its_rig_orbit() {
     interface.rigs = vec!["overview".into()];
     let list = ShotList::parse(
         r#"{"version": 2, "shots": [{"name": "side", "position": [1, 2], "rig": "overview",
-            "rig_orbit": {"yaw_degrees": 90, "pitch_degrees": 0, "distance": 3}}]}"#,
+            "rig_orbit": {"yaw_degrees": 90, "pitch_degrees": 0, "distance": 3, "center_offset": [0, 0, 0]}}]}"#,
         &interface,
     )
     .expect("a shot list");
@@ -593,4 +609,36 @@ fn a_round_eyepiece_frames_the_lens_picture_in_a_surround() {
     assert_eq!(surround, Vec2::new(1920., 1080.));
     let mask = eyepiece::OverlayPart::Mask.size(Vec2::new(1920., 1080.), 756.);
     assert_eq!(mask, Vec2::splat(756.));
+}
+
+#[test]
+fn a_subject_point_eye_follows_the_point_the_game_supplies_each_frame() {
+    let mut app = app(false);
+    app.world_mut()
+        .write_message(CameraRequest::UseRig("sight".into()));
+    app.update();
+    // Nothing supplied yet: the eye height stands in, and says so.
+    let (transform, _, _) = camera(&mut app);
+    assert!(transform.translation.distance(Vec3::new(1., 1.5, 2.)) < 1e-4);
+    assert_eq!(published(&app, "camera.eye"), Some(json!("missing")));
+    // The game supplies an eye on a held item's sight line, frame by frame.
+    let subject = app
+        .world_mut()
+        .query_filtered::<Entity, With<CameraSubject>>()
+        .single(app.world())
+        .expect("one subject");
+    for sight in [Vec3::new(1.1, 1.45, 1.7), Vec3::new(1.05, 1.4, 1.65)] {
+        app.world_mut()
+            .get_mut::<CameraSubject>(subject)
+            .expect("the subject")
+            .points
+            .insert("eye".into(), sight);
+        app.update();
+        let (transform, _, _) = camera(&mut app);
+        assert!(
+            transform.translation.distance(sight) < 1e-4,
+            "{transform:?}"
+        );
+        assert_eq!(published(&app, "camera.eye"), Some(json!("subject_point")));
+    }
 }

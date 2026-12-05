@@ -47,8 +47,8 @@ pub use orbit::OrbitView;
 pub use probe::{BoxProbe, SolidBox};
 pub use rig::{
     EyePoint, EyeSource, FirstPerson, FovMode, FovModes, HiddenParts, MAX_SHOULDER_SPOTS,
-    MissingJoint, MountLook, Orbit, OrbitCenter, OrbitPullIn, Rig, RigView, Shoulder,
-    ShoulderFallback, ShoulderSpot, ShoulderSpots,
+    MountLook, Orbit, OrbitCenter, OrbitPullIn, Rig, RigView, Shoulder, ShoulderFallback,
+    ShoulderSpot, ShoulderSpots, WhenMissing,
 };
 pub use runtime::{CameraRuntime, UnknownRig, subject_pose};
 pub use shoulder::{ShoulderPlace, ShoulderState};
@@ -59,7 +59,7 @@ pub use solve::{
 
 /// The registered kind ID, also written at the top of every profile.
 pub const CAMERA_PROFILE_KIND: &str = "steelgum.camera-profile";
-const CAMERA_PROFILE_VERSION: u32 = 3;
+const CAMERA_PROFILE_VERSION: u32 = 4;
 /// The most rigs one profile may hold.
 pub const MAX_RIGS: usize = 32;
 /// The most lenses one profile may hold.
@@ -128,6 +128,10 @@ impl EngineKind for CameraProfile {
             Migration {
                 from: 2,
                 upgrade: |value, _| migration::to_version_3(value),
+            },
+            Migration {
+                from: 3,
+                upgrade: |value, _| migration::to_version_4(value),
             },
         ]
     }
@@ -265,6 +269,17 @@ fn check_view(view: &RigView) -> Vec<(String, String)> {
             }
         }
         RigView::Shoulder(rig) => {
+            if matches!(rig.pivot, EyePoint::Mount { .. }) {
+                problems.push((
+                    "/pivot".into(),
+                    "a shoulder camera pivots on the subject, not on a mount".into(),
+                ));
+            }
+            problems.extend(
+                check_eye(&rig.pivot)
+                    .into_iter()
+                    .map(|(pointer, message)| (pointer.replacen("/eye", "/pivot", 1), message)),
+            );
             limits(
                 "/pitch_limits_degrees",
                 rig.pitch_limits_degrees,
@@ -332,6 +347,17 @@ fn check_eye(eye: &EyePoint) -> Vec<(String, String)> {
             vec![("/eye/joint".into(), "must name a joint".into())]
         }
         EyePoint::Joint { .. } => Vec::new(),
+        EyePoint::Midpoint { joints, .. } => joints
+            .iter()
+            .enumerate()
+            .filter(|(_, joint)| joint.trim().is_empty())
+            .map(|(index, _)| (format!("/eye/joints/{index}"), "must name a joint".into()))
+            .collect(),
+        EyePoint::SubjectPoint { point, .. } if !valid_label(point) => vec![(
+            "/eye/point".into(),
+            format!("{point:?} must be a stable ID"),
+        )],
+        EyePoint::SubjectPoint { .. } => Vec::new(),
         EyePoint::Mount { object, .. } if !valid_label(object) => vec![(
             "/eye/object".into(),
             format!("{object:?} must be a scene object's stable ID"),

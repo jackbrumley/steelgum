@@ -48,6 +48,7 @@ fn an_orbit_request_turns_and_zooms_within_the_rig_limits() {
         yaw_degrees: 90.,
         pitch_degrees: 0.,
         distance: 2.,
+        center_offset: [0., 0., 0.],
     };
     let (position, _) = orbit(&inspect(), &SUBJECT, level(), Some(&asked), &NoCollision);
     assert!(close(position, center + Vec3::X * 2.), "{position}");
@@ -56,6 +57,7 @@ fn an_orbit_request_turns_and_zooms_within_the_rig_limits() {
         yaw_degrees: 0.,
         pitch_degrees: 85.,
         distance: 50.,
+        center_offset: [0., 0., 0.],
     };
     let (position, rotation) = orbit(&inspect(), &SUBJECT, level(), Some(&asked), &NoCollision);
     assert!((position.distance(center) - 6.).abs() < 1e-4);
@@ -115,7 +117,7 @@ fn a_facing_centre_turns_with_the_subject_and_an_eye_centre_sits_on_it() {
         center: OrbitCenter::Eye {
             eye: EyePoint::Joint {
                 joint: "hand_r".into(),
-                when_missing: MissingJoint::Error,
+                when_missing: WhenMissing::Error,
             },
         },
         ..inspect()
@@ -135,6 +137,7 @@ fn a_facing_centre_turns_with_the_subject_and_an_eye_centre_sits_on_it() {
     let hand = Vec3::new(1.3, 1.1, 1.8);
     let anchors = Anchors {
         joint: |name: &str| (name == "hand_r").then_some(hand),
+        point: |_: &str| None,
         mount: |_: &str| None,
     };
     let (subject, source) =
@@ -153,6 +156,7 @@ fn an_orbit_request_for_the_authored_view_shows_the_same_camera() {
         yaw_degrees: 0.,
         pitch_degrees: 30.,
         distance: 10.,
+        center_offset: [0., 0., 0.],
     });
     let asked = runtime
         .solve(&SUBJECT, &input, &NoCollision, 0.)
@@ -164,4 +168,43 @@ fn an_orbit_request_for_the_authored_view_shows_the_same_camera() {
     // The test profile's overview is 10 m at 30°, so asking for the same
     // view shows the same camera.
     assert!(close(asked.position, authored.position));
+}
+
+#[test]
+fn an_orbit_request_moves_the_centre_in_the_facing_frame() {
+    // Facing -X (yaw 90): 0.5 m right is towards -Z, and 0.9 m up.
+    let facing_left = view_rotation(90., 0.);
+    let asked = OrbitView {
+        yaw_degrees: 90.,
+        pitch_degrees: 0.,
+        distance: 2.,
+        center_offset: [0.5, 0.9, 0.],
+    };
+    let (plain, _) = orbit(
+        &inspect(),
+        &SUBJECT,
+        facing_left,
+        Some(&OrbitView {
+            center_offset: [0., 0., 0.],
+            ..asked
+        }),
+        &NoCollision,
+    );
+    let (moved, _) = orbit(
+        &inspect(),
+        &SUBJECT,
+        facing_left,
+        Some(&asked),
+        &NoCollision,
+    );
+    assert!(
+        close(moved - plain, Vec3::new(0., 0.9, -0.5)),
+        "{}",
+        moved - plain
+    );
+    let bad = OrbitView {
+        center_offset: [0., f32::NAN, 0.],
+        ..asked
+    };
+    assert!(!bad.is_finite());
 }

@@ -1614,7 +1614,7 @@ with only the first two:
 ```json
 {
   "kind": "steelgum.camera-profile",
-  "version": 3,
+  "version": 4,
   "default_rig": "overview",
   "rigs": [
     {"id": "overview",
@@ -1644,7 +1644,15 @@ Each rig has a `view`, a field of view per view mode and a `near_clip`:
   looks. `when_missing` says what a joint eye does while the subject has no
   such joint, such as in a scene without a posed body: `error` reports it
   and leaves the camera, and `subject_eye` uses the eye height, which the
-  runner publishes as `camera.eye` `missing_joint`. A mount eye
+  runner publishes as `camera.eye` `missing`. A `midpoint` eye
+  (`{"kind": "midpoint", "joints": ["foot_l", "foot_r"], "when_missing":
+  "error"}`) sits halfway between two to eight joints, missing if any is.
+  A `subject_point` eye (`{"kind": "subject_point", "point": "eye",
+  "when_missing": "subject_eye"}`) sits at a named point the subject
+  supplies each frame in `CameraSubject::points`, such as an eye that
+  blends onto a held item's sight line while aiming, or a held item's
+  grip; whatever poses the body (the game until an engine module owns
+  aiming) writes it. `camera.eye` is `midpoint` or `subject_point`. A mount eye
   (`{"kind": "mount", "object": "vehicle-seat", "offset": [0, 1.52, -0.2],
   "look": "mount_and_subject"}`) rides a scene object: it sits at `offset`
   right, up and back along the object's own axes from its centre, where
@@ -1658,7 +1666,9 @@ Each rig has a `view`, a field of view per view mode and a `near_clip`:
   leaves out of the subject's own body: `regions` the game marks on meshes,
   and skeleton `joints` whose skinned triangles it trims, with the
   `joint_weight` that hides a vertex.
-- `shoulder` sits at `offset` (right, up, back) from the eye, moving to
+- `shoulder` sits at `offset` (right, up, back) from its `pivot`, an eye
+  point as above other than a mount (`{"kind": "subject"}` pivots on the
+  eye height, and `subject_point` on the posed eye), moving to
   `aim_offset` over `aim_blend_seconds` in the aim and zoom modes. It
   follows the view's pitch only within `pitch_limits_degrees`. A sphere of
   `probe_radius` cast from the eye stops it short of walls at once; once
@@ -1694,7 +1704,9 @@ Each rig has a `view`, a field of view per view mode and a `near_clip`:
   angles, as a drag round a character does, with the distance kept within
   `distance_limits_metres` and the pitch within its limits; a rig that is
   not an orbit refuses it, and a change of rig drops it. A capture shot's
-  `rig_orbit` does the same for its `rig`.
+  `rig_orbit` does the same for its `rig`. The view's `center_offset`
+  moves the rig's centre right, up and back in the subject's facing frame,
+  such as `[0, 0.9, 0]` for a point 0.9 m above a centre at the feet.
 - `fov` gives the vertical field of view in degrees for the `default`,
   `aim` and `zoom` modes, and `blend_seconds`, how long a change of mode or
   rig takes. A rig switch blends from the field of view in sight.
@@ -1802,13 +1814,15 @@ keeps its own camera. With a profile:
 - The runner spawns the camera, marked `RigCamera`, and places it each
   frame in `PostUpdate` (`CameraSystems`, before transforms propagate and
   before state is published) from the one top-level entity marked
-  `CameraSubject { eye_height, look, joints }`. Its `Transform` gives the
+  `CameraSubject { eye_height, look, joints, points }`. Its `Transform` gives the
   origin. `look` is `SubjectLook::Facing` (along the transform's forward
   axis, as for `Subject`) or `SubjectLook::Degrees([yaw, pitch])`, for a
   body that does not turn with its look. A joint eye is the named `Name`
   entity below the subject (`JointSearch::Subject`) or below another
   entity (`JointSearch::Under(body)`), such as a posed model kept apart
-  from the subject's box, one frame behind. On a `Character`, the
+  from the subject's box, one frame behind. `points` holds named world
+  positions the game or an engine module supplies each frame for
+  `subject_point` eyes and centres. On a `Character`, the
   character runner sets `eye_height` and `look` from the motor each tick
   while it is not suspended.
   An orbit round a fixed point needs no subject.
@@ -1818,7 +1832,7 @@ keeps its own camera. With a profile:
   whole `input()` and this frame's `pose()`. The input's look follows the
   subject's transform each frame. An unknown rig is logged and refused.
 - The runner publishes `camera.rig`, `camera.fov_mode`, `camera.eye`
-  (`subject`, `joint`, `missing_joint` or `mount`) and `camera.inside_subject` (the
+  (`subject`, `joint`, `midpoint`, `subject_point`, `missing` or `mount`) and `camera.inside_subject` (the
   camera is pulled inside the subject's body) as declared state, so
   playtests, captures and the HUD can read them.
 - A capture shot's `rig` shows the shot through that rig while the shot is

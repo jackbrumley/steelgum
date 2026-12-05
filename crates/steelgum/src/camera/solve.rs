@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::mount::{EyeAnchors, mount_view};
 use super::orbit::OrbitView;
-use super::rig::{EyePoint, EyeSource, FirstPerson, FovMode, MissingJoint};
+use super::rig::{EyePoint, EyeSource, FirstPerson, FovMode, WhenMissing};
 
 /// Where the camera's subject is: its origin and its eye, both in world
 /// space. A client builds it from the predicted or interpolated subject,
@@ -133,10 +133,10 @@ pub fn look_rotation(forward: Vec3, up: Vec3) -> Quat {
 }
 
 /// The subject's pose with its eye resolved, and where the eye came
-/// from: its origin raised by `eye_height`, the named joint from
-/// `anchors`, or the point on a scene object. A missing joint is an error,
-/// or the raised origin when the eye says so; a missing object is an
-/// error.
+/// from: its origin raised by `eye_height`, a named joint, the midpoint of
+/// joints or a point the subject supplies, from `anchors`, or the point on
+/// a scene object. Something missing is an error, or the raised origin
+/// when the eye says so; a missing object is an error.
 pub fn resolve_eye(
     eye: &EyePoint,
     origin: Vec3,
@@ -145,16 +145,50 @@ pub fn resolve_eye(
 ) -> Result<(SubjectPose, EyeSource), String> {
     let raised = origin + Vec3::Y * eye_height;
     let standing = |eye, source| Ok((SubjectPose::standing(origin, eye), source));
+    let found = |found: Option<Vec3>, source, when_missing: &WhenMissing, missing: String| match (
+        found,
+        when_missing,
+    ) {
+        (Some(position), _) => standing(position, source),
+        (None, WhenMissing::SubjectEye) => standing(raised, EyeSource::Missing),
+        (None, WhenMissing::Error) => Err(missing),
+    };
     match eye {
         EyePoint::Subject => standing(raised, EyeSource::Subject),
         EyePoint::Joint {
             joint: name,
             when_missing,
-        } => match (anchors.joint(name), when_missing) {
-            (Some(position), _) => standing(position, EyeSource::Joint),
-            (None, MissingJoint::SubjectEye) => standing(raised, EyeSource::MissingJoint),
-            (None, MissingJoint::Error) => Err(format!("the subject has no joint named {name:?}")),
-        },
+        } => found(
+            anchors.joint(name),
+            EyeSource::Joint,
+            when_missing,
+            format!("the subject has no joint named {name:?}"),
+        ),
+        EyePoint::Midpoint {
+            joints,
+            when_missing,
+        } => {
+            let positions: Option<Vec<Vec3>> =
+                joints.iter().map(|name| anchors.joint(name)).collect();
+            let midpoint = positions
+                .filter(|positions| !positions.is_empty())
+                .map(|positions| positions.iter().sum::<Vec3>() / positions.len() as f32);
+            found(
+                midpoint,
+                EyeSource::Midpoint,
+                when_missing,
+                format!("the subject lacks one of the joints {joints:?}"),
+            )
+        }
+        EyePoint::SubjectPoint {
+            point,
+            when_missing,
+        } => found(
+            anchors.point(point),
+            EyeSource::SubjectPoint,
+            when_missing,
+            format!("the subject supplies no point named {point:?}"),
+        ),
         EyePoint::Mount { object, offset, .. } => {
             let mount = anchors
                 .mount(object)
@@ -174,7 +208,10 @@ pub fn resolve_eye(
 pub fn first_person(rig: &FirstPerson, subject: &SubjectPose, view: Quat) -> (Vec3, Quat) {
     let view = match &rig.eye {
         EyePoint::Mount { look, .. } => mount_view(*look, subject.mount_rotation, view),
-        EyePoint::Subject | EyePoint::Joint { .. } => view,
+        EyePoint::Subject
+        | EyePoint::Joint { .. }
+        | EyePoint::Midpoint { .. }
+        | EyePoint::SubjectPoint { .. } => view,
     };
     let position = subject.eye + view * Vec3::from_array(rig.offset);
     (position, view)

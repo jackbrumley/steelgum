@@ -37,32 +37,42 @@ impl MountPose {
     }
 }
 
-/// What an eye may sit on besides the subject's origin: its joints by name
-/// and scene objects by ID. Runners answer from their skeleton and scene.
+/// What an eye may sit on besides the subject's origin: its joints by
+/// name, the points it supplies by name and scene objects by ID. Runners
+/// answer from their skeleton, their subject and their scene.
 pub trait EyeAnchors {
     /// The world position of the subject's joint `name`.
     fn joint(&self, name: &str) -> Option<Vec3>;
+    /// The world position of the point `name` the subject supplies now.
+    fn point(&self, name: &str) -> Option<Vec3>;
     /// The pose of the scene object `object`.
     fn mount(&self, object: &str) -> Option<MountPose>;
 }
 
-/// [`EyeAnchors`] from two lookups.
-pub struct Anchors<Joint, Mount>
+/// [`EyeAnchors`] from three lookups.
+pub struct Anchors<Joint, Point, Mount>
 where
     Joint: Fn(&str) -> Option<Vec3>,
+    Point: Fn(&str) -> Option<Vec3>,
     Mount: Fn(&str) -> Option<MountPose>,
 {
     pub joint: Joint,
+    pub point: Point,
     pub mount: Mount,
 }
 
-impl<Joint, Mount> EyeAnchors for Anchors<Joint, Mount>
+impl<Joint, Point, Mount> EyeAnchors for Anchors<Joint, Point, Mount>
 where
     Joint: Fn(&str) -> Option<Vec3>,
+    Point: Fn(&str) -> Option<Vec3>,
     Mount: Fn(&str) -> Option<MountPose>,
 {
     fn joint(&self, name: &str) -> Option<Vec3> {
         (self.joint)(name)
+    }
+
+    fn point(&self, name: &str) -> Option<Vec3> {
+        (self.point)(name)
     }
 
     fn mount(&self, object: &str) -> Option<MountPose> {

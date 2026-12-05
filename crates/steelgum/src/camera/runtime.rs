@@ -176,11 +176,12 @@ impl Rig {
     pub fn eye_point(&self) -> &EyePoint {
         match &self.view {
             RigView::FirstPerson(view) => &view.eye,
+            RigView::Shoulder(view) => &view.pivot,
             RigView::Orbit(Orbit {
                 center: OrbitCenter::Eye { eye },
                 ..
             }) => eye,
-            RigView::Shoulder(_) | RigView::Orbit(_) => &EyePoint::Subject,
+            RigView::Orbit(_) => &EyePoint::Subject,
         }
     }
 

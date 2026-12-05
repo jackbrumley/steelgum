@@ -9,6 +9,7 @@
 //! the room and a first-person view, which the runner drives from the
 //! player marked `CameraSubject`. The game keeps only the goal.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy::app::AppExit;
@@ -199,6 +200,7 @@ fn setup_scene(
                     eye_height: object.size[1] / 2.,
                     look: SubjectLook::Facing,
                     joints: JointSearch::Subject,
+                    points: BTreeMap::new(),
                 },
                 CameraRegion("body".to_owned()),
             ));

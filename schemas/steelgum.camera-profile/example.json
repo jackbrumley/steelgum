@@ -1,13 +1,13 @@
 {
   "kind": "steelgum.camera-profile",
-  "version": 3,
+  "version": 4,
   "default_rig": "first_person",
   "rigs": [
     {
       "id": "first_person",
       "view": {
         "kind": "first_person",
-        "eye": {"kind": "joint", "joint": "head", "when_missing": "subject_eye"},
+        "eye": {"kind": "subject_point", "point": "eye", "when_missing": "subject_eye"},
         "offset": [0.0, 0.06, -0.1],
         "hidden": {"regions": ["head"], "joints": ["head", "neck"], "joint_weight": 0.5}
       },
@@ -18,6 +18,7 @@
       "id": "shoulder",
       "view": {
         "kind": "shoulder",
+        "pivot": {"kind": "subject_point", "point": "eye", "when_missing": "subject_eye"},
         "offset": [0.62, 0.2, 2.3],
         "aim_offset": [0.6, 0.12, 1.5],
         "aim_blend_seconds": 0.12,
@@ -91,6 +92,43 @@
         "framing_offset": 0.32,
         "distance_limits_metres": [1.0, 6.0],
         "pull_in": {"kind": "sphere", "radius": 0.2}
+      },
+      "fov": {"default_degrees": 50.0, "aim_degrees": 50.0, "zoom_degrees": 50.0, "blend_seconds": 0.0},
+      "near_clip": 0.05
+    },
+    {
+      "id": "feet",
+      "view": {
+        "kind": "orbit",
+        "center": {
+          "kind": "eye",
+          "eye": {"kind": "midpoint", "joints": ["foot_l", "foot_r"], "when_missing": "error"}
+        },
+        "distance": 1.1,
+        "yaw_degrees": 0.0,
+        "pitch_degrees": 15.0,
+        "follows_view": true,
+        "pitch_limits_degrees": [-60.0, 70.0],
+        "framing_offset": 0.0,
+        "distance_limits_metres": [0.3, 20.0],
+        "pull_in": {"kind": "none"}
+      },
+      "fov": {"default_degrees": 50.0, "aim_degrees": 50.0, "zoom_degrees": 50.0, "blend_seconds": 0.0},
+      "near_clip": 0.05
+    },
+    {
+      "id": "grip",
+      "view": {
+        "kind": "orbit",
+        "center": {"kind": "eye", "eye": {"kind": "subject_point", "point": "grip", "when_missing": "subject_eye"}},
+        "distance": 0.7,
+        "yaw_degrees": 110.0,
+        "pitch_degrees": 10.0,
+        "follows_view": true,
+        "pitch_limits_degrees": [-60.0, 70.0],
+        "framing_offset": 0.0,
+        "distance_limits_metres": [0.3, 20.0],
+        "pull_in": {"kind": "none"}
       },
       "fov": {"default_degrees": 50.0, "aim_degrees": 50.0, "zoom_degrees": 50.0, "blend_seconds": 0.0},
       "near_clip": 0.05

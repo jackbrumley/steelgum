@@ -72,8 +72,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libxcb1-dev libfreetype-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev
 
+      # Each runner is its own machine, so the machine-wide verify slot limit
+      # does not apply. --no-slot refuses to run unless CI is 'true'.
       - name: Verify desktop build, headless game, and Bevy runner
-        run: python scripts/verify.py
+        run: python scripts/verify.py --no-slot
 
       - name: Check Linux installer and update worker
         if: runner.os == 'Linux'

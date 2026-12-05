@@ -1,7 +1,7 @@
 //! The character motor: a deterministic state machine stepped once per tick
 //! from the player's intent and the world's collision queries.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::profile::{CharacterProfile, Climb, Jump, Look, Stance, Vault};
 use super::stamina::{Effort, Reserve, Stamina};
@@ -15,7 +15,7 @@ const CEILING_TOLERANCE: f32 = 0.0001;
 const MOVING_SPEED: f32 = 0.01;
 
 /// What the character is doing, as runners publish it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MotionPhase {
     Grounded,
@@ -25,7 +25,7 @@ pub enum MotionPhase {
 }
 
 /// The motor's state machine.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 enum Motion {
     Grounded,
     /// Rising or falling at a vertical speed in metres per second.
@@ -36,8 +36,11 @@ enum Motion {
     Vaulting(Traversal),
 }
 
-/// What the player or a script asks of the character this tick.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// What the player or a script asks of the character this tick. It is a
+/// plain value, so a client can send its intent for each tick to a server,
+/// and a server or a rollback can replay it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Intent {
     /// `[right, forward]`, each from -1 to 1, relative to the facing.
     pub movement: [f32; 2],
@@ -60,7 +63,7 @@ pub struct Intent {
 }
 
 /// Something that happened during a step.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum MotorEvent {
     Jumped,
     Landed,
@@ -82,7 +85,14 @@ pub enum MotorEvent {
 
 /// A character's movement state. The profile is passed to every call, so a
 /// reloaded profile applies on the next tick.
-#[derive(Clone, Debug, PartialEq)]
+///
+/// Stepping is deterministic: the same profile, state, intent, world and
+/// tick length always give the same state, with no clock, randomness or
+/// hash-ordered iteration. The state is a plain value that serialises
+/// exactly, so it can be snapshotted and restored for rollback, or sent
+/// for reconciliation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CharacterMotor {
     feet: [f32; 3],
     yaw_degrees: f32,

@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::TOOL;
-use super::posed_request::{DEFAULT_GAP, MAX_ASSETS};
+use super::posed_request::{DEFAULT_GAP, MAX_ASSETS, locomotion_schema};
 use super::request::{DEFAULT_SIZE, MAX_PITCH, MAX_SWATCHES, MAX_VIEWS};
 
 pub(crate) fn definition() -> Value {
@@ -11,7 +11,7 @@ pub(crate) fn definition() -> Value {
     let model = json!({"type": "string", "minLength": 1, "pattern": "\\.(glb|gltf)$"});
     json!({
         "name": TOOL,
-        "description": "Render still PNGs of one thing in isolation, on a plain background with studio lighting: no scene, HUD or motion. The subject is a model asset by path (a .glb or .gltf file, or a Steelgum preview model .json such as a posed body export), scene objects and groups by stable ID, drawn with their preview models or as boxes with their surface materials, or surface material swatches. Each view is an orbit camera or an orthographic side view. Returns each image inline and the subject's world bounds; render a fitted view first, then use the bounds to aim close-ups with focus and distance. Views use world axes, as steelgum_play does: orbit yaw 0 and ortho front look from -Z toward +Z, the front of a subject facing -Z; yaw 90 and ortho left look from -X. glTF models face +Z, so their front is at yaw 180 and ortho back. Images over 1 MiB are returned only by png_path. Skinned assets on one skeleton (assets) are posed together: each binds to the skeleton by joint name, and pose picks a clip and time (a .clip.json file or a GLB animation), a fit to a posed preview model, or the rest pose, plus optional joint overrides. Clip attachments are drawn too. A view with focus_joint frames that joint and the geometry it and the joints below it move. clearance measures each asset against the first (the body) by default. Posed assets are drawn with their material colours, not textures. Runs offscreen without a window; the first render takes a few seconds while shaders compile.",
+        "description": "Render still PNGs of one thing in isolation, on a plain background with studio lighting: no scene, HUD or motion. The subject is a model asset by path (a .glb or .gltf file, or a Steelgum preview model .json such as a posed body export), scene objects and groups by stable ID, drawn with their preview models or as boxes with their surface materials, or surface material swatches. Each view is an orbit camera or an orthographic side view. Returns each image inline and the subject's world bounds; render a fitted view first, then use the bounds to aim close-ups with focus and distance. Views use world axes, as steelgum_play does: orbit yaw 0 and ortho front look from -Z toward +Z, the front of a subject facing -Z; yaw 90 and ortho left look from -X. glTF models face +Z, so their front is at yaw 180 and ortho back. Images over 1 MiB are returned only by png_path. Skinned assets on one skeleton (assets) are posed together: each binds to the skeleton by joint name, and pose picks a clip and time (a .clip.json file, a GLB animation, or a gait or posture baked from a locomotion profile through a rig map), a fit to a posed preview model, or the rest pose, plus optional joint overrides. Clip attachments are drawn too. A view with focus_joint frames that joint and the geometry it and the joints below it move. clearance measures each asset against the first (the body) by default. Posed assets are drawn with their material colours, not textures. Runs offscreen without a window; the first render takes a few seconds while shaders compile.",
         "inputSchema": {
             "type": "object", "additionalProperties": false,
             "required": ["views"],
@@ -35,11 +35,12 @@ pub(crate) fn definition() -> Value {
                     "properties": {
                         "clip": {
                             "type": "object", "additionalProperties": false,
-                            "description": "A Steelgum animation clip file, or an animation stored in a GLB.",
+                            "description": "One of: a Steelgum animation clip file, an animation stored in a GLB, or a locomotion bake.",
                             "properties": {
                                 "file": {"type": "string", "minLength": 1, "description": "Project-relative .clip.json."},
                                 "animation": {"type": "string", "minLength": 1, "description": "Animation name in asset, or in the skeleton's GLB."},
-                                "asset": {"description": "GLB holding the animation.", "allOf": [model]}
+                                "asset": {"description": "GLB holding the animation.", "allOf": [model]},
+                                "locomotion": locomotion_schema()
                             }
                         },
                         "time": {"type": "number", "minimum": 0, "description": "Seconds into the clip. Default 0; past the end holds the last keys."},

@@ -45,7 +45,7 @@ pub(crate) struct PoseArgs {
     pub(crate) joints: BTreeMap<String, JointOverride>,
 }
 
-/// A clip file, or an animation stored in a GLB.
+/// A clip file, an animation stored in a GLB, or a locomotion bake.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClipSource {
@@ -54,6 +54,38 @@ pub(crate) struct ClipSource {
     /// An animation name in `asset`, or in the skeleton's GLB.
     pub(crate) animation: Option<String>,
     pub(crate) asset: Option<PathBuf>,
+    pub(crate) locomotion: Option<LocomotionClip>,
+}
+
+/// A gait or posture from a locomotion profile, baked onto the skeleton
+/// through a rig map.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LocomotionClip {
+    /// The locomotion profile's data document ID or project path.
+    pub(crate) profile: String,
+    /// The rig map's data document ID or project path.
+    pub(crate) rig_map: String,
+    pub(crate) bake: steelgum::animation::locomotion::BakeRequest,
+}
+
+/// The JSON Schema of a clip source's `locomotion` field.
+pub(super) fn locomotion_schema() -> serde_json::Value {
+    let mut bake = schemars::schema_for!(steelgum::animation::locomotion::BakeRequest).to_value();
+    if let Some(object) = bake.as_object_mut() {
+        object.remove("$schema");
+        object.remove("title");
+    }
+    serde_json::json!({
+        "type": "object", "additionalProperties": false,
+        "required": ["profile", "rig_map", "bake"],
+        "description": "Instead of file or animation: a gait or posture from a locomotion profile, baked onto the skeleton through a rig map.",
+        "properties": {
+            "profile": {"type": "string", "minLength": 1, "description": "The steelgum.locomotion-profile's data document ID or project path."},
+            "rig_map": {"type": "string", "minLength": 1, "description": "The steelgum.rig-map's data document ID or project path, mapping the figure onto this skeleton."},
+            "bake": bake
+        }
+    })
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -209,8 +241,20 @@ fn validate_pose(pose: &PoseArgs) -> Result<()> {
     Ok(())
 }
 
-/// Check a clip source names a `.clip.json` file or a GLB animation, not both.
+/// Check a clip source names exactly one of a `.clip.json` file, a GLB
+/// animation or a locomotion bake.
 pub(super) fn validate_clip(clip: &ClipSource) -> Result<()> {
+    if let Some(locomotion) = &clip.locomotion {
+        ensure!(
+            clip.file.is_none() && clip.animation.is_none() && clip.asset.is_none(),
+            "A clip needs a file, an animation name or a locomotion bake, only one"
+        );
+        ensure!(
+            !locomotion.profile.is_empty() && !locomotion.rig_map.is_empty(),
+            "a locomotion clip needs a profile and a rig_map"
+        );
+        return Ok(());
+    }
     match (&clip.file, &clip.animation) {
         (Some(file), None) => {
             ensure!(
@@ -231,7 +275,7 @@ pub(super) fn validate_clip(clip: &ClipSource) -> Result<()> {
                 model_path(asset)?;
             }
         }
-        _ => bail!("A clip needs a file, or an animation name, not both"),
+        _ => bail!("A clip needs a file, an animation name or a locomotion bake, only one"),
     }
     Ok(())
 }
@@ -303,7 +347,16 @@ mod tests {
         assert!(
             error(json!({"assets": [{"path": "a.glb"}],
                 "pose": {"clip": {"file": "c.clip.json", "animation": "Walk"}}}))
-            .contains("not both")
+            .contains("only one")
+        );
+        let bake = json!({"kind": "gait", "stance": "stand", "speed": 1.4,
+            "heading_degrees": 0, "steady": false, "cycles": 1, "fps": 30});
+        assert!(
+            error(
+                json!({"assets": [{"path": "a.glb"}], "pose": {"clip": {"animation": "Walk",
+                "locomotion": {"profile": "locomotion", "rig_map": "rig", "bake": bake}}}})
+            )
+            .contains("only one")
         );
         assert!(
             error(json!({"assets": [{"path": "a.glb"}], "pose": {"clip": {"file": "c.json"}}}))

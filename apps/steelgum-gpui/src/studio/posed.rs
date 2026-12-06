@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow, bail};
 use glam::{Mat4, Vec3};
 use serde_json::{Value, json};
-use steelgum::animation::{Clip, ClipFile, Pose, Skeleton};
+use steelgum::animation::retarget::{self, RigSolver};
+use steelgum::animation::{Clip, ClipFile, Pose, Skeleton, locomotion};
 use steelgum::project::resolve_project_path;
 use steelgum::rendering::model::{MeshPart, PreviewModel, StaticModel};
 use steelgum_model::clearance::{Pairs, Surface, measure};
@@ -21,7 +22,7 @@ use steelgum_model::{Aabb, Model};
 
 use super::camera::Bounds;
 use super::posed_request::{
-    ClipSource, DEFAULT_GAP, PoseArgs, SkinnedAsset, assets, clearance_pairs,
+    ClipSource, DEFAULT_GAP, LocomotionClip, PoseArgs, SkinnedAsset, assets, clearance_pairs,
 };
 use super::request::{Piece, RenderArgs};
 
@@ -98,8 +99,12 @@ impl Rig {
         Ok((parts, dropped))
     }
 
-    /// A clip from a `.clip.json` file, or an animation in a GLB, and where it came from.
+    /// A clip from a `.clip.json` file, an animation in a GLB or a
+    /// locomotion bake, and where it came from.
     pub(super) fn clip(&self, root: &Path, source: &ClipSource) -> Result<(Clip, String)> {
+        if let Some(locomotion) = &source.locomotion {
+            return self.locomotion_clip(root, locomotion);
+        }
         match (&source.file, &source.animation) {
             (Some(file), _) => {
                 // Any skeleton with the clip's joints can play it; the file's
@@ -126,6 +131,24 @@ impl Rig {
             }
             (None, None) => bail!("A clip needs a file or an animation name"),
         }
+    }
+
+    /// A gait or posture baked onto this skeleton through a rig map.
+    fn locomotion_clip(&self, root: &Path, source: &LocomotionClip) -> Result<(Clip, String)> {
+        let profile =
+            locomotion::load_profile(root, &source.profile).map_err(|message| anyhow!(message))?;
+        let map = retarget::load_map(root, &source.rig_map).map_err(|message| anyhow!(message))?;
+        let solver = RigSolver::new(&map, &self.skeleton).with_context(|| {
+            format!(
+                "{} does not fit {}",
+                source.rig_map,
+                self.skeleton_path.display()
+            )
+        })?;
+        let clip = locomotion::bake(&profile, &solver, &source.bake)
+            .with_context(|| format!("baking from {}", source.profile))?;
+        let name = clip.name.clone();
+        Ok((clip, format!("{}#{name}", source.profile)))
     }
 }
 

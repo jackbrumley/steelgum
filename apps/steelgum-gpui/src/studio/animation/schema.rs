@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::super::posed_request::MAX_ASSETS;
+use super::super::posed_request::{MAX_ASSETS, locomotion_schema};
 use super::super::request::MAX_PITCH;
 use super::TOOL;
 use super::request::{
@@ -17,7 +17,7 @@ pub(crate) fn definition() -> Value {
     let seconds = json!({"type": "number", "minimum": 0});
     json!({
         "name": TOOL,
-        "description": format!("View an animation clip on skinned assets at several times and from several views, and measure it. Draws any clip (a .clip.json file or a GLB animation) on assets bound to one skeleton by joint name, as steelgum_render poses them, in one offscreen render. mode strip returns one labelled PNG grid inline: a row per view named on the left, a column per time labelled in seconds. mode frames writes one PNG per view and time and returns their paths only. Overlays: ground (default on), a checked floor at the lowest point of the skinned meshes in the rest pose; skeleton, bones and joints drawn through the body; trails, the paths of chosen joints over the whole clip; contacts, a green ring under a joint while it is within the threshold height of the ground. The result also returns numbers: per drawn frame the time, the root position with root motion and each contact joint's state, and per contact joint the total horizontal slide in metres while in contact and the contact intervals, measured over the whole clip at 60 samples per second with root motion applied. A planted foot should show a slide near 0. travel root_motion moves the body and keeps the camera still; in_place plays it on the spot; treadmill plays it on the spot with the ground and trails scrolling back by the root's travel. Views use steelgum_render's cameras: orbit, ortho sides and focus_joint, which follows that joint in each frame. At most {MAX_STRIP_TIMES} times and {MAX_STRIP_VIEWS} views in a strip, {MAX_IMAGES} images in all. Posed assets are drawn with their material colours, not textures."),
+        "description": format!("View an animation clip on skinned assets at several times and from several views, and measure it. Draws any clip (a .clip.json file, a GLB animation, or a gait or posture baked from a steelgum.locomotion-profile onto the skeleton through a steelgum.rig-map) on assets bound to one skeleton by joint name, as steelgum_render poses them, in one offscreen render. mode strip returns one labelled PNG grid inline: a row per view named on the left, a column per time labelled in seconds. mode frames writes one PNG per view and time and returns their paths only. Overlays: ground (default on), a checked floor at the lowest point of the skinned meshes in the rest pose; skeleton, bones and joints drawn through the body; trails, the paths of chosen joints over the whole clip; contacts, a green ring under a joint while it is within the threshold height of the ground. The result also returns numbers: per drawn frame the time, the root position with root motion and each contact joint's state, and per contact joint the total horizontal slide in metres while in contact and the contact intervals, measured over the whole clip at 60 samples per second with root motion applied. A planted foot should show a slide near 0. travel root_motion moves the body and keeps the camera still; in_place plays it on the spot; treadmill plays it on the spot with the ground and trails scrolling back by the root's travel. Views use steelgum_render's cameras: orbit, ortho sides and focus_joint, which follows that joint in each frame. At most {MAX_STRIP_TIMES} times and {MAX_STRIP_VIEWS} views in a strip, {MAX_IMAGES} images in all. Posed assets are drawn with their material colours, not textures."),
         "inputSchema": {
             "type": "object", "additionalProperties": false,
             "required": ["assets", "clip", "times", "views"],
@@ -36,11 +36,12 @@ pub(crate) fn definition() -> Value {
                 "skeleton": {"description": "Project-relative GLB whose skin defines the skeleton. Defaults to the first asset with a skin.", "allOf": [model]},
                 "clip": {
                     "type": "object", "additionalProperties": false,
-                    "description": "A Steelgum animation clip file, or an animation stored in a GLB.",
+                    "description": "One of: a Steelgum animation clip file, an animation stored in a GLB, or a locomotion bake.",
                     "properties": {
                         "file": {"type": "string", "minLength": 1, "description": "Project-relative .clip.json."},
                         "animation": {"type": "string", "minLength": 1, "description": "Animation name in asset, or in the skeleton's GLB."},
-                        "asset": {"description": "GLB holding the animation.", "allOf": [model]}
+                        "asset": {"description": "GLB holding the animation.", "allOf": [model]},
+                        "locomotion": locomotion_schema()
                     }
                 },
                 "times": {

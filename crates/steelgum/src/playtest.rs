@@ -35,9 +35,9 @@ pub mod trace;
 
 pub use observed_route::ObservedRoute;
 pub use report::Report;
-pub(crate) use route::RouteInfo;
 pub use route::route_body;
 pub use route_names::RouteNames;
+pub(crate) use route::{RouteInfo, RouteTarget};
 
 /// Register the playtest kinds: routes and run history.
 pub(crate) fn register_kinds(registry: &mut crate::kinds::KindRegistry) -> Result<(), String> {

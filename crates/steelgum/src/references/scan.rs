@@ -10,7 +10,7 @@ use crate::Scene;
 use crate::identity::Uuid;
 use crate::identity::project_files::ProjectFiles;
 use crate::materials::{MATERIALS_FILE, MaterialLibrary};
-use crate::playtest::RouteInfo;
+use crate::playtest::{RouteInfo, RouteTarget};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 use crate::scene_links::LinkedScenes;
 use steelgum_platform::error_chain::ErrorChain;
@@ -287,10 +287,10 @@ fn route_scenes(
         .map_err(|error| failed(&error))
 }
 
-/// The route fields Steelgum reads, each with the UUID it stores and the
-/// label of the record it names. The expected trigger and door belong to
-/// every scene the route can reach, a transition's exit to its `from` scene
-/// and its arrival to its `to` scene. An expectation's object belongs to
+/// The route fields Steelgum reads ([`RouteInfo::references`]), each with
+/// the UUID it stores and the label of the record it names. The expected
+/// trigger and door belong to every scene the route can reach, a
+/// transition's exit to its `from` scene and its arrival to its `to` scene. An expectation's object belongs to
 /// its `scene` when it names one, and otherwise to every reachable scene.
 fn route_references(
     route: &RouteInfo,
@@ -338,73 +338,16 @@ fn route_references(
                 .collect();
             out.scoped(&scenes);
         };
-    if let Some(uuid) = route.scene {
-        scene(out, uuid, "/scene".into(), RefKind::PlaytestScene);
-    }
-    let expected = [
-        ("expected_trigger", route.expected_trigger),
-        ("expected_door", route.expected_door),
-    ];
-    for (field, uuid) in expected {
-        if let Some(uuid) = uuid {
-            object(
+    for reference in route.references() {
+        match reference.target {
+            RouteTarget::Scene => scene(out, reference.uuid, reference.pointer, reference.kind),
+            RouteTarget::Object { within } => object(
                 out,
-                uuid,
-                format!("/{field}"),
-                RefKind::PlaytestObject,
-                None,
-            );
-        }
-    }
-    for (base, expectation) in route.expectations() {
-        if let Some(uuid) = expectation.scene {
-            scene(
-                out,
-                uuid,
-                format!("{base}/scene"),
-                RefKind::PlaytestExpectScene,
-            );
-        }
-        if let Some(uuid) = expectation.object {
-            let pointer = format!("{base}/object");
-            object(
-                out,
-                uuid,
-                pointer,
-                RefKind::PlaytestExpectObject,
-                expectation.scene,
-            );
-        }
-    }
-    for (at, transition) in route.expected_transitions.iter().enumerate() {
-        let base = format!("/expected_transitions/{at}");
-        for (field, uuid) in [("from", transition.from), ("to", transition.to)] {
-            scene(
-                out,
-                uuid,
-                format!("{base}/{field}"),
-                RefKind::PlaytestTransitionScene,
-            );
-        }
-        if let Some(exit) = transition.exit {
-            let pointer = format!("{base}/exit");
-            object(
-                out,
-                exit,
-                pointer,
-                RefKind::PlaytestExit,
-                Some(transition.from),
-            );
-        }
-        if let Some(arrival) = transition.arrival {
-            let pointer = format!("{base}/arrival");
-            object(
-                out,
-                arrival,
-                pointer,
-                RefKind::PlaytestArrival,
-                Some(transition.to),
-            );
+                reference.uuid,
+                reference.pointer,
+                reference.kind,
+                within,
+            ),
         }
     }
 }

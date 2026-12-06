@@ -26,6 +26,7 @@ use crate::identity::Uuid;
 use crate::kinds::{
     EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded, engine_kind,
 };
+use crate::references::RefKind;
 use crate::scene_directory::SceneDirectory;
 
 /// A playtest route: the scene it starts in and what it expects. Every
@@ -141,6 +142,12 @@ impl RouteInfo {
                 source,
             }
         })?;
+        Self::read(route, value)
+    }
+
+    /// Read a route's parsed JSON: a current header, then the fields
+    /// Steelgum reads.
+    pub(crate) fn read(route: &Path, value: serde_json::Value) -> Result<Self, PlaytestError> {
         let format = |source| PlaytestError::Format {
             path: route.to_owned(),
             source,
@@ -194,6 +201,88 @@ impl RouteInfo {
         )
     }
 
+    /// Every scene and object the route names, with its JSON Pointer, in
+    /// one order: the start scene, the expected trigger and door, each
+    /// expectation's scene and object, then each transition's scenes, exit
+    /// and arrival. This is the one list of a route's reference fields: the
+    /// reference scan and [`super::retarget`] both read it.
+    pub(crate) fn references(&self) -> Vec<RouteReference> {
+        let mut found = Vec::new();
+        let scene = |pointer: String, uuid: Uuid, kind: RefKind| RouteReference {
+            pointer,
+            uuid,
+            kind,
+            target: RouteTarget::Scene,
+        };
+        let object =
+            |pointer: String, uuid: Uuid, kind: RefKind, within: Option<Uuid>| RouteReference {
+                pointer,
+                uuid,
+                kind,
+                target: RouteTarget::Object { within },
+            };
+        if let Some(uuid) = self.scene {
+            found.push(scene("/scene".into(), uuid, RefKind::PlaytestScene));
+        }
+        for (field, uuid) in [
+            ("expected_trigger", self.expected_trigger),
+            ("expected_door", self.expected_door),
+        ] {
+            if let Some(uuid) = uuid {
+                found.push(object(
+                    format!("/{field}"),
+                    uuid,
+                    RefKind::PlaytestObject,
+                    None,
+                ));
+            }
+        }
+        for (base, expectation) in self.expectations() {
+            if let Some(uuid) = expectation.scene {
+                found.push(scene(
+                    format!("{base}/scene"),
+                    uuid,
+                    RefKind::PlaytestExpectScene,
+                ));
+            }
+            if let Some(uuid) = expectation.object {
+                found.push(object(
+                    format!("{base}/object"),
+                    uuid,
+                    RefKind::PlaytestExpectObject,
+                    expectation.scene,
+                ));
+            }
+        }
+        for (at, transition) in self.expected_transitions.iter().enumerate() {
+            let base = format!("/expected_transitions/{at}");
+            for (field, uuid) in [("from", transition.from), ("to", transition.to)] {
+                found.push(scene(
+                    format!("{base}/{field}"),
+                    uuid,
+                    RefKind::PlaytestTransitionScene,
+                ));
+            }
+            if let Some(uuid) = transition.exit {
+                found.push(object(
+                    format!("{base}/exit"),
+                    uuid,
+                    RefKind::PlaytestExit,
+                    Some(transition.from),
+                ));
+            }
+            if let Some(uuid) = transition.arrival {
+                found.push(object(
+                    format!("{base}/arrival"),
+                    uuid,
+                    RefKind::PlaytestArrival,
+                    Some(transition.to),
+                ));
+            }
+        }
+        found
+    }
+
     /// The scenes a play of `route` starts from: its own scene and the
     /// scenes its `expected_transitions` name. [`LinkedScenes::reachable`]
     /// adds every scene their exits lead to.
@@ -212,6 +301,26 @@ impl RouteInfo {
         }
         Ok(seeds)
     }
+}
+
+/// One scene or object a route names.
+pub(crate) struct RouteReference {
+    /// Where the route stores it.
+    pub pointer: String,
+    pub uuid: Uuid,
+    pub kind: RefKind,
+    pub target: RouteTarget,
+}
+
+/// What a route reference names.
+#[derive(Clone, Copy)]
+pub(crate) enum RouteTarget {
+    Scene,
+    /// An object or group: in the scene `within`, when the field names its
+    /// scene, and otherwise in any scene the route reaches.
+    Object {
+        within: Option<Uuid>,
+    },
 }
 
 /// The scene a route without a `scene` starts in: `scenes/` and the

@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 /// Cargo writes this file into every target folder it creates.
 pub const CARGO_CACHE_TAG: &str = "CACHEDIR.TAG";

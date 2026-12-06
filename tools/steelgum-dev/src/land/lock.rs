@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::claim::{self, Claim, Found};
 use super::flow::Failure;
@@ -180,7 +180,7 @@ impl<'processes> LandLock<'processes> {
                         .into());
                     }
                     if reported.as_ref() != Some(&blocker) {
-                        steelgum::log::info(format!(
+                        steelgum_platform::log::info(format!(
                             "Waiting for the {}: {}.",
                             self.name,
                             blocker.describe()
@@ -195,7 +195,7 @@ impl<'processes> LandLock<'processes> {
             thread::sleep(poll);
         }
         if reported.is_some() {
-            steelgum::log::info(format!(
+            steelgum_platform::log::info(format!(
                 "Took the {} after {} s.",
                 self.name,
                 began.elapsed().as_secs()
@@ -246,7 +246,7 @@ impl<'processes> LandLock<'processes> {
     /// Remove a dead holder's claim, if it is still the one found, and take the lock.
     fn take_over(&mut self, stale: &Claim) -> Result<LockState, Failure> {
         if claim::read(&self.path)? == Found::Claim(stale.clone()) {
-            steelgum::log::warn(format!(
+            steelgum_platform::log::warn(format!(
                 "Took over the {} {} from {}, whose process has ended.",
                 self.name,
                 self.path.display(),
@@ -290,7 +290,7 @@ fn remove(path: &std::path::Path) -> Result<(), Failure> {
 impl Drop for LandLock<'_> {
     fn drop(&mut self) {
         if let Err(error) = self.release() {
-            steelgum::log::error(format!(
+            steelgum_platform::log::error(format!(
                 "Could not release the {}: {}",
                 self.name,
                 ErrorChain(&*error)

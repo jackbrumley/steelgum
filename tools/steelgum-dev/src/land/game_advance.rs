@@ -79,7 +79,7 @@ pub fn advance(checkout: &GameCheckout) -> GameAdvance {
     let state = match move_branch(checkout) {
         Ok(from) => Advance::Moved { from },
         Err(error) => Advance::Failed {
-            problem: steelgum::error_chain::ErrorChain(&*error).to_string(),
+            problem: steelgum_platform::error_chain::ErrorChain(&*error).to_string(),
             recovery: recovery(checkout),
         },
     };
@@ -103,7 +103,7 @@ pub fn push(checkout: &GameCheckout, advance: GameAdvance) -> GameAdvance {
         Err(error) => Advance::Failed {
             problem: format!(
                 "moved locally but not pushed: {}",
-                steelgum::error_chain::ErrorChain(&*error)
+                steelgum_platform::error_chain::ErrorChain(&*error)
             ),
             recovery: vec![format!(
                 "git -C {} push {REMOTE} {}",
@@ -181,10 +181,10 @@ fn recovery(checkout: &GameCheckout) -> Vec<String> {
         Ok(Some(worktree)) => worktree,
         Ok(None) => checkout.main.clone(),
         Err(error) => {
-            steelgum::log::warn(format!(
+            steelgum_platform::log::warn(format!(
                 "Could not list the worktrees of {}, so the recovery commands use it: {}",
                 checkout.main.display(),
-                steelgum::error_chain::ErrorChain(&*error)
+                steelgum_platform::error_chain::ErrorChain(&*error)
             ));
             checkout.main.clone()
         }

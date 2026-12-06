@@ -20,7 +20,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use serde_json::{Value, json};
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::flow::Failure;
 use super::process;
@@ -47,7 +47,7 @@ impl Claim {
             pid,
             process_start: process::start_of(pid)?,
             branch: branch.to_owned(),
-            started: steelgum::log::timestamp(SystemTime::now()),
+            started: steelgum_platform::log::timestamp(SystemTime::now()),
         })
     }
 

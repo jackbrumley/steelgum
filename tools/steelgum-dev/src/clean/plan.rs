@@ -139,7 +139,7 @@ pub fn remove_worktree(main: &Path, path: &Path, reason: &str) -> Action {
         Err(error) => {
             return Action::Failed(format!(
                 "could not list its target folders: {}",
-                steelgum::error_chain::ErrorChain(&error)
+                steelgum_platform::error_chain::ErrorChain(&error)
             ));
         }
     };
@@ -151,7 +151,9 @@ pub fn remove_worktree(main: &Path, path: &Path, reason: &str) -> Action {
     let text = path.to_string_lossy();
     match git_output(main, &["worktree", "remove", "--force", &text]) {
         Ok(_) => Action::Removed(reason.to_owned()),
-        Err(error) => Action::Failed(steelgum::error_chain::ErrorChain(&*error).to_string()),
+        Err(error) => {
+            Action::Failed(steelgum_platform::error_chain::ErrorChain(&*error).to_string())
+        }
     }
 }
 

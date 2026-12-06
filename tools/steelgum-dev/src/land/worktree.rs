@@ -15,7 +15,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use crate::clean::targets::target_folders;
 
@@ -76,7 +76,7 @@ impl Worktree {
                 fs::rename(&target, &destination).map_err(|error| ErrorChain(&error).to_string())
             };
             if let Err(reason) = kept {
-                steelgum::log::info(format!(
+                steelgum_platform::log::info(format!(
                     "Dropped the build folder {} instead of caching it: {reason}",
                     target.display()
                 ));

@@ -16,7 +16,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::claim::{self, Claim, Found};
 use super::flow::Failure;
@@ -137,7 +137,7 @@ impl Queue {
 }
 
 fn remove_dead(path: &Path, entry: &Ahead) -> Result<(), Failure> {
-    steelgum::log::warn(format!(
+    steelgum_platform::log::warn(format!(
         "Removed a queued landing whose process has ended: {}",
         entry.describe()
     ));
@@ -169,7 +169,7 @@ impl Drop for Ticket {
         if let Err(error) = fs::remove_file(&self.path)
             && error.kind() != io::ErrorKind::NotFound
         {
-            steelgum::log::error(format!(
+            steelgum_platform::log::error(format!(
                 "Could not leave the landing queue: {} {}",
                 self.path.display(),
                 ErrorChain(&error)

@@ -169,7 +169,7 @@ fn landings(
     }
     let mut held = LandLock::join(files, Claim::own("cargo dev clean")?, processes)?;
     if let Err(error) = held.acquire(Wait::FailFast, &NEVER_INTERRUPTED, lock::POLL) {
-        let reason = steelgum::error_chain::ErrorChain(&*error).to_string();
+        let reason = steelgum_platform::error_chain::ErrorChain(&*error).to_string();
         return roots
             .into_iter()
             .map(|root| {
@@ -214,7 +214,7 @@ fn remove(
         Err(error) => {
             return Action::Failed(format!(
                 "could not list its target folders: {}",
-                steelgum::error_chain::ErrorChain(&error)
+                steelgum_platform::error_chain::ErrorChain(&error)
             ));
         }
     };
@@ -225,7 +225,9 @@ fn remove(
     }
     match remove() {
         Ok(()) => Action::Removed(reason),
-        Err(error) => Action::Failed(steelgum::error_chain::ErrorChain(&*error).to_string()),
+        Err(error) => {
+            Action::Failed(steelgum_platform::error_chain::ErrorChain(&*error).to_string())
+        }
     }
 }
 

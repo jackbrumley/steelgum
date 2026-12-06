@@ -17,7 +17,7 @@
 
 use std::path::{Path, PathBuf};
 
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::flow::Failure;
 use super::session::{git_output, is_ancestor};

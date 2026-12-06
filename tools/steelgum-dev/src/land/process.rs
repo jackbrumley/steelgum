@@ -9,7 +9,7 @@
 
 use std::process::{Command, Stdio};
 
-use steelgum::error_chain::ErrorChain;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::claim::Claim;
 use super::flow::Failure;

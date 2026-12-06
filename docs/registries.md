@@ -1,6 +1,7 @@
 # Registries
 
-This page is a plan. Nothing on it is built yet. It replaces Steelgum's
+This page is a plan. Step R1, the registry types, is in progress; nothing
+else on it is built yet. It replaces Steelgum's
 hand-kept lists of operations, editor commands, command lines, MCP tools,
 owners and hygiene rules with registries: one definition per item, kept
 beside the code that owns it. Tables, tool lists and documentation are
@@ -70,7 +71,7 @@ beside the code that implements it.
 
 Owner concerns are data, not Rust, because their owners span four Cargo
 workspaces and the Python scripts. No single Rust binary links all of them.
-See [open question 3](#open-questions-for-jack).
+Jack chose this on 2026-12-05: see [decision 3](#decisions).
 
 ## Identifiers
 
@@ -231,11 +232,11 @@ pub struct DocsAnchor {
 The hygiene scripts map a package to its folder with `cargo metadata`, and
 a module path to its file.
 
-The approved list names one "effect class" with six values. This plan
-splits it into `access` (exactly one of read-only, authored write,
-per-user write) and `needs` (any of window, build or process, network),
-because an operation can need a window and write per-user state at once.
-See [open question 2](#open-questions-for-jack).
+The approved list named one "effect class" with six values. It is split
+into `access` (exactly one of read-only, authored write, per-user write)
+and `needs` (any of window, build or process, network), because an
+operation can need a window and write per-user state at once. Jack chose
+this on 2026-12-05: see [decision 2](#decisions).
 
 ### A definition
 
@@ -298,11 +299,11 @@ command or a command line. Each surface declares, at its own definition,
 which operations it runs, or why it runs none. The type requires the
 field, so a surface without one does not compile.
 
-The approved list put the surfaces on the operation instead. Operations
+The approved list put the surfaces on the operation at first. Operations
 live in engine crates that cannot name the desktop editor's commands or
 tools, so the binding sits on the surface and the registry joins the two.
 `steelgum --describe --json` still lists each operation with its surfaces.
-See [open question 1](#open-questions-for-jack).
+Jack chose this on 2026-12-05: see [decision 1](#decisions).
 
 ```rust
 // gpui/registry.rs
@@ -686,7 +687,7 @@ The three ledgered owner and operation rules make these lists shrink only:
 - **Split ownership.** The count starts at 3 (`materials.json` edits, game
   code files, time-of-day lighting). A new split fails.
 - **Unenforced concerns.** A new concern must ship with a rule or a test.
-  See [open question 4](#open-questions-for-jack).
+  Jack chose this on 2026-12-05: see [decision 4](#decisions).
 - **Coverage gaps.** Today's `MISSING_SURFACES` entries that start `Gap:`
   become the starting counts. A new operation must ship with both
   surfaces or a recorded reason (`Reach::PeopleOnly`).
@@ -799,29 +800,26 @@ it, so R2, R5 and R6 add definitions beside the old table without removing
 it. R7 removes the coverage test and R8 adds its replacement rules, so R7
 and R8 reach `dev` in the same push.
 
-## Open questions for Jack
+## Decisions
 
-1. **Which side declares the binding between an operation and its
-   surfaces?** The approved list puts the MCP tool, command UUID and CLI
-   flag on the operation. Operations live in engine crates, which cannot
-   name the desktop editor's commands or tools without moving those IDs
-   into the engine. I recommend **each surface declares the operations it
-   runs** (`Purpose::Runs`), with the joined view in
-   `steelgum --describe --json` and the generated tables. The binding
-   then sits beside the handler that really calls the operation.
-2. **One effect class, or access plus needs?** The approved class mixes
-   two questions: what an operation may change, and what it needs to run.
+Jack answered "go" to every recommendation on 2026-12-05:
+
+1. **Surfaces declare the binding.** Each surface declares the operations
+   it runs (`Purpose::Runs`). Operations live in engine crates, which
+   cannot name the desktop editor's commands or tools, so the binding sits
+   beside the handler that calls the operation. `steelgum --describe
+   --json` and the generated tables show the joined view.
+2. **Access plus needs, not one effect class.** An operation has two
+   fields: `access`, exactly one of read-only, authored write and per-user
+   write, and `needs`, any of window, build or process, and network.
    `steelgum_run_command` needs a window and can write; `steelgum_play`
-   builds the game and writes per-user captures. I recommend **two fields:
-   `access` (exactly one of read-only, authored write, per-user write) and
-   `needs` (any of window, build or process, network)**.
-3. **Owner concerns as a JSON data file or as Rust beside each owner?**
-   Owners span the root, desktop, Bevy and door game workspaces and the
-   Python scripts, and no one binary links them all. I recommend **one
-   data file, `docs/registry/ownership.json`**, kept honest by
-   `owner-path` (paths and entry points must exist) and
-   `operation-owner-unregistered`.
-4. **Must a new concern ship with a hygiene rule or a test?** I recommend
-   **yes**: `owner-unenforced` is ledgered, so today's review-only concerns
-   are the ceiling and the count only falls. A concern no check can
-   enforce needs Jack's approval to raise the count, with its reason.
+   builds the game and writes per-user captures.
+3. **Owner concerns are one data file.** They live in
+   `docs/registry/ownership.json`, because owners span the root, desktop,
+   Bevy and door game workspaces and the Python scripts, and no one binary
+   links them all. `owner-path` and `operation-owner-unregistered` keep it
+   honest.
+4. **A new concern ships with a hygiene rule or a test.** `owner-unenforced`
+   is ledgered, so today's review-only concerns are the ceiling and the
+   count only falls. Raising it needs Jack's approval, with the reason no
+   check can enforce the concern.

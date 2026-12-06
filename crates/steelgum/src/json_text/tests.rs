@@ -176,3 +176,38 @@ fn strings_render_with_serde_json_escapes() {
     let key = Node::Object(vec![("a\"b\n".to_owned(), Node::Null)]);
     assert_eq!(key.to_json(), r#"{"a\"b\n":null}"#);
 }
+
+#[test]
+fn compact_text_gets_compact_arrays_without_inner_spaces() {
+    let compact = r#"{"kind":"k","joints":[],"parts":[[0.5,1]],"tags":["a"]}"#;
+    let changed = edited(
+        compact,
+        |node| {
+            *entry(node, "joints") = Node::parse(r#"["hip", "knee"]"#).unwrap();
+            items(entry(node, "parts")).push(Node::parse("[2, 3]").unwrap());
+            items(entry(node, "tags")).push(Node::String("b".into()));
+        },
+        Numbers::Exact,
+    );
+    assert_eq!(
+        changed,
+        r#"{"kind":"k","joints":["hip","knee"],"parts":[[0.5,1],[2,3]],"tags":["a","b"]}"#
+    );
+}
+
+#[test]
+fn spaced_text_keeps_its_spaces_and_a_colon_in_a_string_is_no_evidence() {
+    let spaced = r#"{"url": "https://example.com", "joints": [], "list": [1]}"#;
+    let changed = edited(
+        spaced,
+        |node| {
+            *entry(node, "joints") = Node::parse(r#"["hip","knee"]"#).unwrap();
+            items(entry(node, "list")).push(Node::parse("[2,3]").unwrap());
+        },
+        Numbers::Exact,
+    );
+    assert_eq!(
+        changed,
+        r#"{"url": "https://example.com", "joints": ["hip", "knee"], "list": [1, [2, 3]]}"#
+    );
+}

@@ -134,6 +134,24 @@ impl Writer<'_> {
         &self.source[range.clone()]
     }
 
+    /// Whether a value written in the place of `node` puts a space after
+    /// its commas and colons: as `node` itself does when it holds either,
+    /// otherwise as the line it sits on does, so an empty array in compact
+    /// text stays compact. A line with neither, such as an empty array on
+    /// its own line, gets the spaced style.
+    fn spaced(&self, node: &Spanned) -> bool {
+        let range = &node.range;
+        let line_start = self.source[..range.start]
+            .rfind('\n')
+            .map_or(0, |at| at + 1);
+        let line_end = self.source[range.end..]
+            .find('\n')
+            .map_or(self.source.len(), |at| range.end + at);
+        separator_style(self.text(range))
+            .or_else(|| separator_style(&self.source[line_start..line_end]))
+            .unwrap_or(true)
+    }
+
     fn node(&self, old: &Spanned, new: &Node, edits: &mut Edits) {
         if self.same(old, new) {
             return;
@@ -266,8 +284,7 @@ impl Writer<'_> {
                 .trim_start_matches(',')
                 .to_owned(),
             None => {
-                let spaced = self.text(&old.range).contains(", ");
-                self.lone_separator(old.range.start + 1..items[0].range.start, spaced)
+                self.lone_separator(old.range.start + 1..items[0].range.start, self.spaced(old))
             }
         };
         let neighbour = &items[prefix.min(lo - 1)];
@@ -324,7 +341,7 @@ impl Writer<'_> {
         if text.contains('\n') {
             render_pretty(value, &indentation_of_separator(separator), &mut out);
         } else {
-            render_compact(value, text.contains(": ") || text.contains(", "), &mut out);
+            render_compact(value, self.spaced(neighbour), &mut out);
         }
         out
     }
@@ -341,9 +358,7 @@ impl Writer<'_> {
             let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
             render_pretty(value, &indent, &mut out);
         } else {
-            // An empty container gives no evidence, so it gets the spaced style.
-            let spaced = text.contains(": ") || text.contains(", ") || text.len() <= 2;
-            render_compact(value, spaced, &mut out);
+            render_compact(value, self.spaced(old), &mut out);
         }
         out
     }
@@ -354,6 +369,25 @@ fn indentation_of_separator(separator: &str) -> String {
     separator
         .rsplit_once('\n')
         .map_or_else(String::new, |(_, indent)| indent.to_owned())
+}
+
+/// Whether JSON text puts a space after its first comma or colon outside a
+/// string, or `None` when it has neither, such as a scalar or an empty
+/// container.
+fn separator_style(text: &str) -> Option<bool> {
+    let bytes = text.as_bytes();
+    let mut in_string = false;
+    let mut escaped = false;
+    for (at, byte) in bytes.iter().enumerate() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if in_string => escaped = true,
+            b'"' => in_string = !in_string,
+            b',' | b':' if !in_string => return Some(bytes.get(at + 1) == Some(&b' ')),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The byte length of the JSON string literal at the start of `text`.

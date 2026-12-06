@@ -7,11 +7,13 @@
 //! [`ShotStage`], such as placing its player at `position` and facing the
 //! view. Each frame is one fixed tick (see `lockstep`).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use bevy::render::view::screenshot::save_to_disk;
+use bevy::render::view::screenshot::{ScreenshotCaptured, save_to_disk};
+use steelgum::capture::visibility::blank_frame;
 use steelgum::capture::{CaptureResults, RESULTS_FILE, ScreenshotResult, Shot, ShotList};
 use steelgum::frame_times::FrameTimes;
 use steelgum::input::Input;
@@ -19,6 +21,9 @@ use steelgum::input::Input;
 use super::lockstep::{FrameClock, PressInput, ScriptedInput, resolve};
 use super::state::{GameState, RunnerSystems};
 use crate::capture::OffscreenTarget;
+use crate::capture::id_pass::{
+    IdPassFrame, IdPassPlugin, IdPassRequest, IdPassRequests, IdPassSystems, VisibilityReports,
+};
 use crate::input::{InputActions, InputActionsSystems};
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -77,7 +82,14 @@ pub(crate) struct CaptureRun {
     samples: Vec<Duration>,
     saved: Vec<PathBuf>,
     results: Vec<ScreenshotResult>,
+    /// Screenshots requested last frame, whose frame time is known next.
+    timing: Vec<String>,
 }
+
+/// Warnings about each saved image, by screenshot name, filled in as the
+/// images come back from the GPU.
+#[derive(Resource, Default)]
+struct ImageChecks(HashMap<String, Vec<String>>);
 
 impl CaptureRun {
     pub(crate) fn new(list: ShotList, directory: PathBuf) -> Self {
@@ -89,12 +101,44 @@ impl CaptureRun {
             samples: Vec::new(),
             saved: Vec::new(),
             results: Vec::new(),
+            timing: Vec::new(),
         }
+    }
+
+    /// The screenshots taken when the current frame ends, with their shot.
+    fn due(&self) -> Vec<(String, &Shot)> {
+        let Progress::Shooting { index, frame } = self.progress else {
+            return Vec::new();
+        };
+        let (shot, first, done) = (&self.list.shots[index], index == 0, frame + 1);
+        let step = shot
+            .step_ending(done, first)
+            .and_then(|step| step.shot.clone());
+        let own = (done >= shot.length(first)).then(|| shot.name.clone());
+        step.into_iter()
+            .chain(own)
+            .map(|name| (name, shot))
+            .collect()
+    }
+
+    /// Whether any shot asks for visibility reports.
+    fn reports_visibility(&self) -> bool {
+        self.list.shots.iter().any(Shot::reports_visibility)
     }
 }
 
 pub(crate) fn plugin(app: &mut App, run: CaptureRun) {
+    // The ID pass costs nothing unless a shot asks for a report.
+    if run.reports_visibility() {
+        app.add_plugins(IdPassPlugin).add_systems(
+            PostUpdate,
+            turn_on_id_pass
+                .before(IdPassSystems)
+                .before(RunnerSystems::Collect),
+        );
+    }
     app.insert_resource(run)
+        .init_resource::<ImageChecks>()
         .add_systems(Startup, resolve_inputs)
         .add_systems(PreUpdate, choose_input.before(PressInput))
         .add_systems(
@@ -105,8 +149,37 @@ pub(crate) fn plugin(app: &mut App, run: CaptureRun) {
         )
         .add_systems(
             PostUpdate,
-            (advance, finish).chain().in_set(RunnerSystems::Collect),
+            (time_frames, advance, finish)
+                .chain()
+                .in_set(RunnerSystems::Collect),
         );
+}
+
+/// Render the ID pass on frames that save a screenshot of a shot that asks
+/// for a visibility report.
+///
+/// It also renders through the first shot's warm-up, whose frame times are
+/// not measured: the GPU builds the ID pass's pipelines while it draws, so a
+/// pass that rendered only on the frames it is read would come back empty.
+fn turn_on_id_pass(run: Res<CaptureRun>, mut frame: ResMut<IdPassFrame>) {
+    let warming_up = match run.progress {
+        Progress::Shooting { index: 0, frame } => frame < run.list.shots[0].lead(true),
+        _ => false,
+    };
+    frame.active = warming_up || run.due().iter().any(|(_, shot)| shot.reports_visibility());
+}
+
+/// The frame after a screenshot request renders it: record how long it took.
+fn time_frames(mut run: ResMut<CaptureRun>, clock: Res<FrameClock>) {
+    let (Some(previous), false) = (clock.previous, run.timing.is_empty()) else {
+        return;
+    };
+    let milliseconds = (previous.as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
+    for name in std::mem::take(&mut run.timing) {
+        if let Some(result) = run.results.iter_mut().find(|result| result.name == name) {
+            result.capture_frame_ms = Some(milliseconds);
+        }
+    }
 }
 
 fn resolve_inputs(
@@ -176,6 +249,7 @@ fn advance(
     state: Res<GameState>,
     clock: Res<FrameClock>,
     offscreen: Option<Res<OffscreenTarget>>,
+    mut requests: Option<ResMut<IdPassRequests>>,
 ) {
     let Progress::Shooting { index, frame } = run.progress else {
         return;
@@ -187,21 +261,20 @@ fn advance(
     {
         run.samples.push(previous);
     }
-    let done = frame + 1;
-    if let Some(name) = shot
-        .step_ending(done, first)
-        .and_then(|step| step.shot.clone())
-    {
+    let due: Vec<String> = run.due().into_iter().map(|(name, _)| name).collect();
+    for name in due {
         screenshot(&mut commands, &mut run, &state, offscreen.as_deref(), &name);
+        if shot.reports_visibility()
+            && let Some(requests) = requests.as_deref_mut()
+        {
+            requests.0.push(IdPassRequest {
+                name,
+                focus: shot.focus.clone(),
+            });
+        }
     }
+    let done = frame + 1;
     let next = if done >= shot.length(first) {
-        screenshot(
-            &mut commands,
-            &mut run,
-            &state,
-            offscreen.as_deref(),
-            &shot.name,
-        );
         if index + 1 < run.list.shots.len() {
             Progress::Shooting {
                 index: index + 1,
@@ -224,10 +297,21 @@ fn screenshot(
     name: &str,
 ) {
     let path = run.directory.join(format!("{name}.png"));
+    let checked = name.to_owned();
     commands
         .spawn(crate::capture::screenshot(offscreen))
-        .observe(save_to_disk(path.clone()));
+        .observe(save_to_disk(path.clone()))
+        .observe(
+            move |captured: On<ScreenshotCaptured>, mut checks: ResMut<ImageChecks>| {
+                let warnings = match captured.image.data.as_deref() {
+                    Some(rgba) => blank_frame(rgba).into_iter().collect(),
+                    None => vec!["The screenshot was read back without pixels".to_owned()],
+                };
+                checks.0.insert(checked.clone(), warnings);
+            },
+        );
     run.saved.push(path);
+    run.timing.push(name.to_owned());
     let (values, problems) = state.checked();
     let samples = std::mem::take(&mut run.samples);
     run.results.push(ScreenshotResult {
@@ -235,19 +319,66 @@ fn screenshot(
         state: values,
         state_problems: problems,
         frame_times: FrameTimes::from_samples(&samples),
+        capture_frame_ms: None,
+        warnings: Vec::new(),
+        visibility: None,
     });
 }
 
+/// What is still on its way: screenshot files, image checks and the
+/// visibility reports of shots that ask for one.
+fn missing_outputs(
+    run: &CaptureRun,
+    checks: &ImageChecks,
+    reports: Option<&VisibilityReports>,
+) -> Vec<String> {
+    let files = (run.saved.iter())
+        .filter(|path| !path.is_file())
+        .map(|path| path.display().to_string());
+    let checked = (run.results.iter())
+        .filter(|result| !checks.0.contains_key(&result.name))
+        .map(|result| format!("{} (image check)", result.name));
+    let reported = run
+        .list
+        .shots
+        .iter()
+        .filter(|shot| shot.reports_visibility());
+    let wanted: Vec<&str> = run
+        .list
+        .screenshots()
+        .filter(|name| {
+            reported.clone().any(|shot| {
+                shot.name == *name
+                    || shot
+                        .input
+                        .iter()
+                        .any(|step| step.shot.as_deref() == Some(name))
+            })
+        })
+        .collect();
+    let unreported = wanted
+        .into_iter()
+        .filter(|name| !reports.is_some_and(|reports| reports.0.contains_key(*name)))
+        .map(|name| format!("{name} (visibility report)"));
+    files.chain(checked).chain(unreported).collect()
+}
+
 /// Once every file exists, write the results, print each path and exit.
-fn finish(mut run: ResMut<CaptureRun>, mut exit: MessageWriter<AppExit>) {
+fn finish(
+    mut run: ResMut<CaptureRun>,
+    mut checks: ResMut<ImageChecks>,
+    mut reports: Option<ResMut<VisibilityReports>>,
+    mut exit: MessageWriter<AppExit>,
+) {
     let Progress::Saving { waited } = run.progress else {
         return;
     };
-    if !run.saved.iter().all(|path| path.is_file()) {
+    let missing = missing_outputs(&run, &checks, reports.as_deref());
+    if !missing.is_empty() {
         if waited >= SAVE_TIMEOUT_FRAMES {
-            let missing: Vec<_> = run.saved.iter().filter(|path| !path.is_file()).collect();
             steelgum_platform::log::error(format_args!(
-                "Steelgum runner: screenshots were not written: {missing:?}"
+                "Steelgum runner: screenshots were not finished: {}",
+                missing.join(", ")
             ));
             exit.write(AppExit::error());
             run.progress = Progress::Finished;
@@ -257,7 +388,31 @@ fn finish(mut run: ResMut<CaptureRun>, mut exit: MessageWriter<AppExit>) {
         return;
     }
     run.progress = Progress::Finished;
-    let results = CaptureResults::new(std::mem::take(&mut run.results));
+    let mut screenshots = std::mem::take(&mut run.results);
+    for result in &mut screenshots {
+        // Every screenshot has its check by now: `missing_outputs` waited for it.
+        if let Some(warnings) = checks.0.remove(&result.name) {
+            result.warnings = warnings;
+        }
+        let Some(report) = reports
+            .as_deref_mut()
+            .and_then(|reports| reports.0.remove(&result.name))
+        else {
+            continue;
+        };
+        match report {
+            Ok(report) => result.visibility = Some(report),
+            Err(message) => {
+                steelgum_platform::log::error(format_args!(
+                    "Steelgum runner: the visibility report of {} failed: {message}",
+                    result.name
+                ));
+                exit.write(AppExit::error());
+                return;
+            }
+        }
+    }
+    let results = CaptureResults::new(screenshots);
     let path = run.directory.join(RESULTS_FILE);
     let written = serde_json::to_vec_pretty(&results)
         .map_err(|error| ErrorChain(&error).to_string())

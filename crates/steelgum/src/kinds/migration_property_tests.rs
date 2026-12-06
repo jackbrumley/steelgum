@@ -20,11 +20,13 @@ use super::*;
 use crate::fuzz::{self, Mutation};
 
 /// Every migration step of every engine kind, as the kind and the version
-/// the step starts from.
+/// the step starts from. Exchange kinds have none: a reader accepts only
+/// its own build's version.
 fn steps() -> Vec<(&'static Kind, u32)> {
     let engine = engine().expect("the engine kinds register");
     engine
         .iter()
+        .filter(|kind| kind.scope() != crate::kinds::Scope::Exchange)
         .flat_map(|kind| (1..kind.version()).map(move |from| (kind, from)))
         .collect()
 }

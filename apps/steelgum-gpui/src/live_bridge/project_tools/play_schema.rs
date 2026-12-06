@@ -5,12 +5,12 @@
 //! hit the macro's recursion limit.
 
 use serde_json::{Value, json};
-use steelgum::capture::{MAX_SHOTS, MAX_STRIP_FRAMES};
+use steelgum::capture::{MAX_FOCUS, MAX_SHOTS, MAX_STRIP_FRAMES};
 
 pub(super) fn definition(name: &str) -> Value {
     json!({
         "name": name,
-        "description": "Build the game and show each shot in the running game: the player at a position, facing a direction, optionally aiming, posed mid-stride or playing a script of input actions. Returns a screenshot of each shot inline, with the real lighting, models and HUD. Games that declare offscreen capture open no window. Each screenshot also returns the game's declared state values and frame times (mean, p95 and max ms). Call with describe: true to read the game declaration: its extra shot fields, orbit targets, motions and the state keys it publishes, with JSON Schemas. Builds can take minutes.",
+        "description": "Build the game and show each shot in the running game: the player at a position, facing a direction, optionally aiming, posed mid-stride or playing a script of input actions. Returns a screenshot of each shot inline, with the real lighting, models and HUD. Games that declare offscreen capture open no window. Each screenshot also returns the game's declared state values, frame times (mean, p95 and max ms), the time of the frame that drew it, and warnings such as a blank frame. With visibility or focus, it also returns a visibility report of the scene objects it shows. Call with describe: true to read the game declaration: its extra shot fields, orbit targets, motions and the state keys it publishes, with JSON Schemas. Builds can take minutes.",
         "inputSchema": {
             "type": "object", "additionalProperties": false,
             "properties": {
@@ -46,7 +46,9 @@ fn shot() -> Value {
             "rig_orbit": rig_orbit(),
             "pose": pose(),
             "wait_frames": {"type": "integer", "minimum": 1, "description": "Frames before the screenshot. Default 45; the first shot waits at least 240 while assets load. With input, these frames follow the script."},
-            "input": input()
+            "input": input(),
+            "visibility": {"type": "boolean", "description": "Also draw an ID pass and return, for each screenshot of this shot, which scene objects it shows by stable object ID: visible pixels, screen box, the share of the projected area that is visible, the object covering it, and a state (visible, partly_hidden, hidden, off_screen, behind_camera). Costs one extra render on the screenshot frames only."},
+            "focus": {"type": "array", "maxItems": MAX_FOCUS, "uniqueItems": true, "items": {"type": "string", "minLength": 1}, "description": "Stable object IDs this shot is about. Implies visibility; each screenshot warns when one of them is hidden, outside the frame, behind the camera or not drawn, such as \"door-3 is hidden behind wall-2 (0 of 5,210 projected pixels visible)\"."}
         }
     })
 }

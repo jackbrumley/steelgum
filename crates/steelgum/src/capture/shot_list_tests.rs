@@ -19,7 +19,7 @@ fn interface() -> CaptureInterface {
 fn parse(shots: &str) -> Result<ShotList, String> {
     ShotList::parse(
         &format!(
-            r#"{{"kind": "steelgum.capture-shot-list", "version": 1, "offscreen": true, "shots": {shots}}}"#
+            r#"{{"kind": "steelgum.capture-shot-list", "version": 2, "offscreen": true, "shots": {shots}}}"#
         ),
         &interface(),
     )
@@ -97,7 +97,7 @@ fn the_rig_is_read_as_its_own_field() {
     let mut interface = interface();
     interface.rigs = vec!["overview".into()];
     let list = ShotList::parse(
-        r#"{"kind": "steelgum.capture-shot-list", "version": 1, "offscreen": true,
+        r#"{"kind": "steelgum.capture-shot-list", "version": 2, "offscreen": true,
             "shots": [{"name": "a", "position": [0, 0], "rig": "overview"}]}"#,
         &interface,
     )
@@ -173,9 +173,9 @@ fn a_list_from_another_build_is_refused() {
     };
     let shots = r#""shots": [{"name": "a", "position": [0, 0]}]"#;
     for text in [
-        format!(r#"{{"version": 2, "offscreen": true, {shots}}}"#),
+        format!(r#"{{"version": 3, "offscreen": true, {shots}}}"#),
         format!(
-            r#"{{"kind": "steelgum.capture-shot-list", "version": 2, "offscreen": true, {shots}}}"#
+            r#"{{"kind": "steelgum.capture-shot-list", "version": 3, "offscreen": true, {shots}}}"#
         ),
     ] {
         let error = read(&text).unwrap_err();
@@ -201,4 +201,25 @@ fn the_door_game_crouch_shots_are_a_current_shot_list() {
         .map(|shot| shot.stance.as_deref())
         .collect();
     assert_eq!(stances, [None, Some("crouch"), Some("crouch")]);
+}
+
+#[test]
+fn focus_asks_for_a_report_and_names_distinct_object_ids() {
+    let list = parse(
+        r#"[{"name": "a", "position": [0, 0], "focus": ["door", "wall-2"]},
+                        {"name": "b", "position": [0, 0], "visibility": true},
+                        {"name": "c", "position": [0, 0]}]"#,
+    )
+    .unwrap();
+    let reports: Vec<_> = list.shots.iter().map(Shot::reports_visibility).collect();
+    assert_eq!(reports, [true, true, false]);
+    assert_eq!(list.shots[0].focus, ["door", "wall-2"]);
+    assert!(list.shots[0].fields.is_empty());
+    for focus in [r#"["door", "door"]"#, r#"["Not An ID"]"#, r#"[""]"#] {
+        let error = parse(&format!(
+            r#"[{{"name": "a", "position": [0, 0], "focus": {focus}}}]"#
+        ))
+        .unwrap_err();
+        assert!(error.contains("focus must list"), "{error}");
+    }
 }

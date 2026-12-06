@@ -31,7 +31,7 @@ fn passes_declared_fields_through_and_asks_for_offscreen() {
     let plan = plan(&interface(), shots).unwrap();
     let list = serde_json::to_value(&plan.list).unwrap();
     assert_eq!(list["kind"], "steelgum.capture-shot-list");
-    assert_eq!(list["version"], 1);
+    assert_eq!(list["version"], 2);
     assert_eq!(list["offscreen"], true);
     assert_eq!(list["shots"][0]["view"], "third_person");
     assert_eq!(list["shots"][0]["orbit"]["target"], "feet");

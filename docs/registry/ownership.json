@@ -4443,6 +4443,72 @@
       "tests": []
     },
     {
+      "uuid": "01a24a0d-148c-7b16-af33-37bbf212f83f",
+      "name": "capture-visibility-reports",
+      "group": "games-playtests-and-capture",
+      "concern": "Visibility reports of captured frames: the ID pass, object codes and their colours, the projected area, the report's states and warnings, blank frames and focus warnings",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/capture/visibility.rs"
+            },
+            {
+              "path": "crates/steelgum/src/capture/visibility/raster.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/capture/id_pass.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/capture/id_pass/project.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "visibility::measure"
+        },
+        {
+          "kind": "symbol",
+          "name": "visibility::blank_frame"
+        },
+        {
+          "kind": "symbol",
+          "name": "VisibilityReport"
+        },
+        {
+          "kind": "symbol",
+          "name": "Shot::reports_visibility",
+          "defined_in": "crates/steelgum/src/capture/shot_list.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "IdPassPlugin"
+        },
+        {
+          "kind": "symbol",
+          "name": "IdPassFrame"
+        },
+        {
+          "kind": "symbol",
+          "name": "IdPassRequests"
+        },
+        {
+          "kind": "symbol",
+          "name": "VisibilityReports"
+        },
+        {
+          "kind": "symbol",
+          "name": "IdPassCamera",
+          "detail": "excluded from scene lighting, sky and fog"
+        }
+      ],
+      "never": "Decide which object a pixel shows from the colour image, count an object's pixels or decide whether it is hidden outside `visibility::measure`, give a scene object an ID-pass colour another way, or draw on `ID_LAYER`.",
+      "tests": []
+    },
+    {
       "uuid": "01a249dc-a4a7-7c49-ae6e-76fdbf1b73cb",
       "name": "game-captures",
       "group": "games-playtests-and-capture",

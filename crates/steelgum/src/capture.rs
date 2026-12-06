@@ -24,7 +24,7 @@ mod shot_list;
 pub mod visibility;
 
 pub use results::{CaptureResults, RESULTS_FILE, ScreenshotResult};
-pub use shot_list::{InputStep, Shot, ShotList, WARM_UP_FRAMES};
+pub use shot_list::{InputStep, MAX_FOCUS, Shot, ShotList, WARM_UP_FRAMES};
 
 /// Shots in one request, before strips are expanded.
 pub const MAX_SHOTS: usize = 8;
@@ -37,7 +37,7 @@ pub const MAX_STRIP_FRAMES: u64 = 12;
 const STRIP_WAIT_FRAMES: u64 = 8;
 
 /// Shot fields Steelgum defines besides `pose`.
-const ENGINE_FIELDS: [&str; 10] = [
+const ENGINE_FIELDS: [&str; 12] = [
     "name",
     "position",
     "yaw_degrees",
@@ -48,6 +48,8 @@ const ENGINE_FIELDS: [&str; 10] = [
     "orbit",
     "wait_frames",
     "input",
+    "visibility",
+    "focus",
 ];
 /// The fields of a shot's orbit.
 const ORBIT_FIELDS: [&str; 6] = [

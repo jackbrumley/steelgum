@@ -85,6 +85,13 @@
     "Shot": {
       "additionalProperties": true,
       "properties": {
+        "focus": {
+          "description": "Stable object IDs the shot is about. Each screenshot reports their\nvisibility and warns when one is hidden, outside the frame or not\ndrawn. Implies `visibility`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "input": {
           "default": [],
           "description": "Scripted play after the player is placed.",
@@ -141,6 +148,10 @@
             "null"
           ]
         },
+        "visibility": {
+          "description": "Draw an ID pass beside each screenshot of this shot and report which\nscene objects it shows (see [`super::visibility`]).",
+          "type": "boolean"
+        },
         "wait_frames": {
           "default": 45,
           "description": "Frames to show the view before the screenshot. With `input`, these\nframes follow the script.",
@@ -181,7 +192,7 @@
       "type": "array"
     },
     "version": {
-      "const": 1,
+      "const": 2,
       "description": "The format version. Steelgum programs exchange only this version; a file of any other version came from a different Steelgum build."
     }
   },

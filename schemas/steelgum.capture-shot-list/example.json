@@ -1,6 +1,6 @@
 {
   "kind": "steelgum.capture-shot-list",
-  "version": 1,
+  "version": 2,
   "offscreen": true,
   "shots": [
     {
@@ -10,7 +10,8 @@
       "pitch_degrees": -5.0,
       "wait_frames": 45,
       "input": [],
-      "orbit": {"yaw_degrees": 30, "distance": 2.5, "target": "feet"}
+      "orbit": {"yaw_degrees": 30, "distance": 2.5, "target": "feet"},
+      "focus": ["door"]
     },
     {
       "name": "walked",

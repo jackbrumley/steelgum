@@ -1,0 +1,295 @@
+{
+  "$comment": "exchange: Steelgum programs pass this format to each other during one run and never store it, so only its current version exists",
+  "$defs": {
+    "FrameTimes": {
+      "additionalProperties": false,
+      "description": "Mean, 95th percentile and slowest frame of a run of frames, in milliseconds.",
+      "properties": {
+        "frames": {
+          "description": "Frames measured.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_ms": {
+          "format": "double",
+          "type": "number"
+        },
+        "mean_ms": {
+          "format": "double",
+          "type": "number"
+        },
+        "p95_ms": {
+          "description": "The time 95% of the frames stayed within, by nearest rank.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "frames",
+        "mean_ms",
+        "p95_ms",
+        "max_ms"
+      ],
+      "type": "object"
+    },
+    "ObjectVisibility": {
+      "additionalProperties": false,
+      "description": "One object's share of a frame.",
+      "properties": {
+        "hidden_behind": {
+          "description": "The scene object covering most of this object's hidden pixels.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "projected_pixels": {
+          "description": "Pixels the object would cover if nothing stood in front of it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "screen_box": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScreenBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The box around the visible pixels."
+        },
+        "state": {
+          "$ref": "#/$defs/VisibilityState"
+        },
+        "visible_pixels": {
+          "description": "Pixels of the frame that show this object.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "visible_share": {
+          "description": "`visible_pixels` over `projected_pixels`, from 0 to 1.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "state",
+        "visible_pixels",
+        "projected_pixels",
+        "visible_share"
+      ],
+      "type": "object"
+    },
+    "ScreenBox": {
+      "additionalProperties": false,
+      "description": "A box of pixels, from the top-left of the frame.",
+      "properties": {
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "left": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "top": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "left",
+        "top",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "ScreenshotResult": {
+      "additionalProperties": false,
+      "properties": {
+        "capture_frame_ms": {
+          "description": "How long the frame that drew the screenshot took, in milliseconds,\nmeasured as the frame after the request, which renders it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "frame_times": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameTimes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The frames since the previous screenshot of the shot, after any warm-up."
+        },
+        "name": {
+          "description": "The screenshot's file stem.",
+          "type": "string"
+        },
+        "state": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "The game's declared state when the screenshot was taken.",
+          "type": "object"
+        },
+        "state_problems": {
+          "description": "Published state that broke the declaration, as `pointer: message`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "visibility": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VisibilityReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which scene objects the frame shows, when the shot asked for it."
+        },
+        "warnings": {
+          "description": "Problems with the image itself, such as a blank frame.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "VisibilityReport": {
+      "additionalProperties": false,
+      "description": "What one screenshot shows of the scene's objects.",
+      "properties": {
+        "behind_camera": {
+          "description": "Drawn objects entirely behind the camera.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cpu_ms": {
+          "description": "CPU time spent projecting the objects and reading the ID pass, in\nmilliseconds. The GPU's share shows in the screenshot's frame time.",
+          "format": "double",
+          "type": "number"
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "objects": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ObjectVisibility"
+          },
+          "description": "Objects whose projection reaches the frame, and every focus object,\nby stable object ID.",
+          "type": "object"
+        },
+        "off_screen": {
+          "description": "Drawn objects in front of the camera but outside the frame.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "description": "Problems with the frame or the focus objects, in plain words.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "width": {
+          "description": "The frame's size in pixels.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "objects",
+        "cpu_ms"
+      ],
+      "type": "object"
+    },
+    "VisibilityState": {
+      "oneOf": [
+        {
+          "const": "visible",
+          "description": "At least [`FULLY_VISIBLE_SHARE`] of its projected area shows.",
+          "type": "string"
+        },
+        {
+          "const": "partly_hidden",
+          "description": "Some of it shows, the rest is covered.",
+          "type": "string"
+        },
+        {
+          "const": "hidden",
+          "description": "It lies in the frame, but none of it shows.",
+          "type": "string"
+        },
+        {
+          "const": "off_screen",
+          "description": "In front of the camera, but outside the frame.",
+          "type": "string"
+        },
+        {
+          "const": "behind_camera",
+          "description": "Entirely behind the camera.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "steelgum.capture-results",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "screenshots": {
+      "items": {
+        "$ref": "#/$defs/ScreenshotResult"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 2,
+      "description": "The format version. Steelgum programs exchange only this version; a file of any other version came from a different Steelgum build."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "screenshots"
+  ],
+  "title": "CaptureResults",
+  "type": "object"
+}

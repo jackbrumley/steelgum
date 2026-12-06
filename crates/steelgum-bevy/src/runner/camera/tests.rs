@@ -272,7 +272,7 @@ fn a_capture_shot_shows_its_named_rig_headless() {
         rigs: vec!["eyes".into(), "overview".into()],
     };
     let list = ShotList::parse(
-        r#"{"kind": "steelgum.capture-shot-list", "version": 1, "offscreen": false, "shots": [
+        r#"{"kind": "steelgum.capture-shot-list", "version": 2, "offscreen": false, "shots": [
             {"name": "eyes", "position": [1, 2], "rig": "eyes"},
             {"name": "plain", "position": [1, 2]}]}"#,
         &interface,
@@ -546,7 +546,7 @@ fn a_capture_shot_shows_an_orbit_rig_from_its_rig_orbit() {
         rigs: vec!["overview".into()],
     };
     let list = ShotList::parse(
-        r#"{"kind": "steelgum.capture-shot-list", "version": 1, "offscreen": false, "shots": [{"name": "side", "position": [1, 2], "rig": "overview",
+        r#"{"kind": "steelgum.capture-shot-list", "version": 2, "offscreen": false, "shots": [{"name": "side", "position": [1, 2], "rig": "overview",
             "rig_orbit": {"yaw_degrees": 90, "pitch_degrees": 0, "distance": 3, "center_offset": [0, 0, 0]}}]}"#,
         &interface,
     )

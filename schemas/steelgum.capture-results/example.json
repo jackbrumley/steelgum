@@ -1,16 +1,32 @@
 {
   "kind": "steelgum.capture-results",
-  "version": 1,
+  "version": 2,
   "screenshots": [
     {
       "name": "doorway",
       "state": {"doors-opened": 1},
-      "frame_times": {"frames": 45, "mean_ms": 8.2, "p95_ms": 11.5, "max_ms": 14.0}
+      "frame_times": {"frames": 45, "mean_ms": 8.2, "p95_ms": 11.5, "max_ms": 14.0},
+      "capture_frame_ms": 9.4,
+      "visibility": {
+        "width": 1280,
+        "height": 720,
+        "objects": {
+          "door": {"state": "hidden", "visible_pixels": 0, "projected_pixels": 5210,
+                   "visible_share": 0.0, "hidden_behind": "left-partition"},
+          "end-wall": {"state": "visible", "visible_pixels": 20480, "projected_pixels": 20480,
+                       "visible_share": 1.0,
+                       "screen_box": {"left": 300, "top": 200, "width": 640, "height": 32}}
+        },
+        "behind_camera": ["start-wall"],
+        "warnings": ["door is hidden behind left-partition (0 of 5,210 projected pixels visible)"],
+        "cpu_ms": 1.8
+      }
     },
     {
       "name": "walked",
       "state": {"doors-opened": 2},
-      "state_problems": ["/doors-opened: must be at most 1"]
+      "state_problems": ["/doors-opened: must be at most 1"],
+      "warnings": ["The frame is blank: every pixel is close to one colour, #000000"]
     }
   ]
 }

@@ -28,6 +28,8 @@ use crate::kinds::{
 pub const WARM_UP_FRAMES: u32 = 240;
 /// Frames a shot shows its view before the screenshot when it sets none.
 const DEFAULT_WAIT_FRAMES: u32 = 45;
+/// Focus objects one shot may name.
+pub const MAX_FOCUS: usize = 16;
 /// The pitch limit of a shot's view, in degrees either way.
 const MAX_PITCH_DEGREES: f32 = 88.;
 
@@ -44,7 +46,7 @@ pub struct ShotList {
 
 impl EngineKind for ShotList {
     const ID: KindId = KindId::new("steelgum.capture-shot-list");
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     const LABEL: &'static str = "Capture shot list";
     const DESCRIPTION: &'static str =
         "The shots a game runner takes in capture mode, written by the editor for steelgum_play.";
@@ -114,6 +116,15 @@ pub struct Shot {
     /// rig's own terms. Needs `rig`.
     #[serde(default)]
     pub rig_orbit: Option<OrbitView>,
+    /// Draw an ID pass beside each screenshot of this shot and report which
+    /// scene objects it shows (see [`super::visibility`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub visibility: bool,
+    /// Stable object IDs the shot is about. Each screenshot reports their
+    /// visibility and warns when one is hidden, outside the frame or not
+    /// drawn. Implies `visibility`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub focus: Vec<String>,
     /// Every other field, checked against the runner's interface, for the game to apply.
     #[serde(flatten)]
     pub fields: Map<String, Value>,
@@ -217,7 +228,19 @@ impl Shot {
         if self.stance.as_ref().is_some_and(String::is_empty) {
             return Err("stance must name a stance of the character profile");
         }
+        let unique: BTreeSet<_> = self.focus.iter().collect();
+        if self.focus.len() > MAX_FOCUS
+            || unique.len() < self.focus.len()
+            || !self.focus.iter().all(|id| identity::valid_label(id))
+        {
+            return Err("focus must list up to 16 different stable object IDs");
+        }
         Ok(())
+    }
+
+    /// Whether each screenshot of this shot carries a visibility report.
+    pub fn reports_visibility(&self) -> bool {
+        self.visibility || !self.focus.is_empty()
     }
 
     /// Frames before the script starts: the warm-up on the first shot.

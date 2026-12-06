@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use steelgum::environment::{self, Clock, Lighting, SkyColors};
 
 use super::session::Session;
+use crate::capture::id_pass::IdPassCamera;
 use crate::scene::{DisplayedScene, SceneLight, SceneLighting, dress_camera, scene_light, sky_box};
 
 /// The clock the scene's environment follows.
@@ -125,8 +126,9 @@ fn light_scene(
     mut images: ResMut<Assets<Image>>,
     suns: Query<Entity, With<EnvironmentSun>>,
     sun_layers: Res<SunLayers>,
-    cameras: Query<Entity, With<Camera3d>>,
-    new_cameras: Query<(), Added<Camera3d>>,
+    // The ID pass draws flat codes: no sky or fog may tint them.
+    cameras: Query<Entity, (With<Camera3d>, Without<IdPassCamera>)>,
+    new_cameras: Query<(), (Added<Camera3d>, Without<IdPassCamera>)>,
     mut lit: Local<Lit>,
 ) {
     let rendering = session

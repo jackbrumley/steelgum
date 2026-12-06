@@ -4,8 +4,9 @@
 //! declaration, checks the request against the capture interface the
 //! declaration implies and runs the runner's capture mode with the
 //! resulting shot list. A runner that declares offscreen capture opens no
-//! window. The runner writes each screenshot's published state and frame
-//! times, which the result carries. The declaration, the shot list and the
+//! window. The runner writes each screenshot's published state, frame
+//! times, image warnings and, for shots that ask, a visibility report of
+//! the scene objects it shows, which the result carries. The declaration, the shot list and the
 //! results are exchange kinds, so the runner must come from this Steelgum
 //! build. See "Runner capture interface" and "Game declaration" in
 //! docs/agent-interface.md.
@@ -156,6 +157,9 @@ fn attach_results(capture: &mut Value, image: &PlannedImage, results: &CaptureRe
             "state": result.state,
             "state_problems": result.state_problems,
             "frame_times": result.frame_times,
+            "capture_frame_ms": result.capture_frame_ms,
+            "warnings": result.warnings,
+            "visibility": result.visibility,
         }),
         None => json!({"missing": format!("The runner wrote no results for {name}")}),
     };

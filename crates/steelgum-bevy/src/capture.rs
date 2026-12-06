@@ -16,6 +16,9 @@
 
 use std::time::Duration;
 
+#[cfg(feature = "scene-rendering")]
+pub mod id_pass;
+
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{CameraUpdateSystems, ImageRenderTarget, RenderTarget};
 use bevy::prelude::*;

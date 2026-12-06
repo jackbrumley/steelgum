@@ -14,7 +14,7 @@ measured with older rules then fail until they are rebaselined on purpose with
 import re
 
 
-RULES_VERSION = 2
+RULES_VERSION = 3
 
 CATEGORIES = (
     "engine-domain",
@@ -56,7 +56,10 @@ FILE_DOMAINS = tuple((name, re.compile(pattern)) for name, pattern in (
 # engine-domain, per line. These signals point at a specific porting item
 # rather than at engine use in general, so each line that has one is flagged.
 # Physics stepping and collision queries count only outside
-# `steelgum_physics` calls.
+# `steelgum_physics` calls. Naming Steelgum's own collision types and values,
+# such as `colliders: &SceneColliders` or `collision.colliders_mut()`, passes
+# engine colliders to the engine and is not flagged either; see
+# game_audit_engine_names.py for how those names are found.
 PHYSICS = re.compile(
     r"\b(?:ray_?cast\w*|sweep\w*|penetrat\w*|collid\w*|collision\w*|aabb\w*|"
     r"(?:\w+_)?vel(?:ocity)?(?:\.[xyz]|\[\d\])?\s*[-+]=)",

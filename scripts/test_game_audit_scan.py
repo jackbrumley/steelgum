@@ -68,6 +68,53 @@ class ScanRulesTest(unittest.TestCase):
         self.assertEqual(found[7], "Engine-owned screen capture (Screenshot)")
         self.assertEqual(found[8], "Engine-owned custom shader (AsBindGroup)")
 
+    def test_engine_collision_types_and_values_are_plumbing(self):
+        self.scan_file("""\
+            use steelgum::{CollisionLayer::Movement, Scene};
+            use steelgum_physics::ColliderFilter;
+            pub fn colliders(scene: &Scene) -> steelgum_physics::SceneColliders {
+                steelgum_physics::SceneColliders::with_structures(scene)
+            }
+            """, "src/campaign.rs")
+        found = dict(self.found("""\
+            use steelgum_bevy::runner::SceneCollision;
+            fn look(collision: Option<Res<SceneCollision>>, layer: CollisionLayer) {
+                let colliders = campaign.colliders();
+                let piece = collision.colliders().piece(&id);
+                step(collision.colliders_mut(), walker, [strafe, forward]);
+                shot.advance(&campaign, &colliders, |_| true);
+                let filter = ColliderFilter::layer(CollisionLayer::Movement);
+            }
+            """, "engine-domain"))
+        self.assertEqual(found, {})
+
+    def test_game_collision_code_is_still_flagged(self):
+        found = self.found("""\
+            use steelgum_physics::SceneColliders;
+            pub struct Collider { half: [f32; 3] }
+            fn hit(colliders: &SceneColliders, boxes: &[Collider]) {}
+            fn collide(a: &Collider, b: &Collider) -> bool { overlap_aabb(a, b) }
+            fn shoot(colliders: &SceneColliders) { self.collide(colliders, last, step); }
+            fn slide(colliders: &SceneColliders) { let hit = sweep_capsule(colliders, from); }
+            """, "engine-domain")
+        self.assertEqual(found, [
+            (2, "Engine-owned physics (Collider)"),
+            (3, "Engine-owned physics (Collider)"),
+            (4, "Engine-owned physics (collide)"),
+            (5, "Engine-owned physics (collide)"),
+            (6, "Engine-owned physics (sweep_capsule)"),
+        ])
+
+    def test_collider_names_without_an_engine_type_are_flagged(self):
+        found = self.found("""\
+            struct World { colliders: Vec<Aabb> }
+            fn hit(world: &World) { for collider in &world.colliders {} }
+            """, "engine-domain")
+        self.assertEqual(found, [
+            (1, "Engine-owned physics (colliders)"),
+            (2, "Engine-owned physics (collider)"),
+        ])
+
     def test_test_code_presses_keys_and_loads_fixtures(self):
         inventory = self.scan_file("""\
             fn pause(keys: Res<ButtonInput<KeyCode>>) -> bool {

@@ -13,11 +13,12 @@ import re
 
 from game_audit_rules import (
     ARRAY_LENGTH, CATEGORIES, CONST_ITEM, FILE_DOMAINS, INCLUDE, JSON_MACRO,
-    LARGE_JSON_LINES, NAME_SIGNALS, NON_NUMERIC_TYPE, NUMBER, PATH_CALL, PATH_LIKE,
+    LARGE_JSON_LINES, NAME_SIGNALS, PHYSICS, NON_NUMERIC_TYPE, NUMBER, PATH_CALL, PATH_LIKE,
     RAW_INPUT, RULES_VERSION, RUST_NUMBER, SIGNALS, TEST_SIGNATURE, TOOLING,
     TRIVIAL_VALUES, TUNABLE_ASSIGNMENT, FIXED_NAME_WORDS, is_fixed_constant,
     is_style_constant, name_words,
 )
+from game_audit_engine_names import engine_names
 
 __all__ = ["CATEGORIES", "RULES_VERSION", "Flag", "CodeFile", "Inventory", "scan",
            "reclassify_engine_input"]
@@ -351,7 +352,17 @@ def file_domain_flags(path, uses, tests):
                    all(index in tests for index, _ in lines))
 
 
-def rust_flags(path, code, bare, tests):
+def physics_signal(plain, engine):
+    """Return the first physics word that is not engine collision plumbing."""
+    if "steelgum_physics" in plain:
+        return None
+    for found in PHYSICS.finditer(plain):
+        if not engine.is_plumbing(plain, found):
+            return found
+    return None
+
+
+def rust_flags(path, code, bare, tests, engine):
     def flag(index, category, reason, subject=""):
         return Flag(path, index + 1, category, reason, index in tests, subject=subject)
 
@@ -367,10 +378,9 @@ def rust_flags(path, code, bare, tests):
         signature = test and TEST_SIGNATURE.match(plain)
         signals = []
         for name, pattern in SIGNALS:
-            if (signature and name in NAME_SIGNALS) or (
-                    name == "physics" and "steelgum_physics" in plain):
+            if signature and name in NAME_SIGNALS:
                 continue
-            found = pattern.search(plain)
+            found = physics_signal(plain, engine) if name == "physics" else pattern.search(plain)
             if found:
                 signals.append(f"{name} ({found.group(0).strip()})")
         if signals:
@@ -439,6 +449,8 @@ def scan(game):
             tests = set()
         sources[name] = (suffix, code, bare, tests)
 
+    engine = engine_names(["\n".join(bare) for suffix, _, bare, _ in sources.values()
+                           if suffix == ".rs"])
     for name, (suffix, code, bare, tests) in sources.items():
         if is_test_file(name) or name in test_modules:
             tests = set(range(len(code)))
@@ -446,7 +458,7 @@ def scan(game):
         kind = "rust" if suffix == ".rs" else "script"
         item = CodeFile(name, kind, counted(code, everything), counted(code, tests))
         if kind == "rust":
-            item.flags = list(rust_flags(name, code, bare, tests))
+            item.flags = list(rust_flags(name, code, bare, tests, engine))
         else:
             item.flags = list(script_flags(name, code))
         files[name] = item

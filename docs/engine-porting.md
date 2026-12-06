@@ -676,6 +676,48 @@ Groundsector takes this Steelgum, it:
 6. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
    --update-baseline`; the game shrinks by about 100 lines.
 
+## Switching Groundsector to layered collision and the formats batch
+
+Collision queries, character bodies and camera probes each name the one
+collision layer they ask about (`movement`, `bodies`, `camera`,
+`projectiles`; see "Collision layers" in [Architecture](architecture.md)),
+so a game keeps no list of objects its shots or camera pass. When
+Groundsector takes this Steelgum, its `formats-upgrade` branch:
+
+1. **Scenes.** Runs `steelgum --upgrade-project`: a version 6 object's
+   `"solid": true` becomes `"blocks": ["movement", "bodies", "camera",
+   "projectiles"]`. A version 7 scene written before the `bodies` layer
+   adds `bodies` beside `movement` wherever loose structure pieces should
+   collide, with `steelgum_edit_scene` (`set_object` with `blocks`). An
+   object shots pass, which `blocks_shots` listed, leaves `projectiles`
+   out of its `blocks`.
+2. **Queries.** Builds colliders with `SceneColliders::new(scene)` or
+   `SceneColliders::with_structures(scene)`, and names the layer first in
+   every query: `cast_ray(CollisionLayer::Projectiles, origin, direction,
+   length, skip)`, `ray_hits(CollisionLayer::Camera, ...)`. Loose pieces
+   touch only colliders that block `bodies`; a collider is a sensor only
+   when it blocks nothing.
+3. **Character bodies.** Passes the layer the body moves on:
+   `CharacterQueries { colliders, layer: CollisionLayer::Movement, filter }`,
+   and `move_character`, `character_fits`, `character_overlaps` and
+   `cast_character` take a `CollisionLayer`. A runner game with
+   `Character` needs nothing: the runner passes `movement`.
+4. **Camera.** Reads what blocks the camera only through
+   `BoxProbe::camera_blockers(scene, logic)`, which takes the objects that
+   block `camera` now, after doors the game opened; a game's own list of
+   camera-blocking objects is deleted.
+5. **Input.** Calls `InputMap::action_by_label(id)` where it called
+   `InputMap::action(id)` (`src/input_actions.rs`).
+6. **Imports.** Gives `imported` (`YYYY-MM-DD`) to `steelgum_import_asset`
+   and `--imported` to `steelgum --import-asset`; neither has a default.
+7. **Bound models.** Binds each preview model by its file UUID and each
+   object by its UUID in `rendering.scenes[].preview_models` (the upgrade
+   writes them). Code that reads bindings uses `SceneModels::load(world,
+   root, profile, &files, unlit)` with `ProjectFiles::load(root)`,
+   `SceneModels::get(object.uuid)`, `ModelBinding::asset_path(&files)` and
+   `PreviewMaterials::new(root, files)`; preview model texture images are
+   `{"kind": "asset", "file": UUID}`.
+
 ## Switching Groundsector's body preview export
 
 `groundsector --export-body-previews DIR` (`src/training_view/body_previews.rs`)

@@ -3,7 +3,7 @@
 //! ([`KindFiles`]), as a preview model does.
 //!
 //! Documents store file references as UUIDs, and kinds report them as
-//! stored ([`crate::kinds::NamedFile::File`]). This is the one resolver
+//! stored ([`crate::kinds::FileRef::Uuid`]). This is the one resolver
 //! that turns such a UUID into the file's project-relative path, for the
 //! callers that need paths: the playable-closure copy, the reference
 //! scan and the renderers' model loading.

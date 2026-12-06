@@ -19,8 +19,12 @@
         "reason": "Scene::draft reads a scene between the operations of an edit batch as a typed SceneDocument. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move to json_text when drafts read through Node."
       },
       "crates/steelgum/src/project.rs": {
-        "count": 6,
-        "reason": "ProjectManifest::parse reads the text again as the typed manifest after json_text::parse_value checked it, so errors keep their line; the other five are typed layout reads of RawValue spans for section edits. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move the layouts to json_text::Node spans."
+        "count": 2,
+        "reason": "ProjectManifest::parse reads the text again as the typed manifest after json_text::parse_value checked it, so errors keep their line; the other is a typed layout read of RawValue spans for a section edit. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move the layout to json_text::Node spans."
+      },
+      "crates/steelgum/src/project_screen_edit.rs": {
+        "count": 4,
+        "reason": "Typed layout reads of RawValue spans for the screen and pause menu section edits, moved with them from project.rs. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move the layouts to json_text::Node spans."
       },
       "crates/steelgum/src/project_controls.rs": {
         "count": 1,

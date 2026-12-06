@@ -314,7 +314,7 @@ pub(crate) fn chosen_profile(
 ) -> Result<Option<(Option<PathBuf>, CameraProfile)>, String> {
     if let Some(project) = project
         && let Some((path, profile)) = steelgum::camera::load_profile(&project.root)
-            .map_err(|message| format!("The camera profile: {message}"))?
+            .map_err(|error| ErrorChain(&error).to_string())?
     {
         return Ok(Some((Some(path), profile)));
     }

@@ -502,24 +502,46 @@ impl JointSet {
     }
 }
 
+/// Why the project's camera profile could not be loaded. Each failure
+/// carries its own context, so callers show it as it is.
+#[derive(Debug, thiserror::Error)]
+pub enum ProfileLoadError {
+    /// The project's documents could not be listed, so no profile was
+    /// looked for. The source says why, such as a game kind whose schema
+    /// is missing.
+    #[error("could not list the project's documents to find its camera profile")]
+    Documents(#[source] Box<crate::documents::DocumentError>),
+    /// The listed profile is unreadable or invalid.
+    #[error("the camera profile is invalid: {problem}")]
+    Invalid { problem: String },
+    /// The project lists more than one profile.
+    #[error(
+        "the project lists more than one camera profile ({} and {}); a project has at most one",
+        first.display(),
+        second.display()
+    )]
+    Several { first: PathBuf, second: PathBuf },
+}
+
 /// The project's camera profile, loaded and checked, with its path: `None`
 /// when the project lists none. A project lists at most one, because a
 /// game could not tell which rigs it means.
-pub fn load_profile(root: &Path) -> Result<Option<(PathBuf, CameraProfile)>, String> {
+pub fn load_profile(root: &Path) -> Result<Option<(PathBuf, CameraProfile)>, ProfileLoadError> {
     let listed: Vec<PathBuf> = crate::documents::registered(root)
-        .map_err(|error| ErrorChain(&error).to_string())?
+        .map_err(|error| ProfileLoadError::Documents(Box::new(error)))?
         .into_iter()
         .filter(|(_, kind)| kind == CAMERA_PROFILE_KIND)
         .map(|(path, _)| path)
         .collect();
     match listed.as_slice() {
         [] => Ok(None),
-        [path] => load_profile_file(root, path).map(|profile| Some((path.clone(), profile))),
-        [first, second, ..] => Err(format!(
-            "the project lists more than one camera profile ({} and {}); a project has at most one",
-            first.display(),
-            second.display()
-        )),
+        [path] => load_profile_file(root, path)
+            .map(|profile| Some((path.clone(), profile)))
+            .map_err(|problem| ProfileLoadError::Invalid { problem }),
+        [first, second, ..] => Err(ProfileLoadError::Several {
+            first: first.clone(),
+            second: second.clone(),
+        }),
     }
 }
 
@@ -553,7 +575,7 @@ pub fn parse_profile(text: &str, root: &Path, path: &Path) -> Result<CameraProfi
 
 /// The rig IDs a capture shot may name in this project: none without a
 /// camera profile.
-pub fn rig_names(root: &Path) -> Result<Vec<String>, String> {
+pub fn rig_names(root: &Path) -> Result<Vec<String>, ProfileLoadError> {
     Ok(load_profile(root)?
         .map(|(_, profile)| profile.rig_names())
         .into_iter()

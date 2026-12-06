@@ -76,7 +76,7 @@ pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value
     // A shot's `rig` names a rig of the project's camera profile, which is
     // project data rather than part of the runner's declaration.
     interface.rigs = steelgum::camera::rig_names(&worktree)
-        .map_err(|message| anyhow::anyhow!("The camera profile: {message}"))?;
+        .map_err(|error| anyhow::anyhow!("{}", ErrorChain(&error)))?;
     let plan = plan(&interface, args.shots)?;
     let directory = capture_directory(state, project)?;
     // The runner writes fresh results; never read a previous run's.

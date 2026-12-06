@@ -317,10 +317,54 @@ fn a_second_profile_is_refused() {
     for file in ["camera.json", "more.json"] {
         std::fs::write(root.join(file), profile_json().to_string()).expect("a profile");
     }
-    let problem = load_profile(root).expect_err("two profiles");
+    let problem = load_profile(root).expect_err("two profiles").to_string();
     assert!(
         problem.contains("more than one camera profile"),
         "{problem}"
+    );
+}
+
+#[test]
+fn a_project_whose_documents_cannot_be_listed_is_not_blamed_on_the_profile() {
+    let folder = tempfile::tempdir().expect("a temporary project");
+    let root = folder.path();
+    // The game kind's schema is missing, so the project's kinds cannot register.
+    let manifest = MANIFEST.replace(
+        r#""version":1,"#,
+        r#""version":1,"game":{"id":"test","kinds":[{"id":"test.loot","version":1}]},"#,
+    );
+    std::fs::write(
+        root.join("steelgum.json"),
+        crate::project::test_manifest::upgrade(&manifest),
+    )
+    .expect("the manifest");
+    std::fs::write(root.join("camera.json"), profile_json().to_string()).expect("the profile");
+    let error = load_profile(root).expect_err("the kinds do not register");
+    assert!(matches!(error, ProfileLoadError::Documents(_)), "{error:?}");
+    let shown = ErrorChain(&error).to_string();
+    assert!(
+        shown.starts_with("could not list the project's documents to find its camera profile: ")
+            && shown.contains("could not read its schema schemas/test.loot/v1.json")
+            && !shown.contains("camera profile is invalid"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn an_invalid_profile_is_named_as_the_camera_profile() {
+    let folder = tempfile::tempdir().expect("a temporary project");
+    let root = folder.path();
+    std::fs::write(
+        root.join("steelgum.json"),
+        crate::project::test_manifest::upgrade(MANIFEST),
+    )
+    .expect("the manifest");
+    std::fs::write(root.join("camera.json"), "{").expect("the profile");
+    let error = load_profile(root).expect_err("an unreadable profile");
+    let shown = error.to_string();
+    assert!(
+        shown.starts_with("the camera profile is invalid: camera.json: "),
+        "{shown}"
     );
 }
 

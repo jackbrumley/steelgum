@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::identity::Uuid;
-pub use crate::scene_directory::{SceneDirectory, scene_paths};
+pub use crate::scene_directory::{SceneDirectory, scene_file, scene_paths};
 use crate::{
     Behavior, Scene, SceneError, SceneObject,
     project::{ProjectError, resolve_project_path},
@@ -97,8 +97,7 @@ pub fn check_exit(
     if destination == here.uuid() {
         return arrival(here, arrival_uuid).map(drop);
     }
-    let directory = SceneDirectory::load(root)?;
-    let file = read_scene(root, directory.resolve(destination)?)?;
+    let file = read_scene(root, &scene_file(root, destination)?)?;
     arrival(&file.scene, arrival_uuid).map(drop)
 }
 

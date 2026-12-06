@@ -239,8 +239,7 @@ impl ReviewWindow {
         let Some((root, _)) = self.project.source.clone() else {
             return;
         };
-        let found = steelgum::scene_links::SceneDirectory::load(&root).and_then(|scenes| {
-            let path = scenes.resolve(scene)?.to_owned();
+        let found = steelgum::scene_links::scene_file(&root, scene).and_then(|path| {
             let file = steelgum::scene_links::read_scene(&root, &path)?;
             let label = steelgum::scene_links::arrival(&file.scene, arrival)?
                 .id

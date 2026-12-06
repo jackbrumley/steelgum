@@ -401,12 +401,9 @@ fn scene(
     let named = route.and_then(|route| route.scene);
     match (named, project) {
         (Some(scene), Some(project)) => {
-            let scenes = steelgum::scene_links::SceneDirectory::load(&project.root)
+            let path = steelgum::scene_links::scene_file(&project.root, scene)
                 .map_err(|error| ErrorChain(&error).to_string())?;
-            let path = scenes
-                .resolve(scene)
-                .map_err(|error| ErrorChain(&error).to_string())?;
-            ScenePath::in_project(path, project).map(Some)
+            ScenePath::in_project(&path, project).map(Some)
         }
         (Some(scene), None) => Err(format!(
             "The route names scene {scene}, but no steelgum.json project was found"

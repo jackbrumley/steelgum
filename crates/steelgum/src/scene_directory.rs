@@ -97,6 +97,16 @@ impl SceneDirectory {
     }
 }
 
+/// The project-relative file of the scene with this UUID, for a caller
+/// that needs one scene: [`SceneDirectory::load`] then
+/// [`SceneDirectory::resolve`]. A caller that resolves several scenes loads
+/// the directory once instead.
+pub fn scene_file(root: &Path, uuid: Uuid) -> Result<PathBuf, LinkError> {
+    SceneDirectory::load(root)?
+        .resolve(uuid)
+        .map(Path::to_path_buf)
+}
+
 /// The UUID a current scene file stores, read without the rest.
 fn stored_uuid(text: &str) -> Option<Uuid> {
     #[derive(Deserialize)]
@@ -212,6 +222,23 @@ mod tests {
                 "{elsewhere} is outside scenes/"
             );
         }
+    }
+
+    #[test]
+    fn a_scene_uuid_names_its_file_and_an_unknown_one_is_an_error() {
+        let root = tempfile::tempdir().unwrap();
+        let path = "scenes/levels/hall.json";
+        let file = root.path().join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let empty = r#"{"version":1,"objects":[]}"#;
+        std::fs::write(file, crate::scene_fixture::upgrade(empty, path)).unwrap();
+        let hall = crate::scene_fixture::scene(path);
+        assert_eq!(scene_file(root.path(), hall).unwrap(), Path::new(path));
+        let unknown = crate::scene_fixture::scene("scenes/none.json");
+        assert!(matches!(
+            scene_file(root.path(), unknown),
+            Err(LinkError::UnknownScene(uuid)) if uuid == unknown
+        ));
     }
 
     #[test]

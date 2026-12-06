@@ -134,9 +134,7 @@ impl Lookups<'_> {
         }
         let worktree = self.worktree(&format!("scene {scene:?}"))?;
         let path = match lookup {
-            Lookup::Uuid(uuid) => crate::scene_links::SceneDirectory::load(worktree)?
-                .resolve(uuid)?
-                .to_owned(),
+            Lookup::Uuid(uuid) => crate::scene_links::scene_file(worktree, uuid)?,
             Lookup::Label(path) => path.into(),
         };
         let destination = crate::scene_links::read_scene(worktree, &path)?.scene;

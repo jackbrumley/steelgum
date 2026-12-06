@@ -2030,11 +2030,13 @@ at rest with their glTF materials and textures. `SceneModels::load`
 (`steelgum-bevy`) turns them into Bevy meshes through the preview material
 chain below, each asset once.
 
-The editor viewport and the game runner both draw from `SceneModels`. The
-model's origin sits at the anchor in the object's own axes and turns with
-the object. In the viewport, an asset that cannot be read is logged with
-its file and reason and its objects draw as boxes, so the author can keep
-working. The runner checks every binding before the game builds: a bound
+The editor viewport and the game runner both draw from `SceneModels`, and
+`bound_model_transform` places a model for all three of the viewport, the
+Asset Studio's renders and the runner: the origin sits at the anchor in
+the object's own axes, and the model turns with the object. In the
+viewport, the objects of an asset that cannot be read draw as boxes, so
+the author can keep working; the log and a notice over the view name
+those objects, the file and the reason. The runner checks every binding before the game builds: a bound
 object missing from its scene, or a model that cannot be read, stops the
 run with the scene, the file and the reason, as a bad surface material
 does. A rules-only playtest checks that each bound object is in its
@@ -2046,7 +2048,12 @@ mesh and gives it the model as a `BoundModelRoot` child, with the box's
 scale undone so the model keeps its authored size. The box entity stays:
 movers move it, its transform keeps the object's place and size, and
 colliders and playtests read the scene data, so collision and routes do
-not change. A game draws its scene boxes with `scene_mesh` and needs no
+not change. The model's parts take the box's render layers, so a camera
+region on the box, such as a first-person rig hiding the body, hides the
+model too. Trimmed subject twins come only from skinned `SubjectMesh`
+entities, which a bound model is not. A lens that shows its image on a
+bound object is refused at start with the lens, the object and the model,
+because a lens screen draws on the box. A game draws its scene boxes with `scene_mesh` and needs no
 code for props. Bound models are drawn lit. Live reload follows scene and
 material edits, so a moved or resized bound object updates in place, but
 a re-baked model file or an edited binding in `steelgum.json` needs a

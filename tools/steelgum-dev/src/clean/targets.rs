@@ -209,6 +209,11 @@ mod tests {
         holder.lock().unwrap();
         assert!(building(&root.join("target")).unwrap());
         assert!(wipe(&root.join("target")).unwrap_err().contains("running"));
+        // Unlock explicitly rather than by closing: a flock belongs to the open
+        // file description, and a child that another test forks at this moment
+        // shares it until its exec closes it, so closing ours alone may leave
+        // the lock held.
+        holder.unlock().unwrap();
         drop(holder);
         wipe(&root.join("target")).unwrap();
         assert!(!root.join("target").exists());

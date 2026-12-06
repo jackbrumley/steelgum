@@ -41,10 +41,13 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2022]
     steps:
+      # The frozen-version hygiene rule compares schemas/ with the commit
+      # where HEAD left dev, so it needs origin/dev and the shared history.
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Use the refreshed lockfiles
         if: inputs.lockfiles

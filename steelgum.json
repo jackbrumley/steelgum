@@ -10,6 +10,15 @@
     {"id": "play-hud", "title": "Play HUD", "kind": "hud",
      "interaction_prompt": {"anchor": "bottom-left"}}
   ],
+  "rendering": {
+    "environment": {"background": [14, 22, 30], "ambient_brightness": 120, "sun_illuminance": 9000,
+      "sun_from": [-4, 9, 5], "sun_shadows": true},
+    "scenes": [
+      {"scene": "examples/door-game/scenes/room.json", "preview_models": [
+        {"asset": "examples/door-game/models/lever.preview.json", "objects": ["lever"]}
+      ]}
+    ]
+  },
   "data_documents": [
     {"id": "door-sounds", "label": "Door game sounds", "path": "examples/door-game/sounds.json", "kind": "steelgum.sound-bank"},
     {"id": "door-camera", "label": "Door game camera", "path": "examples/door-game/camera.json", "kind": "steelgum.camera-profile"},

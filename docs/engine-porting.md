@@ -31,7 +31,7 @@ first. Line counts include tests.
 | 9 | Destructible structures (~800) | `campaign/bracing.rs`, `campaign/debris.rs`, `training/blast.rs`, `structure_view.rs` | `steelgum-physics` destruction and engine rendering of moved pieces | Destructible properties, blast profiles, break effects per material |
 | 10 | Projectiles, penetration and effects (~1,400) | `training/flight.rs`, `cover.rs`, `range.rs`, `explosive.rs`, `explosion_view.rs`, `smoke.rs` | `steelgum::projectile` and `steelgum::fx` | Projectile profiles, `resistance` per surface material, effect assets |
 | 11 | Procedural animation: locomotion, rig solve, hold (~3,500) | `movement/gait.rs`, `training/infantry*`, `body_rig*.rs`, `hold*.rs`, preview tooling | `steelgum::animation::{locomotion, ik, retarget, hold}` | Locomotion profiles, rig maps, hold frames on items, posture presets |
-| 12 | Items, inventory and equipment (~3,000) | `ordnance*`, `training/loadout.rs`, `arsenal*.rs`, `weapon_models.rs` | `steelgum::items`, plus an optional `steelgum-kit-firearms` | The catalogue as a registered document with an engine schema |
+| 12 | Items, inventory and equipment (~3,000) | `ordnance*`, `training/loadout.rs`, `arsenal*.rs`, `weapon_models.rs` | `steelgum::items`, plus an optional `steelgum-kit-firearms` | The catalogue as a registered document with an engine schema. Until then it becomes the game kind `groundsector.arsenal-catalogue` (see data-formats.md, Game kinds) |
 | 13 | Vehicles (~530) | `field.rs`, `field_view.rs` | `steelgum::vehicle` | A vehicle profile |
 | 14 | Actors, targets and spawners (~400) | `training/pressure.rs`, hit zones in `training.rs` | `steelgum::actors`, growing into NPC behaviour | Spawner and hit-region assets |
 | 15 | Asset pipeline and import (~1,500) | `tools/*.py`: Blender and DCC generation, retargeting, model conversion, icon renders, sound synthesis | `steelgum::assets` import pipeline and a DCC runner that MCP drives | Import settings, generation recipes, render presets and synthesis patches as registered documents |
@@ -525,9 +525,8 @@ In one change set, Groundsector:
    --update-baseline` and checks the playtests and `steelgum_play`
    captures, with `"rig": "shoulder"` and `"rig": "overview"` shots.
 
-Not built yet: per-object collision layers (`BoxProbe::camera_blockers`
-reads the scene's `solid` flag through `blocks_cameras`, the one place a
-layer filter goes); the shoulder camera's push off surfaces a grazing cast missed
+Per-object collision layers are built: `BoxProbe::camera_blockers` keeps
+the objects whose logic says they block `camera`. Not built yet: the shoulder camera's push off surfaces a grazing cast missed
 (`keep_off_surfaces`), which the probe sphere covers; mirror reflection for lenses (an
 object lens looks along the object's facing); relayering marked meshes and
 rebuilding lens cameras on a live profile edit; an editor camera preview;

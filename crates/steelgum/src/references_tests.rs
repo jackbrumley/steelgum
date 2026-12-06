@@ -44,7 +44,8 @@ const MANIFEST: &str = r#"{
       "preview_models": [{"asset": "assets/door.json", "objects": ["door"]}]
     }]
   },
-  "data_documents": [{"id": "loot", "label": "Loot", "path": "data/loot.json"}]
+  "game": {"id": "test", "kinds": [{"id": "test.loot", "version": 1}]},
+  "data_documents": [{"id": "loot", "label": "Loot", "path": "data/loot.json", "kind": "test.loot"}]
 }
 "#;
 

@@ -17,13 +17,28 @@ fn project() -> Result<(tempfile::TempDir, ProjectContext)> {
         root.join("steelgum.json"),
         r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
   "object_properties":[{"id":"role","label":"Role","kind":"choice","choices":["shack"]}],
-  "data_documents":[{"id":"arsenal","label":"Arsenal","path":"data/arsenal.json"}]}"#,
+  "game":{"id":"test","kinds":[{"id":"test.arsenal","version":1}]},
+  "data_documents":[{"id":"arsenal","label":"Arsenal","path":"data/arsenal.json","kind":"test.arsenal"}]}"#,
+    )?;
+    std::fs::create_dir_all(root.join("schemas/test.arsenal"))?;
+    std::fs::write(
+        root.join("schemas/test.arsenal/v1.json"),
+        r#"{"title": "Arsenal", "description": "The weapons a player can pick.",
+  "type": "object", "required": ["kind", "version", "weapons"],
+  "properties": {
+    "kind": {"const": "test.arsenal", "description": "The document kind. Every Steelgum file names its kind."},
+    "version": {"const": 1, "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."},
+    "weapons": {"type": "array", "items": {"type": "object"}}
+  }}"#,
     )?;
     std::fs::write(
         root.join("scenes/room.json"),
         steelgum::scene_fixture::upgrade(SCENE, "scenes/room.json"),
     )?;
-    std::fs::write(root.join("data/arsenal.json"), "{\n  \"weapons\": []\n}\n")?;
+    std::fs::write(
+        root.join("data/arsenal.json"),
+        "{\n  \"kind\": \"test.arsenal\",\n  \"version\": 1,\n  \"weapons\": []\n}\n",
+    )?;
     let root = root.canonicalize()?;
     let context = ProjectContext::at(&root, &folder.path().join("state"));
     Ok((folder, context))
@@ -145,7 +160,10 @@ fn reads_and_patches_registered_documents() -> Result<()> {
     let listed = run(&context, DOCUMENTS_TOOL, json!({}))?;
     assert_eq!(listed["documents"][2]["document"], "arsenal");
     let read = run(&context, DOCUMENTS_TOOL, json!({"document": "arsenal"}))?;
-    assert_eq!(read["value"], json!({"weapons": []}));
+    assert_eq!(
+        read["value"],
+        json!({"kind": "test.arsenal", "version": 1, "weapons": []})
+    );
     let edited = run(
         &context,
         EDIT_DOCUMENT_TOOL,
@@ -158,7 +176,7 @@ fn reads_and_patches_registered_documents() -> Result<()> {
     let text = std::fs::read_to_string(context.root()?.join("data/arsenal.json"))?;
     assert_eq!(
         text,
-        "{\n  \"weapons\": [{\"id\": \"m4a1\", \"name\": \"M4A1\", \"cycle_ticks\": 4}]\n}\n"
+        "{\n  \"kind\": \"test.arsenal\",\n  \"version\": 1,\n  \"weapons\": [{\"id\": \"m4a1\", \"name\": \"M4A1\", \"cycle_ticks\": 4}]\n}\n"
     );
     assert_eq!(edited["changed"], json!(["/weapons/-"]));
     let one = run(

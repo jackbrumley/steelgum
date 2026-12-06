@@ -18,7 +18,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::{
-    EngineKind, FileBase, KindContext, Location, NamedFile, Problem, Scope, Unheaded,
+    EngineKind, FileBase, KindContext, Location, NamedFile, Problem, Scope, TextLayout, Unheaded,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -209,6 +209,7 @@ impl EngineKind for Recipe {
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
         check::recipe(self, context)

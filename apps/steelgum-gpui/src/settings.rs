@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use steelgum::kinds::TextLayout;
 
 use anyhow::{Context as _, Result};
 use schemars::JsonSchema;
@@ -217,6 +218,7 @@ impl EngineKind for SettingsFile {
     const LOCATION: Location = Location::UserState("Steelgum's config folder, settings.json");
     const SCOPE: Scope = Scope::PerUser;
     const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         // Version 2 adds only the header the registry writes.

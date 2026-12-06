@@ -23,7 +23,7 @@ use crate::declaration::StateKey;
 use crate::identity::valid_label;
 use crate::kinds::{
     EngineKind, FileBase, KindContext, Location, Migration, NamedFile, NamedFiles, Problem, Scope,
-    Unheaded,
+    TextLayout, Unheaded,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -119,6 +119,7 @@ impl EngineKind for CameraProfile {
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![

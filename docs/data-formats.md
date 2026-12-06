@@ -510,8 +510,8 @@ header:
 {"kind": "steelgum.scene", "version": 6, "uuid": "…", "objects": []}
 ```
 
-- `kind` is a registered kind ID, `steelgum.NAME` for engine kinds. Games
-  will register kinds under their own namespace.
+- `kind` is a registered kind ID: `steelgum.NAME` for engine kinds, and
+  `GAME.NAME` for a game's own kinds (see [Game kinds](#game-kinds)).
 - `version` is a whole number from 1.
 - Tools write both fields first, `kind` before `version`.
 - A `.uid` sidecar is a file of kind `steelgum.file-identity` too, so it
@@ -616,10 +616,85 @@ reach them, and no Git diff reviews them, so refusing them would strand
 the user with no tool to fix the file. They hold no records other files
 refer to, so upgrading one changes no other file.
 
+## Game kinds
+
+Jack decided on 2026-12-05 that game-owned data documents declare a kind
+in the game's own namespace and carry `version`, a schema history and
+migrations like engine kinds. `crates/steelgum/src/kinds/game.rs` owns
+them. A game defines a kind without Rust: `steelgum.json` (version 2)
+names the game and its kinds, and the kind's schema is a committed file
+in the game's own `schemas/` folder.
+
+```json
+"game": {
+  "id": "groundsector",
+  "kinds": [{"id": "groundsector.arsenal-catalogue", "version": 1}]
+},
+"data_documents": [
+  {"id": "arsenal-catalogue", "label": "Arsenal catalogue",
+   "path": "assets/arsenal/catalogue.json",
+   "kind": "groundsector.arsenal-catalogue"}
+]
+```
+
+- **Namespace.** `game.id` uses lowercase letters, digits, `-` and `_`.
+  A game kind's ID is `<game id>.<NAME>`. The `steelgum` namespace belongs
+  to the engine: the game ID `steelgum` and a game kind `steelgum.NAME`
+  are refused.
+- **Every data document names a registered kind.** `data_documents[].kind`
+  is required: an engine kind whose location is `Declared` (such as
+  `steelgum.sound-bank`), or a kind `game.kinds` declares. An undeclared
+  kind is refused with the fix: declare it under `game.kinds` with its
+  schema at `schemas/<id>/v1.json`. The game's former JSON `schema` path
+  is gone, and so is a data document on the `playtests` folder.
+- **Schema.** The kind's current schema is
+  `schemas/<kind id>/v<version>.json` in the project: the snapshot is the
+  format. Its top-level `title` and `description` are the kind's label and
+  description for agents. It must state the header exactly as the registry
+  writes it for engine kinds: `kind` and `version` listed in `required`,
+  `"kind": {"const": "<id>", "description": "The document kind. Every
+  Steelgum file names its kind."}` and `"version": {"const": 1,
+  "description": "The document version. Steelgum reads only this version;
+  `steelgum --upgrade-project` raises older files."}`. The registration
+  error prints both values. The schema uses only the keywords Steelgum
+  checks, like every kind's.
+- **Header.** Every file of a game kind starts with
+  `"kind": "<id>", "version": 1`. A file without it is refused with
+  `needs the header "kind": "<id>", "version": 1 as its first fields. Add
+  both to the file`. Game kinds never shipped without the header, so
+  there is nothing for the upgrade to add.
+- **Registry.** `KindRegistry::project(root, game)` builds a project's
+  registry: the engine's kinds first, then the game's, each read from its
+  schema. Every tool that meets a data document uses it: document reads,
+  edits and plans (`documents::project_kinds`), `steelgum_documents`, the
+  project watcher, validation and the project upgrade.
+- **Loading.** A game reads its data through `documents::load(root, ID)`,
+  which resolves the data document, refuses any version but the current
+  one, and checks the schema, the same check every tool runs.
+- **History.** Validation (`steelgum_validate`, `--check-project`) runs
+  `kinds::history::check` on each game kind against the game's
+  `schemas/` folder: the snapshots from `v1.json`, the fixtures of every
+  step, and `example.json`, a current document that loads.
+- **Upgrade.** `steelgum --upgrade-project` builds the registry from the
+  upgraded manifest, finds every file of a game kind through its
+  `data_documents` entries, and checks each with `Kind::load`. A game
+  document without its header stops the upgrade with the message above.
+
+### Migrations: deferred
+
+A game kind stays at version 1. A migration step today is a Rust function,
+and a game must not need Rust beyond its plugin's registration, so the
+strict answer is data-only migrations: JSON transforms that the engine
+runs, stored as files in the kind's history folder beside their fixtures.
+They are not built yet, and they are a Tool request in
+[Agent interface](agent-interface.md). Until then `game.kinds[].version`
+above 1 is refused, and a game kind's format cannot change without
+breaking its documents.
+
 ## Kind history
 
-Each kind keeps its history in `schemas/<kind id>/` at the repository
-root:
+Each kind keeps its history in `schemas/<kind id>/`: at the repository
+root for engine kinds, and in the game's project folder for game kinds:
 
 | File | Holds |
 | --- | --- |
@@ -629,7 +704,8 @@ root:
 | `example.json` | A document of the current version |
 
 `kinds::history::check` compares one kind with its folder. The tests in
-`crates/steelgum/src/kinds/history_tests.rs` run it for every engine kind.
+`crates/steelgum/src/kinds/history_tests.rs` run it for every engine kind,
+and project validation runs it for every game kind.
 
 ### The snapshot test
 
@@ -702,8 +778,8 @@ to its current version:
 
 1. Find every Steelgum file by location: `steelgum.json`, `scenes/`,
    `materials.json`, `playtests/`, `*.clip.json`, `*.preview.json` and
-   `previews/*.json`, `.uid` sidecars, `data_documents` entries of a
-   registered kind, and `steelgum-game-ledger.json`.
+   `previews/*.json`, `.uid` sidecars, `data_documents` entries of an
+   engine kind or a game kind, and `steelgum-game-ledger.json`.
 2. Read each file's stored version with `Kind::stored_version`.
 3. Run the identity migration for the UUID change, then `Kind::upgrade` on
    every file that is still older.
@@ -792,7 +868,7 @@ from Groundsector `365ac68`.
 
 | File | Owner | Kind ID | Now | Target | `Unheaded` | Groundsector files | Step |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `steelgum.json` | `steelgum/project.rs` | `steelgum.project` | 1 | 2 | `VersionOnly { through: 1 }` | 1 | F2 |
+| `steelgum.json` | `steelgum/project.rs` | `steelgum.project` | 1 | 2 (also adds `game`; every data document names a kind) | `VersionOnly { through: 1 }` | 1 | F2, with game kinds |
 | `scenes/*.json` | `steelgum/lib.rs`, `steelgum/scene_kind.rs` | `steelgum.scene` | 6 (reads 1 to 6) | 7 | `VersionOnly { through: 6 }` | 3 (two at 2, one at 5) | F1 |
 | `materials.json` | `steelgum/materials.rs` | `steelgum.surface-materials` | 1 | 2 | `VersionOnly { through: 1 }` | 1 | F3 |
 | `playtests/*.json` | `steelgum/playtest.rs` | `steelgum.playtest-route` | none | 2 | `Bare { through: 1 }` | 7 | F4 |
@@ -801,6 +877,7 @@ from Groundsector `365ac68`.
 | `*.uid` sidecars | `steelgum/identity/files.rs` (new) | `steelgum.file-identity` | new | 1 | `None` | 24 (the referenced textures) | F3 |
 | `looks/*.json` | `steelgum/look.rs` | `steelgum.asset-look` | 1 (headed) | 2 (file references become file UUIDs) | `None` | 0 | F3 |
 | `data_documents` of a registered kind | that kind | its own ID | its own | its own | its own | 0 | with the kind |
+| `data_documents` of a game kind | the game's `schemas/<id>/` | `GAME.NAME` | 1 | 1 | `None` | 0 (the arsenal catalogue switches next) | game kinds |
 | Sound banks | the audio port | `steelgum.sound-bank` | new | 1 | `None` | 0 | lands before F1 to F4 (see the work plan) |
 | Camera profiles | the camera port (`steelgum/camera.rs`) | `steelgum.camera-profile` | new | 4 (version 2 gave shoulder rigs `fallback`, and version 1 shoulder rigs upgrade to `{"kind": "pull_in"}`; version 3 gave shoulder rigs `converge_seconds` and `hide_subject_metres` and joint eyes `when_missing`, and version 2 files upgrade to 0, 0 and `error`, which keep their behaviour; version 3 also added `mount` eyes and `facing` and `eye` orbit centres, and gave orbit rigs `framing_offset`, `distance_limits_metres` and `pull_in`, which version 2 files get as 0, the distance at both ends and `none`; and gave overlay lenses `eyepiece`, which version 2 files get as `square`; version 4 gave shoulder rigs a `pivot` eye point, which version 3 files get as `{"kind": "subject"}`, and added `midpoint` and `subject_point` eyes) | `None` | 0 | born headed at version 1, with `schemas/steelgum.camera-profile/` |
 | Character profiles | `steelgum/character.rs` (porting item 8) | `steelgum.character-profile` | 3 (headed) | 3 | `None` | 0 | version 2 adds tier `directions`, `controls.tier_locks` and `drains`; the step from 1 gives every tier `any` direction, no locks and no drains. Version 3 adds `look.free_look`; the step from 2 writes `none` on a free look. No format step changes it |
@@ -853,9 +930,9 @@ packets.
 ### Not Steelgum's
 
 - `.mcp.json` belongs to the MCP client. Groundsector's is excluded.
-- Game data files with the game's own schema, such as Groundsector's
-  `assets/arsenal/catalogue.json` (version 1), are game formats. They
-  follow this page once games register kinds under their own namespace.
+- Nothing a game ships as data. Game data files such as Groundsector's
+  `assets/arsenal/catalogue.json` become [game kinds](#game-kinds): the
+  game owns the format in its namespace, and Steelgum checks it like its own.
 
 Groundsector has 41 files with no `version`: 7 playtest routes, 33
 preview models and `.mcp.json`. All but `.mcp.json` get the header in the
@@ -902,8 +979,8 @@ that name a record of the type. The reference scanner in
 | Object property declaration | `object_properties[]` | `id`, project | keys of object and group `properties` | 4 / 56 | No. A schema field key |
 | Game setting | `game_settings[]` | `id`, project | game code | 1 / 0 | No. A settings key |
 | Gameplay binding | `gameplay_bindings[]` | `role`, per scene | game code reads the role | 2 / 0 | No. The role is a key. Its `scene` and `object` fields become UUID references |
-| Data document entry | `data_documents[]` | `id`, project | game code and tools load it by `id` | 0 / 0 | No. A registry key. Its `path`, `folder` and `schema` stay locations |
-| Registered kind | `kinds.rs` | `steelgum.NAME` | `data_documents[].kind`, every file's `kind` | n/a | No. A schema name |
+| Data document entry | `data_documents[]` | `id`, project | game code and tools load it by `id` | 0 / 0 | No. A registry key. Its `path` and `folder` stay locations |
+| Registered kind | `kinds.rs`, `kinds/game.rs` | `steelgum.NAME`, or `GAME.NAME` for a game kind | `data_documents[].kind`, every file's `kind` | n/a | No. A schema name |
 | Playtest route | `playtests/*.json` | path | tools run it by path; local history | 7 / 0 | No. Nothing in the project refers to it. Its references move to UUIDs |
 | Animation clip file | `*.clip.json` | path | none in data yet | 0 / 0 | Yes, inside the file |
 | Render, day cycle and pause menu settings | `steelgum.json` | none | none | n/a | No. Settings, not records |
@@ -1166,7 +1243,7 @@ the header to each:
 | Kind | Now | After | Change |
 | --- | --- | --- | --- |
 | `steelgum.scene` | 6 | 7 | Header; top-level `uuid`; object and group `uuid`; members, door and `activate` targets, exit scene and arrival, structure density keys and bond ends, and `material` become UUIDs; `solid` becomes the collision layer list `blocks` (built, F1) |
-| `steelgum.project` | 1 | 2 | Header; project `uuid`; `uuid` on input contexts and actions, screens, buttons and HUD labels; a required `mode` (`hold`) on every input action; a binding `requirement` of `solid` or `non-solid` becomes `{"blocks": "movement"}` or `{"passes": "movement"}`; every object, scene and file reference becomes a UUID |
+| `steelgum.project` | 1 | 2 | Header; project `uuid`; `uuid` on input contexts and actions, screens, buttons and HUD labels; a required `mode` (`hold`) on every input action; a binding `requirement` of `solid` or `non-solid` becomes `{"blocks": "movement"}` or `{"passes": "movement"}`; every object, scene and file reference becomes a UUID; `game` added and every data document must name a kind (the step refuses one without) |
 | `steelgum.surface-materials` | 1 | 2 | Header; material `uuid`; texture paths become file UUIDs; record and reference marks |
 | `steelgum.animation-clip` | 1 | 2 | Header; file `uuid`; `skeleton` and attachment `asset` become file UUIDs |
 | `steelgum.preview-model` | none | 2 | Header; file `uuid` |
@@ -1378,6 +1455,8 @@ Left to other steps, with the reason:
   header and must not bring one, and an edit never changes or removes an
   existing file's `uuid`. Files of a kind found by name patterns are
   documents by path, and a kind's `TextLayout` keeps bulk geometry compact.
+  Every kind states its `EngineKind::LAYOUT`; there is no default, so a new
+  kind chooses indented or compact text on purpose.
 - **The `adopt` MCP tool**: `steelgum_adopt_assets`, built in F6 after Jack
   approved the verb.
 
@@ -1406,7 +1485,7 @@ Left to other steps, with the reason:
 3. **Exchange formats.** Give telemetry, shot lists, capture results, the
    game declaration and studio job files the header as an `Exchange` scope
    that accepts only the current version (step X1)? Recommended: yes.
-4. **Game-owned data documents** such as Groundsector's arsenal catalogue:
-   require a game-namespace `kind` once games register kinds? Recommended:
-   yes, in the porting item that turns the catalogue into a registered
-   kind.
+4. **Game-owned data documents.** Decided 2026-12-05: yes. Every data
+   document names a registered kind, and a game's own data uses a kind in
+   the game's namespace. See [Game kinds](#game-kinds).
+

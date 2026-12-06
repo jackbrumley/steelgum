@@ -13,9 +13,15 @@ use super::{
 use steelgum_platform::error_chain::ErrorChain;
 
 /// The kinds a project can use.
+///
+/// A project's registry builds on the engine's (see
+/// [`KindRegistry::project`]): lookups search the engine's kinds, then the
+/// game's own.
 #[derive(Default)]
 pub struct KindRegistry {
-    kinds: Vec<Kind>,
+    /// The engine's kinds, beneath a project's game kinds.
+    pub(super) base: Option<&'static KindRegistry>,
+    pub(super) kinds: Vec<Kind>,
 }
 
 impl KindRegistry {
@@ -83,6 +89,7 @@ impl KindRegistry {
             layout: T::LAYOUT,
             schema,
             migrations,
+            origin: super::Origin::Engine,
             check: Box::new(|value, context| match serde_json::from_value::<T>(value) {
                 Ok(document) => document.check(context),
                 Err(error) => vec![Problem {
@@ -114,12 +121,12 @@ impl KindRegistry {
     }
 
     pub fn get(&self, id: &str) -> Option<&Kind> {
-        self.kinds.iter().find(|kind| kind.id == id)
+        self.iter().find(|kind| kind.id == id)
     }
 
     /// The kind that owns a fixed project path, such as `materials.json`.
     pub fn fixed(&self, path: &Path) -> Option<&Kind> {
-        self.kinds.iter().find(
+        self.iter().find(
             |kind| matches!(kind.location, Location::Fixed(fixed) if Path::new(fixed) == path),
         )
     }
@@ -127,7 +134,7 @@ impl KindRegistry {
     /// The kind whose name patterns match a project path, such as a
     /// preview model's `**/previews/*.json`.
     pub fn patterned(&self, path: &Path) -> Option<&Kind> {
-        self.kinds.iter().find(|kind| match kind.location {
+        self.iter().find(|kind| match kind.location {
             Location::Patterns(patterns) => patterns
                 .iter()
                 .any(|pattern| super::pattern::matches(pattern, path)),
@@ -135,8 +142,10 @@ impl KindRegistry {
         })
     }
 
+    /// Every kind: the engine's first, then the game's.
     pub fn iter(&self) -> impl Iterator<Item = &Kind> {
-        self.kinds.iter()
+        let base = self.base.into_iter().flat_map(|base| base.kinds.iter());
+        base.chain(self.kinds.iter())
     }
 }
 

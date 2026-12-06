@@ -506,6 +506,29 @@ fn the_migration_refuses_a_binding_requirement_it_cannot_name_as_a_layer() {
 }
 
 #[test]
+fn the_migration_to_version_2_refuses_a_data_document_without_a_kind() {
+    let kind = crate::kinds::engine_kind::<ProjectManifest>().unwrap();
+    let context = crate::kinds::MigrationContext::without_project(Path::new(MANIFEST_FILE));
+    for entry in [
+        r#"{"id":"arsenal","label":"Arsenal","path":"arsenal.json"}"#,
+        r#"{"id":"arsenal","label":"Arsenal","path":"arsenal.json","schema":"arsenal.schema.json"}"#,
+    ] {
+        let manifest = format!(
+            r#"{{"version":1,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json","data_documents":[{entry}]}}"#
+        );
+        let error = kind
+            .step(serde_json::from_str(&manifest).unwrap(), 1, &context)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("/data_documents/0 has no registered kind")
+                && error.contains("remove the entry, upgrade, then declare"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn steelgum_json_is_a_current_manifest() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manifest = ProjectManifest::discover(&root).unwrap().unwrap();

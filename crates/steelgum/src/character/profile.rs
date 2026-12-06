@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::world::{BodyShape, MoveLimits};
 use crate::kinds::{
-    EngineKind, KindContext, Location, Migration, NamedFile, Problem, Scope, Unheaded,
+    EngineKind, KindContext, Location, Migration, NamedFile, Problem, Scope, TextLayout, Unheaded,
 };
 
 /// The registered kind ID, also written at the top of every profile.
@@ -430,6 +430,7 @@ impl EngineKind for CharacterProfile {
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![

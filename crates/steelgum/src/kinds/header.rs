@@ -101,6 +101,12 @@ pub enum Scope {
 pub enum HeaderError {
     NotAnObject,
     MissingKind,
+    /// A game kind's file without its header. Game kinds never shipped
+    /// one, so the fix is to add it, not to upgrade.
+    MissingHeader {
+        kind: String,
+        version: u32,
+    },
     MalformedKind(Value),
     MissingVersion,
     MalformedVersion(Value),
@@ -135,6 +141,7 @@ impl HeaderError {
         match self {
             Self::NotAnObject => "",
             Self::MissingKind
+            | Self::MissingHeader { .. }
             | Self::MalformedKind(_)
             | Self::UnknownKind(_)
             | Self::WrongKind { .. }
@@ -161,6 +168,10 @@ impl std::fmt::Display for HeaderError {
             Self::MissingKind => write!(
                 formatter,
                 "needs a top-level \"kind\" naming its kind. If an older Steelgum wrote it, run `{UPGRADE_COMMAND}`"
+            ),
+            Self::MissingHeader { kind, version } => write!(
+                formatter,
+                "needs the header \"kind\": \"{kind}\", \"version\": {version} as its first fields. Add both to the file"
             ),
             Self::MalformedKind(found) => {
                 write!(formatter, "\"kind\" must be a string, not {found}")

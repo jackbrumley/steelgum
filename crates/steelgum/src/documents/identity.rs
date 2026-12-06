@@ -17,8 +17,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::rules::load_schema;
-use super::{Document, DocumentError, DocumentKind, document_rules};
+use super::{Document, DocumentError, DocumentKind};
 use crate::identity::index::{ProjectIndex, kind_identity};
 use crate::identity::{Lookup, Uuid, files};
 use crate::json_patch;
@@ -75,7 +74,7 @@ impl IdentityChange {
 pub(super) struct Edited<'a> {
     pub root: &'a Path,
     pub path: &'a Path,
-    /// The registered kind's schema and the game's schemas.
+    /// The schemas of the document's registered kinds.
     pub schemas: &'a [Value],
     /// Whether the document is of a registered kind, whose `kind` and
     /// `version` only the upgrade command writes.
@@ -399,7 +398,7 @@ impl Edited<'_> {
 }
 
 /// Mint, resolve and check record identity in the patched `node`, with
-/// the registered kind's schema and the game's schemas.
+/// the schema of the document's registered kind.
 pub(super) fn settle(
     kinds: &KindRegistry,
     root: &Path,
@@ -416,12 +415,6 @@ pub(super) fn settle(
         .map(|kind| kind.schema().clone())
         .collect();
     schemas.dedup();
-    for rules in [document_rules(document), document.extra.as_ref()]
-        .into_iter()
-        .flatten()
-    {
-        schemas.extend(load_schema(root, rules)?);
-    }
     let before = match exists {
         true => Some(original.to_value().map_err(|source| DocumentError::Json {
             path: document.path.clone(),
@@ -442,7 +435,7 @@ pub(super) fn settle(
 
 /// The engine kind a document is by its place: the manifest's by its fixed
 /// path, a playtest route's by its folder, a registered document's by its
-/// declared kind. A game data document has none.
+/// path. A data document's kind is the one it declares.
 fn engine_kind<'a>(kinds: &'a KindRegistry, document: &Document) -> Option<&'a Kind> {
     match &document.kind {
         DocumentKind::Manifest => kinds.fixed(&document.path),

@@ -11,6 +11,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
+use steelgum::kinds::TextLayout;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use schemars::JsonSchema;
@@ -88,6 +89,7 @@ impl EngineKind for Store {
         Location::UserState("Steelgum's state folder, review-flags-v1/<worktree>.json");
     const SCOPE: Scope = Scope::PerUser;
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         // Version 2 adds the header and the optional `object_uuid`.

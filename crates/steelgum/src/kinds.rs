@@ -26,9 +26,10 @@
 //! `materials.json`, needs no entry.
 //!
 //! Registration stores each kind type-erased, so the registry does not depend
-//! on where a kind comes from. Games will later declare their own kinds in
-//! their runner declaration as a schema without a Rust type; those join the
-//! registry for one project, under the game's own ID namespace.
+//! on where a kind comes from. A game declares its own kinds in
+//! `steelgum.json` under `game` as a schema without a Rust type, in the
+//! game's own ID namespace (see [`game`]); they join the registry for that
+//! project only, through [`KindRegistry::project`].
 
 use std::path::{Path, PathBuf};
 
@@ -39,6 +40,7 @@ use serde_json::{Value, json};
 
 use steelgum_platform::error_chain::ErrorChain;
 
+pub mod game;
 pub mod header;
 pub mod history;
 mod migration;
@@ -49,6 +51,7 @@ pub mod upgrade;
 
 pub use crate::json_schema::Problem;
 pub use crate::json_schema::identity::{IdentitySite, SiteRole};
+pub use game::{GameKindDeclaration, ProjectGame, ProjectKindsError};
 pub use header::{FileHeader, HeaderError, Scope, UPGRADE_COMMAND, Unheaded};
 pub use migration::{LabelIndex, Migration, MigrationContext};
 pub use registry::{EngineKindsError, KindRegistry, engine, engine_kind, load};
@@ -80,8 +83,8 @@ pub trait EngineKind: Serialize + DeserializeOwned + JsonSchema {
     const UNHEADED: Unheaded;
     /// How a tool lays out the text of a document it writes. Documents
     /// people read and diff are indented; bulk data, such as baked
-    /// geometry, is compact.
-    const LAYOUT: TextLayout = TextLayout::Indented;
+    /// geometry, is compact. Every kind states it.
+    const LAYOUT: TextLayout;
 
     /// Steps that raise older shipped versions to the next one.
     fn migrations() -> Vec<Migration> {
@@ -238,6 +241,16 @@ pub struct Upgraded {
     pub migrated_from: Option<u32>,
 }
 
+/// Who defines a kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// Steelgum, from a Rust type: `steelgum.NAME`.
+    Engine,
+    /// The project's game, from a schema in its `schemas/` folder:
+    /// `GAME.NAME`.
+    Game,
+}
+
 type Checker = dyn Fn(Value, &KindContext<'_>) -> Vec<Problem> + Send + Sync;
 type FileLister = dyn Fn(Value) -> Result<Vec<NamedFile>, String> + Send + Sync;
 /// The key order the kind's type writes a document in, for writing an
@@ -256,6 +269,7 @@ pub struct Kind {
     layout: TextLayout,
     schema: Value,
     migrations: Vec<Migration>,
+    origin: Origin,
     check: Box<Checker>,
     files: Box<FileLister>,
     order: Box<Orderer>,
@@ -298,6 +312,10 @@ impl Kind {
             .as_array()
             .is_some_and(|names| names.iter().any(|name| name == FILE_UUID_FIELD));
         required && self.schema["properties"].get(FILE_UUID_FIELD).is_some()
+    }
+
+    pub fn origin(&self) -> Origin {
+        self.origin
     }
 
     /// The migration steps, in the order registered.
@@ -510,9 +528,23 @@ impl Kind {
     }
 
     fn header(&self, error: &HeaderError) -> KindError {
+        // A game kind never shipped without its header, so no upgrade adds
+        // one: the fix is to write it.
+        let missing = matches!(
+            error,
+            HeaderError::MissingKind | HeaderError::MissingVersion
+        );
+        let problem = match self.origin {
+            Origin::Game if missing => HeaderError::MissingHeader {
+                kind: self.id.clone(),
+                version: self.version,
+            }
+            .problem(),
+            Origin::Engine | Origin::Game => error.problem(),
+        };
         KindError {
             kind: self.id.clone(),
-            problems: vec![error.problem()],
+            problems: vec![problem],
         }
     }
 

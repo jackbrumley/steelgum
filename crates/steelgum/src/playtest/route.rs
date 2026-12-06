@@ -15,6 +15,7 @@
 //! scene. [`super::RouteNames`] turns the UUIDs back into paths and labels
 //! for a run.
 
+use crate::kinds::TextLayout;
 use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
@@ -105,6 +106,7 @@ impl EngineKind for RouteInfo {
     const LOCATION: Location = Location::Folder(ROUTE_DIRECTORY);
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![Migration {

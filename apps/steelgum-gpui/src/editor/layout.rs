@@ -8,6 +8,7 @@
 //! fold in `last-project.json`.
 
 use std::path::Path;
+use steelgum::kinds::TextLayout;
 
 use anyhow::{Context as _, Result};
 use schemars::JsonSchema;
@@ -64,6 +65,7 @@ impl EngineKind for LayoutFile {
     const LOCATION: Location = Location::UserState("Steelgum's state folder, layout.json");
     const SCOPE: Scope = Scope::PerUser;
     const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         // Version 1 was assembled from the two bare files; version 2 adds

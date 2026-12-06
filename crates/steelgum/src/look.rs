@@ -12,6 +12,7 @@
 //! needs `steelgum-model`. The Asset Studio reports an unknown joint when
 //! it loads the look.
 
+use crate::kinds::TextLayout;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -292,6 +293,7 @@ impl EngineKind for AssetLook {
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
         self.problems(context.root, context.named_files)
@@ -351,7 +353,7 @@ pub fn folder(root: &Path) -> Result<Option<PathBuf>, DocumentError> {
     Ok(manifest
         .data_documents
         .iter()
-        .find(|declared| declared.kind.as_deref() == Some(AssetLook::ID))
+        .find(|declared| declared.kind == AssetLook::ID)
         .and_then(|declared| declared.folder.clone()))
 }
 

@@ -59,7 +59,7 @@
     },
     "DataDocument": {
       "additionalProperties": false,
-      "description": "A game data file or folder of files that tools may edit, declared in\n`steelgum.json` under `data_documents`.",
+      "description": "A data file or folder of files of one registered kind that tools may\nedit, declared in `steelgum.json` under `data_documents`.",
       "properties": {
         "check": {
           "description": "A command run from the project folder before every write, with\n`{file}` replaced by the candidate file's path. A non-zero exit\nrejects the edit and returns its output.",
@@ -79,11 +79,8 @@
           "type": "string"
         },
         "kind": {
-          "description": "A registered document kind, such as an engine profile. The kind\nsupplies the schema, migrations and rules, so `schema` stays unset.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "The registered kind of every file: an engine kind listed in\n`data_documents`, such as `steelgum.sound-bank`, or a game kind the\nmanifest's `game` declares, such as `groundsector.arsenal-catalogue`.\nThe kind supplies the schema, migrations and rules.",
+          "type": "string"
         },
         "label": {
           "type": "string"
@@ -94,18 +91,12 @@
             "string",
             "null"
           ]
-        },
-        "schema": {
-          "description": "A JSON Schema file the game ships, checked before every write.",
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [
         "id",
-        "label"
+        "label",
+        "kind"
       ],
       "type": "object"
     },
@@ -210,6 +201,27 @@
         "floor",
         "ceiling",
         "origin"
+      ],
+      "type": "object"
+    },
+    "GameKindDeclaration": {
+      "additionalProperties": false,
+      "description": "One kind a game defines.",
+      "properties": {
+        "id": {
+          "description": "`GAME.NAME`, such as `groundsector.arsenal-catalogue`.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The current version. Game kinds stay at 1 until data-only migrations exist.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version"
       ],
       "type": "object"
     },
@@ -661,6 +673,27 @@
       ],
       "type": "object"
     },
+    "ProjectGame": {
+      "additionalProperties": false,
+      "description": "The game a project holds: its ID and the document kinds it defines.",
+      "properties": {
+        "id": {
+          "description": "The game's ID and the namespace of its kinds, such as `groundsector`.\nLowercase letters, digits, `-` and `_`. `steelgum` is the engine's.",
+          "type": "string"
+        },
+        "kinds": {
+          "description": "The game's own document kinds. Each kind's schema is\n`schemas/<kind id>/v<version>.json` in the project.",
+          "items": {
+            "$ref": "#/$defs/GameKindDeclaration"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "ProjectRendering": {
       "additionalProperties": false,
       "properties": {
@@ -1033,6 +1066,17 @@
         "$ref": "#/$defs/DataDocument"
       },
       "type": "array"
+    },
+    "game": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectGame"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The game's ID and the document kinds it defines."
     },
     "game_settings": {
       "items": {

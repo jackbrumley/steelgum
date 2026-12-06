@@ -10,6 +10,7 @@
 //! replaces `solid` with the collision layers an object `blocks`; see
 //! [`crate::scene_migration`].
 
+use crate::kinds::TextLayout;
 use serde_json::Value;
 
 use crate::kinds::{
@@ -26,6 +27,7 @@ impl EngineKind for SceneDocument {
     const LOCATION: Location = Location::Scenes;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 6 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         (1..=5)

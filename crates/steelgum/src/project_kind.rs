@@ -11,7 +11,12 @@
 //! and `any`, the old default, is dropped.
 //! References to scenes, scene objects and files keep their labels and
 //! paths until scenes carry UUIDs (step F1 of `docs/data-formats.md`).
+//! Version 2 also adds `game`, the game's ID and its own document kinds,
+//! which a version 1 manifest never has, and requires every data document
+//! to name a registered kind: the game's JSON `schema` path is gone,
+//! because a game kind carries its schema.
 
+use crate::kinds::TextLayout;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -36,6 +41,7 @@ impl EngineKind for ProjectManifest {
     const SCOPE: Scope = Scope::Authored;
     // Version 1 stored `version` but no `kind`.
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![Migration {
@@ -125,12 +131,15 @@ impl ProjectManifest {
                 source,
             })?;
         }
-        crate::documents::validate_declarations(&self.data_documents).map_err(|reason| {
-            ProjectError::Declaration {
-                path: path.to_owned(),
-                reason,
-            }
-        })?;
+        let declaration = |reason| ProjectError::Declaration {
+            path: path.to_owned(),
+            reason,
+        };
+        if let Some(game) = &self.game {
+            crate::kinds::game::validate(game).map_err(declaration)?;
+        }
+        crate::documents::validate_declarations(&self.data_documents, self.game.as_ref())
+            .map_err(declaration)?;
         crate::object_properties::validate_definitions(&self.object_properties).map_err(
             |source| ProjectError::ObjectProperties {
                 path: path.to_owned(),
@@ -226,6 +235,7 @@ const SINGLE_BUTTON: &str = "primary";
 /// Version 1 to 2: give records UUIDs derived from the project UUID and
 /// their labels, and store references between them as UUIDs.
 fn upgrade_from_v1(value: &mut Value, _context: &MigrationContext<'_>) -> Result<(), String> {
+    require_data_document_kinds(value)?;
     let manifest = value
         .as_object_mut()
         .ok_or("the manifest is not a JSON object")?;
@@ -249,6 +259,28 @@ fn upgrade_from_v1(value: &mut Value, _context: &MigrationContext<'_>) -> Result
     }
     if let Some(bindings) = manifest.get_mut("gameplay_bindings") {
         upgrade_binding_requirements(bindings)?;
+    }
+    Ok(())
+}
+
+/// Version 2 requires every data document to name a registered kind. A
+/// document with only the game's JSON `schema` has no kind to name, and
+/// inventing one would be a guess, so the step refuses it with the fix.
+fn require_data_document_kinds(value: &Value) -> Result<(), String> {
+    let Some(documents) = value.get("data_documents") else {
+        return Ok(());
+    };
+    let documents = documents
+        .as_array()
+        .ok_or("/data_documents is not an array")?;
+    for (at, document) in documents.iter().enumerate() {
+        let has = |field: &str| document.get(field).is_some();
+        if has("schema") || !has("kind") {
+            return Err(format!(
+                "/data_documents/{at} has no registered kind. Version 2 requires one
+ for every data document: remove the entry, upgrade, then declare the file's game kind under \"game\" (docs/data-formats.md, Game kinds) and list the file again"
+            ));
+        }
     }
     Ok(())
 }

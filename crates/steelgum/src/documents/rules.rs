@@ -4,14 +4,18 @@ use std::path::{Component, Path};
 
 use serde_json::Value;
 
-use super::files::read_text;
 use super::{DataDocument, Document, DocumentError, DocumentKind, FILE_PLACEHOLDER};
-use crate::kinds::{self, KindContext, KindRegistry, Location};
+use crate::kinds::{self, ENGINE_NAMESPACE, KindContext, KindRegistry, Location, ProjectGame};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 use steelgum_platform::error_chain::ErrorChain;
 
-/// Check the `data_documents` declarations in the manifest.
-pub fn validate_declarations(documents: &[DataDocument]) -> Result<(), String> {
+/// Check the `data_documents` declarations in the manifest. Each names a
+/// registered kind: an engine kind listed in `data_documents`, or one of
+/// the kinds `game` declares.
+pub fn validate_declarations(
+    documents: &[DataDocument],
+    game: Option<&ProjectGame>,
+) -> Result<(), String> {
     let mut ids = std::collections::HashSet::new();
     for document in documents {
         let id = &document.id;
@@ -21,7 +25,7 @@ pub fn validate_declarations(documents: &[DataDocument]) -> Result<(), String> {
                 "data document {id:?} needs a unique stable ID and a label"
             ));
         }
-        let paths = [&document.path, &document.folder, &document.schema];
+        let paths = [&document.path, &document.folder];
         for path in paths.into_iter().flatten() {
             if !relative(path) {
                 return Err(format!(
@@ -39,9 +43,13 @@ pub fn validate_declarations(documents: &[DataDocument]) -> Result<(), String> {
                 "data document {id:?} cannot register steelgum.json"
             ));
         }
-        if let Some(kind) = &document.kind {
-            validate_kind_declaration(document, kind)?;
+        if document.folder.as_deref() == Some(Path::new(crate::playtest::ROUTE_DIRECTORY)) {
+            return Err(format!(
+                "data document {id:?}: {} holds playtest routes, which the project finds without an entry",
+                crate::playtest::ROUTE_DIRECTORY
+            ));
         }
+        validate_kind_declaration(document, game)?;
         if !document.check.is_empty()
             && !document
                 .check
@@ -56,8 +64,17 @@ pub fn validate_declarations(documents: &[DataDocument]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_kind_declaration(document: &DataDocument, kind: &str) -> Result<(), String> {
-    let id = &document.id;
+fn validate_kind_declaration(
+    document: &DataDocument,
+    game: Option<&ProjectGame>,
+) -> Result<(), String> {
+    let (id, kind) = (&document.id, document.kind.as_str());
+    let in_engine = kind
+        .strip_prefix(ENGINE_NAMESPACE)
+        .is_some_and(|name| name.starts_with('.'));
+    if !in_engine {
+        return validate_game_kind(id, kind, game);
+    }
     let engine = kinds::engine().map_err(|error| ErrorChain(&error).to_string())?;
     let registered = engine.get(kind).ok_or_else(|| {
         let known: Vec<&str> = engine.iter().map(kinds::Kind::id).collect();
@@ -90,12 +107,23 @@ fn validate_kind_declaration(document: &DataDocument, kind: &str) -> Result<(), 
             ));
         }
     }
-    if document.schema.is_some() {
-        return Err(format!(
-            "data document {id:?} takes its schema from kind {kind:?}; remove schema"
-        ));
-    }
     Ok(())
+}
+
+/// A kind outside the engine's namespace must be one the game declares.
+fn validate_game_kind(id: &str, kind: &str, game: Option<&ProjectGame>) -> Result<(), String> {
+    let Some(game) = game else {
+        return Err(format!(
+            "data document {id:?} names kind {kind:?}, but steelgum.json declares no game. Add \"game\": {{\"id\": \"GAME\", \"kinds\": [{{\"id\": \"GAME.NAME\", \"version\": 1}}]}} with the kind's schema at schemas/GAME.NAME/v1.json (docs/data-formats.md, Game kinds)"
+        ));
+    };
+    if game.kinds.iter().any(|declared| declared.id == kind) {
+        return Ok(());
+    }
+    let game_id = &game.id;
+    Err(format!(
+        "data document {id:?} names kind {kind:?}, which game {game_id:?} does not declare. Add {{\"id\": \"{game_id}.NAME\", \"version\": 1}} to game.kinds with its schema at schemas/{game_id}.NAME/v1.json (docs/data-formats.md, Game kinds)"
+    ))
 }
 
 pub(super) fn relative(path: &Path) -> bool {
@@ -151,46 +179,4 @@ pub(super) fn check_engine_rules(
             }),
         DocumentKind::Registered(_) | DocumentKind::Data(_) => Ok(()),
     }
-}
-
-/// The JSON Schema file a game ships for its data, checked for supported keywords.
-pub(super) fn load_schema(
-    root: &Path,
-    rules: &DataDocument,
-) -> Result<Option<Value>, DocumentError> {
-    let Some(schema_path) = &rules.schema else {
-        return Ok(None);
-    };
-    let text = read_text(root, schema_path)?.ok_or_else(|| DocumentError::Missing {
-        path: schema_path.clone(),
-    })?;
-    let schema =
-        crate::json_text::parse_value(text.as_bytes()).map_err(|source| DocumentError::Json {
-            path: schema_path.clone(),
-            source,
-        })?;
-    crate::json_schema::check_schema(&schema).map_err(|problem| {
-        DocumentError::Invalid(format!("{}: {problem}", schema_path.display()))
-    })?;
-    Ok(Some(schema))
-}
-
-/// Check a value against the JSON Schema file a game ships for its data.
-pub(super) fn check_schema(
-    root: &Path,
-    rules: &DataDocument,
-    path: &Path,
-    value: &Value,
-) -> Result<(), DocumentError> {
-    let Some(schema) = load_schema(root, rules)? else {
-        return Ok(());
-    };
-    crate::json_schema::validate(&schema, value).map_err(|problems| DocumentError::Schema {
-        path: path.to_owned(),
-        problems: problems
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n"),
-    })
 }

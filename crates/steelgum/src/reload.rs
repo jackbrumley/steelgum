@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::kinds::{self, KindContext};
+use crate::kinds::KindContext;
 use crate::materials::{MaterialLibrary, check_references};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 use crate::{Scene, SceneError};
@@ -271,8 +271,9 @@ impl ProjectWatcher {
     }
 
     fn load_document(&self, path: &Path, kind: &str, text: &str) -> Result<Value, String> {
-        let kind = kinds::engine()
-            .map_err(|error| ErrorChain(&error).to_string())?
+        let kinds = crate::documents::project_kinds(&self.root)
+            .map_err(|error| ErrorChain(&error).to_string())?;
+        let kind = kinds
             .get(kind)
             .ok_or_else(|| format!("unknown document kind {kind:?}"))?;
         let value = crate::json_text::parse_value(text.as_bytes())

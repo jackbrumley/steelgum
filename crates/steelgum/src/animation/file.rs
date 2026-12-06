@@ -17,6 +17,7 @@
 //! a clip checks every joint it names against that skin. A clip file keeps
 //! its own UUID inside the file, so it needs no `.uid` sidecar.
 
+use crate::kinds::TextLayout;
 use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
@@ -58,6 +59,7 @@ impl EngineKind for ClipFile {
     const SCOPE: Scope = Scope::Authored;
     // Version 1 stored `"format": "steelgum-clip"` and `version`, but no `kind`.
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![Migration {

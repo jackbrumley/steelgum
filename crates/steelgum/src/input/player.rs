@@ -6,6 +6,7 @@
 //! [`BindingMode`].
 //! [`PlayerBindings::load`] upgrades an older file and writes it back.
 
+use crate::kinds::TextLayout;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -85,6 +86,7 @@ impl EngineKind for PlayerBindings {
     const LOCATION: Location = Location::UserState("the game's per-user settings folder");
     const SCOPE: Scope = Scope::PerUser;
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![Migration {

@@ -269,11 +269,7 @@ fn manifest_references(manifest: &ProjectManifest, out: &mut Collector) {
             kind,
             IdKind::DataDocument,
         );
-        let paths = [
-            ("path", &document.path),
-            ("folder", &document.folder),
-            ("schema", &document.schema),
-        ];
+        let paths = [("path", &document.path), ("folder", &document.folder)];
         for (field, path) in paths {
             if let Some(path) = path {
                 let pointer = format!("{base}/{field}");

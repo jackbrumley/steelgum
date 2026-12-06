@@ -1,5 +1,6 @@
 //! Edits of documents stored in another version of their kind.
 
+use crate::kinds::TextLayout;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -26,6 +27,7 @@ impl EngineKind for Lighting {
     const LOCATION: Location = Location::Fixed("lighting.json");
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![Migration {

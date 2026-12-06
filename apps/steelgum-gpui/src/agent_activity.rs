@@ -16,6 +16,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
+use steelgum::kinds::TextLayout;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use schemars::JsonSchema;
@@ -223,6 +224,7 @@ impl EngineKind for ActivityLog {
         Location::UserState("Steelgum's state folder, agent-activity-v3/<worktree>.jsonl");
     const SCOPE: Scope = Scope::PerUser;
     const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         // Version 2 adds only the header line the registry's fields become.

@@ -7,6 +7,7 @@
 //! stored neither `kind` nor `version`; version 2 carries both. Reading an
 //! older run upgrades its header and writes the file back at once.
 
+use crate::kinds::TextLayout;
 use std::fs::{self, File};
 use std::io::{self, BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
@@ -53,6 +54,7 @@ impl EngineKind for Record {
         Location::UserState("Steelgum's state folder, playtest-runs-v1/<worktree>/<route>/*.run");
     const SCOPE: Scope = Scope::PerUser;
     const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         // Version 2 adds the header and the optional `inspect_uuid`.

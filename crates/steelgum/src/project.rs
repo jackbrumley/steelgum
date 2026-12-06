@@ -68,6 +68,9 @@ pub struct ProjectManifest {
     pub rendering: Option<Arc<crate::rendering::ProjectRendering>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<crate::input::InputConfig>,
+    /// The game's ID and the document kinds it defines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<crate::kinds::ProjectGame>,
     /// Game data files that tools may edit through validated patches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data_documents: Vec<crate::documents::DataDocument>,
@@ -204,6 +207,7 @@ impl ProjectManifest {
             object_properties: Vec::new(),
             rendering: None,
             input: None,
+            game: None,
             data_documents: Vec::new(),
         }
     }

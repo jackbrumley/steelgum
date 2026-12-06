@@ -210,28 +210,79 @@ fn reports_a_folder_without_a_manifest() {
     assert_eq!(problems[0].kind, ProblemKind::Missing);
 }
 
+/// The schema of the game kind `test.NAME` version 1: an object with a
+/// whole-number `count`.
+fn game_kind_schema(name: &str) -> String {
+    format!(
+        r#"{{"title": "{name}", "description": "A test kind.", "type": "object", "required": ["kind", "version"],
+        "properties": {{
+            "kind": {{"const": "test.{name}", "description": "The document kind. Every Steelgum file names its kind."}},
+            "version": {{"const": 1, "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."}},
+            "count": {{"type": "integer"}}
+        }}}}"#
+    )
+}
+
 #[test]
-fn checks_registered_data_against_the_game_schema() {
+fn checks_game_documents_and_their_kinds_history() {
     let manifest = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json",
+        "game": {"id": "test", "kinds": [{"id": "test.weapons", "version": 1}, {"id": "test.maps", "version": 1}]},
         "data_documents": [
-            {"id": "weapons", "label": "Weapons", "path": "data/weapons.json", "schema": "data/schema.json"},
-            {"id": "maps", "label": "Maps", "path": "data/maps.json"}
+            {"id": "weapons", "label": "Weapons", "path": "data/weapons.json", "kind": "test.weapons"},
+            {"id": "maps", "label": "Maps", "path": "data/maps.json", "kind": "test.maps"}
         ]}"#;
-    let schema = r#"{"type": "object", "properties": {"count": {"type": "integer"}}}"#;
     let room = scene("scenes/room.json", FLOOR);
+    let (weapons, maps) = (game_kind_schema("weapons"), game_kind_schema("maps"));
     let root = project(&[
         (MANIFEST_FILE, manifest),
         ("scenes/room.json", &room),
-        ("data/schema.json", schema),
-        ("data/weapons.json", r#"{"count": "three"}"#),
+        ("schemas/test.weapons/v1.json", &weapons),
+        (
+            "schemas/test.weapons/example.json",
+            r#"{"kind": "test.weapons", "version": 1, "count": 3}"#,
+        ),
+        ("schemas/test.maps/v1.json", &maps),
+        (
+            "data/weapons.json",
+            r#"{"kind": "test.weapons", "version": 1, "count": "three"}"#,
+        ),
     ]);
     let report = check_project(root.path());
-    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
-    assert_eq!(report.errors[0].kind, ProblemKind::Schema);
-    assert_eq!(report.errors[0].field, "/count");
+    assert_eq!(report.errors.len(), 2, "{:?}", report.errors);
+    assert_eq!(report.errors[0].file, Path::new("schemas/test.maps"));
+    assert!(
+        report.errors[0]
+            .message
+            .contains("test.maps needs example.json"),
+        "{:?}",
+        report.errors[0]
+    );
+    assert_eq!(report.errors[1].kind, ProblemKind::Schema);
+    assert_eq!(report.errors[1].field, "/count");
     assert_eq!(report.warnings.len(), 1);
     assert_eq!(report.warnings[0].kind, ProblemKind::Missing);
     assert_eq!(report.warnings[0].file, Path::new("data/maps.json"));
+}
+
+#[test]
+fn reports_a_game_kind_without_its_schema() {
+    let manifest = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json",
+        "game": {"id": "test", "kinds": [{"id": "test.weapons", "version": 1}]},
+        "data_documents": [
+            {"id": "weapons", "label": "Weapons", "path": "data/weapons.json", "kind": "test.weapons"}
+        ]}"#;
+    let room = scene("scenes/room.json", FLOOR);
+    let root = project(&[(MANIFEST_FILE, manifest), ("scenes/room.json", &room)]);
+    let report = check_project(root.path());
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    assert_eq!(report.errors[0].field, "/game");
+    assert!(
+        report.errors[0]
+            .message
+            .contains("could not read its schema schemas/test.weapons/v1.json"),
+        "{:?}",
+        report.errors[0]
+    );
 }
 
 /// A starting room whose exit leads to a second room holding the trigger and door.

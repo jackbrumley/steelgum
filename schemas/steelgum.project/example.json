@@ -117,5 +117,13 @@
       "object": "plate",
       "requirement": {"passes": "movement"}
     }
+  ],
+  "game": {
+    "id": "door-game",
+    "kinds": [{"id": "door-game.loot-table", "version": 1}]
+  },
+  "data_documents": [
+    {"id": "loot", "label": "Loot tables", "folder": "loot", "kind": "door-game.loot-table"},
+    {"id": "door-sounds", "label": "Door sounds", "path": "sounds/doors.json", "kind": "steelgum.sound-bank"}
   ]
 }

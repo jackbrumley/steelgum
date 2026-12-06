@@ -1,6 +1,7 @@
 //! Every registered kind against its committed history in `schemas/`, and
 //! the history check itself on a kind made for the test.
 
+use crate::kinds::TextLayout;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -95,6 +96,7 @@ impl EngineKind for Panel {
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![Migration {

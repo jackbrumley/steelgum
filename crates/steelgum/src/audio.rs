@@ -10,6 +10,7 @@
 //! longer than its event allows. This module has no renderer or audio
 //! backend; `steelgum_bevy::audio` plays the events.
 
+use crate::kinds::TextLayout;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -108,6 +109,7 @@ impl EngineKind for SoundBank {
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
         let mut problems = Vec::new();

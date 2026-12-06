@@ -660,30 +660,31 @@ text. The open window applies a batch as one undoable edit.
 
 Besides scenes, tools edit four kinds of JSON document: `steelgum.json`,
 playtest routes in `playtests/`, documents of a registered kind (see
-[Registered document kinds](#registered-document-kinds)), and game data
-the game lists under `data_documents` in `steelgum.json`:
+[Registered document kinds](#registered-document-kinds)), and the data
+files the project lists under `data_documents` in `steelgum.json`:
 
 ```json
+"game": {"id": "groundsector",
+         "kinds": [{"id": "groundsector.arsenal-catalogue", "version": 1}]},
 "data_documents": [
   {"id": "arsenal", "label": "Arsenal catalogue", "path": "assets/arsenal/catalogue.json",
-   "schema": "assets/arsenal/catalogue.schema.json",
-   "check": ["cargo", "run", "--quiet", "--", "--check-catalogue", "{file}"]},
-  {"id": "missions", "label": "Missions", "folder": "missions"}
+   "kind": "groundsector.arsenal-catalogue"},
+  {"id": "weapon-sounds", "label": "Weapon sounds", "path": "sounds/weapons.json",
+   "kind": "steelgum.sound-bank"}
 ]
 ```
 
-An entry names one file (`path`) or a folder of `.json` files (`folder`).
-Instead of a `schema`, an entry can name a registered `kind`, such as a
-future `"kind": "steelgum.character-profile"`; the kind then supplies the
-schema, migrations and rules. `steelgum::documents::edit` applies a JSON
+An entry names one file (`path`) or a folder of `.json` files (`folder`),
+and the registered `kind` of its files: an engine kind, or one of the
+game's own kinds (see [Game kinds](data-formats.md#game-kinds)). The kind
+supplies the schema, migrations and rules. `steelgum::documents::edit` applies a JSON
 Patch to the revision the caller read, or creates a new file, then checks
 the result before it writes: a registered kind's schema and rules,
 `steelgum.json` must load, a route's scene must exist, and its
 `expected_trigger` and `expected_door` must exist in a scene the route can
 reach (the starting scene, the scenes its `expected_transitions` name, and
-every scene their `enter_scene` exits lead to), the document must match the
-game's JSON Schema, and the game's `check`
-command must succeed on a candidate copy whose path replaces `{file}`. The
+every scene their `enter_scene` exits lead to), and the entry's optional
+`check` command must succeed on a candidate copy whose path replaces `{file}`. The
 command runs from the project folder with the same trust as the project's
 Cargo runner. Only the changed values' text changes. The schema checker
 supports draft 2020-12's structural and numeric keywords and local `$ref`s;
@@ -748,7 +749,7 @@ become descriptions and `#[schemars(range(...))]` and `length(...)` become
 limits, and fixes `kind` to the kind's ID and `version` to its current
 version. It rejects a schema that uses a keyword Steelgum's own checker does
 not validate, a missing header field, and a migration chain with a gap.
-Kind IDs are `steelgum.NAME`. A kind lives at a fixed path, such as
+Engine kind IDs are `steelgum.NAME`; a game kind is `GAME.NAME`. A kind lives at a fixed path, such as
 `materials.json` for the surface material library or `steelgum.json`
 for the manifest, which need no manifest entry; in files found by name,
 such as preview models (`**/*.preview.json` and `**/previews/*.json`,
@@ -778,11 +779,17 @@ field). Sound banks (`steelgum.sound-bank`, version 1, see
 version, as do character profiles (`steelgum.character-profile`, version
 1, see [Character controller](#character-controller)).
 
-Games will register their own kinds later through the runner's game
-declaration: a schema under the game's ID namespace, without a Rust type.
-The registry already stores kinds type-erased behind a boxed check, so a
-game kind will be a schema-only `Kind` merged into the engine's kinds for
-that project. This is a plan; only engine kinds exist now.
+A game registers its own kinds in `steelgum.json` under `game`: a schema
+in the game's `schemas/` folder under the game's ID namespace
+(`GAME.NAME`), without a Rust type. The registry stores kinds type-erased
+behind a boxed check, so a game kind is a schema-only `Kind` that
+`KindRegistry::project` adds after the engine's kinds for that project.
+They are declared in the manifest rather than the runner's game
+declaration because validation, document edits and the project upgrade
+read them without building the game. Game kinds stay at version 1 until
+data-only migrations exist. [Game kinds](data-formats.md#game-kinds) has
+the rules.
+
 
 ### Live reload
 

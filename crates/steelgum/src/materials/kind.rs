@@ -1,5 +1,6 @@
 //! The material library as a registered document kind.
 
+use crate::kinds::TextLayout;
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -28,6 +29,7 @@ impl EngineKind for MaterialLibrary {
     const SCOPE: Scope = Scope::Authored;
     // Version 1 predates the file header.
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![Migration {

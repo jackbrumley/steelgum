@@ -436,3 +436,61 @@ fn a_scene_that_would_move_onto_another_is_refused_and_nothing_is_written() {
     }
     assert!(!root.join("scenes/room.json").exists());
 }
+
+/// A current manifest that declares the game kind `fixture.loot` and one
+/// document of it.
+const GAME_MANIFEST: &str = r#"{
+  "kind": "steelgum.project",
+  "version": 2,
+  "uuid": "01900000-0000-7000-8000-000000000000",
+  "name": "Fixture",
+  "scene": "scenes/room.json",
+  "runner": null,
+  "assets": "assets",
+  "game": {"id": "fixture", "kinds": [{"id": "fixture.loot", "version": 1}]},
+  "data_documents": [{"id": "loot", "label": "Loot", "path": "data/loot.json", "kind": "fixture.loot"}]
+}
+"#;
+
+const LOOT_SCHEMA: &str = r#"{
+  "title": "Loot", "description": "What a crate drops.",
+  "type": "object", "required": ["kind", "version", "drops"],
+  "properties": {
+    "kind": {"const": "fixture.loot", "description": "The document kind. Every Steelgum file names its kind."},
+    "version": {"const": 1, "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."},
+    "drops": {"type": "array", "items": {"type": "string"}}
+  }
+}"#;
+
+#[test]
+fn the_upgrade_finds_and_checks_the_games_own_kinds() {
+    let folder = project(GAME_MANIFEST);
+    let root = folder.path();
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
+        fs::write(path, text).expect("the fixture is written");
+    };
+    write("schemas/fixture.loot/v1.json", LOOT_SCHEMA);
+    write("data/loot.json", r#"{"drops": ["ammo"]}"#);
+    let error = upgrade_project(root, true, &dependencies())
+        .expect_err("a game document without its header");
+    let message = ErrorChain(&error).to_string();
+    assert!(
+        message.contains("data/loot.json")
+            && message.contains("needs the header \"kind\": \"fixture.loot\", \"version\": 1"),
+        "{message}"
+    );
+
+    write(
+        "data/loot.json",
+        r#"{"kind": "fixture.loot", "version": 1, "drops": ["ammo"]}"#,
+    );
+    let plan = upgrade_project(root, true, &dependencies()).expect("the plan");
+    assert!(
+        plan.files.iter().all(|file| file.kind != "fixture.loot"),
+        "{plan:?}"
+    );
+    // The manifest and the game document are already current.
+    assert_eq!(plan.current, 2, "{plan:?}");
+}

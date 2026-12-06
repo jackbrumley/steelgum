@@ -18,7 +18,8 @@ const MANIFEST: &str = r#"{
     "contexts": [{"id": "on-foot", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "On foot"}],
     "actions": [{"id": "fire", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Fire", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["MouseLeft"], "mode": "hold"}]
   },
-  "data_documents": [{"id": "loot", "label": "Loot", "path": "data/loot.json"}]
+  "game": {"id": "test", "kinds": [{"id": "test.loot", "version": 1}]},
+  "data_documents": [{"id": "loot", "label": "Loot", "path": "data/loot.json", "kind": "test.loot"}]
 }
 "#;
 

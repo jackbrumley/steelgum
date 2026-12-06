@@ -1,3 +1,4 @@
+use crate::kinds::TextLayout;
 use std::path::Path;
 
 use schemars::JsonSchema;
@@ -28,6 +29,7 @@ impl EngineKind for Profile {
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 2 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![
@@ -148,6 +150,7 @@ fn rejects_malformed_registrations() {
         const LOCATION: Location = Location::Declared;
         const SCOPE: Scope = Scope::Authored;
         const UNHEADED: Unheaded = Unheaded::None;
+        const LAYOUT: TextLayout = TextLayout::Indented;
         fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
             Vec::new()
         }
@@ -173,6 +176,7 @@ fn rejects_malformed_registrations() {
         const LOCATION: Location = Location::Declared;
         const SCOPE: Scope = Scope::Authored;
         const UNHEADED: Unheaded = Unheaded::None;
+        const LAYOUT: TextLayout = TextLayout::Indented;
         fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
             Vec::new()
         }
@@ -266,6 +270,7 @@ impl EngineKind for Preferences {
     const SCOPE: Scope = Scope::PerUser;
     // Version 1 stored neither header field.
     const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         vec![Migration {
@@ -419,6 +424,7 @@ impl EngineKind for Lights {
     const LOCATION: Location = Location::Declared;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
         // Version 1 had no record UUIDs. The test writes a stand-in built from
@@ -508,6 +514,7 @@ fn rejects_a_kind_that_marks_an_unknown_record_kind() {
         const LOCATION: Location = Location::Declared;
         const SCOPE: Scope = Scope::Authored;
         const UNHEADED: Unheaded = Unheaded::None;
+        const LAYOUT: TextLayout = TextLayout::Indented;
         fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
             Vec::new()
         }

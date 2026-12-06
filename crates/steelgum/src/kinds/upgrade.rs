@@ -136,6 +136,21 @@ pub enum UpgradeError {
     },
     #[error(transparent)]
     Kinds(#[from] super::EngineKindsError),
+    #[error(transparent)]
+    ProjectKinds(#[from] super::ProjectKindsError),
+}
+
+/// The game a manifest declares, if any.
+fn game(manifest: &Value) -> Result<Option<super::ProjectGame>, UpgradeError> {
+    let Some(game) = manifest.get("game") else {
+        return Ok(None);
+    };
+    serde_json::from_value(game.clone())
+        .map(Some)
+        .map_err(|source| UpgradeError::Parse {
+            path: PathBuf::from(crate::project::MANIFEST_FILE),
+            source,
+        })
 }
 
 /// One file of the plan, with its text before and after.
@@ -154,7 +169,6 @@ pub fn upgrade_project(
     dry_run: bool,
     dependencies: &crate::dependencies::Context,
 ) -> Result<ProjectUpgrade, UpgradeError> {
-    let registry = super::engine()?;
     let manifest_path = Path::new(crate::project::MANIFEST_FILE);
     let Some(manifest_text) = read_optional(root, manifest_path)? else {
         return Err(UpgradeError::NotAProject {
@@ -163,9 +177,13 @@ pub fn upgrade_project(
     };
     let manifest_value = parse(manifest_path, &manifest_text)?;
     let project = project_uuid(&manifest_value)?;
+    // The manifest declares the game's kinds, whose files are found and
+    // checked like the engine's. The step from version 1 adds no game, so
+    // the stored declaration is the upgraded one.
+    let registry = super::KindRegistry::project(root, game(&manifest_value)?.as_ref())?;
     // Discovery reads the manifest as stored: an older one names a starting
     // scene outside `scenes/` that moves.
-    let found = discover::authored_files(root, registry, &manifest_value)?;
+    let found = discover::authored_files(root, &registry, &manifest_value)?;
     // A broken sidecar is refused before anything is planned: the upgrade
     // derives sidecars from this index, so it must hold every file. Sidecars
     // have one version so far; a second one must be migrated before this.

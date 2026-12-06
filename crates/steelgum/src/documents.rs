@@ -2,17 +2,19 @@
 //!
 //! A document is `steelgum.json`, a playtest route in `playtests/`, a
 //! document of a registered kind (see [`crate::kinds`]), such as
-//! `materials.json`, or a data file the game registers in `data_documents`,
-//! such as a weapon catalogue. An edit is a JSON Patch against the revision
+//! `materials.json`, or a data file the project lists in `data_documents`
+//! with its kind: an engine kind such as a sound bank, or a game kind such
+//! as a weapon catalogue (see [`crate::kinds::game`]). An edit is a JSON
+//! Patch against the revision
 //! the caller read. Steelgum applies it in memory, checks the whole result,
 //! and only then replaces the file. Unchanged parts keep their exact text,
 //! so the Git diff shows only the edit. [`plan`] runs every check and
 //! returns the result without writing, for a dry run.
 //!
 //! Checks run in this order: the registered kind (its header, which must
-//! name the current version, then its schema and rules), the engine's own rules for the
-//! manifest and playtests, the game's JSON Schema, then the game's check
-//! command run against the candidate file before anything is written.
+//! name the current version, then its schema and rules), the engine's own
+//! rules for the manifest and playtests, then the game's check command run
+//! against the candidate file before anything is written.
 
 use std::path::{Path, PathBuf};
 
@@ -29,6 +31,7 @@ mod changes;
 mod check;
 mod files;
 mod identity;
+mod load;
 mod rules;
 mod start;
 
@@ -36,16 +39,17 @@ pub use changes::ValueChange;
 use check::run_check;
 use files::{json_files, read_text, write};
 pub use identity::{IdentityAction, IdentityChange};
+pub use load::{load, schema_problems};
 pub use rules::validate_declarations;
-use rules::{check_engine_rules, check_kind, check_schema, load_schema, relative};
+use rules::{check_engine_rules, check_kind, relative};
 use start::starting_point;
 
 /// The placeholder a check command uses for the candidate file's path.
 pub const FILE_PLACEHOLDER: &str = "{file}";
 const MAX_DOCUMENT_BYTES: u64 = 8 * 1024 * 1024;
 
-/// A game data file or folder of files that tools may edit, declared in
-/// `steelgum.json` under `data_documents`.
+/// A data file or folder of files of one registered kind that tools may
+/// edit, declared in `steelgum.json` under `data_documents`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DataDocument {
@@ -57,13 +61,11 @@ pub struct DataDocument {
     /// A folder whose `.json` files are each a document of this kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<PathBuf>,
-    /// A registered document kind, such as an engine profile. The kind
-    /// supplies the schema, migrations and rules, so `schema` stays unset.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<String>,
-    /// A JSON Schema file the game ships, checked before every write.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub schema: Option<PathBuf>,
+    /// The registered kind of every file: an engine kind listed in
+    /// `data_documents`, such as `steelgum.sound-bank`, or a game kind the
+    /// manifest's `game` declares, such as `groundsector.arsenal-catalogue`.
+    /// The kind supplies the schema, migrations and rules.
+    pub kind: String,
     /// A command run from the project folder before every write, with
     /// `{file}` replaced by the candidate file's path. A non-zero exit
     /// rejects the edit and returns its output.
@@ -75,6 +77,8 @@ pub struct DataDocument {
 pub enum DocumentError {
     #[error(transparent)]
     EngineKinds(#[from] kinds::EngineKindsError),
+    #[error(transparent)]
+    ProjectKinds(#[from] kinds::ProjectKindsError),
     #[error(
         "unknown document {0:?}. Use steelgum.json, a playtests/NAME.json route, a registered data document ID, a registered kind's file (at its fixed path, or a path its name patterns match, such as assets/door.preview.json), or a file in a registered folder"
     )]
@@ -99,8 +103,6 @@ pub enum DocumentError {
     Patch(#[from] json_patch::PatchError),
     #[error("{0}")]
     Invalid(String),
-    #[error("{path} does not match its schema:\n{problems}")]
-    Schema { path: PathBuf, problems: String },
     /// The kind's problems are the source, so an error chain such as
     /// `ErrorChain` prints them once.
     #[error("{path} failed its document kind's checks")]
@@ -122,7 +124,7 @@ pub enum DocumentKind {
     Playtest,
     /// A registered kind at its fixed path, such as `materials.json`.
     Registered(String),
-    /// A file declared in `data_documents`, of a registered kind or with the game's schema.
+    /// A file declared in `data_documents`, of its declared kind.
     Data(DataDocument),
 }
 
@@ -132,8 +134,6 @@ pub struct Document {
     pub name: String,
     pub path: PathBuf,
     pub kind: DocumentKind,
-    /// A game-registered folder kind that also applies, such as a schema for playtests.
-    pub extra: Option<DataDocument>,
 }
 
 impl Document {
@@ -141,9 +141,8 @@ impl Document {
     pub fn kind_id(&self) -> Option<&str> {
         match &self.kind {
             DocumentKind::Registered(kind) => Some(kind),
-            DocumentKind::Data(rules) => rules.kind.as_deref(),
-            DocumentKind::Playtest => self.extra.as_ref().and_then(|rules| rules.kind.as_deref()),
-            DocumentKind::Manifest => None,
+            DocumentKind::Data(rules) => Some(&rules.kind),
+            DocumentKind::Playtest | DocumentKind::Manifest => None,
         }
     }
 }
@@ -155,7 +154,7 @@ pub struct Listing {
     pub document: String,
     pub path: PathBuf,
     pub label: String,
-    /// `manifest`, `playtest`, `data`, or a registered kind ID.
+    /// `manifest`, `playtest`, or a registered kind ID.
     pub kind: String,
     pub exists: bool,
 }
@@ -232,7 +231,7 @@ pub fn list(root: &Path) -> Result<Vec<Listing>, DocumentError> {
         "playtest".into(),
     )];
     for document in &manifest.data_documents {
-        let kind = document.kind.as_deref().unwrap_or("data");
+        let kind = document.kind.as_str();
         match (&document.path, &document.folder) {
             (Some(path), _) => documents.push(entry(
                 document.id.clone(),
@@ -262,7 +261,7 @@ pub fn list(root: &Path) -> Result<Vec<Listing>, DocumentError> {
 
 /// The project-relative paths of every document of a registered kind, with the kind ID.
 pub fn registered(root: &Path) -> Result<Vec<(PathBuf, String)>, DocumentError> {
-    let kinds = kinds::engine()?;
+    let kinds = project_kinds(root)?;
     Ok(list(root)?
         .into_iter()
         .filter(|listing| kinds.get(&listing.kind).is_some())
@@ -273,6 +272,24 @@ pub fn registered(root: &Path) -> Result<Vec<(PathBuf, String)>, DocumentError> 
 fn manifest(root: &Path) -> Result<ProjectManifest, DocumentError> {
     ProjectManifest::discover(root)?
         .ok_or_else(|| DocumentError::Invalid("the project's steelgum.json is missing".into()))
+}
+
+/// The engine's kinds and the game kinds the project's manifest declares.
+pub fn project_kinds(root: &Path) -> Result<KindRegistry, DocumentError> {
+    let manifest = manifest(root)?;
+    Ok(KindRegistry::project(root, manifest.game.as_ref())?)
+}
+
+/// The kinds a resolved document is checked with. Only a data document can
+/// be of a game kind, so the manifest and fixed-path documents need no
+/// manifest: a broken `steelgum.json` stays editable.
+fn kinds_for(root: &Path, document: &Document) -> Result<KindRegistry, DocumentError> {
+    match document.kind {
+        DocumentKind::Data(_) => project_kinds(root),
+        DocumentKind::Manifest | DocumentKind::Playtest | DocumentKind::Registered(_) => {
+            Ok(KindRegistry::project(root, None)?)
+        }
+    }
 }
 
 /// Resolve a document name: `steelgum.json`, a registered kind's fixed
@@ -288,7 +305,6 @@ fn resolve_in(kinds: &KindRegistry, root: &Path, name: &str) -> Result<Document,
         name: name.into(),
         path,
         kind,
-        extra: None,
     };
     if name == MANIFEST_FILE {
         return Ok(document(MANIFEST_FILE.into(), DocumentKind::Manifest));
@@ -336,18 +352,15 @@ fn resolve_in(kinds: &KindRegistry, root: &Path, name: &str) -> Result<Document,
         return Err(unknown());
     }
     let parent = path.parent().ok_or_else(unknown)?;
+    if parent == Path::new(crate::playtest::ROUTE_DIRECTORY) {
+        return Ok(document(path, DocumentKind::Playtest));
+    }
     let registered = manifest
         .data_documents
         .iter()
         .find(|declared| declared.folder.as_deref() == Some(parent))
-        .cloned();
-    if parent == Path::new(crate::playtest::ROUTE_DIRECTORY) {
-        return Ok(Document {
-            extra: registered,
-            ..document(path, DocumentKind::Playtest)
-        });
-    }
-    let registered = registered.ok_or_else(unknown)?;
+        .cloned()
+        .ok_or_else(unknown)?;
     Ok(document(path, DocumentKind::Data(registered)))
 }
 
@@ -368,49 +381,6 @@ pub fn read(root: &Path, name: &str) -> Result<DocumentRead, DocumentError> {
         sha256: fingerprint(&text),
         node,
     })
-}
-
-/// Check an existing document against its registered kind and the game's
-/// schemas without running the game's check command. Returns `None` when
-/// the file does not exist.
-pub fn schema_problems(
-    root: &Path,
-    name: &str,
-) -> Result<Option<Vec<crate::json_schema::Problem>>, DocumentError> {
-    let document = resolve(root, name)?;
-    let Some(text) = read_text(root, &document.path)? else {
-        return Ok(None);
-    };
-    let value =
-        crate::json_text::parse_value(text.as_bytes()).map_err(|source| DocumentError::Json {
-            path: document.path.clone(),
-            source,
-        })?;
-    let mut problems = Vec::new();
-    let engine = kinds::engine()?;
-    if let Some(kind) = document.kind_id().and_then(|id| engine.get(id))
-        && let Err(error) = kind.load(
-            value.clone(),
-            &kinds::KindContext {
-                root,
-                document: &document.path,
-                named_files: crate::kinds::NamedFiles::Check,
-            },
-        )
-    {
-        problems.extend(error.problems);
-    }
-    for rules in [document_rules(&document), document.extra.as_ref()]
-        .into_iter()
-        .flatten()
-    {
-        if let Some(schema) = load_schema(root, rules)?
-            && let Err(found) = crate::json_schema::validate(&schema, &value)
-        {
-            problems.extend(found);
-        }
-    }
-    Ok(Some(problems))
 }
 
 /// Apply a patch to the revision with `expected_sha256`, or create the file
@@ -448,16 +418,13 @@ pub fn plan(
     initial: Option<&Value>,
     patch: &[PatchOp],
 ) -> Result<DocumentReceipt, DocumentError> {
-    plan_in(
-        kinds::engine()?,
-        root,
-        name,
-        expected_sha256,
-        initial,
-        patch,
-    )
+    let document = resolve(root, name)?;
+    let kinds = kinds_for(root, &document)?;
+    plan_document(&kinds, root, document, expected_sha256, initial, patch)
 }
 
+/// [`plan`] with the kinds a test registers.
+#[cfg(test)]
 fn plan_in(
     kinds: &KindRegistry,
     root: &Path,
@@ -467,6 +434,17 @@ fn plan_in(
     patch: &[PatchOp],
 ) -> Result<DocumentReceipt, DocumentError> {
     let document = resolve_in(kinds, root, name)?;
+    plan_document(kinds, root, document, expected_sha256, initial, patch)
+}
+
+fn plan_document(
+    kinds: &KindRegistry,
+    root: &Path,
+    document: Document,
+    expected_sha256: Option<&str>,
+    initial: Option<&Value>,
+    patch: &[PatchOp],
+) -> Result<DocumentReceipt, DocumentError> {
     let path = document.path.clone();
     let current = read_text(root, &path)?;
     if initial.is_some() && expected_sha256.is_some() {
@@ -495,9 +473,9 @@ fn plan_in(
         &original,
         &mut node,
     )?;
-    let value = check_kind(kinds, root, &document, node.to_value().map_err(json_error)?)?;
-    // A document of no registered kind, such as game data checked by the
-    // game's own schema, is indented like every document people edit.
+    check_kind(kinds, root, &document, node.to_value().map_err(json_error)?)?;
+    // A document of no registered kind, such as a playtest route, is
+    // indented like every document people edit.
     let layout = document
         .kind_id()
         .and_then(|id| kinds.get(id))
@@ -513,14 +491,11 @@ fn plan_in(
         return Err(DocumentError::Invalid("the patch changes nothing".into()));
     }
     check_engine_rules(root, &document, &after)?;
-    let rules = [document_rules(&document), document.extra.as_ref()];
-    let mut check_output = None;
-    for rules in rules.into_iter().flatten() {
-        check_schema(root, rules, &path, &value)?;
-        if let Some(output) = run_check(root, rules, &path, &after)? {
-            check_output = Some(output);
-        }
-    }
+    let check_output = match document_rules(&document) {
+        Some(rules) => run_check(root, rules, &path, &after)?,
+        None => None,
+    };
+
     Ok(DocumentReceipt {
         kind: document.kind_id().map(str::to_owned),
         document: document.name,

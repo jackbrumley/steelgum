@@ -404,7 +404,7 @@ Project tools, which need no window:
 - `steelgum_edit_document` applies a JSON Patch to a document's `sha256`
   revision, or creates a route or folder document from `initial`. It
   supports RFC 6902 operations plus `upsert` and `merge`. The result must
-  pass Steelgum's checks, the game's JSON Schema and the game's check
+  pass Steelgum's checks, its registered kind's schema and the game's check
   command before it is written.
 - `steelgum_run_playtest` for building the game and running one route from
   `playtests/`. It uses the same build, run and evaluation as **Build Game →

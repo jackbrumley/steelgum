@@ -8,9 +8,10 @@
 //! sidecar records no provenance is a warning. The same report backs
 //! `steelgum_validate` and `cargo dev verify-game`.
 //!
-//! Data documents are checked against the game's schemas. Their check
-//! commands are game code, which the game's own tests cover, so this
-//! read-only check does not run them.
+//! Data documents are checked against their registered kinds, and each
+//! game kind's history folder is checked. Their check commands are game
+//! code, which the game's own tests cover, so this read-only check does not
+//! run them.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -54,7 +55,7 @@ pub enum ProblemKind {
     Invalid,
     /// A reference to another object, scene or material does not resolve.
     Reference,
-    /// A registered document does not match the game's schema.
+    /// A registered document does not match its kind's schema.
     Schema,
     /// A registered document does not exist yet.
     Missing,

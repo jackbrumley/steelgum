@@ -13,6 +13,7 @@
 //! A sidecar may also hold the file's [`Provenance`], which
 //! [`set_provenance`] writes. See `docs/data-formats.md`.
 
+use crate::kinds::TextLayout;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -77,6 +78,7 @@ impl EngineKind for FileIdentity {
     const LOCATION: Location = Location::Patterns(&["**/*.uid"]);
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     /// The file the sidecar names must exist (unless named files are
     /// skipped), and must not be a Steelgum

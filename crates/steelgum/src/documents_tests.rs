@@ -17,14 +17,16 @@ const MANIFEST: &str = r#"{
       {"id":"fire","uuid":"01900000-0000-7000-8000-0000000000a1","label":"Fire","context":"01900000-0000-7000-8000-0000000000c1","bindings":["MouseLeft"],"mode":"hold"}
     ]
   },
+  "game": {"id": "test", "kinds": [{"id": "test.arsenal", "version": 1}, {"id": "test.mission", "version": 1}]},
   "data_documents": [
-    {"id": "arsenal", "label": "Arsenal", "path": "data/catalogue.json", "schema": "data/catalogue.schema.json"},
-    {"id": "missions", "label": "Missions", "folder": "missions"}
+    {"id": "arsenal", "label": "Arsenal", "path": "data/catalogue.json", "kind": "test.arsenal"},
+    {"id": "missions", "label": "Missions", "folder": "missions", "kind": "test.mission"}
   ]
 }
 "#;
 
 const CATALOGUE: &str = r#"{
+  "kind": "test.arsenal",
   "version": 1,
   "weapons": [
     {"id": "m4a1", "name": "M4A1", "cycle_ticks": 4},
@@ -34,15 +36,30 @@ const CATALOGUE: &str = r#"{
 "#;
 
 const SCHEMA: &str = r#"{
+  "title": "Arsenal",
+  "description": "The weapons a player can pick.",
   "type": "object",
-  "required": ["version", "weapons"],
+  "required": ["kind", "version", "weapons"],
   "properties": {
-    "version": {"const": 1},
+    "kind": {"const": "test.arsenal", "description": "The document kind. Every Steelgum file names its kind."},
+    "version": {"const": 1, "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."},
     "weapons": {"type": "array", "items": {
       "type": "object", "required": ["id", "name", "cycle_ticks"], "additionalProperties": false,
       "properties": {"id": {"type": "string"}, "name": {"type": "string"},
                      "cycle_ticks": {"type": "integer", "minimum": 1, "maximum": 60}}
     }}
+  }
+}"#;
+
+const MISSION_SCHEMA: &str = r#"{
+  "title": "Mission",
+  "description": "One mission and its enemy.",
+  "type": "object",
+  "required": ["kind", "version"],
+  "properties": {
+    "kind": {"const": "test.mission", "description": "The document kind. Every Steelgum file names its kind."},
+    "version": {"const": 1, "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."},
+    "enemy": {"type": "string"}
   }
 }"#;
 
@@ -53,7 +70,8 @@ fn project() -> tempfile::TempDir {
     for (path, text) in [
         ("steelgum.json", MANIFEST),
         ("data/catalogue.json", CATALOGUE),
-        ("data/catalogue.schema.json", SCHEMA),
+        ("schemas/test.arsenal/v1.json", SCHEMA),
+        ("schemas/test.mission/v1.json", MISSION_SCHEMA),
         ("scenes/room.json", &room),
     ] {
         std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
@@ -115,17 +133,19 @@ fn rejects_a_schema_violation_without_writing() {
     let folder = project();
     let root = folder.path();
     let sha = read(root, "arsenal").unwrap().sha256;
-    let error = edit(
-        root,
-        "arsenal",
-        Some(&sha),
-        None,
-        &ops(json!([
-            {"op": "add", "path": "/weapons/0/recoil", "value": 2},
-            {"op": "replace", "path": "/weapons/1/cycle_ticks", "value": 0}
-        ])),
+    let error = ErrorChain(
+        &edit(
+            root,
+            "arsenal",
+            Some(&sha),
+            None,
+            &ops(json!([
+                {"op": "add", "path": "/weapons/0/recoil", "value": 2},
+                {"op": "replace", "path": "/weapons/1/cycle_ticks", "value": 0}
+            ])),
+        )
+        .unwrap_err(),
     )
-    .unwrap_err()
     .to_string();
     assert!(
         error.contains("/weapons/0/recoil: this field is not allowed"),
@@ -298,11 +318,12 @@ fn runs_the_games_check_on_the_candidate_before_writing() {
         ])),
     )
     .unwrap();
+    let mission = |enemy: &str| json!({"kind": "test.mission", "version": 1, "enemy": enemy});
     let error = edit(
         root,
         "missions/first.json",
         None,
-        Some(&json!({"enemy": "boss"})),
+        Some(&mission("boss")),
         &[],
     )
     .unwrap_err()
@@ -318,7 +339,7 @@ fn runs_the_games_check_on_the_candidate_before_writing() {
         root,
         "missions/first.json",
         None,
-        Some(&json!({"enemy": "scout"})),
+        Some(&mission("scout")),
         &[],
     )
     .unwrap();
@@ -329,22 +350,38 @@ fn runs_the_games_check_on_the_candidate_before_writing() {
 fn rejects_bad_declarations() {
     let document =
         |value: serde_json::Value| serde_json::from_value::<DataDocument>(value).unwrap();
+    let game: crate::kinds::ProjectGame = serde_json::from_value(
+        json!({"id": "test", "kinds": [{"id": "test.arsenal", "version": 1}]}),
+    )
+    .unwrap();
     for (bad, fragment) in [
         (
-            json!({"id": "a", "label": "A"}),
+            json!({"id": "a", "label": "A", "kind": "test.arsenal"}),
             "exactly one of path or folder",
         ),
         (
-            json!({"id": "a", "label": "A", "path": "../a.json"}),
+            json!({"id": "a", "label": "A", "path": "../a.json", "kind": "test.arsenal"}),
             "inside the project",
         ),
         (
-            json!({"id": "a", "label": "A", "path": "a.json", "check": ["true"]}),
+            json!({"id": "a", "label": "A", "path": "a.json", "kind": "test.arsenal", "check": ["true"]}),
             "{file}",
         ),
         (
-            json!({"id": "a", "label": "A", "path": "steelgum.json"}),
+            json!({"id": "a", "label": "A", "path": "steelgum.json", "kind": "test.arsenal"}),
             "cannot register",
+        ),
+        (
+            json!({"id": "a", "label": "A", "folder": "playtests", "kind": "test.arsenal"}),
+            "playtests holds playtest routes",
+        ),
+        (
+            json!({"id": "a", "label": "A", "path": "a.json", "kind": "test.loot"}),
+            "names kind \"test.loot\", which game \"test\" does not declare. Add {\"id\": \"test.NAME\", \"version\": 1} to game.kinds",
+        ),
+        (
+            json!({"id": "a", "label": "A", "path": "a.json", "kind": "other.arsenal"}),
+            "which game \"test\" does not declare",
         ),
         (
             json!({"id": "a", "label": "A", "path": "a.json", "kind": "steelgum.nothing"}),
@@ -355,9 +392,59 @@ fn rejects_bad_declarations() {
             "lives at materials.json",
         ),
     ] {
-        let error = validate_declarations(&[document(bad)]).unwrap_err();
+        let error = validate_declarations(&[document(bad)], Some(&game)).unwrap_err();
         assert!(error.contains(fragment), "{error}");
     }
+    let gameless =
+        document(json!({"id": "a", "label": "A", "path": "a.json", "kind": "test.arsenal"}));
+    let error = validate_declarations(&[gameless], None).unwrap_err();
+    assert!(error.contains("steelgum.json declares no game"), "{error}");
+    let schema_only = serde_json::from_value::<DataDocument>(
+        json!({"id": "a", "label": "A", "path": "a.json", "schema": "a.schema.json"}),
+    );
+    assert!(
+        schema_only.is_err(),
+        "a data document needs a kind, not a schema"
+    );
+}
+
+#[test]
+fn a_game_document_needs_its_header_and_loads_through_its_kind() {
+    let folder = project();
+    let root = folder.path();
+    let loaded = load(root, "arsenal").unwrap();
+    assert_eq!(loaded["weapons"][0]["id"], "m4a1");
+    let listed = list(root).unwrap();
+    let arsenal = listed
+        .iter()
+        .find(|listing| listing.document == "arsenal")
+        .unwrap();
+    assert_eq!(arsenal.kind, "test.arsenal");
+    assert_eq!(
+        registered(root).unwrap(),
+        [
+            (
+                PathBuf::from("materials.json"),
+                "steelgum.surface-materials".to_owned()
+            ),
+            (
+                PathBuf::from("data/catalogue.json"),
+                "test.arsenal".to_owned()
+            )
+        ]
+    );
+
+    let bare = CATALOGUE.replace("  \"kind\": \"test.arsenal\",\n  \"version\": 1,\n", "");
+    std::fs::write(root.join("data/catalogue.json"), bare).unwrap();
+    let error = ErrorChain(&load(root, "arsenal").unwrap_err()).to_string();
+    assert!(
+        error.contains(
+            "/kind: needs the header \"kind\": \"test.arsenal\", \"version\": 1 as its first fields"
+        ),
+        "{error}"
+    );
+    let problems = schema_problems(root, "arsenal").unwrap().unwrap();
+    assert_eq!(problems[0].pointer, "/kind", "{problems:?}");
 }
 
 #[test]
@@ -450,10 +537,10 @@ fn lists_fixed_kinds_and_refuses_declaring_them() {
     assert_eq!(materials.kind, "steelgum.surface-materials");
     assert!(!materials.exists);
     assert_eq!(
-        registered(root).unwrap(),
-        [(
+        registered(root).unwrap()[0],
+        (
             PathBuf::from("materials.json"),
             "steelgum.surface-materials".to_owned()
-        )]
+        )
     );
 }

@@ -6,10 +6,12 @@
 //! and state, and what `--apply` would do. `--apply` removes landed, clean,
 //! unlocked worktrees, stale land and check workspaces, and any single
 //! target folder over the budget. It never removes a dirty or locked
-//! worktree, the main checkout, or a worktree with commits not on `dev`,
-//! and says why it kept each one. `cargo dev land` calls
+//! worktree, the main checkout, a worktree with commits not on `dev`, or a
+//! worktree or target folder a running process uses ([`in_use`]), and says
+//! why it kept each one. `cargo dev land` calls
 //! [`after_landing`] once a branch has landed.
 
+mod in_use;
 mod inventory;
 mod plan;
 pub mod targets;
@@ -94,8 +96,8 @@ pub fn run(arguments: &[OsString], usage: &str) -> Result<bool, Box<dyn std::err
     Ok(!failed)
 }
 
-/// After `branch` landed: remove its worktree if it is landed, clean and
-/// unlocked, then wipe the land caches' target folders over the budget.
+/// After `branch` landed: remove its worktree if it is landed, clean,
+/// unlocked and not in use by a running process, then wipe the land caches' target folders over the budget.
 pub fn after_landing(main: &Path, branch: &str) -> Result<Vec<Line>, Failure> {
     let options = Options {
         apply: true,
@@ -112,7 +114,7 @@ pub fn after_landing(main: &Path, branch: &str) -> Result<Vec<Line>, Failure> {
             .iter()
             .sum();
         let action = match &state {
-            State::Landed(reason) => plan::remove_worktree(main, &entry.path, reason),
+            State::Landed(reason) => plan::landed_worktree(main, &entry.path, reason, true),
             state => Action::Keep(state.reason()),
         };
         lines.push(Line {

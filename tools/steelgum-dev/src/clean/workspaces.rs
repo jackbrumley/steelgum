@@ -22,6 +22,7 @@ use crate::land::session::{Places, check_pid};
 use crate::land::workspace::remove_if_empty;
 use crate::land::worktree::Worktree;
 
+use super::in_use::{self, Verdict};
 use super::plan::{Action, Line, Options, measure_all};
 use super::targets::{target_folders, wipe};
 
@@ -199,13 +200,18 @@ fn landings(
     Ok(lines)
 }
 
-/// With `apply`, wipe the target folders below `root` and then run `remove`.
+/// Keep `root` while a running process uses it; else, with `apply`, wipe
+/// the target folders below it and then run `remove`.
 fn remove(
     options: Options,
     root: &Path,
     reason: String,
     remove: impl FnOnce() -> Result<(), Failure>,
 ) -> Action {
+    let reason = match in_use::check(root) {
+        Verdict::Keep(why) => return Action::Keep(why),
+        Verdict::Free(note) => in_use::with_note(&reason, note),
+    };
     if !options.apply {
         return Action::Remove(reason);
     }

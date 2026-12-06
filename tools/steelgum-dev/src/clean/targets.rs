@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use steelgum_platform::error_chain::ErrorChain;
 
+use super::in_use::{self, Verdict};
+
 /// Cargo writes this file into every target folder it creates.
 pub const CARGO_CACHE_TAG: &str = "CACHEDIR.TAG";
 /// Cargo holds this file locked in a profile folder while it builds there.
@@ -119,7 +121,8 @@ fn locked(lock: &Path) -> io::Result<bool> {
     }
 }
 
-/// Wipe a target folder whole, unless a build is using it.
+/// Wipe a target folder whole, unless a build or another running process is
+/// using it.
 pub fn wipe(target: &Path) -> Result<(), String> {
     match building(target) {
         Ok(false) => {}
@@ -130,6 +133,9 @@ pub fn wipe(target: &Path) -> Result<(), String> {
                 ErrorChain(&error)
             ));
         }
+    }
+    if let Verdict::Keep(reason) = in_use::check(target) {
+        return Err(reason);
     }
     fs::remove_dir_all(target)
         .map_err(|error| format!("could not remove it: {}", ErrorChain(&error)))

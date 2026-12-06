@@ -315,3 +315,52 @@ fn stale_checks_go_and_a_held_landing_lock_keeps_the_landing_workspace() {
         "clean never takes over a running landing's lock"
     );
 }
+
+/// A process working in `folder` until it is ended.
+#[cfg(target_os = "linux")]
+fn work_in(folder: &Path) -> crate::clean::in_use::tests::Running {
+    crate::clean::in_use::tests::Running(
+        Command::new("sleep")
+            .arg("600")
+            .current_dir(folder)
+            .spawn()
+            .unwrap(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_worktree_or_target_a_process_uses_is_kept_until_it_ends() {
+    let repo = TempRepo::new("in-use");
+    let landed = repo.landed("agent-running");
+    let child = work_in(&landed);
+    let using = format!("in use by pid {} (sleep, works in here)", child.0.id());
+    for lines in [
+        repo.clean(false, DEFAULT_BUDGET_BYTES),
+        repo.clean(true, DEFAULT_BUDGET_BYTES),
+        after_landing(&repo.main, "agent-running").unwrap(),
+    ] {
+        let kept = line_for(&lines, &landed);
+        assert_eq!(kept.action, Action::Keep(using.clone()), "{kept:?}");
+    }
+    assert!(landed.join("target/debug/artifact").is_file());
+    child.end();
+    let lines = after_landing(&repo.main, "agent-running").unwrap();
+    assert!(matches!(
+        line_for(&lines, &landed).action,
+        Action::Removed(_)
+    ));
+    assert!(!landed.exists());
+
+    let big = add_target(&repo.main);
+    let budget = (TARGET_BYTES / 2) as u64;
+    let child = work_in(&big.join("debug"));
+    let using = format!("in use by pid {} (sleep, works in here)", child.0.id());
+    let kept = repo.clean(true, budget);
+    assert_eq!(line_for(&kept, &big).action, Action::Keep(using));
+    assert!(big.join("debug/artifact").is_file());
+    child.end();
+    let wiped = repo.clean(true, budget);
+    assert!(matches!(line_for(&wiped, &big).action, Action::Removed(_)));
+    assert!(!big.exists());
+}

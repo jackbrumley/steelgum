@@ -12,6 +12,7 @@ use crate::land::flow::Failure;
 use crate::land::process::Processes;
 use crate::land::session::{Places, git_output};
 
+use super::in_use::{self, Verdict};
 use super::inventory::{self, Dev, Entry, State};
 use super::targets::{disk_usage, target_folders, wipe};
 use super::workspaces;
@@ -117,8 +118,7 @@ fn worktree_line(
         0
     };
     let action = match state {
-        State::Landed(reason) if options.apply => remove_worktree(main, &entry.path, reason),
-        State::Landed(reason) => Action::Remove(reason.clone()),
+        State::Landed(reason) => landed_worktree(main, &entry.path, reason, options.apply),
         State::Missing if options.apply => Action::Removed(state.reason()),
         State::Missing => Action::Remove(state.reason()),
         state => Action::Keep(state.reason()),
@@ -132,8 +132,19 @@ fn worktree_line(
     })
 }
 
-/// Remove a landed, clean, unlocked worktree with its target folders.
-pub fn remove_worktree(main: &Path, path: &Path, reason: &str) -> Action {
+/// A landed, clean, unlocked worktree: kept while a running process uses it,
+/// else removed with its target folders when `apply` is set.
+pub fn landed_worktree(main: &Path, path: &Path, reason: &str, apply: bool) -> Action {
+    match in_use::check(path) {
+        Verdict::Keep(why) => Action::Keep(why),
+        Verdict::Free(note) if apply => {
+            remove_worktree(main, path, &in_use::with_note(reason, note))
+        }
+        Verdict::Free(note) => Action::Remove(in_use::with_note(reason, note)),
+    }
+}
+
+fn remove_worktree(main: &Path, path: &Path, reason: &str) -> Action {
     let targets = match target_folders(path) {
         Ok(targets) => targets,
         Err(error) => {
@@ -157,7 +168,8 @@ pub fn remove_worktree(main: &Path, path: &Path, reason: &str) -> Action {
     }
 }
 
-/// Every target folder below `roots` larger than the budget, wiped with `apply`.
+/// Every target folder below `roots` larger than the budget, wiped with
+/// `apply` unless a running process uses it.
 pub fn over_budget(roots: &[PathBuf], options: Options) -> Result<Vec<Line>, Failure> {
     let mut targets = Vec::new();
     for root in roots {
@@ -171,13 +183,13 @@ pub fn over_budget(roots: &[PathBuf], options: Options) -> Result<Vec<Line>, Fai
         .filter(|(_, bytes)| *bytes > options.budget_bytes)
         .map(|(target, bytes)| {
             let reason = format!("over the {budget} budget");
-            let action = if options.apply {
-                match wipe(&target) {
-                    Ok(()) => Action::Removed(reason),
+            let action = match in_use::check(&target) {
+                Verdict::Keep(why) => Action::Keep(why),
+                Verdict::Free(note) if options.apply => match wipe(&target) {
+                    Ok(()) => Action::Removed(in_use::with_note(&reason, note)),
                     Err(problem) => Action::Failed(problem),
-                }
-            } else {
-                Action::Remove(reason)
+                },
+                Verdict::Free(note) => Action::Remove(in_use::with_note(&reason, note)),
             };
             Line {
                 kind: TARGET.into(),

@@ -191,3 +191,79 @@ fn a_destination_with_files_is_refused() {
     let error = copy_closure(&door_game(), destination.path()).expect_err("not empty");
     assert!(matches!(error, ClosureError::NotEmpty(_)), "{error:?}");
 }
+
+/// The door game declaring the game kind `door.loot`, with the snapshot of
+/// its version 1 and its example in the project's `schemas/` folder.
+fn door_game_with_a_game_kind() -> tempfile::TempDir {
+    let project = copied(&door_game());
+    let root = project.path();
+    let manifest_path = root.join(crate::project::MANIFEST_FILE);
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).expect("read"))
+            .expect("JSON");
+    manifest["game"] = serde_json::json!({
+        "id": "door",
+        "kinds": [{"id": "door.loot", "version": 1}]
+    });
+    std::fs::write(&manifest_path, manifest.to_string()).expect("write the manifest");
+    let schema = serde_json::json!({
+        "title": "Loot table",
+        "description": "What a crate drops.",
+        "type": "object",
+        "required": ["kind", "version", "drops"],
+        "additionalProperties": false,
+        "properties": {
+            "kind": {"const": "door.loot", "description": "The document kind. Every Steelgum file names its kind."},
+            "version": {"const": 1, "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."},
+            "drops": {"type": "array", "items": {"type": "string"}}
+        }
+    });
+    let schema_path = root.join("schemas/door.loot/v1.json");
+    std::fs::create_dir_all(schema_path.parent().expect("folder")).expect("create the folder");
+    std::fs::write(&schema_path, schema.to_string()).expect("write the schema");
+    std::fs::write(
+        root.join("schemas/door.loot/example.json"),
+        r#"{"kind": "door.loot", "version": 1, "drops": ["ammo"]}"#,
+    )
+    .expect("write the example");
+    project
+}
+
+#[test]
+fn a_game_kinds_history_is_copied_so_the_copy_loads() {
+    let project = door_game_with_a_game_kind();
+    let destination = tempfile::tempdir().expect("temporary folder");
+    let files = copy_closure(project.path(), destination.path()).expect("copy");
+    for file in [
+        "schemas/door.loot/v1.json",
+        "schemas/door.loot/example.json",
+    ] {
+        assert!(files.contains(&PathBuf::from(file)), "{file} in {files:?}");
+    }
+    // The copy registers its game kind, so its own closure copies again.
+    crate::documents::registered(destination.path()).expect("the copy's kinds register");
+    let again = tempfile::tempdir().expect("temporary folder");
+    assert_eq!(
+        copy_closure(destination.path(), again.path()).expect("copy the copy"),
+        files
+    );
+}
+
+#[test]
+fn a_game_kind_without_its_example_is_an_error_naming_the_declaration() {
+    let project = door_game_with_a_game_kind();
+    std::fs::remove_file(project.path().join("schemas/door.loot/example.json"))
+        .expect("remove the example");
+    let destination = tempfile::tempdir().expect("temporary folder");
+    let error = copy_closure(project.path(), destination.path()).expect_err("no example");
+    assert!(
+        matches!(
+            &error,
+            ClosureError::Missing { path, referrer, pointer }
+                if path == Path::new("schemas/door.loot/example.json")
+                    && referrer == Path::new("steelgum.json")
+                    && pointer == "/game/kinds/0"
+        ),
+        "{error:?}"
+    );
+}

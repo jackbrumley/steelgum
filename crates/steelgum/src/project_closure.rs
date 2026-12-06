@@ -4,7 +4,8 @@
 //! The closure is what the reference owner ([`crate::references`]) reads
 //! and names: `steelgum.json`, every scene, `materials.json`, every
 //! playtest route and declared data document, and every file those name,
-//! such as bound models, textures, schemas and sound clips. Files a
+//! such as bound models, textures, schemas and sound clips, and the
+//! committed history of each game kind `steelgum.json` declares. Files a
 //! document names come from its kind ([`crate::kinds::EngineKind::named_files`]),
 //! so this module keeps no list of its own. A file named by UUID is found
 //! through [`ProjectFiles`], and every copied file takes its `.uid`
@@ -156,6 +157,7 @@ fn closure(root: &Path) -> Result<Closure, ClosureError> {
         add(root, &mut files, path, &reference.file, &reference.pointer)?;
     }
     add_document_files(root, &identified, &mut files)?;
+    add_game_schemas(root, &mut files)?;
     add_sidecars(root, &mut files);
     Ok(files)
 }
@@ -252,6 +254,27 @@ fn add_document_files(
             if let Some(kind) = engine.patterned(&path) {
                 pending.push((path, kind));
             }
+        }
+    }
+    Ok(())
+}
+
+/// The committed history of every game kind `steelgum.json` declares: its
+/// schema snapshots and example. No document names these files, but the
+/// project's kinds cannot register or pass the project check without them.
+/// Their paths come from the game kinds owner.
+fn add_game_schemas(root: &Path, files: &mut Closure) -> Result<(), ClosureError> {
+    let Some(game) = ProjectManifest::discover(root)
+        .map_err(DocumentError::from)?
+        .and_then(|manifest| manifest.game)
+    else {
+        return Ok(());
+    };
+    let manifest = Path::new(crate::project::MANIFEST_FILE);
+    for (index, declaration) in game.kinds.iter().enumerate() {
+        let pointer = format!("/game/kinds/{index}");
+        for path in kinds::game::history_files(declaration) {
+            add(root, files, path, manifest, &pointer)?;
         }
     }
     Ok(())

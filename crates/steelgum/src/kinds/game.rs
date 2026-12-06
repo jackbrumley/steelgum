@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
-use super::history::{SCHEMAS_FOLDER, snapshot_path};
+use super::history::{EXAMPLE_FILE, SCHEMAS_FOLDER, kind_folder, snapshot_path};
 use super::{
     ENGINE_NAMESPACE, EngineKindsError, Kind, KindRegistry, Location, Origin, Scope, TextLayout,
     Unheaded, header,
@@ -120,6 +120,20 @@ pub fn schema_path(declaration: &GameKindDeclaration) -> PathBuf {
         &declaration.id,
         declaration.version,
     )
+}
+
+/// The project-relative paths of a game kind's committed history: the
+/// schema snapshot of every version from 1 to the current one, and the
+/// example of the current version. Registration reads the current
+/// snapshot and the project check ([`super::history::check`]) reads the
+/// rest, so a copy of the project needs all of them. Game kinds have no
+/// migrations yet, so there are no step fixtures to list.
+pub fn history_files(declaration: &GameKindDeclaration) -> Vec<PathBuf> {
+    let schemas = Path::new(SCHEMAS_FOLDER);
+    let snapshots =
+        (1..=declaration.version).map(|version| snapshot_path(schemas, &declaration.id, version));
+    let example = kind_folder(schemas, &declaration.id).join(EXAMPLE_FILE);
+    snapshots.chain(std::iter::once(example)).collect()
 }
 
 impl KindRegistry {

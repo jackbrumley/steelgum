@@ -2402,14 +2402,19 @@ holds still; nothing in it knows about weapons or soldiers.
   primary side, hand size, named grasps (a curl per digit), where its eye
   sits, and hold styles, the posture presets for a held item (shoulder
   lift, lean, blade turn, brace point on the shoulder, cheek weld and
-  sight relief, the ready carry and elbow poles). `hold::hold` changes a
+  sight relief, the ready carry and elbow poles). A style's `lean` is the
+  value to tune when the torso looks too upright or leans back at the aim;
+  the tests keep the body's balance point over its feet. `hold::hold` changes a
   posed figure to aim or carry an item, and returns the item's placement
   and a `retarget::Detail`: each hand's frame, digit curls and contacts,
   and the face's direction.
 - **Hands.** Rig map version 2 adds `hand`, `forearm` and `finger`
   drivers. A held hand turns to its item frame, its forearm takes `twist`
   of that roll, its digits curl by their grasp, and a digit with a
-  contact reaches for it, tip first. A free hand stays rigid with its
+  contact reaches for it, tip first. A finger's knuckles hinge about the
+  hand's bend axis within the hold profile's `reach.bend_degrees`, and its
+  base swings sideways at most `reach.spread_degrees`; a thumb's saddle
+  base turns freely, at most `reach.step_degrees` a pass. A free hand stays rigid with its
   forearm. `RigSolver::pose(figure, feet, detail)` takes the detail;
   `Detail::open()` is free hands with straight digits.
 - **Bakes.** `locomotion::bake` bakes a steady gait (stance, speed,

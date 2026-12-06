@@ -848,10 +848,40 @@ In the same change set Groundsector:
    `body_rig/{thumbs, trigger}.rs`. The arsenal's `hands` block and
    `HAND_HALF_*` constants go once the catalogue stops reading them.
 
-The trigger finger now reaches its contact with the same tip-first turn
-as the thumbs, rather than `trigger.rs`'s bend-and-spread limits; compare
-the hands in the demo strips before deleting the game copy. The runner
-plugin that advances `Locomotion` for every character is a Tool request.
+A finger with a contact, such as the index finger on a trigger, hinges
+its knuckles about the hand's bend axis within the profile's
+`reach.bend_degrees` and swings its base at most `reach.spread_degrees`,
+as `trigger.rs` did (its `BEND` -0.2 to 1.7 rad and `SPREAD` 0.35 rad,
+converted to degrees). The test
+`the_trigger_finger_stays_within_its_knuckles_limits` checks it, so
+Groundsector can delete `trigger.rs` on that test rather than on a visual
+comparison. Thumbs keep a free tip-first reach, as `thumbs.rs` did.
+
+A hold style's `lean` now applies at the aim with any item, braced or not,
+and the example's is 0.05 m at the lower spine and 0.12 m above it (the
+game's was 0.02 and 0.05, braced only). With the game's values the torso
+leaned back from the pistol by 6 degrees and stood upright behind the
+rifle. Now it leans forward 6 to 8 degrees and the balance point stays
+over the feet; `a_held_item_leaves_the_balance_point_over_the_feet` and
+`standing_at_the_aim_the_torso_leans_forward` check both. Groundsector
+takes the example's values.
+
+### Next cut: animating runner characters
+
+The runner plugin that advances `Locomotion` for every character from its
+live `CharacterMotor` and poses its skinned looks is the next cut. Its
+data is settled (coordinator, 2026-12-06): a separate
+`steelgum.character-body` kind names a character's locomotion profile,
+rig map, skinned look and optional hold. Any character, player or AI,
+can reuse one body. It keeps movement tuning in
+`steelgum.character-profile` apart from appearance, and leaves the
+character profile's version to the respawn and seating work. The plugin
+reads the body, calls `Locomotion::advance` with
+`LocomotionInput::from_motor` after the character systems each frame,
+then `hold::hold` when a hold is set, and writes `RigSolver::pose` to the
+look's joint entities, so `steelgum_play` shows it. Groundsector's step 3
+then becomes data: a character body document instead of the per-body
+calls.
 
 ## Game code audit
 

@@ -1,0 +1,5918 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "key": "authored-project-data",
+      "title": "Authored project data"
+    },
+    {
+      "key": "engine-systems",
+      "title": "Engine systems"
+    },
+    {
+      "key": "games-playtests-and-capture",
+      "title": "Games, playtests and capture"
+    },
+    {
+      "key": "agent-and-tool-surfaces",
+      "title": "Agent and tool surfaces"
+    },
+    {
+      "key": "desktop-application-and-machine-state",
+      "title": "Desktop application and machine state"
+    }
+  ],
+  "concerns": [
+    {
+      "uuid": "01a249dc-a3d2-73d6-bb69-9c98d26db9a8",
+      "name": "scene-model",
+      "group": "authored-project-data",
+      "concern": "Scene model, scene version and scene validation",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/lib.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Scene::from_json"
+        },
+        {
+          "kind": "symbol",
+          "name": "Scene::to_json"
+        },
+        {
+          "kind": "symbol",
+          "name": "Scene::objects"
+        },
+        {
+          "kind": "symbol",
+          "name": "Scene::object"
+        },
+        {
+          "kind": "symbol",
+          "name": "Scene::groups"
+        }
+      ],
+      "never": "Parse scene JSON with serde directly, or check scene rules outside the model.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3d4-7d37-877b-9271cec6f405",
+      "name": "scene-file-read",
+      "group": "authored-project-data",
+      "concern": "Reading a scene file from a project",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_links.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "scene_links::read_scene"
+        }
+      ],
+      "never": "Read and parse a scene path by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3d6-7492-90dd-5549b4b7d2e2",
+      "name": "scene-record-identity",
+      "group": "authored-project-data",
+      "concern": "Scene record identity: the header check, UUID uniqueness, in-scene references, lookups by UUID, UUID immutability (`check_kept`, and `check_labels_kept` for each batch operation) and copies",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_identity.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Scene::uuid",
+          "defined_in": "crates/steelgum/src/lib.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "Scene::object_by_uuid"
+        },
+        {
+          "kind": "symbol",
+          "name": "Scene::group_by_uuid"
+        },
+        {
+          "kind": "symbol",
+          "name": "Scene::uuid_of"
+        },
+        {
+          "kind": "symbol",
+          "name": "Scene::label_of"
+        },
+        {
+          "kind": "symbol",
+          "name": "Scene::member_labels",
+          "defined_in": "crates/steelgum/src/scene_groups.rs"
+        }
+      ],
+      "never": "Compare or mint scene UUIDs outside the scene model, or accept an edit without `check_kept`, or a batch operation without `check_labels_kept`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3d8-7c74-9521-3794a1cdfe49",
+      "name": "scene-kind-migrations",
+      "group": "authored-project-data",
+      "concern": "Scene kind and its migrations",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_kind.rs"
+            },
+            {
+              "path": "crates/steelgum/src/scene_migration.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "kind-id",
+          "name": "steelgum.scene",
+          "detail": "in the kind registry"
+        }
+      ],
+      "never": "Upgrade a scene in memory, or derive a scene record's UUID another way.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3da-7ba2-9b05-2ef41023cb5b",
+      "name": "scene-directory",
+      "group": "authored-project-data",
+      "concern": "Scene files of a project and the scene a UUID names, including the manifest's starting scene",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_directory.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "SceneDirectory::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneDirectory::resolve"
+        },
+        {
+          "kind": "symbol",
+          "name": "scene_links::scene_file",
+          "detail": "one scene's file by UUID"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneDirectory::starting_scene"
+        },
+        {
+          "kind": "symbol",
+          "name": "ProjectManifest::starting_scene",
+          "defined_in": "crates/steelgum/src/project.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "scene_links::scene_paths"
+        },
+        {
+          "kind": "symbol",
+          "name": "scene_links::check_exit",
+          "defined_in": "crates/steelgum/src/scene_links.rs"
+        }
+      ],
+      "never": "List scene folders or follow an exit's scene UUID by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3dc-7210-b44c-fb4b51f3af25",
+      "name": "scene-edit-lookups",
+      "group": "authored-project-data",
+      "concern": "Labels and UUIDs in scene edit operations",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_ops/input.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "BehaviorInput"
+        },
+        {
+          "kind": "symbol",
+          "name": "InteractableInput",
+          "defined_in": "crates/steelgum/src/interaction.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "Lookups"
+        }
+      ],
+      "never": "Resolve a target, exit, material or interactable action label elsewhere in the scene edits.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3de-7cb6-bfa5-4e4968e42761",
+      "name": "scene-test-fixtures",
+      "group": "authored-project-data",
+      "concern": "Scene test fixtures written in older versions",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/tests/scene_fixture.rs",
+              "detail": "feature `test-support`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "scene_fixture::upgrade"
+        },
+        {
+          "kind": "symbol",
+          "name": "scene_fixture::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "scene_fixture::object"
+        }
+      ],
+      "never": "Hand-write UUIDs into test scenes.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3e0-7f14-9f70-43da68db4eac",
+      "name": "record-identity",
+      "group": "authored-project-data",
+      "concern": "Record UUIDs and labels: canonical form, minting, migration UUIDs, the label rule, the file stem rule, the record table and lookup by label or UUID",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/identity.rs"
+            },
+            {
+              "path": "crates/steelgum/src/identity/index.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "identity::Uuid"
+        },
+        {
+          "kind": "symbol",
+          "name": "Uuid::mint"
+        },
+        {
+          "kind": "symbol",
+          "name": "Uuid::derive"
+        },
+        {
+          "kind": "symbol",
+          "name": "Uuid::parse"
+        },
+        {
+          "kind": "symbol",
+          "name": "identity::valid_label"
+        },
+        {
+          "kind": "symbol",
+          "name": "identity::valid_file_stem"
+        },
+        {
+          "kind": "symbol",
+          "name": "Lookup::parse"
+        },
+        {
+          "kind": "symbol",
+          "name": "index::kind_identity"
+        },
+        {
+          "kind": "symbol",
+          "name": "ProjectIndex::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "ProjectIndex::resolve"
+        }
+      ],
+      "never": "Call the `uuid` crate, parse or mint a UUID, write another character rule for an authored ID, key, screenshot or view name (hygiene `name-character-rule`), decide elsewhere which kinds have UUIDs, or resolve a record by label or UUID outside the index.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3e2-78fb-9439-2317c2df41fa",
+      "name": "file-identity",
+      "group": "authored-project-data",
+      "concern": "File identity: `.uid` sidecars (kind `steelgum.file-identity`), the derived UUID of a referenced file, the index from a file UUID to its path, adopting a folder, and asset provenance (source, author, SPDX licence, purchase, import date) with the committed SPDX identifier lists",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/identity/files.rs"
+            },
+            {
+              "path": "crates/steelgum/src/identity/files/provenance.rs"
+            },
+            {
+              "path": "crates/steelgum/src/identity/files/index.rs",
+              "detail": "the sidecar index"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "files::identify"
+        },
+        {
+          "kind": "symbol",
+          "name": "files::read"
+        },
+        {
+          "kind": "symbol",
+          "name": "files::derive"
+        },
+        {
+          "kind": "symbol",
+          "name": "FileIndex::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "FileIndex::path"
+        },
+        {
+          "kind": "symbol",
+          "name": "files::adopt_files"
+        },
+        {
+          "kind": "symbol",
+          "name": "files::needed_sidecars"
+        },
+        {
+          "kind": "symbol",
+          "name": "files::create_derived"
+        },
+        {
+          "kind": "symbol",
+          "name": "files::set_provenance"
+        },
+        {
+          "kind": "symbol",
+          "name": "files::provenance"
+        },
+        {
+          "kind": "symbol",
+          "name": "Licence::parse"
+        },
+        {
+          "kind": "symbol",
+          "name": "IsoDate::parse"
+        }
+      ],
+      "never": "Read, write, copy or move a `.uid` file by hand, store a path where a file reference belongs, decide elsewhere which files keep their UUID inside the file, record an asset's licence or origin anywhere but its sidecar, or parse an SPDX expression or provenance date elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3e5-76be-9e56-6ff1a45df798",
+      "name": "reference-search-and-rename",
+      "group": "authored-project-data",
+      "concern": "Finding and renaming stable IDs, by label or UUID",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/references.rs",
+              "detail": "`Index::report`, the one search, and `Search::matches`"
+            },
+            {
+              "path": "crates/steelgum/src/references/rename.rs"
+            },
+            {
+              "path": "crates/steelgum/src/references/deleted.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "references::find_references"
+        },
+        {
+          "kind": "symbol",
+          "name": "references::rename_id"
+        },
+        {
+          "kind": "symbol",
+          "name": "references::dangling_references",
+          "detail": "scene deletes, by label and UUID"
+        }
+      ],
+      "never": "Search or replace IDs as text, filter references for a rename by a rule of its own, or write any field but the record's own label in a rename.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3e7-7499-8b9e-9f3621079c63",
+      "name": "kind-file-uuids",
+      "group": "authored-project-data",
+      "concern": "Files that store their own UUID found by a kind's name patterns, such as preview models (never a `.uid` sidecar, whose UUID names the file beside it)",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/identity/kind_files.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "KindFiles::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "KindFiles::resolve"
+        }
+      ],
+      "never": "Read a preview model's `uuid` anywhere else.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3e9-7c93-8039-4a6de526ce16",
+      "name": "project-file-lookup",
+      "group": "authored-project-data",
+      "concern": "The file a file UUID names, whether its sidecar or the file itself holds the UUID: model binding assets, material textures, preview model texture images",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/identity/project_files.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "ProjectFiles::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "ProjectFiles::path"
+        },
+        {
+          "kind": "symbol",
+          "name": "ProjectFiles::uuid"
+        },
+        {
+          "kind": "symbol",
+          "name": "ModelBinding::asset_path",
+          "defined_in": "crates/steelgum/src/rendering/model.rs"
+        }
+      ],
+      "never": "Resolve a file UUID through `FileIndex` and `KindFiles` one after the other by hand, or store a path where a file reference belongs.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3eb-7e94-8504-59db96d3fde9",
+      "name": "document-edit-identity",
+      "group": "authored-project-data",
+      "concern": "Record identity in document edits: minting new records' UUIDs and a new file's own UUID (any kind whose schema requires a top-level `uuid`, `Kind::carries_file_uuid`), resolving labels in reference fields, refusing `uuid`, `kind` and `version` changes",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/documents/identity.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "documents::edit",
+          "defined_in": "crates/steelgum/src/documents.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "documents::plan",
+          "detail": "their `identity` list",
+          "defined_in": "crates/steelgum/src/documents.rs"
+        }
+      ],
+      "never": "Mint or resolve a UUID in another document writer, or accept a patch that changes an existing record's or file's `uuid`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3ed-7fa5-b6ac-52649fd21efd",
+      "name": "reference-kinds",
+      "group": "authored-project-data",
+      "concern": "Kinds of ID references, route reference kinds included",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/references/kinds.rs",
+              "detail": "`RefKind`"
+            },
+            {
+              "path": "crates/steelgum/src/playtest.rs",
+              "detail": "the route fields Steelgum reads: `RouteInfo`, `RouteInfo::expectations`, `RouteInfo::references`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "RefKind::label"
+        },
+        {
+          "kind": "symbol",
+          "name": "RefKind::is_definition"
+        }
+      ],
+      "never": "Report a route's objects or scenes as untyped matches, or name a reference kind outside `RefKind`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3ef-7831-836a-f7d3c04f2220",
+      "name": "route-reachable-scenes",
+      "group": "authored-project-data",
+      "concern": "Scenes a playtest route can reach",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_links.rs"
+            },
+            {
+              "path": "crates/steelgum/src/playtest.rs",
+              "detail": "`RouteInfo::seeds`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "LinkedScenes::reachable"
+        },
+        {
+          "kind": "symbol",
+          "name": "LinkedScenes::reachable_with"
+        }
+      ],
+      "never": "Follow scene exits or a route's transitions by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3f1-7994-88e1-0b31847bc92d",
+      "name": "project-manifest",
+      "group": "authored-project-data",
+      "concern": "Project manifest (`steelgum.json`, kind `steelgum.project`) model, parsing, rules and migration",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/project.rs"
+            },
+            {
+              "path": "crates/steelgum/src/project_kind.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "ProjectManifest::discover"
+        },
+        {
+          "kind": "symbol",
+          "name": "ProjectManifest::parse"
+        },
+        {
+          "kind": "symbol",
+          "name": "ProjectManifest::new"
+        }
+      ],
+      "never": "Read `steelgum.json` fields from raw JSON, or write a new manifest by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3f3-79e3-ae2c-ffe2c6b08f92",
+      "name": "preview-model-files",
+      "group": "authored-project-data",
+      "concern": "Preview model files (kind `steelgum.preview-model`): reading them, and writing one in a project from its mesh parts",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/rendering/model.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "StaticModel::read"
+        },
+        {
+          "kind": "symbol",
+          "name": "save_preview_model",
+          "detail": "creates with a minted file UUID or replaces the parts of a read revision, through `documents::plan` and `documents::commit`"
+        },
+        {
+          "kind": "symbol",
+          "name": "PreviewModel::new",
+          "detail": "a scratch file outside a project, such as a posed piece for one render job"
+        }
+      ],
+      "never": "Parse or write a preview model file with serde directly, or write one in a project outside `save_preview_model` and `documents::edit`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3f5-7a4e-ae4f-a1394b728679",
+      "name": "typed-manifest-edits",
+      "group": "authored-project-data",
+      "concern": "Typed manifest edits",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/project.rs"
+            },
+            {
+              "path": "crates/steelgum/src/project_screen_edit.rs"
+            },
+            {
+              "path": "crates/steelgum/src/project_controls.rs",
+              "detail": "`edit_manifest`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "save_project_settings"
+        },
+        {
+          "kind": "symbol",
+          "name": "save_screen"
+        },
+        {
+          "kind": "symbol",
+          "name": "create_screen"
+        },
+        {
+          "kind": "symbol",
+          "name": "delete_screen"
+        },
+        {
+          "kind": "symbol",
+          "name": "save_pause_menu"
+        },
+        {
+          "kind": "symbol",
+          "name": "save_day_cycle"
+        },
+        {
+          "kind": "symbol",
+          "name": "save_game_setting"
+        },
+        {
+          "kind": "symbol",
+          "name": "save_input_bindings"
+        }
+      ],
+      "never": "Write `steelgum.json` outside these functions or `documents::edit`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3f7-73f9-868a-0a21d7733192",
+      "name": "project-relative-paths",
+      "group": "authored-project-data",
+      "concern": "Project-relative paths",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/project.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "project::resolve_project_path"
+        }
+      ],
+      "never": "Join a project path by hand, or follow a symlink out of the worktree.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3f9-7296-b22e-0c69639fffad",
+      "name": "scene-edit",
+      "group": "authored-project-data",
+      "concern": "Single scene edits",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_edit.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "apply_scene_edit"
+        },
+        {
+          "kind": "symbol",
+          "name": "restore_scene"
+        },
+        {
+          "kind": "symbol",
+          "name": "rename_object"
+        },
+        {
+          "kind": "symbol",
+          "name": "add_box"
+        }
+      ],
+      "never": "Rewrite scene text outside this module.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3fb-7462-8fd3-c80d54c614b2",
+      "name": "scene-edit-batches",
+      "group": "authored-project-data",
+      "concern": "Batches of scene edits",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_ops.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "apply_scene_ops"
+        },
+        {
+          "kind": "symbol",
+          "name": "plan_scene_ops"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneOpsReceipt::notes",
+          "detail": "groups removed because they became empty"
+        }
+      ],
+      "never": "Apply a list of scene changes one write at a time.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a3fe-7d88-991e-1bb601dab191",
+      "name": "scene-creation",
+      "group": "authored-project-data",
+      "concern": "Creating scene files",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_create.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "scene_create::create_scene"
+        },
+        {
+          "kind": "symbol",
+          "name": "scene_create::scene_path"
+        }
+      ],
+      "never": "Write a new scene file directly.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a400-780b-80a6-86fb48d31a9e",
+      "name": "file-writes",
+      "group": "authored-project-data",
+      "concern": "Writing authored files: stale-checked atomic replacement, all-or-nothing replacement of several files, creating a file without overwriting, and publishing staged files (such as a recipe run's outputs) into the project at once",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/file_edit.rs"
+            },
+            {
+              "path": "crates/steelgum/src/file_edit/publish.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "file_edit::replace_unchanged"
+        },
+        {
+          "kind": "symbol",
+          "name": "file_edit::replace_many"
+        },
+        {
+          "kind": "symbol",
+          "name": "file_edit::create_new"
+        },
+        {
+          "kind": "symbol",
+          "name": "file_edit::publish_files"
+        }
+      ],
+      "never": "Replace or create an authored file with `fs::write` or a private temporary file, or roll back a multi-file write by hand. Hygiene `staged-file-write` flags `persist` outside `file_edit`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a402-7078-abf1-de40773e0fdd",
+      "name": "local-state-writes",
+      "group": "authored-project-data",
+      "concern": "Atomic writes of per-user local state (settings, recent projects, review flags, agent activity, live bridge messages, player bindings, playtest history), without a stale check because nobody authors it",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/file_edit.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "file_edit::replace_local_state"
+        },
+        {
+          "kind": "symbol",
+          "name": "file_edit::create_local_state"
+        }
+      ],
+      "never": "Stage a temporary file and `persist` it by hand. Hygiene `staged-file-write` flags `persist` outside `file_edit`, with no ledger.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a404-754a-a35d-f3f0e69b7ca9",
+      "name": "asset-files",
+      "group": "authored-project-data",
+      "concern": "Asset files: the assets folder, importing a model, texture set or sound with its provenance, removing a file",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/assets.rs"
+            },
+            {
+              "path": "crates/steelgum/src/assets/import.rs"
+            },
+            {
+              "path": "crates/steelgum/src/assets/provenance.rs"
+            },
+            {
+              "path": "crates/steelgum/src/assets/asset_type.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "assets::directory"
+        },
+        {
+          "kind": "symbol",
+          "name": "assets::import::import_asset"
+        },
+        {
+          "kind": "symbol",
+          "name": "assets::provenance"
+        },
+        {
+          "kind": "symbol",
+          "name": "assets::set_provenance"
+        },
+        {
+          "kind": "symbol",
+          "name": "assets::remove"
+        },
+        {
+          "kind": "symbol",
+          "name": "assets::AssetType"
+        },
+        {
+          "kind": "symbol",
+          "name": "assets::TextureRole"
+        },
+        {
+          "kind": "symbol",
+          "name": "assets::DEFAULT_FOLDER"
+        }
+      ],
+      "never": "Copy a file into or remove one from the assets folder in the editor or a tool; build or check provenance elsewhere. `gpui/asset_import.rs` is the one adapter: `steelgum_import_asset`, `steelgum --import-asset` and the `assets.import` command call `asset_import::run`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a406-7ff9-bb62-813b8486cc91",
+      "name": "import-summary",
+      "group": "authored-project-data",
+      "concern": "The model summary an import reports: bounds, joints, materials, UV sets, texture sizes and the files a model names",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-model/src/import_check.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "import_check::check"
+        }
+      ],
+      "never": "Parse a glTF's URIs or image headers for an import elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a408-7450-a9a3-5dbd7bcd220f",
+      "name": "capability-index",
+      "group": "authored-project-data",
+      "concern": "The capability index: operations, what each does, the kinds and asset types it handles and the surfaces that run it",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/capabilities.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/capabilities/table.rs",
+              "detail": "the table"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "capabilities::index"
+        },
+        {
+          "kind": "symbol",
+          "name": "capabilities::table::OPERATIONS"
+        }
+      ],
+      "never": "Hand-write a list of tools or commands; describe a surface anywhere but its own registry.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a40a-7e29-a623-7eec34fe76fe",
+      "name": "layout-preserving-json-edits",
+      "group": "authored-project-data",
+      "concern": "Layout-preserving JSON edits",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/json_text.rs"
+            },
+            {
+              "path": "crates/steelgum/src/json_patch.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "json_text::rewrite"
+        },
+        {
+          "kind": "symbol",
+          "name": "json_patch::apply"
+        }
+      ],
+      "never": "Reserialise a whole authored file for a small change.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a40c-7e37-9327-d04aed1fcc5e",
+      "name": "kind-json-parse",
+      "group": "authored-project-data",
+      "concern": "Reading a Steelgum file's text into a JSON value for its kind's checks, refusing a member named twice",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/json_text/value.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "json_text::parse_value"
+        }
+      ],
+      "never": "Parse a file a kind checks with `serde_json::from_str`, `from_slice` or `from_reader` into a `Value`, which keeps the last of two members silently. Hygiene rule `json-parse-owner` enforces it in `crates/`, with a falling ledger.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a40e-759c-8a71-dc4117da0f88",
+      "name": "data-documents",
+      "group": "authored-project-data",
+      "concern": "Data documents and patch edits, including the text layout a kind asks for (`TextLayout`), and loading a data document through its kind",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/documents.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "documents::list"
+        },
+        {
+          "kind": "symbol",
+          "name": "documents::read"
+        },
+        {
+          "kind": "symbol",
+          "name": "documents::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "documents::edit"
+        },
+        {
+          "kind": "symbol",
+          "name": "documents::plan"
+        },
+        {
+          "kind": "symbol",
+          "name": "documents::commit",
+          "detail": "writes a planned edit, for an owner that checks more first"
+        },
+        {
+          "kind": "symbol",
+          "name": "documents::project_kinds"
+        }
+      ],
+      "never": "Patch a project JSON document outside this module, or read a game's data document with `include_str!` or serde instead of `documents::load`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a410-7098-9d61-2e9523a31aab",
+      "name": "game-kinds",
+      "group": "authored-project-data",
+      "concern": "Game kinds: a game's ID, its own document kinds in its namespace, and their schemas in the game's `schemas/` folder",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/kinds/game.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "ProjectGame"
+        },
+        {
+          "kind": "symbol",
+          "name": "kinds::game::validate"
+        },
+        {
+          "kind": "symbol",
+          "name": "KindRegistry::project"
+        },
+        {
+          "kind": "symbol",
+          "name": "kinds::game::schema_path"
+        },
+        {
+          "kind": "symbol",
+          "name": "kinds::game::history_files",
+          "detail": "a kind's snapshots and example, which the project closure copies"
+        }
+      ],
+      "never": "Register a kind in the `steelgum` namespace from a game, accept a data document of an undeclared kind, read a game kind's schema anywhere else, or build its history paths by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a412-705a-9c8f-5a2e97120dfc",
+      "name": "per-user-kind-loading",
+      "group": "authored-project-data",
+      "concern": "Loading per-user files of a kind: upgrading an older file, writing it back at once and reporting it",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/kinds/per_user.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/local_kinds.rs",
+              "detail": "registers the editor's kinds"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "kinds::per_user::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "kinds::per_user::load_in_project"
+        },
+        {
+          "kind": "symbol",
+          "name": "local_kinds::kind"
+        }
+      ],
+      "never": "Keep a per-user file upgraded only in memory, or check its `version` by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a414-731d-a72d-5addf8164702",
+      "name": "kind-registry",
+      "group": "authored-project-data",
+      "concern": "Registered document kinds, versions and migrations",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/kinds.rs"
+            },
+            {
+              "path": "crates/steelgum/src/kinds/registry.rs",
+              "detail": "the registry"
+            },
+            {
+              "path": "crates/steelgum/src/kinds/versions.rs",
+              "detail": "a kind's version checks and upgrades"
+            },
+            {
+              "path": "crates/steelgum/src/kinds/migration.rs",
+              "detail": "migration steps"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "KindRegistry::register"
+        },
+        {
+          "kind": "symbol",
+          "name": "KindRegistry::project"
+        },
+        {
+          "kind": "symbol",
+          "name": "KindRegistry::identify"
+        },
+        {
+          "kind": "symbol",
+          "name": "kinds::engine"
+        },
+        {
+          "kind": "symbol",
+          "name": "kinds::engine_kind"
+        },
+        {
+          "kind": "symbol",
+          "name": "kinds::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "KindContext::named_files",
+          "detail": "`NamedFiles::Skip` checks data without opening named files"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::require_current"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::upgrade_per_user"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::identity_sites"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::layout",
+          "detail": "`EngineKind::LAYOUT`"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::carries_file_uuid"
+        },
+        {
+          "kind": "symbol",
+          "name": "KindRegistry::patterned"
+        },
+        {
+          "kind": "symbol",
+          "name": "kinds::pattern::matches",
+          "detail": "the one matcher for `Location::Patterns`"
+        },
+        {
+          "kind": "symbol",
+          "name": "MigrationContext"
+        }
+      ],
+      "never": "Upgrade or validate a kind's data by hand, upgrade authored data anywhere but the project upgrade, or match a kind's name patterns another way.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a417-779b-877b-bfbc8cf3235b",
+      "name": "exchange-files",
+      "group": "authored-project-data",
+      "concern": "Exchange files: formats one Steelgum program writes and another reads during a run (telemetry packets, the game declaration, shot lists, capture results, the playtest report, render and animation strip jobs, render results)",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/kinds/header.rs",
+              "detail": "`Scope::Exchange`"
+            },
+            {
+              "path": "crates/steelgum/src/kinds.rs",
+              "detail": "read through `Kind::read_exchange`"
+            }
+          ],
+          "note": "each format's owner holds its type"
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "kinds::read_exchange"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::read_exchange_text"
+        },
+        {
+          "kind": "symbol",
+          "name": "TelemetryPacket::line",
+          "defined_in": "crates/steelgum/src/telemetry.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "TelemetryPacket::from_line",
+          "defined_in": "crates/steelgum/src/telemetry.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "GameDeclaration::parse",
+          "defined_in": "crates/steelgum/src/declaration.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "ShotList::new",
+          "defined_in": "crates/steelgum/src/capture/shot_list.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "ShotList::parse",
+          "defined_in": "crates/steelgum/src/capture/shot_list.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "CaptureResults::new",
+          "defined_in": "crates/steelgum/src/capture/results.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "CaptureResults::read",
+          "defined_in": "crates/steelgum/src/capture/results.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "PrintedReport::new",
+          "defined_in": "crates/steelgum/src/playtest/report.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "PrintedReport::read",
+          "defined_in": "crates/steelgum/src/playtest/report.rs"
+        }
+      ],
+      "never": "Write an exchange file without its owner's header, read one with `serde_json` alone, accept another version, or word the rebuild error again.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a419-7302-995d-31ad78f6c511",
+      "name": "file-headers",
+      "group": "authored-project-data",
+      "concern": "File headers: the `kind` and `version` every Steelgum file carries, and which shipped versions lacked them",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/kinds/header.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "FileHeader::read"
+        },
+        {
+          "kind": "symbol",
+          "name": "HeaderError",
+          "detail": "with `OtherBuild` for exchange files"
+        },
+        {
+          "kind": "symbol",
+          "name": "Scope"
+        },
+        {
+          "kind": "symbol",
+          "name": "Unheaded"
+        },
+        {
+          "kind": "symbol",
+          "name": "UPGRADE_COMMAND"
+        },
+        {
+          "kind": "symbol",
+          "name": "EXCHANGE_COMMENT"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::stored_version"
+        }
+      ],
+      "never": "Read a file's `version` or `kind` field by hand, assume a version, or word the upgrade error again.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a41b-766b-bb31-d97fa3ad4e94",
+      "name": "kind-history",
+      "group": "authored-project-data",
+      "concern": "Kind history: schema snapshots, migration fixtures and examples in `schemas/`",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/kinds/history.rs"
+            },
+            {
+              "path": "scripts/hygiene_schemas.py",
+              "detail": "the layout and frozen versions; an exchange kind keeps only its current snapshot and example"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "history::check"
+        },
+        {
+          "kind": "symbol",
+          "name": "hygiene_schemas.frozen_versions",
+          "detail": "a version on `dev` never changes in place",
+          "defined_in": "scripts/hygiene_schemas.py"
+        },
+        {
+          "kind": "symbol",
+          "name": "history::write_missing_snapshot"
+        },
+        {
+          "kind": "symbol",
+          "name": "history::write_after_fixture",
+          "detail": "`cargo dev write-fixture`"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::step",
+          "defined_in": "crates/steelgum/src/kinds/versions.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::upgrade",
+          "defined_in": "crates/steelgum/src/kinds/versions.rs"
+        }
+      ],
+      "never": "Edit a committed snapshot, or test a migration step without its fixtures.",
+      "tests": [
+        "crates/steelgum/src/kinds/history_tests.rs"
+      ]
+    },
+    {
+      "uuid": "01a249dc-a41d-7fb5-8036-3ff658aeff9d",
+      "name": "project-upgrade",
+      "group": "authored-project-data",
+      "concern": "Upgrading a project: raising every authored file to its kind's current version, the scene label index migration steps read, the sidecars migrated file references need, and the game ledger through its built-in versions module",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/kinds/upgrade.rs"
+            },
+            {
+              "path": "crates/steelgum/src/kinds/upgrade/discover.rs"
+            },
+            {
+              "path": "crates/steelgum/src/kinds/upgrade/ledger.rs"
+            },
+            {
+              "path": "crates/steelgum/src/kinds/migration.rs",
+              "detail": "`MigrationContext::labels` and `LabelIndex`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "kinds::upgrade_project"
+        },
+        {
+          "kind": "symbol",
+          "name": "ProjectUpgrade"
+        },
+        {
+          "kind": "symbol",
+          "name": "Kind::write_text",
+          "defined_in": "crates/steelgum/src/kinds/versions.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "files::needed_sidecars",
+          "defined_in": "crates/steelgum/src/identity/files/derived.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "files::create_derived",
+          "defined_in": "crates/steelgum/src/identity/files/derived.rs"
+        }
+      ],
+      "never": "Upgrade authored files anywhere else, write an upgraded file outside the one `replace_many` batch, or read a ledger's version in Rust.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a41f-7789-8720-c40148343651",
+      "name": "json-schema-validation",
+      "group": "authored-project-data",
+      "concern": "Game JSON Schema validation, and the record and reference keywords",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/json_schema.rs"
+            },
+            {
+              "path": "crates/steelgum/src/json_schema/identity.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "json_schema::check_schema"
+        },
+        {
+          "kind": "symbol",
+          "name": "json_schema::validate"
+        },
+        {
+          "kind": "symbol",
+          "name": "json_schema::identity::sites"
+        },
+        {
+          "kind": "symbol",
+          "name": "json_schema::identity::unsettled_sites",
+          "detail": "a document an edit has not settled"
+        },
+        {
+          "kind": "symbol",
+          "name": "json_schema::identity::defines_records"
+        }
+      ],
+      "never": "Add another schema validator, or read the `x-steelgum-record` and `x-steelgum-ref` keywords outside `json_schema::identity`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a421-7f8a-84eb-ca82301f6266",
+      "name": "project-closure",
+      "group": "authored-project-data",
+      "concern": "A project's playable closure (test-support): the files each kind's `named_files` reports, file UUIDs resolved through `ProjectFiles`, and every copied file's `.uid` sidecar",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/project_closure.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "project::copy_closure",
+          "detail": "behind the `test-support` feature"
+        }
+      ],
+      "never": "List a project's files for a copy by hand, walk a document for file paths outside its kind's `named_files`, or copy a file without its sidecar.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a423-7126-8feb-62c513c14808",
+      "name": "engine-compatibility",
+      "group": "authored-project-data",
+      "concern": "Engine compatibility of a game project",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/compatibility.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "compatibility::check_project"
+        }
+      ],
+      "never": "Load a project's files one by one to decide compatibility.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a425-743d-a864-0b54ed867307",
+      "name": "semantic-scene-comparison",
+      "group": "authored-project-data",
+      "concern": "Semantic scene comparison",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/review.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "SceneReview"
+        }
+      ],
+      "never": "Diff scene objects in the editor.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a427-7740-82b8-da7ca88f60ff",
+      "name": "surface-material-library",
+      "group": "engine-systems",
+      "concern": "Surface material library",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/materials.rs"
+            },
+            {
+              "path": "crates/steelgum/src/materials/edit.rs"
+            },
+            {
+              "path": "crates/steelgum/src/materials/assign.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "MaterialLibrary::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "MaterialLibrary::load_definitions",
+          "detail": "no texture files"
+        },
+        {
+          "kind": "symbol",
+          "name": "MaterialLibrary::texture_files"
+        },
+        {
+          "kind": "symbol",
+          "name": "materials::check_references"
+        },
+        {
+          "kind": "symbol",
+          "name": "save_material",
+          "detail": "with a `MaterialInput`"
+        }
+      ],
+      "never": "Read `materials.json` or texture sizes outside this module, or turn a texture UUID into a path without `texture_files`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a429-7168-9b1d-6f59f3a6852e",
+      "name": "typed-object-properties",
+      "group": "engine-systems",
+      "concern": "Typed object properties",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/object_properties.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "validate_definitions"
+        },
+        {
+          "kind": "symbol",
+          "name": "validate_object"
+        },
+        {
+          "kind": "symbol",
+          "name": "validate_values"
+        }
+      ],
+      "never": "Check property values elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a42c-7db1-8c41-11abc9dc9aa5",
+      "name": "trigger-targets",
+      "group": "engine-systems",
+      "concern": "Trigger to target links",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/lib.rs",
+              "detail": "`Behavior`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Behavior::target"
+        },
+        {
+          "kind": "symbol",
+          "name": "Behavior::target_mut"
+        }
+      ],
+      "never": "Match behavior variants to find, rename or copy a trigger's target, or keep a second list of trigger links.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a42e-77fd-8470-22cda594d9d1",
+      "name": "scene-logic",
+      "group": "engine-systems",
+      "concern": "Scene logic: movers, `activate` triggers, their validation and runtime",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/logic.rs"
+            },
+            {
+              "path": "crates/steelgum/src/logic/runtime.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Mover"
+        },
+        {
+          "kind": "symbol",
+          "name": "Logic::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "Logic::step"
+        },
+        {
+          "kind": "symbol",
+          "name": "Logic::position"
+        },
+        {
+          "kind": "symbol",
+          "name": "Logic::centers"
+        },
+        {
+          "kind": "symbol",
+          "name": "MOVERS_STATE"
+        },
+        {
+          "kind": "symbol",
+          "name": "TRIGGERS_STATE"
+        }
+      ],
+      "never": "Open doors, move platforms or test trigger volumes in a game, or move a mover's mesh or collider from anywhere but its runtime position.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a430-7383-bfcc-c4d071ecf3c0",
+      "name": "collision-layers",
+      "group": "engine-systems",
+      "concern": "Collision layers: the closed set (`movement`, `bodies`, `camera`, `projectiles`), the `blocks` list's rules (no unknown, empty or repeated layer; written in enum order) and their names",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/collision_layers.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "CollisionLayer"
+        },
+        {
+          "kind": "symbol",
+          "name": "CollisionLayer::ALL"
+        },
+        {
+          "kind": "symbol",
+          "name": "CollisionLayers"
+        },
+        {
+          "kind": "symbol",
+          "name": "CollisionLayers::contains"
+        }
+      ],
+      "never": "Add a layer, keep a `solid` flag, or decide what blocks a query by object ID or any rule but its layers.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a432-76bb-a359-ba6f197339de",
+      "name": "blocking-in-play",
+      "group": "engine-systems",
+      "concern": "The collision layers objects block in play, such as a door the game opened",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/logic/blocking.rs"
+            }
+          ],
+          "note": "through `Logic`"
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Logic::blocks",
+          "defined_in": "crates/steelgum/src/logic/runtime.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "Logic::set_blocks",
+          "defined_in": "crates/steelgum/src/logic/runtime.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "Logic::changed_blocks",
+          "defined_in": "crates/steelgum/src/logic/runtime.rs"
+        },
+        {
+          "kind": "text",
+          "text": "colliders through `SceneColliders::follow`"
+        }
+      ],
+      "never": "Keep a game-side list of opened or passable objects, or read an object's authored `blocks` where its layers in play are meant.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a434-7230-9f13-cb546d04dfc3",
+      "name": "placement-in-play",
+      "group": "engine-systems",
+      "concern": "Where objects are in play: authored place, a mover's travel, or where the game put an object it moves itself",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/logic/runtime.rs",
+              "detail": "`Logic`"
+            },
+            {
+              "path": "crates/steelgum/src/logic/placement.rs",
+              "detail": "`Pose`, `PlaceError`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Logic::place"
+        },
+        {
+          "kind": "symbol",
+          "name": "Logic::pose"
+        },
+        {
+          "kind": "symbol",
+          "name": "Logic::poses"
+        },
+        {
+          "kind": "text",
+          "text": "Bevy games through `GamePlaced` or `SceneLogic::place`"
+        },
+        {
+          "kind": "text",
+          "text": "colliders through `SceneColliders::follow`"
+        }
+      ],
+      "never": "Keep a second copy of a game-moved object's place for triggers, interactions or colliders, or measure them from its authored centre.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a436-7959-9028-53357b8593c6",
+      "name": "interactions",
+      "group": "engine-systems",
+      "concern": "Interactions: interactables, their validation, availability and use",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/interaction.rs"
+            },
+            {
+              "path": "crates/steelgum/src/interaction/runtime.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Interactable"
+        },
+        {
+          "kind": "symbol",
+          "name": "check_actions"
+        },
+        {
+          "kind": "symbol",
+          "name": "check_requirements"
+        },
+        {
+          "kind": "symbol",
+          "name": "Interactions::step"
+        },
+        {
+          "kind": "symbol",
+          "name": "AVAILABLE_STATE"
+        },
+        {
+          "kind": "symbol",
+          "name": "PROGRESS_STATE"
+        }
+      ],
+      "never": "Measure interaction reach or facing, decide a prompt, or time a hold in seconds rather than whole fixed ticks, in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a438-7c97-be95-e574ed030953",
+      "name": "logic-subject",
+      "group": "engine-systems",
+      "concern": "The body scene logic and interactions follow",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/subject.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Subject::overlaps"
+        },
+        {
+          "kind": "symbol",
+          "name": "Subject::distance_to"
+        },
+        {
+          "kind": "symbol",
+          "name": "Subject::angle_to"
+        }
+      ],
+      "never": "Write another trigger overlap or reach test.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a43a-718b-aa00-f1a18f7921e9",
+      "name": "engine-type-schemas",
+      "group": "engine-systems",
+      "concern": "Inlined JSON Schemas of engine types for tool inputs and forms",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/json_schema.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "json_schema::inline_schema"
+        },
+        {
+          "kind": "symbol",
+          "name": "Mover::schema"
+        },
+        {
+          "kind": "symbol",
+          "name": "Interactable::schema"
+        }
+      ],
+      "never": "Hand-write a schema for an engine type in a tool or the editor.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a43c-7e3e-b507-d940132a230b",
+      "name": "gameplay-bindings",
+      "group": "engine-systems",
+      "concern": "Gameplay bindings to scene objects",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/gameplay_bindings.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "validate_gameplay_bindings"
+        }
+      ],
+      "never": "Look up a role's object without these checks.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a43e-7c44-9c5d-9e539ac461c4",
+      "name": "screens-and-hud",
+      "group": "engine-systems",
+      "concern": "Authored menus and HUD",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/project_screen.rs"
+            },
+            {
+              "path": "crates/steelgum/src/pause_menu.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "ScreenDefinition"
+        },
+        {
+          "kind": "symbol",
+          "name": "PauseMenuConfig"
+        },
+        {
+          "kind": "symbol",
+          "name": "InteractionPrompt"
+        },
+        {
+          "kind": "symbol",
+          "name": "PromptAnchor"
+        },
+        {
+          "kind": "symbol",
+          "name": "prompt_text"
+        }
+      ],
+      "never": "Define screen data in a game or the editor, or format an interaction prompt elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a440-71c9-a9b9-886c0b051705",
+      "name": "render-settings",
+      "group": "engine-systems",
+      "concern": "Render settings",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/rendering.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "ProjectRendering"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneRendering"
+        },
+        {
+          "kind": "symbol",
+          "name": "RenderEnvironment"
+        },
+        {
+          "kind": "symbol",
+          "name": "game_far_clip"
+        },
+        {
+          "kind": "symbol",
+          "name": "DEFAULT_FAR_CLIP"
+        }
+      ],
+      "never": "Keep render settings in a renderer, or pick a game camera's far plane anywhere else.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a442-7396-9d9f-c6b83aefc655",
+      "name": "scene-environment",
+      "group": "engine-systems",
+      "concern": "Scene environment: the `environment` block, sun position from the time of day, and which lighting a scene is drawn with",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/environment.rs"
+            },
+            {
+              "path": "crates/steelgum/src/environment/sun.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Environment"
+        },
+        {
+          "kind": "symbol",
+          "name": "Environment::validate"
+        },
+        {
+          "kind": "symbol",
+          "name": "sun_direction"
+        },
+        {
+          "kind": "symbol",
+          "name": "resolve"
+        },
+        {
+          "kind": "symbol",
+          "name": "follows_clock"
+        },
+        {
+          "kind": "symbol",
+          "name": "parse_hour"
+        },
+        {
+          "kind": "symbol",
+          "name": "Lighting"
+        }
+      ],
+      "never": "Pick between a scene's environment, the project's lighting and a day cycle, or compute a sun direction, in a game, runner or the editor.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a445-76cf-8a85-4039858ebe60",
+      "name": "day-cycle",
+      "group": "engine-systems",
+      "concern": "Day cycle",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/day_cycle.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "DayCycle",
+          "detail": "applied only by `environment::resolve`"
+        }
+      ],
+      "never": "Interpolate lighting elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a447-7095-b4e2-bae7e3691850",
+      "name": "scene-lights",
+      "group": "engine-systems",
+      "concern": "Lights on scene objects",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_lights.rs",
+              "detail": "model and validation"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/scene/lights.rs",
+              "detail": "Bevy lights"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Light"
+        },
+        {
+          "kind": "symbol",
+          "name": "Light::validate"
+        },
+        {
+          "kind": "symbol",
+          "name": "scene_light"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneLight"
+        }
+      ],
+      "never": "Spawn a Bevy light for an authored object in a game or the editor without `scene_light`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a449-78ec-879e-54fd8fe2bad9",
+      "name": "bevy-scene-lighting",
+      "group": "engine-systems",
+      "concern": "Scene lighting in Bevy: clear colour, ambient, sun, sky box and fog",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/scene/environment.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "SceneLighting::from(Lighting)"
+        },
+        {
+          "kind": "symbol",
+          "name": "sky_box"
+        },
+        {
+          "kind": "symbol",
+          "name": "dress_camera"
+        },
+        {
+          "kind": "symbol",
+          "name": "dress_camera_in"
+        }
+      ],
+      "never": "Build a sun, sky or fog from authored lighting in a runner or the editor.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a44b-7add-b106-804a28a519bd",
+      "name": "runner-environment",
+      "group": "engine-systems",
+      "concern": "Environment and object lights in a running game",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner/environment.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "EnvironmentClock"
+        },
+        {
+          "kind": "symbol",
+          "name": "ClockState"
+        },
+        {
+          "kind": "symbol",
+          "name": "EnvironmentSun"
+        },
+        {
+          "kind": "command-line",
+          "name": "--time-of-day"
+        }
+      ],
+      "never": "Spawn a sun, run a lighting clock or read `--time-of-day` in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a44d-757b-b71f-71682305a3e6",
+      "name": "sound-banks",
+      "group": "engine-systems",
+      "concern": "Sound banks: the kind, WAV checks, clip choice",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/audio.rs"
+            },
+            {
+              "path": "crates/steelgum/src/audio/wav.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "SoundBank"
+        },
+        {
+          "kind": "symbol",
+          "name": "load_banks"
+        },
+        {
+          "kind": "symbol",
+          "name": "load_bank"
+        },
+        {
+          "kind": "symbol",
+          "name": "read_clip"
+        },
+        {
+          "kind": "symbol",
+          "name": "check_unique_events"
+        },
+        {
+          "kind": "symbol",
+          "name": "SoundPicker"
+        },
+        {
+          "kind": "symbol",
+          "name": "wav::inspect"
+        }
+      ],
+      "never": "Read a WAV header, check a clip's length or pick a clip in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a44f-7c68-b22f-f0e43eb879d2",
+      "name": "sound-playback",
+      "group": "engine-systems",
+      "concern": "Sound playback in a running game, and when it is audible",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/audio.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/app.rs",
+              "detail": "`audibility`"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/scene_sounds.rs",
+              "detail": "scene events as `KIND.OBJECT` sounds"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "SoundPlugin"
+        },
+        {
+          "kind": "symbol",
+          "name": "PlaySound"
+        },
+        {
+          "kind": "symbol",
+          "name": "SoundId"
+        },
+        {
+          "kind": "symbol",
+          "name": "PlayedSound"
+        },
+        {
+          "kind": "symbol",
+          "name": "Audibility"
+        }
+      ],
+      "never": "Load an audio file, spawn an `AudioPlayer` for a sound event or set `GlobalVolume` in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a451-78fd-9a25-0ef3012a1cff",
+      "name": "declared-sound-events",
+      "group": "engine-systems",
+      "concern": "Sound events a game declares",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/declaration.rs",
+              "detail": "`sounds`"
+            },
+            {
+              "path": "crates/steelgum/src/audio.rs",
+              "detail": "`valid_sound_pattern`, `matches_pattern`, `undefined_sounds`"
+            },
+            {
+              "path": "crates/steelgum/src/verify_game/sounds.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "DeclarationBuilder::sound"
+        }
+      ],
+      "never": "Match a sound pattern elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a453-7e48-a6ef-63649de10160",
+      "name": "camera-profiles",
+      "group": "engine-systems",
+      "concern": "Camera profiles: the kind, rigs and lenses, camera solving, field of view and aim blends, collision probes and joint trimming",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/camera.rs"
+            },
+            {
+              "path": "crates/steelgum/src/camera/rig.rs"
+            },
+            {
+              "path": "crates/steelgum/src/camera/solve.rs"
+            },
+            {
+              "path": "crates/steelgum/src/camera/shoulder.rs"
+            },
+            {
+              "path": "crates/steelgum/src/camera/runtime.rs"
+            },
+            {
+              "path": "crates/steelgum/src/camera/blend.rs"
+            },
+            {
+              "path": "crates/steelgum/src/camera/probe.rs"
+            },
+            {
+              "path": "crates/steelgum/src/camera/lens.rs"
+            },
+            {
+              "path": "crates/steelgum/src/camera/hidden.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "CameraProfile"
+        },
+        {
+          "kind": "symbol",
+          "name": "load_profile"
+        },
+        {
+          "kind": "symbol",
+          "name": "rig_names"
+        },
+        {
+          "kind": "symbol",
+          "name": "CameraInput"
+        },
+        {
+          "kind": "symbol",
+          "name": "CameraRuntime::solve"
+        },
+        {
+          "kind": "symbol",
+          "name": "CameraRuntime::shoulder_spot"
+        },
+        {
+          "kind": "symbol",
+          "name": "subject_pose"
+        },
+        {
+          "kind": "symbol",
+          "name": "CollisionProbe"
+        },
+        {
+          "kind": "symbol",
+          "name": "BoxProbe::camera_blockers",
+          "detail": "the one reader of what blocks cameras"
+        },
+        {
+          "kind": "symbol",
+          "name": "Lens::magnified_fov_degrees"
+        },
+        {
+          "kind": "symbol",
+          "name": "hidden::Skin::kept_triangles"
+        },
+        {
+          "kind": "symbol",
+          "name": "RIG_STATE"
+        },
+        {
+          "kind": "symbol",
+          "name": "FOV_MODE_STATE"
+        }
+      ],
+      "never": "Place, ease, pull in or move a camera to another spot, blend a field of view, or trim a mesh for one camera, in a game, a runner or the editor.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a455-76bb-a4e0-119c55438c1d",
+      "name": "runner-camera",
+      "group": "engine-systems",
+      "concern": "The camera in a running game: spawning and placing it, rig and view mode requests, hidden render layers, trimmed subject meshes and lens cameras",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner/camera.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/camera/layers.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/camera/trim.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/camera/lens.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/camera/clip.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "CameraPlugin"
+        },
+        {
+          "kind": "symbol",
+          "name": "CameraSubject"
+        },
+        {
+          "kind": "symbol",
+          "name": "CameraRequest"
+        },
+        {
+          "kind": "symbol",
+          "name": "ActiveCamera"
+        },
+        {
+          "kind": "symbol",
+          "name": "CameraRegion"
+        },
+        {
+          "kind": "symbol",
+          "name": "SubjectMesh"
+        },
+        {
+          "kind": "symbol",
+          "name": "CameraCollision"
+        },
+        {
+          "kind": "symbol",
+          "name": "LayerPlan"
+        }
+      ],
+      "never": "Spawn or move a 3D camera, set its field of view, near plane or far plane, or give a camera or the subject's meshes render layers to hide parts, in a game with a camera profile.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a457-75d2-8f92-544331b5ee36",
+      "name": "input-actions",
+      "group": "engine-systems",
+      "concern": "Input actions and player rebinding",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/input.rs"
+            },
+            {
+              "path": "crates/steelgum/src/input/player.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "InputConfig"
+        },
+        {
+          "kind": "symbol",
+          "name": "InputMap"
+        },
+        {
+          "kind": "symbol",
+          "name": "InputMap::apply_player_bindings"
+        },
+        {
+          "kind": "symbol",
+          "name": "InputMap::set_binding_mode"
+        },
+        {
+          "kind": "symbol",
+          "name": "ActionState::end_toggles"
+        },
+        {
+          "kind": "symbol",
+          "name": "PlayerBindings::path_for_game"
+        },
+        {
+          "kind": "symbol",
+          "name": "PlayerBindings::save"
+        }
+      ],
+      "never": "Check key codes in game systems, work out where a game's bindings file lives, or latch an action with game state instead of `BindingMode::Toggle`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a45a-7009-9a70-e87677e8b2f3",
+      "name": "runner-player-bindings",
+      "group": "engine-systems",
+      "concern": "Applying a game's player bindings file in a running game",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner/player_bindings.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "GameSetup::player_bindings",
+          "defined_in": "crates/steelgum-bevy/src/runner/setup.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "PlayerBindingsFile::path"
+        },
+        {
+          "kind": "symbol",
+          "name": "PlayerBindingsFile::issues"
+        }
+      ],
+      "never": "Load or apply the player's bindings file in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a45c-7823-947f-b3905faf54bb",
+      "name": "runner-cursor",
+      "group": "engine-systems",
+      "concern": "Cursor grab and pointer clicks on game screens in play",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner/cursor.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "CursorCapture::playing"
+        },
+        {
+          "kind": "symbol",
+          "name": "set_screen_open"
+        },
+        {
+          "kind": "symbol",
+          "name": "release"
+        },
+        {
+          "kind": "symbol",
+          "name": "PointerClick"
+        }
+      ],
+      "never": "Set the window's cursor grab mode, or read the mouse button to capture the cursor or click a screen, in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a45e-7907-892c-89825564932f",
+      "name": "input-action-values",
+      "group": "engine-systems",
+      "concern": "Action values, analog holds, axes and the look turn",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/input/state.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "ActionState::value"
+        },
+        {
+          "kind": "symbol",
+          "name": "axis"
+        },
+        {
+          "kind": "symbol",
+          "name": "hold"
+        },
+        {
+          "kind": "symbol",
+          "name": "end_holds"
+        },
+        {
+          "kind": "symbol",
+          "name": "turn"
+        },
+        {
+          "kind": "symbol",
+          "name": "look_degrees"
+        },
+        {
+          "kind": "symbol",
+          "name": "valid_strength"
+        },
+        {
+          "kind": "text",
+          "text": "Bevy games through `InputActions`"
+        }
+      ],
+      "never": "Scale movement by a strength, or turn a view for a script, outside the input actions.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a460-72be-ba09-95edee762e48",
+      "name": "bevy-input",
+      "group": "engine-systems",
+      "concern": "Input in Bevy runners",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/input.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "InputActionsPlugin"
+        },
+        {
+          "kind": "symbol",
+          "name": "InputActions"
+        }
+      ],
+      "never": "Read Bevy keyboard or mouse state for an authored action.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a462-7d2d-81e4-48b097300c05",
+      "name": "collision-queries",
+      "group": "engine-systems",
+      "concern": "Collision queries and character bodies against colliders, each filtered by one collision layer",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-physics/src/lib.rs"
+            },
+            {
+              "path": "crates/steelgum-physics/src/character.rs"
+            },
+            {
+              "path": "crates/steelgum-physics/src/layers.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "SceneColliders::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneColliders::with_structures",
+          "defined_in": "crates/steelgum-physics/src/structures.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "cast_ray"
+        },
+        {
+          "kind": "symbol",
+          "name": "ray_hits"
+        },
+        {
+          "kind": "symbol",
+          "name": "move_object"
+        },
+        {
+          "kind": "symbol",
+          "name": "move_character"
+        },
+        {
+          "kind": "symbol",
+          "name": "character_fits"
+        },
+        {
+          "kind": "symbol",
+          "name": "character_overlaps"
+        },
+        {
+          "kind": "symbol",
+          "name": "cast_character"
+        },
+        {
+          "kind": "text",
+          "text": "all taking a `CollisionLayer`"
+        },
+        {
+          "kind": "symbol",
+          "name": "ColliderFilter"
+        },
+        {
+          "kind": "symbol",
+          "name": "CharacterQueries"
+        }
+      ],
+      "never": "Use Rapier types outside `steelgum-physics`, query colliders without a layer, or test a body against loose debris with game geometry.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a464-721d-b0a6-361f6cb36b66",
+      "name": "character-movement",
+      "group": "engine-systems",
+      "concern": "Character profiles and movement rules: stances, speed tiers with direction limits and locks, jump, climb, vault, stamina and its drains, suspension and look",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/character.rs",
+              "detail": "kind in `character/profile.rs`, `character/checks.rs` and `character/migrations.rs`, rules in `character/motor.rs`, `character/motor/stance.rs`, `character/tiers.rs`, `character/tier_locks.rs`, `character/launch.rs`, `character/traversal.rs`, `character/stamina.rs`, `character/drains.rs`, commands in `character/requests.rs`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "CharacterProfile"
+        },
+        {
+          "kind": "symbol",
+          "name": "load_profiles"
+        },
+        {
+          "kind": "symbol",
+          "name": "parse_profile"
+        },
+        {
+          "kind": "symbol",
+          "name": "CharacterMotor::step"
+        },
+        {
+          "kind": "symbol",
+          "name": "place"
+        },
+        {
+          "kind": "symbol",
+          "name": "set_stance"
+        },
+        {
+          "kind": "symbol",
+          "name": "suspend"
+        },
+        {
+          "kind": "symbol",
+          "name": "resume"
+        },
+        {
+          "kind": "symbol",
+          "name": "ground_point"
+        },
+        {
+          "kind": "symbol",
+          "name": "Intent"
+        },
+        {
+          "kind": "symbol",
+          "name": "TierLocks"
+        },
+        {
+          "kind": "symbol",
+          "name": "CharacterWorld"
+        },
+        {
+          "kind": "symbol",
+          "name": "STANCE_STATE",
+          "detail": "and the other `character.*` state keys"
+        },
+        {
+          "kind": "symbol",
+          "name": "LOCK_TIER_COMMAND",
+          "detail": "and the other `character-*` commands"
+        }
+      ],
+      "never": "Move a player, apply gravity or a jump, choose a stance or speed, limit or lock a tier, plan a climb or vault, spend or drain stamina, keep a seated body's state, offset a body to the ground, or clamp a look in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a466-73fa-9716-7e17df9d2041",
+      "name": "destructible-structures",
+      "group": "engine-systems",
+      "concern": "Destructible structures",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/scene_structures.rs",
+              "detail": "authored model"
+            },
+            {
+              "path": "crates/steelgum-physics/src/structures.rs",
+              "detail": "simulation"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Structure"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneColliders::with_structures"
+        },
+        {
+          "kind": "symbol",
+          "name": "apply_impulse"
+        },
+        {
+          "kind": "symbol",
+          "name": "blast"
+        },
+        {
+          "kind": "symbol",
+          "name": "step"
+        }
+      ],
+      "never": "Break or support pieces in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a468-7ecf-94e7-cb4ef93ee44a",
+      "name": "skeletal-animation",
+      "group": "engine-systems",
+      "concern": "Skeletal animation: skeletons, clips, poses, clip files",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/animation.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Skeleton"
+        },
+        {
+          "kind": "symbol",
+          "name": "Clip"
+        },
+        {
+          "kind": "symbol",
+          "name": "ClipBuilder"
+        },
+        {
+          "kind": "symbol",
+          "name": "ClipFile"
+        },
+        {
+          "kind": "symbol",
+          "name": "Pose"
+        },
+        {
+          "kind": "symbol",
+          "name": "skinning_matrices"
+        }
+      ],
+      "never": "Sample or skin a pose in a game or renderer.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a46a-7a3d-a110-17fda65c6ad1",
+      "name": "gltf-models",
+      "group": "engine-systems",
+      "concern": "glTF reading, inspection, CPU skinning, pose fitting and clearance",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-model"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Model::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "Model::skeleton"
+        },
+        {
+          "kind": "symbol",
+          "name": "Model::clip"
+        },
+        {
+          "kind": "symbol",
+          "name": "inspect"
+        },
+        {
+          "kind": "symbol",
+          "name": "skinning"
+        },
+        {
+          "kind": "symbol",
+          "name": "fit"
+        },
+        {
+          "kind": "symbol",
+          "name": "clearance"
+        }
+      ],
+      "never": "Parse a `.glb` or `.gltf` file elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a46c-776a-8af6-7fe31146c0ea",
+      "name": "gltf-materials",
+      "group": "engine-systems",
+      "concern": "glTF materials, images, UV sets and tangents, and decoding preview textures",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-model/src/material.rs"
+            },
+            {
+              "path": "crates/steelgum-model/src/images.rs"
+            },
+            {
+              "path": "crates/steelgum-model/src/mesh.rs"
+            },
+            {
+              "path": "crates/steelgum-model/src/tangents.rs"
+            },
+            {
+              "path": "crates/steelgum-model/src/tangents/mikktspace",
+              "detail": "MikkTSpace itself"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Model",
+          "detail": "its `materials` and `images`",
+          "defined_in": "crates/steelgum-model/src/load.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "Material::pbr"
+        },
+        {
+          "kind": "symbol",
+          "name": "images::ImageReader"
+        }
+      ],
+      "never": "Read a glTF material or image, decode a preview texture or generate tangents elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a46e-7152-8a79-2601ff4219e4",
+      "name": "material-descriptions",
+      "group": "engine-systems",
+      "concern": "Material descriptions without a renderer",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/rendering/material.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "PbrMaterial"
+        },
+        {
+          "kind": "symbol",
+          "name": "TextureSlot"
+        },
+        {
+          "kind": "symbol",
+          "name": "ImageRef",
+          "detail": "`Asset` by file UUID in project preview models, `File` and `Gltf` by path"
+        },
+        {
+          "kind": "symbol",
+          "name": "PbrMaterial::validate"
+        },
+        {
+          "kind": "symbol",
+          "name": "MeshPart::check_surface",
+          "defined_in": "crates/steelgum/src/rendering/model.rs"
+        }
+      ],
+      "never": "Describe a textured surface for a renderer in another type.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a471-7a05-b582-61b31e35c05f",
+      "name": "bevy-materials",
+      "group": "engine-systems",
+      "concern": "Turning a material description into a Bevy material",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/scene/pbr.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "SlotImages::resolve"
+        },
+        {
+          "kind": "symbol",
+          "name": "standard_material"
+        }
+      ],
+      "never": "Build a `StandardMaterial` from a surface material, glTF material or object colour anywhere else.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a473-7170-9a74-35d9cb7b5a1b",
+      "name": "bevy-preview-parts",
+      "group": "engine-systems",
+      "concern": "Preview parts' Bevy meshes, materials and texture images",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/scene/model.rs",
+              "detail": "textures read through `steelgum-model`'s `ImageReader`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "static_model_parts"
+        },
+        {
+          "kind": "symbol",
+          "name": "PreviewMaterials::new",
+          "detail": "with the project's `ProjectFiles`, which image UUIDs resolve through"
+        }
+      ],
+      "never": "Make preview meshes or decode preview textures in a render job, strip, live view, viewport or runner.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a475-74fc-a884-1e3b61fd6e4c",
+      "name": "model-bindings",
+      "group": "engine-systems",
+      "concern": "Model bindings: which asset draws a scene object, its format, its anchor and the objects it names (`rendering.scenes[].preview_models`)",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/rendering/model.rs",
+              "detail": "the rule"
+            },
+            {
+              "path": "crates/steelgum/src/rendering.rs",
+              "detail": "the rule"
+            },
+            {
+              "path": "crates/steelgum-model/src/static_model.rs",
+              "detail": "reading the asset"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/scene/bound.rs",
+              "detail": "Bevy parts"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "ModelFormat::of"
+        },
+        {
+          "kind": "symbol",
+          "name": "ModelBinding::offset"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneRendering::model_binding"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneRendering::check_model_objects"
+        },
+        {
+          "kind": "symbol",
+          "name": "static_model::read"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneModels::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "bound_model_transform"
+        },
+        {
+          "kind": "symbol",
+          "name": "BoundModel::in_box"
+        }
+      ],
+      "never": "Match a binding's extension, read a bound `.glb` or preview `.json` as static geometry, or place or turn a bound model from its anchor, in a game, the runner, the viewport or the Asset Studio.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a477-7087-8f66-00a8c37c9f6f",
+      "name": "runner-bound-models",
+      "group": "engine-systems",
+      "concern": "Drawing bound models in a running game",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner/scene_models.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "BoundModels"
+        },
+        {
+          "kind": "symbol",
+          "name": "BoundModelRoot",
+          "detail": "added by the runner; games call nothing"
+        }
+      ],
+      "never": "Spawn a scene object's model in game code, or hide its box to show one.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a479-78ec-b8ac-e093a7d3876d",
+      "name": "viewport-notices",
+      "group": "engine-systems",
+      "concern": "Notices over the editor's scene view, such as bound models drawn as boxes",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/viewport/bevy/notices.rs"
+            }
+          ],
+          "note": "written by the renderer through `Painter::notices`"
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "notices::notice_bar"
+        },
+        {
+          "kind": "symbol",
+          "name": "Frame",
+          "detail": "its `notices`",
+          "defined_in": "apps/steelgum-gpui/src/viewport/bevy/worker.rs"
+        }
+      ],
+      "never": "Draw a fallback in the viewport without a notice, or show viewport problems in another overlay.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a47b-71d1-8421-4bc75286d0fa",
+      "name": "studio-lighting",
+      "group": "engine-systems",
+      "concern": "Studio lighting for renders, strips, thumbnails and the live view",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/studio/render.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "studio_lighting"
+        }
+      ],
+      "never": "Light an isolated subject another way.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a47d-7de0-be9d-45fbf4631634",
+      "name": "ground-contacts",
+      "group": "engine-systems",
+      "concern": "Ground contacts, contact height and foot slide over a clip",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-model/src/motion.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "motion::ground_height"
+        },
+        {
+          "kind": "symbol",
+          "name": "motion::lowest_on"
+        },
+        {
+          "kind": "symbol",
+          "name": "motion::below"
+        },
+        {
+          "kind": "symbol",
+          "name": "motion::contacts"
+        },
+        {
+          "kind": "symbol",
+          "name": "motion::ground_joints"
+        },
+        {
+          "kind": "symbol",
+          "name": "Track::sample"
+        }
+      ],
+      "never": "Measure contacts from joint positions alone, or sum slide in a tool or game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a47f-7bab-814e-b40613d8ea55",
+      "name": "recipes",
+      "group": "engine-systems",
+      "concern": "Recipes: the `steelgum.recipe` kind, its step types and parameters, their validation, and the job and result files a run exchanges with its script",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/recipe.rs"
+            },
+            {
+              "path": "crates/steelgum/src/recipe/mesh_steps.rs"
+            },
+            {
+              "path": "crates/steelgum/src/recipe/texture_steps.rs"
+            },
+            {
+              "path": "crates/steelgum/src/recipe/check.rs"
+            },
+            {
+              "path": "crates/steelgum/src/recipe/exchange.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Recipe"
+        },
+        {
+          "kind": "symbol",
+          "name": "Step"
+        },
+        {
+          "kind": "symbol",
+          "name": "Step::files"
+        },
+        {
+          "kind": "symbol",
+          "name": "Step::inputs"
+        },
+        {
+          "kind": "symbol",
+          "name": "Step::outputs"
+        },
+        {
+          "kind": "symbol",
+          "name": "recipe::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "recipe::list"
+        },
+        {
+          "kind": "symbol",
+          "name": "exchange::Job"
+        },
+        {
+          "kind": "symbol",
+          "name": "exchange::parse_result"
+        }
+      ],
+      "never": "Define a content step or its parameters in a game or a tool, or write a per-game Blender script.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a481-7b13-a061-f313f51c46ea",
+      "name": "blender-recipe-runs",
+      "group": "engine-systems",
+      "concern": "Running recipes in Blender: the step scripts, the process with its timeout and log, checking outputs, and publishing them. Finding Blender and its minimum version belong to the external dependencies owner below.",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-blender"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "steelgum_blender::plan"
+        },
+        {
+          "kind": "symbol",
+          "name": "run"
+        },
+        {
+          "kind": "symbol",
+          "name": "Request"
+        },
+        {
+          "kind": "symbol",
+          "name": "Report"
+        }
+      ],
+      "never": "Start Blender anywhere else, look for Blender other than through `dependencies::locate`, ship Blender scripts outside `crates/steelgum-blender/scripts`, or write a recipe's outputs without the runner's checks.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a483-7305-969d-bd682b8af4c2",
+      "name": "bevy-scene-rendering",
+      "group": "engine-systems",
+      "concern": "Static scene rendering in Bevy",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/scene.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "scene_mesh"
+        },
+        {
+          "kind": "symbol",
+          "name": "box_mesh"
+        },
+        {
+          "kind": "symbol",
+          "name": "static_model_parts"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneAssets"
+        },
+        {
+          "kind": "symbol",
+          "name": "SurfaceMaterials"
+        },
+        {
+          "kind": "symbol",
+          "name": "standard_material"
+        }
+      ],
+      "never": "Build scene meshes or materials in a runner or the editor.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a485-7d14-9e6c-a92279f695af",
+      "name": "project-file-changes",
+      "group": "engine-systems",
+      "concern": "Noticing changed project files, and live reload of project data in a game",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/reload.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/live_reload.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "ProjectWatcher::poll",
+          "detail": "games"
+        },
+        {
+          "kind": "symbol",
+          "name": "ProjectWatcher::changes",
+          "detail": "the editor's live refresh"
+        },
+        {
+          "kind": "symbol",
+          "name": "LiveReloadPlugin"
+        },
+        {
+          "kind": "symbol",
+          "name": "DocumentReloaded"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneReloaded"
+        }
+      ],
+      "never": "Poll project files, or keep modification-time or content stamps of them, in a game or the editor.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a488-7a00-b599-085e19473af6",
+      "name": "child-process-jobs",
+      "group": "games-playtests-and-capture",
+      "concern": "Starting game builds, runners and other child-process jobs, with cancellation and deadlines",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/build.rs"
+            },
+            {
+              "path": "crates/steelgum/src/job.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "build_command"
+        },
+        {
+          "kind": "symbol",
+          "name": "playtest_command"
+        },
+        {
+          "kind": "symbol",
+          "name": "job::spawn"
+        },
+        {
+          "kind": "symbol",
+          "name": "job::wait"
+        },
+        {
+          "kind": "symbol",
+          "name": "JobControl"
+        },
+        {
+          "kind": "symbol",
+          "name": "JobControl::limit"
+        },
+        {
+          "kind": "symbol",
+          "name": "JobControl::stop_reason"
+        }
+      ],
+      "never": "Spawn Cargo or a runner with a bare `Command`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a48a-77c2-aaa1-b582e6434ea7",
+      "name": "playtest-routes",
+      "group": "games-playtests-and-capture",
+      "concern": "Playtest routes, runs and history",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/playtest.rs"
+            },
+            {
+              "path": "crates/steelgum/src/playtest/route.rs"
+            },
+            {
+              "path": "crates/steelgum/src/playtest/route_migration.rs"
+            },
+            {
+              "path": "crates/steelgum/src/playtest/route_names.rs"
+            },
+            {
+              "path": "crates/steelgum/src/playtest/route_retarget.rs"
+            },
+            {
+              "path": "crates/steelgum/src/playtest/history.rs"
+            },
+            {
+              "path": "crates/steelgum/src/playtest/observed_route.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "RouteInfo::parse"
+        },
+        {
+          "kind": "symbol",
+          "name": "playtest::route_body",
+          "detail": "the one reader of a route file and its header"
+        },
+        {
+          "kind": "symbol",
+          "name": "RouteInfo::references",
+          "detail": "the one list of a route's scene and object reference fields"
+        },
+        {
+          "kind": "symbol",
+          "name": "playtest::RouteNames",
+          "detail": "a route's scene and object UUIDs as the paths and labels a game reports"
+        },
+        {
+          "kind": "symbol",
+          "name": "playtest::retarget",
+          "detail": "a route moved onto a copy of a scene"
+        },
+        {
+          "kind": "symbol",
+          "name": "playtest::routes"
+        },
+        {
+          "kind": "symbol",
+          "name": "validate_route"
+        },
+        {
+          "kind": "symbol",
+          "name": "run"
+        },
+        {
+          "kind": "symbol",
+          "name": "run_and_record"
+        },
+        {
+          "kind": "symbol",
+          "name": "history::write_run"
+        },
+        {
+          "kind": "symbol",
+          "name": "history::read_runs"
+        }
+      ],
+      "never": "Run a route or write its history elsewhere, turn a route's UUIDs into paths and labels another way, list or rewrite a route's reference fields by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a48c-76ee-b401-0ca7492a27a4",
+      "name": "check-exit-codes",
+      "group": "games-playtests-and-capture",
+      "concern": "Exit codes of checks: passed, failed, could not run",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/check_exit.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "CheckExit::ran"
+        },
+        {
+          "kind": "symbol",
+          "name": "CheckExit::code"
+        },
+        {
+          "kind": "symbol",
+          "name": "CheckExit::from_status"
+        }
+      ],
+      "never": "Pick an exit code for a playtest, headless run or `verify-game` by hand, or read a playtest runner's status with `ExitStatus::success`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a48e-765e-a78a-452ebe62ea42",
+      "name": "playtest-state-timelines",
+      "group": "games-playtests-and-capture",
+      "concern": "Playtest state timelines",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/playtest/trace.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "StateTrace::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "begin_step"
+        },
+        {
+          "kind": "symbol",
+          "name": "record"
+        },
+        {
+          "kind": "symbol",
+          "name": "end_step"
+        },
+        {
+          "kind": "symbol",
+          "name": "TraceEntry"
+        }
+      ],
+      "never": "Diff a playtest's state per tick, or decide that a step's input was ignored, elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a490-7ad1-a155-edd687725238",
+      "name": "rules-only-playtests",
+      "group": "games-playtests-and-capture",
+      "concern": "Rules-only playtests: asset files never read",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner/rules_only.rs"
+            }
+          ],
+          "note": "the route's `mode` (`PlaytestMode`)"
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Session::loads_assets",
+          "defined_in": "crates/steelgum-bevy/src/runner/session.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "RunMode::Playtest(PlaytestMode)",
+          "defined_in": "crates/steelgum-bevy/src/runner/session.rs"
+        }
+      ],
+      "never": "Stub, skip or fake asset loads for a playtest in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a492-725f-be6b-bdda107e6b3f",
+      "name": "scripted-routes",
+      "group": "games-playtests-and-capture",
+      "concern": "Scripted routes, their steps (analog holds, view turns, game commands) and their expectations on game state and scene events",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/playtest/scripted.rs"
+            },
+            {
+              "path": "crates/steelgum/src/playtest/scripted/step.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "ScriptedRoute::parse"
+        },
+        {
+          "kind": "symbol",
+          "name": "ScriptedRoute::check"
+        },
+        {
+          "kind": "symbol",
+          "name": "RouteStep::turn_at"
+        },
+        {
+          "kind": "symbol",
+          "name": "Expectation::evaluate"
+        },
+        {
+          "kind": "symbol",
+          "name": "transition_assertion"
+        }
+      ],
+      "never": "Compare a playtest's state, events or transitions in a runner or a game, check a route's actions, strengths or command arguments elsewhere, or spread a turn over ticks by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a494-7d88-9908-9b71ac4e0bd8",
+      "name": "game-declaration",
+      "group": "games-playtests-and-capture",
+      "concern": "Game declaration: shot fields, state schema, game commands, clip parameters and game tools",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/declaration.rs"
+            },
+            {
+              "path": "crates/steelgum/src/declaration/builder.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "DeclarationBuilder"
+        },
+        {
+          "kind": "symbol",
+          "name": "StateKey"
+        },
+        {
+          "kind": "symbol",
+          "name": "CommandKey"
+        },
+        {
+          "kind": "symbol",
+          "name": "GameDeclaration::parse",
+          "detail": "the exchange kind `steelgum.game-declaration`"
+        },
+        {
+          "kind": "symbol",
+          "name": "check_state"
+        },
+        {
+          "kind": "symbol",
+          "name": "check_command"
+        },
+        {
+          "kind": "symbol",
+          "name": "capture_interface"
+        }
+      ],
+      "never": "Write a game's interface, state schema or command schema as JSON by hand, or check published state or command arguments elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a496-7f32-892e-15af878f054d",
+      "name": "frame-time-statistics",
+      "group": "games-playtests-and-capture",
+      "concern": "Frame-time statistics",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/frame_times.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "FrameTimes::from_samples"
+        }
+      ],
+      "never": "Compute frame-time means or percentiles elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a498-7f5e-86c3-17bfe80efcb9",
+      "name": "runner-capture-interface",
+      "group": "games-playtests-and-capture",
+      "concern": "Runner capture interface, shot lists, shot timing and capture results",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/capture.rs"
+            },
+            {
+              "path": "crates/steelgum/src/capture/shot_list.rs"
+            },
+            {
+              "path": "crates/steelgum/src/capture/results.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "capture::plan"
+        },
+        {
+          "kind": "symbol",
+          "name": "CaptureInterface",
+          "detail": "from `GameDeclaration::capture_interface`, with `rigs` filled from `camera::rig_names`"
+        },
+        {
+          "kind": "symbol",
+          "name": "ShotList::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "ShotList::parse"
+        },
+        {
+          "kind": "symbol",
+          "name": "Shot::step_at"
+        },
+        {
+          "kind": "symbol",
+          "name": "Shot::length"
+        },
+        {
+          "kind": "symbol",
+          "name": "CaptureResults::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "CaptureResults::read"
+        }
+      ],
+      "never": "Build or parse a shot list or results file by hand, time a shot's warm-up and script in a game, or check a shot's `rig` against anything but the project's camera profile.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a49a-7636-8fe9-c2198319fcc1",
+      "name": "game-binary",
+      "group": "games-playtests-and-capture",
+      "concern": "The game binary: command line, project and scene discovery, run modes, lockstep time and scripted input",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/cli.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/app.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/session.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/lockstep.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/capture.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/playtest.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/surfaces.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Runner"
+        },
+        {
+          "kind": "symbol",
+          "name": "GamePlugin"
+        },
+        {
+          "kind": "symbol",
+          "name": "GameSetup"
+        },
+        {
+          "kind": "symbol",
+          "name": "Session"
+        },
+        {
+          "kind": "symbol",
+          "name": "RunOptions"
+        },
+        {
+          "kind": "symbol",
+          "name": "ShotStage"
+        },
+        {
+          "kind": "symbol",
+          "name": "RunnerApp::stage_shots"
+        }
+      ],
+      "never": "Parse a game's command line, drive capture or playtest frames, or load surface materials in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a49c-72d0-9fa8-9ae744b305fe",
+      "name": "runner-character",
+      "group": "games-playtests-and-capture",
+      "concern": "The player character in a running game: profiles by ID, input, scene collision, the subject, carrying, shot placement and the shot's stance, tier locks, suspension, the character commands, state and live reload",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner/character.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/character/profiles.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/character/collision.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/character/requests.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "GameSetup::characters",
+          "defined_in": "crates/steelgum-bevy/src/runner/setup.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "GameSetup::default_character_profile",
+          "defined_in": "crates/steelgum-bevy/src/runner/setup.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "Character"
+        },
+        {
+          "kind": "symbol",
+          "name": "CharacterMotion"
+        },
+        {
+          "kind": "symbol",
+          "name": "CharacterSystems"
+        },
+        {
+          "kind": "symbol",
+          "name": "CharacterProfiles"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneCollision"
+        },
+        {
+          "kind": "symbol",
+          "name": "CharacterEvent"
+        }
+      ],
+      "never": "Read movement actions or mouse look, build character colliders, or move, place, set the stance of or publish a player character in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a49f-7b51-9012-6ab0f3edc433",
+      "name": "runner-logic",
+      "group": "games-playtests-and-capture",
+      "concern": "Scene logic, interactions and the interaction prompt in a running game",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner/logic.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/placement.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/prompt.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "SceneLogic"
+        },
+        {
+          "kind": "symbol",
+          "name": "Subject"
+        },
+        {
+          "kind": "symbol",
+          "name": "GamePlaced"
+        },
+        {
+          "kind": "symbol",
+          "name": "Interacted"
+        },
+        {
+          "kind": "symbol",
+          "name": "PromptWidget"
+        },
+        {
+          "kind": "symbol",
+          "name": "prompt_label"
+        }
+      ],
+      "never": "Step `Logic` or `Interactions`, move mover or placed-object meshes, or draw an interaction prompt in a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4a1-7bfc-a841-f92d434ba2f4",
+      "name": "runner-state-and-events",
+      "group": "games-playtests-and-capture",
+      "concern": "Published game state and scene events in a running game",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner/state.rs"
+            },
+            {
+              "path": "crates/steelgum-bevy/src/runner/events.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "GameState::set"
+        },
+        {
+          "kind": "symbol",
+          "name": "RunnerApp::publish_state"
+        },
+        {
+          "kind": "symbol",
+          "name": "GameEvents::scene_event"
+        },
+        {
+          "kind": "symbol",
+          "name": "GameEvents::transition"
+        }
+      ],
+      "never": "Write telemetry packets or HUD values from a game.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4a3-7c56-a1ed-6b5b3af62c83",
+      "name": "runner-game-commands",
+      "group": "games-playtests-and-capture",
+      "concern": "Delivering declared game commands to a running game",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/runner/commands.rs",
+              "detail": "sent by `runner/lockstep.rs`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "GameCommand",
+          "detail": "message"
+        },
+        {
+          "kind": "symbol",
+          "name": "GameCommand::read(CommandKey)"
+        }
+      ],
+      "never": "Apply a route's game-specific step fields in a game's own replay, or decode command arguments without their `CommandKey`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4a5-7f66-90af-0d3c63a2a8d1",
+      "name": "runner-offscreen-capture",
+      "group": "games-playtests-and-capture",
+      "concern": "Offscreen capture in Bevy runners",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-bevy/src/capture.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "OffscreenPlugin"
+        },
+        {
+          "kind": "symbol",
+          "name": "OffscreenTargetPlugin"
+        },
+        {
+          "kind": "symbol",
+          "name": "OffscreenTarget"
+        }
+      ],
+      "never": "Render a runner capture into a private image target.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4a7-7c49-ae6e-76fdbf1b73cb",
+      "name": "game-captures",
+      "group": "games-playtests-and-capture",
+      "concern": "Game captures for `steelgum_play`",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/game_capture.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "game_capture::play"
+        }
+      ],
+      "never": "Drive a runner's capture mode from another tool.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4a9-7399-9939-758a6dec233f",
+      "name": "recipe-run-surfaces",
+      "group": "games-playtests-and-capture",
+      "concern": "Recipe runs from MCP, the command line and the editor",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/recipes.rs",
+              "detail": "`recipes::execute`"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/recipes.rs",
+              "detail": "the Assets panel's **Recipes** and its run state"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "mcp-tool",
+          "name": "steelgum_run_recipe"
+        },
+        {
+          "kind": "command-line",
+          "name": "steelgum --run-recipe"
+        },
+        {
+          "kind": "editor-command",
+          "name": "recipe.run"
+        },
+        {
+          "kind": "editor-command",
+          "name": "recipe.cancel"
+        }
+      ],
+      "never": "Call `steelgum_blender::run` from another surface, or read the Blender setting outside `recipes::execute`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4ab-7d5f-a5fc-5a8d5e3be2e8",
+      "name": "isolated-renders",
+      "group": "games-playtests-and-capture",
+      "concern": "Isolated renders and asset inspection",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/studio.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/studio/render.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/studio/inspect.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "studio::render"
+        },
+        {
+          "kind": "symbol",
+          "name": "studio::run_job"
+        },
+        {
+          "kind": "symbol",
+          "name": "studio::inspect::run_cli"
+        }
+      ],
+      "never": "Start another offscreen render app.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4ad-7ad2-9677-249d8d624d49",
+      "name": "animation-strips",
+      "group": "games-playtests-and-capture",
+      "concern": "Animation strips: clip frames from several views, overlays and contact measurements",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/studio/animation.rs",
+              "detail": "plan in `studio/animation/plan.rs`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "studio::animation::strip"
+        },
+        {
+          "kind": "symbol",
+          "name": "studio::animation::call"
+        },
+        {
+          "kind": "symbol",
+          "name": "studio::animation::run_cli"
+        },
+        {
+          "kind": "symbol",
+          "name": "studio::animation::run_job"
+        }
+      ],
+      "never": "Render clip frames or lay out a labelled strip in another module; the MCP tool and the CLI call `strip`; the Asset Studio's live view poses through the same `Plan`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4af-7040-920b-8b2f7e136b0f",
+      "name": "editor-window-capture",
+      "group": "games-playtests-and-capture",
+      "concern": "Editor window capture",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/window_capture.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "NativeWindow::of"
+        },
+        {
+          "kind": "symbol",
+          "name": "NativeWindow::capture_png"
+        }
+      ],
+      "never": "Read the editor window back elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4b1-7596-becb-70264621effc",
+      "name": "game-telemetry-packets",
+      "group": "games-playtests-and-capture",
+      "concern": "Game telemetry packets",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/telemetry.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "TelemetryPacket",
+          "detail": "the exchange kind `steelgum.telemetry-packet`: `line` writes one, `from_line` reads one"
+        },
+        {
+          "kind": "symbol",
+          "name": "Packet"
+        },
+        {
+          "kind": "symbol",
+          "name": "SceneEvent"
+        },
+        {
+          "kind": "text",
+          "text": "games on the runner send them through `GameEvents` and `GameState`"
+        }
+      ],
+      "never": "Define another game-to-editor message format, or write or parse a telemetry line by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4b4-7c14-b345-193db0652ff9",
+      "name": "game-verification",
+      "group": "games-playtests-and-capture",
+      "concern": "Game verification",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/verify_game.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "verify_game::verify"
+        },
+        {
+          "kind": "symbol",
+          "name": "select_steps"
+        }
+      ],
+      "never": "Sequence the verification steps in a front end.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4b6-7196-bc38-748261579b42",
+      "name": "mcp-protocol",
+      "group": "agent-and-tool-surfaces",
+      "concern": "MCP protocol, tool list and dispatch",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/live_bridge/mcp.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "text",
+          "text": "`tools` lists and `call_tool` routes every tool"
+        }
+      ],
+      "never": "Answer JSON-RPC or list tools elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4b8-76f8-ab61-46cff7d05d84",
+      "name": "mcp-project-tools",
+      "group": "agent-and-tool-surfaces",
+      "concern": "MCP project tools",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/live_bridge/project_tools.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/live_bridge/authoring_tools.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/live_bridge/editor_tools.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "text",
+          "text": "Each group's `definitions` and `call` or `parse`"
+        }
+      ],
+      "never": "Register a tool outside a tool group, or give a tool its own copy of an engine operation.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4ba-7f8d-ac57-b62aac0594d8",
+      "name": "mcp-supervisor",
+      "group": "agent-and-tool-surfaces",
+      "concern": "MCP worker restarts, engine switching and the session's project switch (`steelgum_server` `project`)",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/mcp_supervisor.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "mcp_supervisor::run"
+        }
+      ],
+      "never": "Restart or replace the MCP worker elsewhere, or change the folder a worker serves other than through `steelgum_server`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4bc-7ae7-ac66-26ba80f0173f",
+      "name": "mcp-session-project",
+      "group": "agent-and-tool-surfaces",
+      "concern": "The MCP session's project folder: which folder is a valid project, and keeping live window tools on it",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/live_bridge/project_root.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/live_bridge/window_project.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "project_root::resolve",
+          "detail": "the worker's `--project` and the supervisor's switch"
+        },
+        {
+          "kind": "symbol",
+          "name": "window_project::request",
+          "detail": "attaches the session's project to every live query from MCP"
+        },
+        {
+          "kind": "symbol",
+          "name": "window_project::refusal"
+        },
+        {
+          "kind": "symbol",
+          "name": "window_project::annotate",
+          "detail": "the window's check, in the same step that handles the query"
+        }
+      ],
+      "never": "Accept a project folder for MCP without `project_root::resolve`, send a live query from MCP without `window_project::request`, or compare a request's project with the window's elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4be-793a-8be3-04894e13103e",
+      "name": "window-queries",
+      "group": "agent-and-tool-surfaces",
+      "concern": "Agent queries to the open editor window",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/live_bridge.rs",
+              "detail": "`Query`"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/bridge.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "live_bridge::Query"
+        }
+      ],
+      "never": "Reach into editor state from the MCP server.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4c0-772a-86ed-4e7c5e5bac66",
+      "name": "agent-activity-log",
+      "group": "agent-and-tool-surfaces",
+      "concern": "Agent activity log",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/agent_activity.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "agent_activity::record"
+        },
+        {
+          "kind": "symbol",
+          "name": "read_log"
+        },
+        {
+          "kind": "symbol",
+          "name": "log_path"
+        }
+      ],
+      "never": "Write tool-call history elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4c2-75f1-ae21-d8a1e51a3c5e",
+      "name": "review-flags",
+      "group": "agent-and-tool-surfaces",
+      "concern": "Review flags",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/review_flags.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "review_flags::record"
+        },
+        {
+          "kind": "symbol",
+          "name": "list"
+        },
+        {
+          "kind": "symbol",
+          "name": "resolve"
+        }
+      ],
+      "never": "Store flags in the project.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4c4-72e7-9a69-049fd6488d39",
+      "name": "editor-commands",
+      "group": "agent-and-tool-surfaces",
+      "concern": "Editor commands",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/editor/workspace/commands.rs",
+              "detail": "`COMMANDS`, read only through `commands::all`"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/workspace/commands/table.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/workspace/commands/project.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/workspace/commands/asset_studio.rs",
+              "detail": "one table per panel, such as this one"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "text",
+          "text": "Toolbar buttons, shortcuts, the command palette and `steelgum_run_command` all run commands from the registry"
+        }
+      ],
+      "never": "Bind an editor action to a button or key without a command.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4c6-7ef2-a8d2-27757bb88056",
+      "name": "steelgum-command-line",
+      "group": "agent-and-tool-surfaces",
+      "concern": "`steelgum` command line",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/cli.rs",
+              "detail": "`COMMANDS`: each command's flags, usage line and handler, which `--help` and dispatch read"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/main.rs",
+              "detail": "calls `cli::dispatch`"
+            }
+          ],
+          "note": "one command module per flag"
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "cli::COMMANDS",
+          "defined_in": "apps/steelgum-gpui/src/cli.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "references_cli::run_find",
+          "defined_in": "apps/steelgum-gpui/src/references_cli.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "references_cli::run_rename",
+          "defined_in": "apps/steelgum-gpui/src/references_cli.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "studio::inspect::run_cli",
+          "defined_in": "apps/steelgum-gpui/src/studio/inspect.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "studio::animation::run_cli",
+          "defined_in": "apps/steelgum-gpui/src/studio/animation.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "updates::print_version",
+          "defined_in": "apps/steelgum-gpui/src/updates.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "updates::check_cli",
+          "defined_in": "apps/steelgum-gpui/src/updates.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "updates::update_cli",
+          "defined_in": "apps/steelgum-gpui/src/updates.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "live_bridge::run_cli",
+          "defined_in": "apps/steelgum-gpui/src/live_bridge/cli.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "editor::agent::run",
+          "defined_in": "apps/steelgum-gpui/src/editor/agent.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "mcp_supervisor::run",
+          "defined_in": "apps/steelgum-gpui/src/mcp_supervisor.rs"
+        }
+      ],
+      "never": "Parse a flag outside `cli.rs` and its command module.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4c8-75bd-8831-c481b048a3fc",
+      "name": "cargo-dev",
+      "group": "agent-and-tool-surfaces",
+      "concern": "`cargo dev`",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "tools/steelgum-dev/src/main.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "command-line",
+          "name": "--build-only"
+        },
+        {
+          "kind": "command-line",
+          "name": "--playtest"
+        },
+        {
+          "kind": "command-line",
+          "name": "verify-game"
+        },
+        {
+          "kind": "command-line",
+          "name": "land"
+        }
+      ],
+      "never": "Add a development entry point elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4cb-7881-825c-e5b3711d1601",
+      "name": "landing",
+      "group": "agent-and-tool-surfaces",
+      "concern": "Landing a branch on `dev`",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "tools/steelgum-dev/src/land/flow.rs",
+              "detail": "the state machine"
+            },
+            {
+              "path": "tools/steelgum-dev/src/land/repository.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/land/session.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/land/workspace.rs",
+              "detail": "the candidate with the paired games beside it"
+            },
+            {
+              "path": "tools/steelgum-dev/src/land/worktree.rs",
+              "detail": "worktrees and their build caches"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "command-line",
+          "name": "cargo dev land"
+        }
+      ],
+      "never": "Move `dev` with `update-ref`, a force push or a hand-run rebase in the main checkout.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4cd-7d17-99cf-ce169e784633",
+      "name": "paired-games",
+      "group": "agent-and-tool-surfaces",
+      "concern": "The paired games every landing and check verifies: the list, finding their checkouts, the clone instructions, `--with-game` branches, and moving a game's `main` after `dev`",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "tools/steelgum-dev/src/land/games.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/land/game_advance.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "games::PAIRED_GAMES"
+        },
+        {
+          "kind": "symbol",
+          "name": "games::find"
+        },
+        {
+          "kind": "symbol",
+          "name": "GameBranch"
+        },
+        {
+          "kind": "symbol",
+          "name": "game_advance::advance"
+        },
+        {
+          "kind": "symbol",
+          "name": "game_advance::push"
+        },
+        {
+          "kind": "command-line",
+          "name": "verify.py --game"
+        }
+      ],
+      "never": "Keep a second list of games to verify, verify a game against a candidate another way, or move a game's branch for a landing by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4cf-7e02-ae31-6b150c02000a",
+      "name": "landing-lock",
+      "group": "agent-and-tool-surfaces",
+      "concern": "The landing lock, the fetch lock and their queues: `.git/steelgum-land.lock`, `.git/steelgum-fetch.lock`, their `-queue/` folders, the `steelgum.land-claim` record, stale takeover",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "tools/steelgum-dev/src/land/lock.rs",
+              "detail": "`LockState`, a state machine"
+            },
+            {
+              "path": "tools/steelgum-dev/src/land/queue.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/land/claim.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/land/process.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "LandLock::join"
+        },
+        {
+          "kind": "symbol",
+          "name": "LandLock::acquire"
+        },
+        {
+          "kind": "symbol",
+          "name": "Wait"
+        }
+      ],
+      "never": "Read, write or delete the lock or queue tickets elsewhere, or ask a user to delete them by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4d1-70d1-b2c7-d94aeb304161",
+      "name": "build-output-cleanup",
+      "group": "agent-and-tool-surfaces",
+      "concern": "Build output and worktree removal: classifying worktrees (landed, active, dirty, locked, detached), removing landed worktrees and stale land and check workspaces, the target folder budget, keeping folders a running process uses, cleanup after a landing",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "tools/steelgum-dev/src/clean/mod.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/clean/inventory.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/clean/plan.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/clean/workspaces.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/clean/targets.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/clean/in_use.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "command-line",
+          "name": "cargo dev clean [--apply] [--budget-gb N]"
+        },
+        {
+          "kind": "symbol",
+          "name": "clean::after_landing"
+        },
+        {
+          "kind": "symbol",
+          "name": "clean::targets::target_folders"
+        },
+        {
+          "kind": "symbol",
+          "name": "clean::targets::disk_usage"
+        },
+        {
+          "kind": "symbol",
+          "name": "clean::targets::building"
+        },
+        {
+          "kind": "symbol",
+          "name": "clean::targets::wipe"
+        }
+      ],
+      "never": "Delete a worktree or target folder elsewhere, measure build output another way, check whether a process uses a folder another way, or ask someone to delete another session's worktree by hand.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4d3-7760-b66f-2228613d7389",
+      "name": "coverage-ledger",
+      "group": "agent-and-tool-surfaces",
+      "concern": "Line coverage per crate and its ledger, `scripts/coverage_ledger.json`",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "scripts/coverage.py"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "command-line",
+          "name": "python3 scripts/coverage.py"
+        },
+        {
+          "kind": "command-line",
+          "name": "--update-ledger"
+        },
+        {
+          "kind": "command-line",
+          "name": "scripts/verify.py --coverage"
+        },
+        {
+          "kind": "text",
+          "text": "the CI coverage job"
+        }
+      ],
+      "never": "Run `cargo llvm-cov` for the ratchet elsewhere, or lower a ledger number.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4d5-7217-b08d-df424d06051b",
+      "name": "test-executables",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Programs that tests write and then run: writing them without a writable handle in the test process, so a fork on another test thread cannot make running them fail with ETXTBSY",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-platform/src/test_support.rs",
+              "detail": "compiled for this crate's tests, and for other crates through the `test-support` feature from a dev-dependency"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "steelgum_platform::test_support::write_executable"
+        }
+      ],
+      "never": "Set an execute bit in test code with `from_mode`, `set_mode`, `.mode(..)` or a `chmod` command. `scripts/hygiene.py` enforces this (`test-executable-write`), with no ledger.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4d7-7894-a93b-cac259915d29",
+      "name": "verify-slots",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Machine-wide limit on concurrent `verify.py` runs: the slot folder, slot files and stale-slot cleanup",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "scripts/verify_slots.py"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "verify_slots.held_slot"
+        },
+        {
+          "kind": "symbol",
+          "name": "verify_slots.slot_count"
+        }
+      ],
+      "never": "Add a second build throttle, or read, write or delete slot files elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4d9-7d5e-be01-9a6f55a2c224",
+      "name": "desktop-app-settings",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Desktop app settings",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/settings.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Settings::path"
+        },
+        {
+          "kind": "symbol",
+          "name": "Settings::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "Settings::setup",
+          "detail": "Settings → Setup without recovery, for the CLI and MCP"
+        }
+      ],
+      "never": "Read or write `settings.json` elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4db-7684-b1ea-48d2ccdd1c4e",
+      "name": "diagnostic-logging",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Diagnostic logging: log files, line format, levels, rotation and the panic hook",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-platform/src/log.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "steelgum_platform::log::init",
+          "detail": "first in each program's `main`: `gpui/main.rs`, `Runner::run`"
+        },
+        {
+          "kind": "symbol",
+          "name": "steelgum_platform::log::error",
+          "detail": "then"
+        },
+        {
+          "kind": "symbol",
+          "name": "warn"
+        },
+        {
+          "kind": "symbol",
+          "name": "info"
+        }
+      ],
+      "never": "Print a diagnostic with `eprintln!`, `println!` or a Bevy, `log` or `tracing` macro. Only the modules listed in `scripts/hygiene_output.py`, whose printing is a command's own output, may print; `scripts/hygiene.py` enforces this.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4dd-7f7f-8f0a-d4c31d88cacd",
+      "name": "error-display",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Error display: an error and each of its causes, shown once, in CLI output, MCP results, editor status lines and logs",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-platform/src/error_chain.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "steelgum_platform::error_chain::ErrorChain"
+        }
+      ],
+      "never": "Walk `source()` to print causes, or show an error with `{error}` or `.to_string()` alone. `scripts/hygiene.py` enforces this (`error-shown-without-chain`, `error-source-repeated`).",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4df-79c9-a441-30010e14de30",
+      "name": "external-dependencies",
+      "group": "desktop-application-and-machine-state",
+      "concern": "External dependencies: the registry of tools and libraries Steelgum features rely on, why each is needed, minimum versions, where each is found (Settings path, `PATH`, install locations), reading versions, install guidance per system, the launch check's states and the README's setup table",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/dependencies.rs"
+            },
+            {
+              "path": "crates/steelgum/src/dependencies/registry.rs"
+            },
+            {
+              "path": "crates/steelgum/src/dependencies/locate.rs"
+            },
+            {
+              "path": "crates/steelgum/src/dependencies/probe.rs"
+            },
+            {
+              "path": "crates/steelgum/src/dependencies/report.rs"
+            },
+            {
+              "path": "crates/steelgum/src/dependencies/launch.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "dependencies::check_all"
+        },
+        {
+          "kind": "symbol",
+          "name": "check"
+        },
+        {
+          "kind": "symbol",
+          "name": "locate",
+          "detail": "a feature about to use a tool, such as Blender for a recipe"
+        },
+        {
+          "kind": "symbol",
+          "name": "needs_setup",
+          "detail": "a tool that would not start"
+        },
+        {
+          "kind": "symbol",
+          "name": "renderer_unavailable"
+        },
+        {
+          "kind": "symbol",
+          "name": "REGISTRY"
+        },
+        {
+          "kind": "symbol",
+          "name": "LaunchCheck"
+        },
+        {
+          "kind": "symbol",
+          "name": "readme_section"
+        }
+      ],
+      "never": "Search `PATH` or install folders for an external tool, read a tool's version, write install steps, or report a bare \"command not found\" for a dependency elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4e2-758d-a8ab-a79ddc99e3a8",
+      "name": "setup-check",
+      "group": "desktop-application-and-machine-state",
+      "concern": "The setup check in the desktop app: the GPU renderer probe, `steelgum --check-setup`, the launch check, the problems window, Settings → Setup and the `setup.*` commands",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/setup.rs",
+              "detail": "probe, CLI, `context`"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/setup.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/setup/view.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/workspace/commands/setup.rs"
+            }
+          ],
+          "note": "the choices live in `Settings::setup`"
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "setup::check"
+        },
+        {
+          "kind": "symbol",
+          "name": "setup::context"
+        },
+        {
+          "kind": "symbol",
+          "name": "setup::saved_overrides"
+        },
+        {
+          "kind": "symbol",
+          "name": "setup::probe_renderer"
+        },
+        {
+          "kind": "symbol",
+          "name": "setup::renderer_problem"
+        },
+        {
+          "kind": "symbol",
+          "name": "ReviewWindow::start_setup_check"
+        }
+      ],
+      "never": "Start a renderer to test the GPU elsewhere, or keep dependency paths or dismissals outside Settings → Setup.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4e4-7ab9-9b6d-c843b7a6d44d",
+      "name": "per-user-folders",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Per-user folders: local state, configuration, home and `%LOCALAPPDATA%`",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-platform/src/user_folders.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "steelgum_platform::user_folders::state"
+        },
+        {
+          "kind": "symbol",
+          "name": "config"
+        },
+        {
+          "kind": "symbol",
+          "name": "game_config"
+        },
+        {
+          "kind": "symbol",
+          "name": "home"
+        },
+        {
+          "kind": "symbol",
+          "name": "local_app_data"
+        }
+      ],
+      "never": "Read `HOME`, `USERPROFILE`, the `XDG_*_HOME` and `XDG_*_DIR(S)` folder variables, `APPDATA`, `LOCALAPPDATA` or `STEELGUM_STATE_DIR`, or call `dirs::` or `home_dir`, elsewhere. `scripts/hygiene.py` enforces this (`user-folder-owner`).",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4e6-7de4-9f11-e36ce2406b0f",
+      "name": "editor-user-folders",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Editor paths to the state and config folders",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/user_dirs.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "user_dirs::state"
+        },
+        {
+          "kind": "symbol",
+          "name": "user_dirs::config"
+        },
+        {
+          "kind": "text",
+          "text": "test builds get a private temporary pair"
+        }
+      ],
+      "never": "Call `steelgum_platform::user_folders` from other editor code. A test enforces this.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4e8-71b2-bd41-95478ece65c1",
+      "name": "recent-projects",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Recent projects",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/editor/recent.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "recent_projects"
+        },
+        {
+          "kind": "symbol",
+          "name": "Project::reopen",
+          "detail": "with the fallback to the next recent project"
+        },
+        {
+          "kind": "symbol",
+          "name": "Project::remember"
+        },
+        {
+          "kind": "symbol",
+          "name": "forget_active_project"
+        }
+      ],
+      "never": "Track recent projects elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4ea-77b0-8d30-735efb9afd36",
+      "name": "position-display",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Showing object positions in the editor: rounded to the millimetre for display only",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/editor/position_display.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "position_display::position_text",
+          "detail": "for Properties, group and change summaries"
+        }
+      ],
+      "never": "Round a stored or MCP position, or format a displayed position another way. Edit fields keep the stored text.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4ec-744e-9fe2-53de76ba8dc6",
+      "name": "update-discovery",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Update discovery, its HTTPS (the rustls crypto provider and certificate roots), installer handoff and the update log",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-update",
+              "detail": "TLS in `src/tls.rs`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "check_for_updates"
+        },
+        {
+          "kind": "symbol",
+          "name": "Installation"
+        },
+        {
+          "kind": "symbol",
+          "name": "log_message"
+        },
+        {
+          "kind": "symbol",
+          "name": "update_log_path"
+        },
+        {
+          "kind": "symbol",
+          "name": "open_update_log"
+        },
+        {
+          "kind": "symbol",
+          "name": "open_release_notes"
+        }
+      ],
+      "never": "Contact the release site, build a second TLS configuration or pick a crypto provider elsewhere, or write the update log elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4ee-71ed-bc5e-d3308a75992a",
+      "name": "update-prompts",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Update prompts: when to check, the offer, release notes, the failed-install warning, their text and failure logging",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum-update/src/prompt.rs",
+              "detail": "`UpdateFlow`, a state machine"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "UpdateFlow::start"
+        },
+        {
+          "kind": "symbol",
+          "name": "request_check"
+        },
+        {
+          "kind": "symbol",
+          "name": "check_finished"
+        },
+        {
+          "kind": "symbol",
+          "name": "choose"
+        },
+        {
+          "kind": "symbol",
+          "name": "install_finished"
+        },
+        {
+          "kind": "symbol",
+          "name": "prompt::run_check"
+        },
+        {
+          "kind": "text",
+          "text": "each app renders `Step::Prompt` and runs `Step::Check` and `Step::Install` (`gpui/updates.rs`, `apps/door-game-bevy/src/updates.rs`)"
+        }
+      ],
+      "never": "Decide an update step, write prompt text or log an update failure in an app.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4f0-7ab7-a7bb-bfe3d504e2ff",
+      "name": "asset-studio",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Asset Studio: browsing, the look being viewed, clip playback, overlays, the marked joint, clearance and thumbnails",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/editor/asset_studio.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/asset_studio/actions.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/asset_studio/catalog.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/asset_studio/dress.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/asset_studio/model_names.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/asset_studio/playback.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/asset_studio/thumbnails.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/asset_studio/agent_link.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/asset_studio/sidebar.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/editor/asset_studio/view.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "text",
+          "text": "The `panel.asset_studio` and `studio.*` commands"
+        }
+      ],
+      "never": "Add a second asset viewer or animation player, or keep a copy of the studio's look, clip or playhead state.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4f2-7038-ae65-8a6cb01dcb75",
+      "name": "live-studio-subject",
+      "group": "desktop-application-and-machine-state",
+      "concern": "The live studio subject: a look posed on the CPU per frame, with its ground, overlays and clearance colours",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/studio/live.rs"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/studio/live/orbit.rs",
+              "detail": "the camera maths"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/studio/live/clip.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "LiveSubject::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "LiveSubject::frame"
+        },
+        {
+          "kind": "symbol",
+          "name": "OrbitCamera"
+        }
+      ],
+      "never": "Pose, skin or decorate a live frame elsewhere; strips and the live view share `Plan::decorate`.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4f4-75a8-90c1-c5af2553bbb6",
+      "name": "live-views",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Live views on the editor's GPU device: the render thread, the shared Bevy host and its painters",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/viewport/bevy/worker.rs",
+              "detail": "`Worker`, `Painter`"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/viewport/bevy/host.rs",
+              "detail": "`Host`"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/viewport/bevy.rs",
+              "detail": "the scenes painter"
+            },
+            {
+              "path": "apps/steelgum-gpui/src/viewport/bevy/studio.rs",
+              "detail": "the Asset Studio painter"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Viewport",
+          "defined_in": "apps/steelgum-gpui/src/viewport.rs"
+        },
+        {
+          "kind": "symbol",
+          "name": "StudioViewport",
+          "defined_in": "apps/steelgum-gpui/src/viewport.rs"
+        }
+      ],
+      "never": "Start another Bevy app on GPUI's device or another render thread for a live view.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4f6-7120-b926-95afd81cccdc",
+      "name": "asset-looks",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Asset looks: base, layers and attachments on joints",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/look.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "AssetLook"
+        },
+        {
+          "kind": "symbol",
+          "name": "look::load"
+        },
+        {
+          "kind": "symbol",
+          "name": "look::save"
+        },
+        {
+          "kind": "symbol",
+          "name": "LookOffset::world"
+        }
+      ],
+      "never": "Read, check or write a look file elsewhere.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4f9-7f42-8a51-47174b46efc9",
+      "name": "schema-forms",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Properties sections generated from an engine type's JSON Schema",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/editor/schema_form.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "SchemaForm::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "SchemaForm::value"
+        },
+        {
+          "kind": "symbol",
+          "name": "schema_form_fields"
+        }
+      ],
+      "never": "Hand-build form fields for an engine type that has a schema.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4fb-7c34-a952-45a0d37f244f",
+      "name": "editor-colours",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Editor colours, spacing, radii and type sizes",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/ui/tokens.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "text",
+          "text": "`crate::ui::tokens::*`"
+        }
+      ],
+      "never": "Write a colour literal in editor code. `scripts/hygiene.py` enforces this.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4fd-7135-858e-e9ed37ca60c5",
+      "name": "editor-icons",
+      "group": "desktop-application-and-machine-state",
+      "concern": "Editor icons",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "apps/steelgum-gpui/src/ui/icon.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "ui::Icon"
+        }
+      ],
+      "never": "Call `svg()` elsewhere. `scripts/hygiene.py` enforces this.",
+      "tests": []
+    },
+    {
+      "uuid": "01a249dc-a4ff-7b24-a70e-2620118cf995",
+      "name": "materials-library-edits",
+      "group": "engine-systems",
+      "concern": "Edits of `materials.json`",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/documents.rs",
+              "detail": "`documents::edit`, through the registered material kind"
+            }
+          ]
+        },
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/materials/edit.rs",
+              "detail": "`save_material`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "documents::edit"
+        }
+      ],
+      "never": "Add a third writer of the material library.",
+      "tests": [],
+      "split_fix": "Both validate and write the library. The fix moves every caller to one owner and deletes the other copy."
+    },
+    {
+      "uuid": "01a249dc-a501-783b-9d61-e04da66bed80",
+      "name": "game-code-files",
+      "group": "games-playtests-and-capture",
+      "concern": "Which files are game code",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "scripts/game_audit_scan.py",
+              "detail": "`code_paths` counts them for the game audit"
+            }
+          ]
+        },
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/references/code.rs",
+              "detail": "`code_files` walks the same set for ID string literals"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "code_paths"
+        }
+      ],
+      "never": "Decide which files are game code anywhere else. Each owner names the other; change both together.",
+      "tests": [],
+      "split_fix": "The fix moves every caller to one owner and deletes the other copy."
+    },
+    {
+      "uuid": "01a249dc-a503-7dfb-944e-97c58ca5018e",
+      "name": "time-of-day-lighting",
+      "group": "engine-systems",
+      "concern": "Time-of-day lighting",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/environment.rs",
+              "detail": "a scene's `environment` sun can follow a time of day"
+            }
+          ]
+        },
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/day_cycle.rs",
+              "detail": "the manifest's `rendering.scenes` `day_cycle` keyframes the sun, sky and ambient light by hour"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "environment::resolve",
+          "detail": "the one place that combines them, the cycle over the scene"
+        }
+      ],
+      "never": "Combine a scene's environment with a day cycle outside `environment::resolve`.",
+      "tests": [],
+      "split_fix": "The fix moves the cycle's keyframes into the scene's environment and its editor panel onto the scene, then deletes `day_cycle`."
+    }
+  ],
+  "retired": []
+}

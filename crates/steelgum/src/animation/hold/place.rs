@@ -86,8 +86,11 @@ pub(super) fn place(
     // on the ground.
     figure[primary_shoulder].y += style.shoulder_lift[0] * share * upright;
     figure[support_shoulder].y += style.shoulder_lift[1] * share * upright;
+    if aiming {
+        lean(figure, style, &axes);
+    }
     if item.brace.is_some() {
-        lean_and_blade(figure, style, &axes, aiming, share * primary.sign());
+        blade(figure, style, &axes, share * primary.sign());
     }
     let sight = Vec3::from_array(item.sight);
     let mut eye_target = None;
@@ -146,22 +149,24 @@ fn other(side: Side) -> Side {
     }
 }
 
-/// The torso leans into a braced item at the aim, and the shoulders turn
-/// about the chest, support side forward, by `blade` of the style's turn.
-fn lean_and_blade(figure: &mut Figure, style: &HoldStyle, axes: &Axes, aiming: bool, blade: f32) {
-    if aiming {
-        let [lower, upper] = style.lean;
-        figure[FigurePoint::LowerSpine] += axes.flat * lower;
-        for point in [
-            FigurePoint::Chest,
-            FigurePoint::Neck,
-            FigurePoint::Head,
-            FigurePoint::ShoulderLeft,
-            FigurePoint::ShoulderRight,
-        ] {
-            figure[point] += axes.flat * upper;
-        }
+/// The torso leans into an item at the aim.
+fn lean(figure: &mut Figure, style: &HoldStyle, axes: &Axes) {
+    let [lower, upper] = style.lean;
+    figure[FigurePoint::LowerSpine] += axes.flat * lower;
+    for point in [
+        FigurePoint::Chest,
+        FigurePoint::Neck,
+        FigurePoint::Head,
+        FigurePoint::ShoulderLeft,
+        FigurePoint::ShoulderRight,
+    ] {
+        figure[point] += axes.flat * upper;
     }
+}
+
+/// The shoulders turn about the chest, support side forward, by `blade` of
+/// the style's turn, behind a braced item.
+fn blade(figure: &mut Figure, style: &HoldStyle, axes: &Axes, blade: f32) {
     let chest = figure[FigurePoint::Chest];
     let (sin, cos) = (style.blade_degrees.to_radians() * blade).sin_cos();
     for point in [FigurePoint::ShoulderLeft, FigurePoint::ShoulderRight] {

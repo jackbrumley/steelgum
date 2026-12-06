@@ -48,12 +48,29 @@
       "additionalProperties": false,
       "description": "How a digit's tip reaches a contact point on an item.",
       "properties": {
+        "bend_degrees": {
+          "description": "How far a finger's knuckle bends from straight toward the palm:\nthe least (negative bends it back) and the most. The thumb's base\nis a saddle, so it reaches without these limits.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
         "passes": {
           "description": "Rounds of turning each knuckle toward the point, tip first.",
           "format": "uint32",
           "maximum": 64,
           "minimum": 1,
           "type": "integer"
+        },
+        "spread_degrees": {
+          "description": "How far a finger's base knuckle swings sideways either way.",
+          "format": "float",
+          "maximum": 90,
+          "minimum": 0,
+          "type": "number"
         },
         "step_degrees": {
           "description": "The most a knuckle turns in one round.",
@@ -73,7 +90,9 @@
       "required": [
         "tip_share",
         "passes",
-        "step_degrees"
+        "step_degrees",
+        "bend_degrees",
+        "spread_degrees"
       ],
       "type": "object"
     },
@@ -259,7 +278,7 @@
           "type": "string"
         },
         "lean": {
-          "description": "How far the lower spine, then the chest, shoulders, neck and head,\nlean into a braced item at the aim, in metres.",
+          "description": "How far the lower spine, then the chest, shoulders, neck and head,\nlean forward into an item at the aim, in metres. The torso from\npelvis to neck should end up leaning forward, with the body's\nbalance point over the feet.",
           "items": {
             "format": "float",
             "type": "number"

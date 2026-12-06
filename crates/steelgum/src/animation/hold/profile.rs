@@ -79,6 +79,15 @@ pub struct DigitReach {
     #[schemars(range(min = 0.1, max = 90))]
     #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub step_degrees: f32,
+    /// How far a finger's knuckle bends from straight toward the palm:
+    /// the least (negative bends it back) and the most. The thumb's base
+    /// is a saddle, so it reaches without these limits.
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
+    pub bend_degrees: [f32; 2],
+    /// How far a finger's base knuckle swings sideways either way.
+    #[schemars(range(min = 0, max = 90))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub spread_degrees: f32,
 }
 
 /// Where the dominant eye sits, in metres.
@@ -129,7 +138,9 @@ pub struct HoldStyle {
     #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub shoulder_lift: [f32; 2],
     /// How far the lower spine, then the chest, shoulders, neck and head,
-    /// lean into a braced item at the aim, in metres.
+    /// lean forward into an item at the aim, in metres. The torso from
+    /// pelvis to neck should end up leaning forward, with the body's
+    /// balance point over the feet.
     #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub lean: [f32; 2],
     /// The shoulders' turn about the spine, support side forward, at the

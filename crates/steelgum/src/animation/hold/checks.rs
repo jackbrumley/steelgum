@@ -60,6 +60,13 @@ pub(super) fn check_profile(profile: &HoldProfile) -> Vec<Problem> {
             format!("names no grasp in grasps: {:?}", profile.open_grasp),
         );
     }
+    let [least, most] = profile.reach.bend_degrees;
+    if !(-90. ..=180.).contains(&least) || !(-90. ..=180.).contains(&most) || least > most {
+        problems.add(
+            "/reach/bend_degrees",
+            format!("must be a least and a most bend from -90 to 180, in order: {least}, {most}"),
+        );
+    }
     for (index, style) in profile.styles.iter().enumerate() {
         for (name, pole) in [
             ("primary", style.elbow_poles.primary),

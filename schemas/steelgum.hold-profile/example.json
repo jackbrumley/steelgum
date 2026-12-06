@@ -52,7 +52,12 @@
   "reach": {
     "tip_share": 0.6,
     "passes": 12,
-    "step_degrees": 17.1887
+    "step_degrees": 17.1887,
+    "bend_degrees": [
+      -11.4592,
+      97.4028
+    ],
+    "spread_degrees": 20.0535
   },
   "eye": {
     "from_neck": [
@@ -79,8 +84,8 @@
         0.03
       ],
       "lean": [
-        0.02,
-        0.05
+        0.05,
+        0.12
       ],
       "blade_degrees": 28.6479,
       "brace": [

@@ -141,6 +141,8 @@ pub fn hold(figure: &mut Figure, request: &HoldRequest<'_>) -> Result<Held, Unkn
                 tip_share: reach.tip_share,
                 passes: reach.passes,
                 step_degrees: reach.step_degrees,
+                bend_degrees: reach.bend_degrees,
+                spread_degrees: reach.spread_degrees,
             },
         },
     })

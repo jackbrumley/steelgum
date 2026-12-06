@@ -2,7 +2,7 @@
 
 use glam::{Affine3A, Mat3, Mat4, Quat, Vec3};
 
-use super::hands::{self, Detail, HandBind};
+use super::hands::{self, Detail, DigitChain, HandAxes, HandBind};
 use super::{Driver, ModelForward, RigMap};
 use crate::animation::figure::{
     Digit, Figure, FigurePoint, POINT_COUNT, SEGMENT_COUNT, Segment, Side,
@@ -313,14 +313,27 @@ impl RigSolver {
             );
         }
         for side in Side::BOTH {
-            for contact in &detail.hands[side.index()].contacts {
-                hands::reach(
-                    world,
-                    &self.rest_world,
-                    &self.digits[side.index()][contact.digit.index()],
-                    contact.at,
-                    detail.reach,
-                );
+            let pose = &detail.hands[side.index()];
+            let Some(hand) = &self.hands[side.index()] else {
+                continue;
+            };
+            let axes = HandAxes::posed(hand, world[hand.joint], self.rest_world[hand.joint]);
+            for contact in &pose.contacts {
+                let joints = &self.digits[side.index()][contact.digit.index()];
+                let Some(chain) = DigitChain::new(joints, &self.rest_world, detail.reach.tip_share)
+                else {
+                    continue;
+                };
+                match contact.digit {
+                    Digit::Thumb => chain.reach_freely(world, contact.at, detail.reach),
+                    finger => chain.reach_hinged(
+                        world,
+                        contact.at,
+                        detail.reach,
+                        axes,
+                        pose.curl.degrees(finger),
+                    ),
+                }
             }
         }
     }

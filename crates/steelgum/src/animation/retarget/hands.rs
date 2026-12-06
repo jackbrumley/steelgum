@@ -62,13 +62,18 @@ pub struct Contact {
 }
 
 /// How digits reach their contacts: the tip lies beyond the last knuckle
-/// by `tip_share` of the segment before it, and each knuckle turns at most
-/// `step_degrees` a pass, tip first, for `passes` passes.
+/// by `tip_share` of the segment before it, and each knuckle turns, tip
+/// first, for `passes` passes. A finger's knuckles hinge about the hand's
+/// bend axis and stay within `bend_degrees` of straight, and its base also
+/// swings sideways at most `spread_degrees`. The thumb's base is a saddle:
+/// its knuckles turn freely, at most `step_degrees` a pass.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reach {
     pub tip_share: f32,
     pub passes: u32,
     pub step_degrees: f32,
+    pub bend_degrees: [f32; 2],
+    pub spread_degrees: f32,
 }
 
 impl Reach {
@@ -76,7 +81,27 @@ impl Reach {
         tip_share: 0.,
         passes: 0,
         step_degrees: 0.,
+        bend_degrees: [0., 0.],
+        spread_degrees: 0.,
     };
+}
+
+/// A hand's posed axes in the figure's space: the axis its digits curl
+/// about and its palm's normal.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct HandAxes {
+    pub bend: Vec3,
+    pub palm: Vec3,
+}
+
+impl HandAxes {
+    pub fn posed(hand: &HandBind, world: Mat4, bind: Mat4) -> Self {
+        let turn = Quat::from_mat4(&(world * bind.inverse())).normalize();
+        Self {
+            bend: turn * hand.bend(),
+            palm: turn * hand.basis.y_axis,
+        }
+    }
 }
 
 /// A hand's rest frame in the figure's space.
@@ -169,39 +194,97 @@ fn signed_angle(from: Vec3, to: Vec3, axis: Vec3) -> f32 {
     from.cross(to).dot(axis).atan2(from.dot(to))
 }
 
-/// Turns a digit's knuckles, tip first, to bring its tip to `target`.
-/// `chain` lists the digit's joints, base first.
-pub(super) fn reach(
-    world: &mut [Mat4],
-    binds: &[Mat4],
-    chain: &[usize],
-    target: Vec3,
-    reach: Reach,
-) {
-    let [.., before, last] = chain else {
-        return;
-    };
-    let [before_rest, last_rest] =
-        [binds[*before], binds[*last]].map(|bind| bind.w_axis.truncate());
-    let tip = binds[*last]
-        .inverse()
-        .transform_point3(last_rest + (last_rest - before_rest) * reach.tip_share);
-    let step = reach.step_degrees.to_radians();
-    for _ in 0..reach.passes {
-        for (at, &knuckle) in chain.iter().enumerate().rev() {
-            let pivot = world[knuckle].w_axis.truncate();
-            let from = world[*last].transform_point3(tip) - pivot;
-            let to = target - pivot;
-            let Some(axis) = from.cross(to).try_normalize() else {
-                continue;
-            };
-            let angle = from.angle_between(to).min(step);
-            let turn = Mat4::from_translation(pivot)
-                * Mat4::from_axis_angle(axis, angle)
-                * Mat4::from_translation(-pivot);
-            for &joint in &chain[at..] {
-                world[joint] = turn * world[joint];
+/// One digit's joints, base first, and its tip in the last joint's rest
+/// space.
+pub(super) struct DigitChain<'a> {
+    joints: &'a [usize],
+    tip: Vec3,
+}
+
+impl<'a> DigitChain<'a> {
+    /// `None` for a digit with fewer than two joints, which has no segment
+    /// to place a tip along.
+    pub fn new(joints: &'a [usize], binds: &[Mat4], tip_share: f32) -> Option<Self> {
+        let [.., before, last] = joints else {
+            return None;
+        };
+        let [before_rest, last_rest] =
+            [binds[*before], binds[*last]].map(|bind| bind.w_axis.truncate());
+        let tip = binds[*last]
+            .inverse()
+            .transform_point3(last_rest + (last_rest - before_rest) * tip_share);
+        Some(Self { joints, tip })
+    }
+
+    fn tip(&self, world: &[Mat4]) -> Vec3 {
+        let last = self.joints[self.joints.len() - 1];
+        world[last].transform_point3(self.tip)
+    }
+
+    /// The turn about `axis` at `knuckle` that best brings the tip to
+    /// `target`.
+    fn toward(&self, world: &[Mat4], knuckle: usize, axis: Vec3, target: Vec3) -> f32 {
+        let pivot = world[self.joints[knuckle]].w_axis.truncate();
+        let from = (self.tip(world) - pivot).reject_from_normalized(axis);
+        let to = (target - pivot).reject_from_normalized(axis);
+        signed_angle(from, to, axis)
+    }
+
+    /// Turns `knuckle` and the joints beyond it about `axis`.
+    fn turn(&self, world: &mut [Mat4], knuckle: usize, axis: Vec3, angle: f32) {
+        let pivot = world[self.joints[knuckle]].w_axis.truncate();
+        let turn = Mat4::from_translation(pivot)
+            * Mat4::from_axis_angle(axis, angle)
+            * Mat4::from_translation(-pivot);
+        for &joint in &self.joints[knuckle..] {
+            world[joint] = turn * world[joint];
+        }
+    }
+
+    /// Turns the knuckles freely, tip first, at most `step_degrees` a pass,
+    /// to bring the tip to `target`.
+    pub fn reach_freely(&self, world: &mut [Mat4], target: Vec3, reach: Reach) {
+        let step = reach.step_degrees.to_radians();
+        for _ in 0..reach.passes {
+            for knuckle in (0..self.joints.len()).rev() {
+                let pivot = world[self.joints[knuckle]].w_axis.truncate();
+                let from = self.tip(world) - pivot;
+                let to = target - pivot;
+                let Some(axis) = from.cross(to).try_normalize() else {
+                    continue;
+                };
+                self.turn(world, knuckle, axis, from.angle_between(to).min(step));
             }
+        }
+    }
+
+    /// Hinges the knuckles about the hand's bend axis, tip first, and
+    /// swings the base sideways about the palm's normal, keeping each
+    /// within the reach's limits, to bring the tip to `target`. Every
+    /// knuckle starts bent by `curl_degrees`.
+    pub fn reach_hinged(
+        &self,
+        world: &mut [Mat4],
+        target: Vec3,
+        reach: Reach,
+        axes: HandAxes,
+        curl_degrees: f32,
+    ) {
+        let [least, most] = reach.bend_degrees.map(f32::to_radians);
+        let spread = reach.spread_degrees.to_radians();
+        let mut bent = vec![curl_degrees.to_radians(); self.joints.len()];
+        let mut swung = 0.;
+        for _ in 0..reach.passes {
+            for knuckle in (0..self.joints.len()).rev() {
+                let wanted = bent[knuckle] + self.toward(world, knuckle, axes.bend, target);
+                let limited = wanted.clamp(least, most) - bent[knuckle];
+                bent[knuckle] += limited;
+                self.turn(world, knuckle, axes.bend, limited);
+            }
+            let wanted = swung + self.toward(world, 0, axes.palm, target);
+            let limited = wanted.clamp(-spread, spread) - swung;
+            swung += limited;
+            self.turn(world, 0, axes.palm, limited);
         }
     }
 }

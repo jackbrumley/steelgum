@@ -278,3 +278,72 @@ pub fn turn(offset: Vec3, yaw: f32) -> Vec3 {
         -offset.x * sin + offset.z * cos,
     )
 }
+
+/// A digit of a hand.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Digit {
+    Thumb,
+    Index,
+    Middle,
+    Ring,
+    Little,
+}
+
+impl Digit {
+    pub const ALL: [Self; 5] = [
+        Self::Thumb,
+        Self::Index,
+        Self::Middle,
+        Self::Ring,
+        Self::Little,
+    ];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// How far each digit curls toward the palm at each knuckle, in degrees.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Curl {
+    #[schemars(range(min = -90, max = 180))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub thumb: f32,
+    #[schemars(range(min = -90, max = 180))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub index: f32,
+    #[schemars(range(min = -90, max = 180))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub middle: f32,
+    #[schemars(range(min = -90, max = 180))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub ring: f32,
+    #[schemars(range(min = -90, max = 180))]
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+    pub little: f32,
+}
+
+impl Curl {
+    /// Every digit straight, as a skeleton's rest pose holds it.
+    pub const STRAIGHT: Self = Self {
+        thumb: 0.,
+        index: 0.,
+        middle: 0.,
+        ring: 0.,
+        little: 0.,
+    };
+
+    pub fn degrees(&self, digit: Digit) -> f32 {
+        match digit {
+            Digit::Thumb => self.thumb,
+            Digit::Index => self.index,
+            Digit::Middle => self.middle,
+            Digit::Ring => self.ring,
+            Digit::Little => self.little,
+        }
+    }
+}

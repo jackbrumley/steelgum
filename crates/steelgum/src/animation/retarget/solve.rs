@@ -2,8 +2,11 @@
 
 use glam::{Affine3A, Mat3, Mat4, Quat, Vec3};
 
+use super::hands::{self, Detail, HandBind};
 use super::{Driver, ModelForward, RigMap};
-use crate::animation::figure::{Figure, FigurePoint, POINT_COUNT, SEGMENT_COUNT, Segment, Side};
+use crate::animation::figure::{
+    Digit, Figure, FigurePoint, POINT_COUNT, SEGMENT_COUNT, Segment, Side,
+};
 use crate::animation::ik::Feet;
 use crate::animation::{Pose, Skeleton, Transform};
 
@@ -16,6 +19,12 @@ pub enum SolveError {
         "the rig map's forward puts the skeleton's left side on the wrong side: turned to face -Z, its left shoulder anchor is at x = {x}, right of its right shoulder; set forward to the way the model faces"
     )]
     Facing { x: f32 },
+    #[error(
+        "the rig map's {pointer} drives a root joint as a finger; a finger curls from its parent"
+    )]
+    RootFinger { pointer: String },
+    #[error("the rig map's {pointer} drives a {side:?} finger, but no joint is the {side:?} hand")]
+    NoHand { pointer: String, side: Side },
 }
 
 /// A joint's driver, resolved to skeleton indices.
@@ -30,6 +39,15 @@ enum Resolved {
     },
     Collar(Side),
     Foot(Side),
+    Hand(Side),
+    Forearm(Side, f32),
+    Finger {
+        side: Side,
+        digit: Digit,
+        parent: usize,
+        /// The hand's curl axis in the figure's space at rest.
+        bend: Vec3,
+    },
 }
 
 /// A rig map checked against one skeleton, ready to pose it.
@@ -45,6 +63,10 @@ pub struct RigSolver {
     rest: Figure,
     /// Each segment's frame on the rest figure, inverted.
     rest_segments: [Affine3A; SEGMENT_COUNT],
+    /// Left, then right.
+    hands: [Option<HandBind>; 2],
+    /// Each side's digits' joints, base first.
+    digits: [[Vec<usize>; 5]; 2],
 }
 
 impl RigSolver {
@@ -95,22 +117,76 @@ impl RigSolver {
             return Err(SolveError::Facing { x: left });
         }
         let mut drivers = vec![Resolved::Rest; skeleton.joints().len()];
+        let mut hands = [None, None];
+        let mut digits: [[Vec<usize>; 5]; 2] = Default::default();
         for (index, driven) in map.joints.iter().enumerate() {
             let at = joint(format!("/joints/{index}/joint"), &driven.joint)?;
-            drivers[at] = match driven.driver {
-                Driver::Segment { segment } => Resolved::Segment(segment),
+            drivers[at] = match &driven.driver {
+                Driver::Segment { segment } => Resolved::Segment(*segment),
                 Driver::Blend {
                     segments,
                     share,
                     pivot,
                 } => Resolved::Blend {
-                    segments,
-                    share,
-                    pivot,
+                    segments: *segments,
+                    share: *share,
+                    pivot: *pivot,
                 },
-                Driver::Collar { side } => Resolved::Collar(side),
-                Driver::Foot { side } => Resolved::Foot(side),
+                Driver::Collar { side } => Resolved::Collar(*side),
+                Driver::Foot { side } => Resolved::Foot(*side),
+                Driver::Hand {
+                    side,
+                    middle,
+                    index: index_finger,
+                    little,
+                } => {
+                    let place = |name: &str, field: &str| {
+                        joint(format!("/joints/{index}/driver/{field}"), name)
+                            .map(|found| rest_world[found].w_axis.truncate())
+                    };
+                    let points = [
+                        rest_world[at].w_axis.truncate(),
+                        place(middle, "middle")?,
+                        place(index_finger, "index")?,
+                        place(little, "little")?,
+                    ];
+                    hands[side.index()] = Some(HandBind::new(*side, at, points));
+                    Resolved::Hand(*side)
+                }
+                Driver::Forearm { side, twist } => Resolved::Forearm(*side, *twist),
+                Driver::Finger { side, digit } => {
+                    let parent =
+                        skeleton.joints()[at]
+                            .parent
+                            .ok_or_else(|| SolveError::RootFinger {
+                                pointer: format!("/joints/{index}/joint"),
+                            })?;
+                    digits[side.index()][digit.index()].push(at);
+                    Resolved::Finger {
+                        side: *side,
+                        digit: *digit,
+                        parent,
+                        bend: Vec3::ZERO,
+                    }
+                }
             };
+        }
+        // Fingers curl about their hand's axis, once every hand is known.
+        for (index, driven) in map.joints.iter().enumerate() {
+            let Driver::Finger { side, .. } = driven.driver else {
+                continue;
+            };
+            let hand = hands[side.index()].ok_or_else(|| SolveError::NoHand {
+                pointer: format!("/joints/{index}/driver"),
+                side,
+            })?;
+            let at = joint(format!("/joints/{index}/joint"), &driven.joint)?;
+            if let Resolved::Finger { bend, .. } = &mut drivers[at] {
+                *bend = hand.bend();
+            }
+        }
+        for chain in digits.iter_mut().flatten() {
+            chain.sort_unstable();
         }
         let rest_segments = Segment::ALL.map(|segment| frame(&rest, segment).inverse());
         Ok(Self {
@@ -120,6 +196,8 @@ impl RigSolver {
             facing,
             rest,
             rest_segments,
+            hands,
+            digits,
         })
     }
 
@@ -134,9 +212,9 @@ impl RigSolver {
 
     /// Each joint's world matrix in the model's space for a posed figure,
     /// with feet rolled by `feet`.
-    pub fn world(&self, figure: &Figure, feet: &Feet) -> Vec<Mat4> {
+    pub fn world(&self, figure: &Figure, feet: &Feet, detail: &Detail) -> Vec<Mat4> {
         let back = self.facing.inverse();
-        self.figure_world(figure, feet)
+        self.figure_world(figure, feet, detail)
             .into_iter()
             .map(|world| back * world)
             .collect()
@@ -148,10 +226,20 @@ impl RigSolver {
         self.facing.inverse().transform_vector3(offset)
     }
 
+    /// A figure-space transform, such as a held item's, in the model's
+    /// space.
+    pub fn model_matrix(&self, figure_space: Mat4) -> Mat4 {
+        self.facing.inverse() * figure_space
+    }
+
     /// Each joint's world matrix in the figure's space.
-    fn figure_world(&self, figure: &Figure, feet: &Feet) -> Vec<Mat4> {
-        let segments: [Affine3A; SEGMENT_COUNT] = Segment::ALL
+    fn figure_world(&self, figure: &Figure, feet: &Feet, detail: &Detail) -> Vec<Mat4> {
+        let mut segments: [Affine3A; SEGMENT_COUNT] = Segment::ALL
             .map(|segment| frame(figure, segment) * self.rest_segments[segment.index()]);
+        if let Some(face) = detail.face {
+            let head = Segment::Head.index();
+            segments[head] = facing_frame(figure, face) * self.rest_segments[head];
+        }
         let mut world: Vec<Mat4> = Vec::with_capacity(self.drivers.len());
         for (index, (joint, driver)) in self.skeleton.joints().iter().zip(&self.drivers).enumerate()
         {
@@ -174,15 +262,72 @@ impl RigSolver {
                 }
                 Resolved::Collar(side) => self.collar(figure, &segments, side) * bind,
                 Resolved::Foot(side) => self.foot(figure, &segments, feet, side) * bind,
+                Resolved::Hand(side) => {
+                    match (&self.hands[side.index()], detail.hands[side.index()].frame) {
+                        (Some(hand), Some(target)) => {
+                            hands::held_hand(hand, bind, target, figure[side.arm()[2]])
+                        }
+                        _ => segments[Segment::forearm(side).index()] * bind,
+                    }
+                }
+                Resolved::Forearm(side, _) => segments[Segment::forearm(side).index()] * bind,
+                Resolved::Finger {
+                    side,
+                    digit,
+                    parent,
+                    bend,
+                } => {
+                    world.push(hands::curled(
+                        world[parent],
+                        Affine3A::from_mat4(self.rest_world[parent]),
+                        bind,
+                        bend,
+                        detail.hands[side.index()].curl.degrees(digit),
+                    ));
+                    continue;
+                }
             };
             world.push(Mat4::from(solved));
         }
+        self.twist_and_reach(figure, detail, &mut world);
         world
     }
 
+    /// Forearms take their share of the hands' roll, then digits reach
+    /// for their contacts.
+    fn twist_and_reach(&self, figure: &Figure, detail: &Detail, world: &mut [Mat4]) {
+        for (index, driver) in self.drivers.iter().enumerate() {
+            let Resolved::Forearm(side, share) = *driver else {
+                continue;
+            };
+            let Some(hand) = &self.hands[side.index()] else {
+                continue;
+            };
+            let [_, elbow, wrist] = side.arm();
+            world[index] = hands::forearm_twist(
+                [world[index], self.rest_world[index]],
+                [world[hand.joint], self.rest_world[hand.joint]],
+                hand.basis.y_axis,
+                [figure[elbow], figure[wrist]],
+                share,
+            );
+        }
+        for side in Side::BOTH {
+            for contact in &detail.hands[side.index()].contacts {
+                hands::reach(
+                    world,
+                    &self.rest_world,
+                    &self.digits[side.index()][contact.digit.index()],
+                    contact.at,
+                    detail.reach,
+                );
+            }
+        }
+    }
+
     /// The skeleton's local pose for a posed figure.
-    pub fn pose(&self, figure: &Figure, feet: &Feet) -> Pose {
-        let world = self.world(figure, feet);
+    pub fn pose(&self, figure: &Figure, feet: &Feet, detail: &Detail) -> Pose {
+        let world = self.world(figure, feet, detail);
         Pose {
             joints: self.skeleton.local_from_world(&world),
             root: Transform::IDENTITY,
@@ -263,6 +408,17 @@ fn frame(figure: &Figure, segment: Segment) -> Affine3A {
         || Quat::from_rotation_arc(Vec3::Y, axis),
         |forward| Quat::from_mat3(&Mat3::from_cols(axis.cross(forward), axis, forward)),
     );
+    Affine3A::from_rotation_translation(rotation, start.lerp(end, 0.5))
+}
+
+/// The head's frame with its face toward `face`, flat in the figure's
+/// space, on the head segment's own axes.
+fn facing_frame(figure: &Figure, face: Vec3) -> Affine3A {
+    let [start, end] = Segment::Head.ends().map(|point| figure[point]);
+    let axis = (end - start).normalize_or(Vec3::Y);
+    // A segment's third axis points behind the body.
+    let behind = (-face).reject_from_normalized(axis).normalize_or(Vec3::Z);
+    let rotation = Quat::from_mat3(&Mat3::from_cols(axis.cross(behind), axis, behind));
     Affine3A::from_rotation_translation(rotation, start.lerp(end, 0.5))
 }
 

@@ -1,0 +1,197 @@
+{
+  "$defs": {
+    "Digit": {
+      "description": "A digit of a hand.",
+      "enum": [
+        "thumb",
+        "index",
+        "middle",
+        "ring",
+        "little"
+      ],
+      "type": "string"
+    },
+    "HandFrame": {
+      "additionalProperties": false,
+      "description": "A hand's place on an item.",
+      "properties": {
+        "at": {
+          "description": "The middle of the palm's contact patch.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "fingers": {
+          "description": "The unit direction the fingers point, wrist to knuckles.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "grasp": {
+          "description": "The hold profile's grasp the digits take.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "palm": {
+          "description": "The unit normal out of the palm.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "at",
+        "palm",
+        "fingers",
+        "grasp"
+      ],
+      "type": "object"
+    },
+    "HandRole": {
+      "description": "Which of an item's hands.",
+      "enum": [
+        "primary",
+        "support"
+      ],
+      "type": "string"
+    },
+    "ItemContact": {
+      "additionalProperties": false,
+      "description": "A digit's tip on a point of the item.",
+      "properties": {
+        "at": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "digit": {
+          "$ref": "#/$defs/Digit"
+        },
+        "hand": {
+          "$ref": "#/$defs/HandRole"
+        }
+      },
+      "required": [
+        "hand",
+        "digit",
+        "at"
+      ],
+      "type": "object"
+    },
+    "ItemHold": {
+      "additionalProperties": false,
+      "description": "One item's hold frames.",
+      "properties": {
+        "brace": {
+          "description": "The point braced against the primary shoulder, such as a stock's\nbutt. Without one the item is held out from the eye.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "contacts": {
+          "description": "Points digits' tips rest on, such as a trigger under the index\nfinger.",
+          "items": {
+            "$ref": "#/$defs/ItemContact"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "model": {
+          "description": "The item's project-relative model, drawn in the held hand.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "primary": {
+          "$ref": "#/$defs/HandFrame",
+          "description": "The hand that holds the item, on the body's primary side."
+        },
+        "sight": {
+          "description": "The point the eye sights along the item through.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "support": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HandFrame"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The other hand, for an item held in both."
+        }
+      },
+      "required": [
+        "id",
+        "primary",
+        "sight"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Where items are held, each in its model's space: +X right, +Y up and\n-Z ahead, the way the item points when aimed.",
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/ItemHold"
+      },
+      "maxItems": 1024,
+      "minItems": 1,
+      "type": "array"
+    },
+    "kind": {
+      "const": "steelgum.hold-frames",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "items"
+  ],
+  "title": "HoldFrames",
+  "type": "object"
+}

@@ -28,7 +28,7 @@ fn the_rest_figure_leaves_every_joint_at_rest() {
     let rest = rest_figure(&profile.figure);
     let skeleton = body(&ENGINE, &rest, 1.);
     let solver = RigSolver::new(&map_for(&ENGINE), &skeleton).expect("the map fits");
-    let pose = solver.pose(solver.rest_figure(), &profile.feet);
+    let pose = solver.pose(solver.rest_figure(), &profile.feet, &Detail::open());
     for (joint, local) in skeleton.joints().iter().zip(&pose.joints) {
         let moved = local.translation.distance(joint.rest.translation);
         let turned = local.rotation.angle_between(joint.rest.rotation);
@@ -56,7 +56,7 @@ fn one_figure_retargets_onto_two_rigs() {
         let figure = walking(&profile, share);
         let worlds = solvers
             .each_ref()
-            .map(|solver| solver.world(&figure, &profile.feet));
+            .map(|solver| solver.world(&figure, &profile.feet, &Detail::open()));
         for side in Side::BOTH {
             let engine_arm = (ENGINE.arm)(side);
             let other_arm = (OTHER.arm)(side);
@@ -139,7 +139,7 @@ fn a_map_that_does_not_fit_names_the_joint_and_the_facing() {
         assert!(figure[point].distance(rest[point]) < 1e-5, "{point:?}");
     }
     // The rest figure poses the turned body at rest, in its own space.
-    let world = solver.world(figure, &profile.feet);
+    let world = solver.world(figure, &profile.feet, &Detail::open());
     let at_rest = backward.world(&backward.rest_pose());
     for (posed, rest) in world.iter().zip(&at_rest) {
         assert!(posed.abs_diff_eq(*rest, 1e-4));
@@ -156,4 +156,72 @@ fn rig_map_rules_name_the_value_at_fault() {
         .map(|problem| problem.pointer)
         .collect();
     assert_eq!(pointers, ["/anchors", "/joints/1/joint"]);
+}
+
+#[test]
+fn a_forearm_takes_its_share_of_a_held_hands_roll() {
+    let profile = locomotion();
+    let rest = rest_figure(&profile.figure);
+    let skeleton = body(&ENGINE, &rest, 1.);
+    let solver = RigSolver::new(&map_for(&ENGINE), &skeleton).expect("the map fits");
+    let figure = *solver.rest_figure();
+    let hand = skeleton.require("hand_r").expect("hand");
+    let forearm = skeleton.require("lowerarm_r").expect("forearm");
+    let at_rest = solver.world(&figure, &profile.feet, &Detail::open());
+    // Roll the right hand a quarter turn about its forearm.
+    let [_, elbow, wrist] = Side::Right.arm();
+    let axis = (figure[wrist] - figure[elbow]).normalize();
+    let roll = Quat::from_axis_angle(axis, std::f32::consts::FRAC_PI_2);
+    let mut detail = Detail::open();
+    detail.hands[Side::Right.index()].frame =
+        Some(glam::Mat3::from_quat(roll) * hand_frame(&at_rest, &skeleton));
+    let world = solver.world(&figure, &profile.feet, &detail);
+    let turned =
+        |index: usize| Quat::from_mat4(&(world[index] * at_rest[index].inverse())).normalize();
+    let (_, hand_angle) = turned(hand).to_axis_angle();
+    let (_, forearm_angle) = turned(forearm).to_axis_angle();
+    assert!(
+        (hand_angle - std::f32::consts::FRAC_PI_2).abs() < 1e-3,
+        "{hand_angle}"
+    );
+    assert!(
+        (forearm_angle - hand_angle * 0.5).abs() < 1e-2,
+        "{forearm_angle}"
+    );
+}
+
+/// The rest frame of the right hand as the solver reads it: fingers toward
+/// the middle knuckle, palm square to the knuckles.
+fn hand_frame(world: &[Mat4], skeleton: &crate::animation::Skeleton) -> glam::Mat3 {
+    let at = |name: &str| {
+        world[skeleton.require(name).expect("joint")]
+            .w_axis
+            .truncate()
+    };
+    let fingers = at("middle_01_r") - at("hand_r");
+    let across = at("index_01_r") - at("pinky_01_r");
+    hand_basis(fingers, across.cross(fingers))
+}
+
+#[test]
+fn fingers_and_forearms_need_a_hand_on_their_side() {
+    let mut map = example_map();
+    map.joints.retain(|joint| {
+        !matches!(
+            joint.driver,
+            Driver::Hand {
+                side: Side::Left,
+                ..
+            }
+        )
+    });
+    let pointers: Vec<String> = check(&map)
+        .into_iter()
+        .map(|problem| problem.pointer)
+        .collect();
+    assert!(!pointers.is_empty());
+    assert!(
+        pointers.iter().all(|pointer| pointer.ends_with("/driver")),
+        "{pointers:?}"
+    );
 }

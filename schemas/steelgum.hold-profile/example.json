@@ -1,0 +1,121 @@
+{
+  "kind": "steelgum.hold-profile",
+  "version": 1,
+  "primary_side": "right",
+  "hand": {
+    "half_thickness": 0.029,
+    "half_length": 0.065
+  },
+  "grasps": [
+    {
+      "id": "open",
+      "curl": {
+        "thumb": 4.5837,
+        "index": 11.4592,
+        "middle": 11.4592,
+        "ring": 11.4592,
+        "little": 11.4592
+      }
+    },
+    {
+      "id": "trigger-grip",
+      "curl": {
+        "thumb": 27.502,
+        "index": 25.7831,
+        "middle": 68.7549,
+        "ring": 68.7549,
+        "little": 68.7549
+      }
+    },
+    {
+      "id": "wrap",
+      "curl": {
+        "thumb": 27.502,
+        "index": 68.7549,
+        "middle": 68.7549,
+        "ring": 68.7549,
+        "little": 68.7549
+      }
+    },
+    {
+      "id": "cup",
+      "curl": {
+        "thumb": 19.4806,
+        "index": 48.7014,
+        "middle": 48.7014,
+        "ring": 48.7014,
+        "little": 48.7014
+      }
+    }
+  ],
+  "open_grasp": "open",
+  "reach": {
+    "tip_share": 0.6,
+    "passes": 12,
+    "step_degrees": 17.1887
+  },
+  "eye": {
+    "from_neck": [
+      0.085,
+      0.1,
+      0.032
+    ],
+    "from_head": [
+      0.066,
+      0.117
+    ]
+  },
+  "head": {
+    "tilt_degrees": 68.7549,
+    "step_degrees": 2.0054,
+    "cant_stiffness": 2.0,
+    "stretch_metres": 0.002
+  },
+  "styles": [
+    {
+      "id": "shouldered",
+      "shoulder_lift": [
+        0.05,
+        0.03
+      ],
+      "lean": [
+        0.02,
+        0.05
+      ],
+      "blade_degrees": 28.6479,
+      "brace": [
+        -0.035,
+        -0.025,
+        0.045
+      ],
+      "brace_along_aim": 0.015,
+      "sight_relief": 0.09,
+      "cheek_weld": 0.14,
+      "unbraced": {
+        "reach": 0.42,
+        "eye_above_shoulders": [
+          0.05,
+          0.3
+        ]
+      },
+      "ready": {
+        "pitch_degrees": 37.2423,
+        "share": 0.4,
+        "carry": [
+          0.28,
+          -0.08
+        ]
+      },
+      "elbow_poles": {
+        "primary": [
+          0.6,
+          -1.0
+        ],
+        "support": [
+          -0.4,
+          -1.0
+        ]
+      }
+    }
+  ]
+}

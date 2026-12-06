@@ -192,6 +192,8 @@ fn register_engine_kinds(registry: &mut KindRegistry) -> Result<(), String> {
     registry.register::<crate::animation::ClipFile>()?;
     registry.register::<crate::animation::locomotion::LocomotionProfile>()?;
     registry.register::<crate::animation::retarget::RigMap>()?;
+    registry.register::<crate::animation::hold::HoldProfile>()?;
+    registry.register::<crate::animation::hold::HoldFrames>()?;
     registry.register::<crate::SceneDocument>()?;
     registry.register::<crate::declaration::GameDeclaration>()?;
     registry.register::<crate::capture::ShotList>()?;

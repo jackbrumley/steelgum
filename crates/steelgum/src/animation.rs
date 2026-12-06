@@ -32,6 +32,7 @@ mod builder;
 mod clip;
 pub mod figure;
 mod file;
+pub mod hold;
 pub mod ik;
 pub mod locomotion;
 pub mod retarget;

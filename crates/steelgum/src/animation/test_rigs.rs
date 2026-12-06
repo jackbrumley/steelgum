@@ -6,9 +6,9 @@ use std::path::Path;
 use glam::Vec3;
 use serde_json::Value;
 
-use super::figure::{Figure, FigurePoint, Side};
+use super::figure::{Digit, Figure, FigurePoint, Side};
 use super::locomotion::LocomotionProfile;
-use super::retarget::RigMap;
+use super::retarget::{Driver, RigMap};
 use super::{Joint, Skeleton, Transform};
 use crate::kinds::{KindContext, NamedFiles};
 
@@ -63,9 +63,11 @@ pub(crate) struct Names {
     pub(crate) spine: [&'static str; 3],
     pub(crate) neck: &'static str,
     pub(crate) head: &'static str,
-    /// Collar, upper arm, forearm, hand, finger; then thigh, shin, foot, toe.
-    pub(crate) arm: fn(Side) -> [String; 5],
+    /// Collar, upper arm, forearm, hand; then thigh, shin, foot, toe.
+    pub(crate) arm: fn(Side) -> [String; 4],
     pub(crate) leg: fn(Side) -> [String; 4],
+    /// A digit's knuckle, from 1 at its base to 3.
+    pub(crate) digit: fn(Side, Digit, u8) -> String,
 }
 
 pub(crate) const ENGINE: Names = Names {
@@ -76,11 +78,16 @@ pub(crate) const ENGINE: Names = Names {
     head: "head",
     arm: |side| {
         let s = if side == Side::Left { "l" } else { "r" };
-        ["clavicle", "upperarm", "lowerarm", "hand", "index_01"].map(|stem| format!("{stem}_{s}"))
+        ["clavicle", "upperarm", "lowerarm", "hand"].map(|stem| format!("{stem}_{s}"))
     },
     leg: |side| {
         let s = if side == Side::Left { "l" } else { "r" };
         ["thigh", "calf", "foot", "ball"].map(|stem| format!("{stem}_{s}"))
+    },
+    digit: |side, digit, knuckle| {
+        let s = if side == Side::Left { "l" } else { "r" };
+        let stem = ["thumb", "index", "middle", "ring", "pinky"][digit.index()];
+        format!("{stem}_0{knuckle}_{s}")
     },
 };
 
@@ -92,11 +99,16 @@ pub(crate) const OTHER: Names = Names {
     head: "Head",
     arm: |side| {
         let s = if side == Side::Left { "Left" } else { "Right" };
-        ["Shoulder", "Arm", "ForeArm", "Hand", "HandIndex1"].map(|stem| format!("{s}{stem}"))
+        ["Shoulder", "Arm", "ForeArm", "Hand"].map(|stem| format!("{s}{stem}"))
     },
     leg: |side| {
         let s = if side == Side::Left { "Left" } else { "Right" };
         ["UpLeg", "Leg", "Foot", "ToeBase"].map(|stem| format!("{s}{stem}"))
+    },
+    digit: |side, digit, knuckle| {
+        let s = if side == Side::Left { "Left" } else { "Right" };
+        let stem = ["Thumb", "Index", "Middle", "Ring", "Pinky"][digit.index()];
+        format!("{s}Hand{stem}{knuckle}")
     },
 };
 
@@ -132,7 +144,7 @@ pub(crate) fn body(names: &Names, figure: &Figure, scale: f32) -> Skeleton {
         ),
     ];
     for side in Side::BOTH {
-        let [collar, upper, fore, hand, finger] = (names.arm)(side);
+        let [collar, upper, fore, hand] = (names.arm)(side);
         let [shoulder, elbow, wrist] = side.arm().map(at);
         rows.push((
             collar.clone(),
@@ -142,7 +154,23 @@ pub(crate) fn body(names: &Names, figure: &Figure, scale: f32) -> Skeleton {
         rows.push((upper.clone(), Some(collar), shoulder));
         rows.push((fore.clone(), Some(upper), elbow));
         rows.push((hand.clone(), Some(fore), wrist));
-        rows.push((finger, Some(hand), wrist - Vec3::Y * 0.08 * scale));
+        // Hanging hands: fingers down, the thumb's side ahead (-Z).
+        for (digit, base, step) in [
+            (Digit::Thumb, [0., -0.03, -0.03], [0., -0.025, -0.015]),
+            (Digit::Index, [0., -0.075, -0.022], [0., -0.03, 0.]),
+            (Digit::Middle, [0., -0.08, 0.], [0., -0.03, 0.]),
+            (Digit::Ring, [0., -0.075, 0.02], [0., -0.03, 0.]),
+            (Digit::Little, [0., -0.07, 0.035], [0., -0.025, 0.]),
+        ] {
+            let mut parent = hand.clone();
+            let mut place = wrist + Vec3::from_array(base) * scale;
+            for knuckle in 1..=3 {
+                let name = (names.digit)(side, digit, knuckle);
+                rows.push((name.clone(), Some(parent), place));
+                parent = name;
+                place += Vec3::from_array(step) * scale;
+            }
+        }
         let [thigh, shin, foot, toe] = (names.leg)(side);
         let [hip, knee, ankle] = side.leg().map(at);
         rows.push((thigh.clone(), Some(names.pelvis.into()), hip));
@@ -172,6 +200,9 @@ pub(crate) fn map_for(names: &Names) -> RigMap {
         for side in Side::BOTH {
             list.extend((names.arm)(side));
             list.extend((names.leg)(side));
+            for digit in Digit::ALL {
+                list.extend((1..=3).map(|knuckle| (names.digit)(side, digit, knuckle)));
+            }
         }
         list
     };
@@ -190,6 +221,15 @@ pub(crate) fn map_for(names: &Names) -> RigMap {
     }
     for joint in &mut map.joints {
         rename(&mut joint.joint);
+        if let Driver::Hand {
+            middle,
+            index,
+            little,
+            ..
+        } = &mut joint.driver
+        {
+            [middle, index, little].into_iter().for_each(rename);
+        }
     }
     map
 }

@@ -16,19 +16,22 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::figure::{FigurePoint, Segment, Side};
+use super::figure::{Digit, FigurePoint, Segment, Side};
 use crate::kinds::{
     EngineKind, KindContext, KindId, Location, Migration, NamedFile, Problem, Scope, TextLayout,
     Unheaded,
 };
 
+mod hands;
+mod migrations;
 mod solve;
 
+pub use hands::{Contact, Detail, HandPose, Reach, hand_basis};
 pub use solve::{RigSolver, SolveError};
 
 /// The registered kind ID, also written at the top of every rig map.
 pub const RIG_MAP_KIND: KindId = KindId::new("steelgum.rig-map");
-const RIG_MAP_VERSION: u32 = 1;
+const RIG_MAP_VERSION: u32 = 2;
 /// The most joints one map may drive.
 pub const MAX_DRIVEN_JOINTS: usize = 512;
 
@@ -114,6 +117,34 @@ pub enum Driver {
     /// following a lying shin. The flex comes from the locomotion
     /// profile's `feet`.
     Foot { side: Side },
+    /// A hand: rigid with its forearm, or turned to a held item's hand
+    /// frame when it holds one. The middle finger's base knuckle gives the
+    /// hand's length, and the index and little fingers' base knuckles its
+    /// width, so the hand knows which way its fingers point and its palm
+    /// faces.
+    Hand {
+        side: Side,
+        #[schemars(length(min = 1, max = 256))]
+        middle: String,
+        #[schemars(length(min = 1, max = 256))]
+        index: String,
+        #[schemars(length(min = 1, max = 256))]
+        little: String,
+    },
+    /// A forearm: rigid with its segment, then twisted `twist` of the way
+    /// toward its hand's turn about the forearm, as the forearm's two
+    /// bones share a wrist's roll.
+    Forearm {
+        side: Side,
+        #[schemars(range(min = 0, max = 1))]
+        #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+        twist: f32,
+    },
+    /// One knuckle of a digit: it curls toward the palm about the hand's
+    /// bend axis, from its parent joint, and reaches for the digit's
+    /// contact point when a held item names one. A digit's knuckles are
+    /// its joints in skeleton order.
+    Finger { side: Side, digit: Digit },
 }
 
 impl EngineKind for RigMap {
@@ -127,7 +158,10 @@ impl EngineKind for RigMap {
     const LAYOUT: TextLayout = TextLayout::Indented;
 
     fn migrations() -> Vec<Migration> {
-        Vec::new()
+        vec![Migration {
+            from: 1,
+            upgrade: migrations::hand_drivers,
+        }]
     }
 
     fn check(&self, _context: &KindContext<'_>) -> Vec<Problem> {
@@ -178,7 +212,37 @@ fn check(map: &RigMap) -> Vec<Problem> {
             );
         }
     }
+    check_hands(map, &mut add);
     problems
+}
+
+/// Each side has at most one hand, and forearms and fingers have one.
+fn check_hands(map: &RigMap, add: &mut impl FnMut(String, String)) {
+    let hand_of = |side: Side| {
+        map.joints
+            .iter()
+            .filter(|joint| matches!(joint.driver, Driver::Hand { side: of, .. } if of == side))
+            .count()
+    };
+    for (index, joint) in map.joints.iter().enumerate() {
+        let side = match joint.driver {
+            Driver::Hand { side, .. } if hand_of(side) > 1 => {
+                add(
+                    format!("/joints/{index}/driver"),
+                    format!("is a second {side:?} hand"),
+                );
+                continue;
+            }
+            Driver::Forearm { side, .. } | Driver::Finger { side, .. } => side,
+            _ => continue,
+        };
+        if hand_of(side) == 0 {
+            add(
+                format!("/joints/{index}/driver"),
+                format!("needs a hand driver on the {side:?} side to follow"),
+            );
+        }
+    }
 }
 
 #[cfg(test)]

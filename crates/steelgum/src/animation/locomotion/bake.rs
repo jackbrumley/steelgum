@@ -4,13 +4,17 @@
 use glam::{Vec2, Vec3};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use steelgum_platform::error_chain::ErrorChain;
 
 use super::cycle::Cycle;
 use super::profile::LocomotionProfile;
 use super::{NoGait, gait_figure, posture_figure};
-use crate::animation::figure::turn;
-use crate::animation::retarget::RigSolver;
-use crate::animation::{AnimationError, Clip, ClipBuilder, Transform, WorldFrame, invalid};
+use crate::animation::figure::{Figure, turn};
+use crate::animation::hold::{HoldRequest, hold};
+use crate::animation::retarget::{Detail, RigSolver};
+use crate::animation::{
+    AnimationError, Clip, ClipBuilder, Placement, Transform, WorldAttachment, WorldFrame, invalid,
+};
 
 /// The most frames one bake may hold.
 const MAX_FRAMES: usize = 4096;
@@ -48,10 +52,13 @@ pub enum BakeRequest {
 
 /// Bakes `request` on the solver's skeleton. A gait's root motion travels
 /// at its speed along its heading.
+/// With `held`, the body holds an item through the gait or posture, and the
+/// item's model, when it names one, rides along as an attachment.
 pub fn bake(
     profile: &LocomotionProfile,
     solver: &RigSolver,
     request: &BakeRequest,
+    held: Option<&HoldRequest<'_>>,
 ) -> Result<Clip, AnimationError> {
     match request {
         BakeRequest::Gait {
@@ -80,7 +87,7 @@ pub fn bake(
                 let cycle = Cycle::steady(profile, gait, distance, *speed, heading);
                 let figure = gait_figure(profile, gait, &cycle, *steady);
                 let travel = Vec3::new(heading.x, 0., heading.y) * distance;
-                push(&mut builder, solver, profile, &figure, time, travel)?;
+                push(&mut builder, solver, profile, figure, time, travel, held)?;
             }
             builder.finish()
         }
@@ -91,7 +98,15 @@ pub fn bake(
             let figure = posture_figure(profile, posture);
             let mut builder = ClipBuilder::new(solver.skeleton(), id.clone());
             for time in [0., *seconds] {
-                push(&mut builder, solver, profile, &figure, time, Vec3::ZERO)?;
+                push(
+                    &mut builder,
+                    solver,
+                    profile,
+                    figure,
+                    time,
+                    Vec3::ZERO,
+                    held,
+                )?;
             }
             builder.finish()
         }
@@ -102,11 +117,33 @@ fn push(
     builder: &mut ClipBuilder<'_>,
     solver: &RigSolver,
     profile: &LocomotionProfile,
-    figure: &crate::animation::figure::Figure,
+    mut figure: Figure,
     time: f32,
     travel: Vec3,
+    held: Option<&HoldRequest<'_>>,
 ) -> Result<(), AnimationError> {
-    let world = solver.world(figure, &profile.feet);
+    let (detail, attachments) = match held {
+        Some(request) => {
+            let held = hold(&mut figure, request)
+                .map_err(|error| invalid(format!("{}", ErrorChain(&error))))?;
+            let attachments = request
+                .item
+                .model
+                .iter()
+                .map(|model| WorldAttachment {
+                    name: request.item.id.clone(),
+                    asset: model.clone(),
+                    parent: None,
+                    placement: Placement::Character(Transform::from_matrix(
+                        solver.model_matrix(held.item.into()),
+                    )),
+                })
+                .collect();
+            (held.detail, attachments)
+        }
+        None => (Detail::open(), Vec::new()),
+    };
+    let world = solver.world(&figure, &profile.feet, &detail);
     let joints = solver
         .skeleton()
         .joints()
@@ -121,7 +158,7 @@ fn push(
             ..Transform::IDENTITY
         },
         joints,
-        attachments: Vec::new(),
+        attachments,
     })?;
     Ok(())
 }

@@ -1,0 +1,141 @@
+{
+  "kind": "steelgum.hold-frames",
+  "version": 1,
+  "items": [
+    {
+      "id": "m4a1",
+      "model": "assets/weapon-pack/m4a1.glb",
+      "primary": {
+        "at": [
+          0.0,
+          -0.0317,
+          0.1711
+        ],
+        "palm": [
+          -0.936,
+          0.094,
+          0.338
+        ],
+        "fingers": [
+          -0.351,
+          -0.251,
+          -0.902
+        ],
+        "grasp": "trigger-grip"
+      },
+      "support": {
+        "at": [
+          0.0,
+          0.0317,
+          -0.1104
+        ],
+        "palm": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fingers": [
+          0.821,
+          0.0,
+          -0.571
+        ],
+        "grasp": "cup"
+      },
+      "brace": [
+        0.0,
+        0.0273,
+        0.42
+      ],
+      "sight": [
+        -0.0006,
+        0.1164,
+        0.1518
+      ],
+      "contacts": [
+        {
+          "hand": "primary",
+          "digit": "index",
+          "at": [
+            0.0,
+            -0.006,
+            0.103
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usp",
+      "model": "assets/weapon-pack/usp.glb",
+      "primary": {
+        "at": [
+          0.0,
+          -0.0068,
+          0.081
+        ],
+        "palm": [
+          -0.936,
+          0.094,
+          0.338
+        ],
+        "fingers": [
+          -0.351,
+          -0.251,
+          -0.902
+        ],
+        "grasp": "trigger-grip"
+      },
+      "support": {
+        "at": [
+          -0.028,
+          -0.0188,
+          0.086
+        ],
+        "palm": [
+          0.952,
+          0.042,
+          0.304
+        ],
+        "fingers": [
+          0.299,
+          -0.349,
+          -0.888
+        ],
+        "grasp": "wrap"
+      },
+      "sight": [
+        0.0,
+        0.0653,
+        0.0788
+      ],
+      "contacts": [
+        {
+          "hand": "primary",
+          "digit": "index",
+          "at": [
+            0.0,
+            0.008,
+            0.021
+          ]
+        },
+        {
+          "hand": "primary",
+          "digit": "thumb",
+          "at": [
+            -0.02,
+            0.014,
+            0.013
+          ]
+        },
+        {
+          "hand": "support",
+          "digit": "thumb",
+          "at": [
+            -0.024,
+            -0.002,
+            0.003
+          ]
+        }
+      ]
+    }
+  ]
+}

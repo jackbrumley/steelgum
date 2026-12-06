@@ -1,0 +1,448 @@
+{
+  "$defs": {
+    "Curl": {
+      "additionalProperties": false,
+      "description": "How far each digit curls toward the palm at each knuckle, in degrees.",
+      "properties": {
+        "index": {
+          "format": "float",
+          "maximum": 180,
+          "minimum": -90,
+          "type": "number"
+        },
+        "little": {
+          "format": "float",
+          "maximum": 180,
+          "minimum": -90,
+          "type": "number"
+        },
+        "middle": {
+          "format": "float",
+          "maximum": 180,
+          "minimum": -90,
+          "type": "number"
+        },
+        "ring": {
+          "format": "float",
+          "maximum": 180,
+          "minimum": -90,
+          "type": "number"
+        },
+        "thumb": {
+          "format": "float",
+          "maximum": 180,
+          "minimum": -90,
+          "type": "number"
+        }
+      },
+      "required": [
+        "thumb",
+        "index",
+        "middle",
+        "ring",
+        "little"
+      ],
+      "type": "object"
+    },
+    "DigitReach": {
+      "additionalProperties": false,
+      "description": "How a digit's tip reaches a contact point on an item.",
+      "properties": {
+        "passes": {
+          "description": "Rounds of turning each knuckle toward the point, tip first.",
+          "format": "uint32",
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "step_degrees": {
+          "description": "The most a knuckle turns in one round.",
+          "format": "float",
+          "maximum": 90,
+          "minimum": 0.1,
+          "type": "number"
+        },
+        "tip_share": {
+          "description": "The tip lies beyond the last knuckle by this share of the segment\nbefore it.",
+          "format": "float",
+          "maximum": 2,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "tip_share",
+        "passes",
+        "step_degrees"
+      ],
+      "type": "object"
+    },
+    "ElbowPoles": {
+      "additionalProperties": false,
+      "description": "Where each arm's elbow points: toward the primary side and up the aim.",
+      "properties": {
+        "primary": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "support": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "primary",
+        "support"
+      ],
+      "type": "object"
+    },
+    "Eye": {
+      "additionalProperties": false,
+      "description": "Where the dominant eye sits, in metres.",
+      "properties": {
+        "from_head": {
+          "description": "From the head segment's middle along a tilted head: up its axis and\nahead of it.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "from_neck": {
+          "description": "From the neck point when looking ahead: ahead, up, and toward the\nprimary side.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "from_neck",
+        "from_head"
+      ],
+      "type": "object"
+    },
+    "Grasp": {
+      "additionalProperties": false,
+      "description": "A named curl of every digit.",
+      "properties": {
+        "curl": {
+          "$ref": "#/$defs/Curl"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "curl"
+      ],
+      "type": "object"
+    },
+    "HandSize": {
+      "additionalProperties": false,
+      "description": "Half the hand's thickness and length, in metres: from the palm's\ncontact patch to the hand's middle, and from there back to the wrist.",
+      "properties": {
+        "half_length": {
+          "format": "float",
+          "maximum": 0.5,
+          "minimum": 0,
+          "type": "number"
+        },
+        "half_thickness": {
+          "format": "float",
+          "maximum": 0.5,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "half_thickness",
+        "half_length"
+      ],
+      "type": "object"
+    },
+    "HeadFit": {
+      "additionalProperties": false,
+      "description": "How the head finds a tilt that puts the eye on a sight line: it tries\ntilts up to `tilt_degrees` either way in `step_degrees` steps, and keeps\nthe one with the least neck stretch, bend, nod and cant.",
+      "properties": {
+        "cant_stiffness": {
+          "description": "How much more a sideways cant costs than a nod.",
+          "format": "float",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        "step_degrees": {
+          "format": "float",
+          "maximum": 30,
+          "minimum": 0.5,
+          "type": "number"
+        },
+        "stretch_metres": {
+          "description": "The neck stretch, in metres, that costs as much as a radian of bend.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0.0001,
+          "type": "number"
+        },
+        "tilt_degrees": {
+          "format": "float",
+          "maximum": 89,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "tilt_degrees",
+        "step_degrees",
+        "cant_stiffness",
+        "stretch_metres"
+      ],
+      "type": "object"
+    },
+    "HoldStyle": {
+      "additionalProperties": false,
+      "description": "A posture for holding an item: how the body brings it up to aim or\ncarries it at the ready.",
+      "properties": {
+        "blade_degrees": {
+          "description": "The shoulders' turn about the spine, support side forward, at the\naim with a braced item.",
+          "format": "float",
+          "maximum": 90,
+          "minimum": -90,
+          "type": "number"
+        },
+        "brace": {
+          "description": "Where a braced item's brace point rests, from the primary shoulder\nalong the torso: inward, up the spine and out of the chest, in\nmetres.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "brace_along_aim": {
+          "description": "The brace point's further step along the aim, in metres, which\nkeeps it on the shoulder's front when lying down.",
+          "format": "float",
+          "type": "number"
+        },
+        "cheek_weld": {
+          "format": "float",
+          "maximum": 2,
+          "minimum": -2,
+          "type": "number"
+        },
+        "elbow_poles": {
+          "$ref": "#/$defs/ElbowPoles"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "lean": {
+          "description": "How far the lower spine, then the chest, shoulders, neck and head,\nlean into a braced item at the aim, in metres.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "ready": {
+          "$ref": "#/$defs/Ready"
+        },
+        "shoulder_lift": {
+          "description": "How far the primary and support shoulders rise, in metres, when\nstanding at the aim.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "sight_relief": {
+          "description": "With a braced item: the eye sits on the sight line at\n`cheek_weld` metres ahead of the brace point, but never nearer the\nsight than `sight_relief`.",
+          "format": "float",
+          "maximum": 2,
+          "minimum": 0,
+          "type": "number"
+        },
+        "unbraced": {
+          "$ref": "#/$defs/Unbraced"
+        }
+      },
+      "required": [
+        "id",
+        "shoulder_lift",
+        "lean",
+        "blade_degrees",
+        "brace",
+        "brace_along_aim",
+        "sight_relief",
+        "cheek_weld",
+        "unbraced",
+        "ready",
+        "elbow_poles"
+      ],
+      "type": "object"
+    },
+    "Ready": {
+      "additionalProperties": false,
+      "description": "Carrying an item at the ready rather than aiming it.",
+      "properties": {
+        "carry": {
+          "description": "Where an unbraced item's primary hand frame sits: ahead of the\nchest point and up from it, in metres.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "pitch_degrees": {
+          "description": "The aim's drop below level for an upright body.",
+          "format": "float",
+          "maximum": 90,
+          "minimum": -90,
+          "type": "number"
+        },
+        "share": {
+          "description": "The share of the aim's shoulder lift and blade kept at the ready.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "pitch_degrees",
+        "share",
+        "carry"
+      ],
+      "type": "object"
+    },
+    "Side": {
+      "description": "A side of the body.",
+      "enum": [
+        "left",
+        "right"
+      ],
+      "type": "string"
+    },
+    "Unbraced": {
+      "additionalProperties": false,
+      "description": "An item without a brace point, aimed from the eye.",
+      "properties": {
+        "eye_above_shoulders": {
+          "description": "The highest the eye sits above the shoulders, lying down and\nupright, in metres.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "reach": {
+          "description": "The sight's distance ahead of the eye, in metres.",
+          "format": "float",
+          "maximum": 2,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "reach",
+        "eye_above_shoulders"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How a body holds items: its dominant side, hand size, grasps, where\nits eye sits, and its hold styles. Items say where they are held in\n`steelgum.hold-frames`; this says how the body reaches them.",
+  "properties": {
+    "eye": {
+      "$ref": "#/$defs/Eye"
+    },
+    "grasps": {
+      "description": "Digit curls by ID, which items' hand frames name.",
+      "items": {
+        "$ref": "#/$defs/Grasp"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array"
+    },
+    "hand": {
+      "$ref": "#/$defs/HandSize"
+    },
+    "head": {
+      "$ref": "#/$defs/HeadFit"
+    },
+    "kind": {
+      "const": "steelgum.hold-profile",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "open_grasp": {
+      "description": "The grasp of a hand that holds nothing.",
+      "type": "string"
+    },
+    "primary_side": {
+      "$ref": "#/$defs/Side",
+      "description": "The side whose hand takes an item's primary hand frame, whose\nshoulder braces it and whose eye sights along it."
+    },
+    "reach": {
+      "$ref": "#/$defs/DigitReach"
+    },
+    "styles": {
+      "description": "Hold styles by ID, such as a shouldered aim.",
+      "items": {
+        "$ref": "#/$defs/HoldStyle"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "primary_side",
+    "hand",
+    "grasps",
+    "open_grasp",
+    "reach",
+    "eye",
+    "head",
+    "styles"
+  ],
+  "title": "HoldProfile",
+  "type": "object"
+}

@@ -4,9 +4,9 @@ use std::time::Instant;
 
 use super::tests::{TICK, input};
 use super::*;
-use crate::animation::retarget::RigSolver;
+use crate::animation::Skeleton;
+use crate::animation::retarget::{Detail, RigSolver};
 use crate::animation::test_rigs::{ENGINE, body, locomotion, map_for};
-use crate::animation::{Joint, Skeleton, Transform};
 
 fn solver(profile: &LocomotionProfile) -> RigSolver {
     let skeleton = body(&ENGINE, &rest_figure(&profile.figure), 1.);
@@ -25,7 +25,7 @@ fn a_baked_gait_is_one_cycle_with_its_travel_as_root_motion() {
         cycles: 1.,
         fps: 30.,
     };
-    let clip = bake(&profile, &solver, &request).expect("the crouch walk bakes");
+    let clip = bake(&profile, &solver, &request, None).expect("the crouch walk bakes");
     clip.validate(solver.skeleton())
         .expect("the clip fits its skeleton");
     let gait = profile.gait("crouch").expect("crouch");
@@ -50,6 +50,7 @@ fn a_baked_gait_is_one_cycle_with_its_travel_as_root_motion() {
             id: "dive".into(),
             seconds: 1.,
         },
+        None,
     )
     .expect_err("no dive posture");
     assert!(error.to_string().contains("\"dive\""), "{error}");
@@ -58,34 +59,7 @@ fn a_baked_gait_is_one_cycle_with_its_travel_as_root_motion() {
 /// A skeleton the size of a typical humanoid body: the test body with
 /// three-joint fingers on each hand, 53 joints in all.
 fn full_body(profile: &LocomotionProfile) -> Skeleton {
-    let small = body(&ENGINE, &rest_figure(&profile.figure), 1.);
-    let mut joints: Vec<Joint> = small.joints().to_vec();
-    for hand in ["hand_l", "hand_r"] {
-        let side = &hand[5..];
-        let parent = small.require(hand).expect("hand");
-        let index = small.require(&format!("index_01_{side}")).expect("index");
-        for (finger, first, root) in [
-            ("index", 2, index),
-            ("thumb", 1, parent),
-            ("middle", 1, parent),
-            ("ring", 1, parent),
-            ("pinky", 1, parent),
-        ] {
-            let mut above = root;
-            for knuckle in first..=3 {
-                joints.push(Joint {
-                    name: format!("{finger}_0{knuckle}_{side}"),
-                    parent: Some(above),
-                    rest: Transform {
-                        translation: glam::Vec3::new(0., -0.03, 0.),
-                        ..Transform::IDENTITY
-                    },
-                });
-                above = joints.len() - 1;
-            }
-        }
-    }
-    Skeleton::new(joints).expect("the full body is valid")
+    body(&ENGINE, &rest_figure(&profile.figure), 1.)
 }
 
 /// Advancing locomotion, posing the figure and solving a 53-joint rig per
@@ -113,7 +87,7 @@ fn measure_locomotion_cost() {
                     .expect("stand");
                 advance += start.elapsed();
                 let start = Instant::now();
-                let pose = solver.pose(&figure, &profile.feet);
+                let pose = solver.pose(&figure, &profile.feet, &Detail::open());
                 solve += start.elapsed();
                 checksum += pose.joints[3].translation.y;
             }

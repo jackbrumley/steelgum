@@ -1221,6 +1221,10 @@
             {
               "path": "crates/steelgum/src/kinds/migration.rs",
               "detail": "migration steps"
+            },
+            {
+              "path": "crates/steelgum/src/kinds/id.rs",
+              "detail": "`KindId`, the checked engine kind ID"
             }
           ]
         }
@@ -1292,6 +1296,11 @@
         {
           "kind": "symbol",
           "name": "MigrationContext"
+        },
+        {
+          "kind": "symbol",
+          "name": "KindId::new",
+          "detail": "every `EngineKind::ID`; a malformed ID fails the build"
         }
       ],
       "never": "Upgrade or validate a kind's data by hand, upgrade authored data anywhere but the project upgrade, or match a kind's name patterns another way.",
@@ -5135,6 +5144,72 @@
         "scripts/test_registry_data.py",
         "scripts/test_registry_docs.py",
         "scripts/test_registry_hygiene.py"
+      ]
+    },
+    {
+      "uuid": "01a249fe-ab52-7723-bd2e-d30b2a591b97",
+      "name": "registry-types",
+      "group": "agent-and-tool-surfaces",
+      "concern": "Registry types: the typed operation and command IDs over compile-time checked UUIDs, the `Operation` shape and its access, needs, data and reach, the definition owner, docs anchors, retired IDs and dates, and minting their UUIDs",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/registry.rs",
+              "detail": "with `registry/ids.rs`, `registry/date.rs` and `registry/docs_anchor.rs`"
+            },
+            {
+              "path": "tools/steelgum-dev/src/mint_uuid.rs",
+              "detail": "`cargo dev mint-uuid`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "OperationId::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "CommandId::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "Operation"
+        },
+        {
+          "kind": "symbol",
+          "name": "Owner",
+          "detail": "filled in by `steelgum::here!()`"
+        },
+        {
+          "kind": "symbol",
+          "name": "DocsAnchor::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "Retired"
+        },
+        {
+          "kind": "symbol",
+          "name": "Date::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "Uuid::parse_const",
+          "detail": "the compile-time UUID check every ID uses",
+          "defined_in": "crates/steelgum/src/identity.rs"
+        },
+        {
+          "kind": "command-line",
+          "name": "cargo dev mint-uuid"
+        }
+      ],
+      "never": "Name a registry UUID as a raw string, type or derive one by hand, pass one registry's ID where another's belongs, or write an operation's owner by hand instead of `here!()`.",
+      "tests": [
+        "crates/steelgum/src/registry/tests.rs",
+        "crates/steelgum/src/identity/tests.rs"
       ]
     },
     {

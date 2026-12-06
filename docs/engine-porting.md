@@ -738,11 +738,15 @@ now writes preview models; the game switches in one change set:
        Err(steelgum::documents::DocumentError::Missing { .. }) => None,
        Err(error) => return Err(error.into()),
    };
-   steelgum::rendering::model::save_preview_model(root, &name, &parts, current.as_deref())?;
+   let uuid = steelgum::rendering::model::save::save_preview_model(
+       root, &name, &parts, current.as_deref(),
+   )?
+   .uuid();
    ```
 
    A new look gets a minted UUID; an existing one keeps its UUID and only
-   its `parts` change. The whole document is checked as
+   its `parts` change. Unchanged parts write nothing
+   (`PreviewModelSave::Unchanged`), so baking twice gives the same files. The whole document is checked as
    `steelgum.preview-model` and refused over 4 MiB before anything is
    written, so the read-back check goes too.
 2. Drop the `DIR` argument and the temporary folder, `rmtree` and

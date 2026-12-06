@@ -1,11 +1,12 @@
-//! Writing preview model files: [`save_preview_model`] and the document
+//! Writing preview model files: [`super::save::save_preview_model`] and the document
 //! edit it shares with `steelgum_edit_document`.
 
 use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::{MeshPart, PreviewModel, StaticModel, save_preview_model};
+use super::save::{PreviewModelSave, save_preview_model};
+use super::{MeshPart, PreviewModel, StaticModel};
 use crate::documents::{self, DocumentError, IdentityAction};
 use crate::json_patch::PatchOp;
 use crate::kinds::{EngineKind, KindContext, NamedFiles};
@@ -51,6 +52,20 @@ fn sha(root: &Path) -> String {
     documents::read(root, PREVIEW).unwrap().sha256
 }
 
+/// The receipt of a save that wrote the file.
+fn written(save: PreviewModelSave) -> crate::documents::DocumentReceipt {
+    match save {
+        PreviewModelSave::Written { receipt, uuid } => {
+            assert_eq!(
+                serde_json::from_str::<Value>(&receipt.after).unwrap()["uuid"],
+                uuid.to_string()
+            );
+            *receipt
+        }
+        PreviewModelSave::Unchanged { .. } => panic!("expected a write: {save:?}"),
+    }
+}
+
 fn patch(value: Value) -> Vec<PatchOp> {
     serde_json::from_value(value).unwrap()
 }
@@ -59,7 +74,7 @@ fn patch(value: Value) -> Vec<PatchOp> {
 fn a_new_file_gets_its_header_and_a_minted_uuid() {
     let folder = project();
     let root = folder.path();
-    let receipt = save_preview_model(root, PREVIEW, &triangle(0.), None).unwrap();
+    let receipt = written(save_preview_model(root, PREVIEW, &triangle(0.), None).unwrap());
     assert!(receipt.created);
     let [minted] = receipt.identity.as_slice() else {
         panic!("one identity change: {:?}", receipt.identity);
@@ -94,12 +109,39 @@ fn a_replace_keeps_the_uuid_and_changes_the_parts() {
     let root = folder.path();
     save_preview_model(root, PREVIEW, &triangle(0.), None).unwrap();
     let before = stored(root);
-    let receipt = save_preview_model(root, PREVIEW, &triangle(2.), Some(&sha(root))).unwrap();
+    let receipt =
+        written(save_preview_model(root, PREVIEW, &triangle(2.), Some(&sha(root))).unwrap());
     assert!(!receipt.created);
     assert!(receipt.identity.is_empty(), "{:?}", receipt.identity);
     let after = stored(root);
     assert_eq!(after["uuid"], before["uuid"]);
     assert_eq!(after["parts"][0]["positions"][0], json!([0.0, 2.0, 0.0]));
+}
+
+#[test]
+fn saving_the_same_parts_again_writes_nothing() {
+    let folder = project();
+    let root = folder.path();
+    let first = save_preview_model(root, PREVIEW, &triangle(0.), None).unwrap();
+    let text = std::fs::read_to_string(root.join(PREVIEW)).unwrap();
+    let again = save_preview_model(root, PREVIEW, &triangle(0.), Some(&sha(root))).unwrap();
+    let PreviewModelSave::Unchanged { sha256, uuid } = &again else {
+        panic!("expected no write: {again:?}");
+    };
+    assert_eq!(*uuid, first.uuid());
+    assert_eq!(sha256, first.sha256());
+    assert_eq!(std::fs::read_to_string(root.join(PREVIEW)).unwrap(), text);
+}
+
+#[test]
+fn a_stale_save_of_unchanged_parts_is_still_refused() {
+    let folder = project();
+    let root = folder.path();
+    save_preview_model(root, PREVIEW, &triangle(0.), None).unwrap();
+    let old = sha(root);
+    save_preview_model(root, PREVIEW, &triangle(1.), Some(&old)).unwrap();
+    let stale = save_preview_model(root, PREVIEW, &triangle(1.), Some(&old)).unwrap_err();
+    assert!(matches!(stale, DocumentError::Stale { .. }), "{stale:?}");
 }
 
 #[test]

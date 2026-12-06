@@ -5,10 +5,7 @@
 //! Version 2 of a preview model file adds the file header and the file's
 //! own `uuid`, its identity. Version 1 stored only `parts`.
 //!
-//! [`save_preview_model`] is how a tool writes one from its parts: it
-//! creates the file with a minted UUID or replaces the geometry of the
-//! revision the caller read, keeping the UUID, through the same checked
-//! document edit as `steelgum_edit_document`.
+//! [`save::save_preview_model`] is how a tool writes one from its parts.
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -17,15 +14,15 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::documents::{self, DocumentError, DocumentReceipt};
 use crate::identity::Uuid;
-use crate::json_patch::PatchOp;
 use crate::kinds::{
     EngineKind, KindContext, Location, Migration, MigrationContext, NamedFile, Problem, Scope,
     TextLayout, Unheaded,
 };
 
 use super::material::{ImageRef, PbrMaterial};
+
+pub mod save;
 
 const MAX_MODEL_BYTES: u64 = 4 * 1024 * 1024;
 /// The only preview model file version this engine reads.
@@ -246,47 +243,6 @@ pub struct MeshPart {
     /// equal the part's own; vertex colours multiply its base colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<PbrMaterial>,
-}
-
-/// Create the preview model file `document`, a project-relative path its
-/// name patterns match such as `assets/door.preview.json`, from `parts`, or
-/// replace the parts of the revision with `expected_sha256`.
-///
-/// A new file gets its header and a minted UUIDv7; a replaced file keeps
-/// its UUID. The whole document is checked as `steelgum.preview-model`
-/// and must fit the 4 MiB [`StaticModel::read`] accepts. It is written
-/// only if the file is still absent, or still the revision the caller read.
-pub fn save_preview_model(
-    root: &Path,
-    document: &str,
-    parts: &[MeshPart],
-    expected_sha256: Option<&str>,
-) -> Result<DocumentReceipt, DocumentError> {
-    if documents::resolve(root, document)?.kind_id() != Some(PreviewModel::ID) {
-        return Err(DocumentError::Invalid(format!(
-            "{document} is not a preview model file. Name it NAME.preview.json, or put it in a previews folder"
-        )));
-    }
-    let parts = serde_json::to_value(parts).map_err(|error| {
-        DocumentError::Invalid(format!(
-            "could not write the preview model's parts: {}",
-            steelgum_platform::error_chain::ErrorChain(&error)
-        ))
-    })?;
-    let path = "/parts".to_owned();
-    let operation = match expected_sha256 {
-        Some(_) => PatchOp::Replace { path, value: parts },
-        None => PatchOp::Add { path, value: parts },
-    };
-    let receipt = documents::plan(root, document, expected_sha256, None, &[operation])?;
-    if receipt.after.len() as u64 > MAX_MODEL_BYTES {
-        return Err(DocumentError::Invalid(format!(
-            "{document} would be {} bytes, over the 4 MiB a preview model may hold. Split the geometry across several files or simplify it",
-            receipt.after.len()
-        )));
-    }
-    documents::commit(root, &receipt)?;
-    Ok(receipt)
 }
 
 impl StaticModel {

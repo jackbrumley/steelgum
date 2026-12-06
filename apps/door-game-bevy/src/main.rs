@@ -14,3 +14,5 @@ fn main() -> AppExit {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod visibility_tests;

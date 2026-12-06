@@ -49,8 +49,9 @@ def collect(root=ROOT):
     """Every finding in the repository, warnings included."""
     paths = tracked_sources(root)
     findings = list(hygiene_repo.headless_boundary(hygiene_repo.cargo_metadata(root)))
-    findings.extend(hygiene_schemas.kind_history(
-        hygiene_schemas.schema_files(root), hygiene_schemas.exchange_kinds(root)))
+    exchange = hygiene_schemas.exchange_kinds(root)
+    findings.extend(hygiene_schemas.kind_history(hygiene_schemas.schema_files(root), exchange))
+    findings.extend(hygiene_schemas.frozen_versions(root, exchange=exchange))
     findings.extend(hygiene_output.stale_output_modules(paths))
     rust = read_rust_sources(paths, root)
     for path in paths:

@@ -7,10 +7,14 @@ The Rust test `kinds::history_tests` checks the contents against the
 registry; this rule checks that no file is missing or stray, so a kind
 cannot skip a version, a snapshot or a fixture. An exchange kind has only
 its current version, so its folder holds one snapshot and `example.json`.
+
+`frozen_versions` keeps every version already on dev as dev has it: a
+committed snapshot and its step fixtures never change in place.
 """
 
 import json
 import re
+import subprocess
 
 from hygiene_source import ROOT, Finding
 
@@ -126,3 +130,135 @@ def _exchange_history(path, names):
                       "an exchange kind keeps only the snapshot of its current version")
     if EXAMPLE not in names:
         yield Finding(KIND_HISTORY, path, 0, "has no example.json")
+
+
+# A version is frozen once it reaches dev (Jack, 2026-12-06). See
+# "Frozen versions" in docs/data-formats.md for the defaults below.
+FROZEN_VERSION = "frozen-version"
+BASE_BRANCH = "dev"
+
+
+class BaseMissing(Exception):
+    """No commit to compare against, so the freeze cannot be checked."""
+
+
+def frozen_versions(root=ROOT, branch=BASE_BRANCH, exchange=frozenset()):
+    """Findings for every frozen snapshot or fixture changed or deleted.
+
+    The base is where HEAD left `branch` (local, else `origin/<branch>`).
+    A snapshot `vN.json` in the base's `schemas/` is frozen, and so is a
+    step fixture whose target snapshot is in the base. They must keep the
+    base's content: git's blob of the working file must equal the base
+    blob, so line-ending conversion at checkout does not count as a change.
+    An exchange kind keeps only its current snapshot, so its frozen
+    snapshot may go once a newer one replaces it, but never change.
+    """
+    try:
+        base = base_commit(root, branch)
+    except BaseMissing as problem:
+        yield Finding(FROZEN_VERSION, SCHEMAS_FOLDER, 0, str(problem))
+        return
+    frozen = _frozen_blobs(_tree_blobs(root, base))
+    present = sorted(path for path in frozen if (root / path).is_file())
+    current = dict(zip(present, _working_blobs(root, present)))
+    tree = schema_files(root)
+    for path, (kind, version, blob) in sorted(frozen.items()):
+        if current.get(path) == blob:
+            continue
+        names = tree.get(kind) or []
+        newest = max([version, *_snapshot_versions(names)])
+        if path not in current:
+            if kind in exchange and _replaced(path, version, names):
+                continue
+            yield Finding(FROZEN_VERSION, path, 0,
+                          f"was deleted, but version {version} is already on {branch} and "
+                          f"frozen. Restore it: git checkout {base[:12]} -- {path}")
+            continue
+        fix = (f"Add version {newest + 1} and delete this snapshot instead"
+               if kind in exchange else
+               f"Add version {newest + 1} with a migration step instead")
+        yield Finding(FROZEN_VERSION, path, 0,
+                      f"changed, but version {version} is already on {branch} and frozen. "
+                      f"{fix}.")
+
+
+def base_commit(root, branch):
+    """The commit where HEAD left `branch`, or `origin/<branch>` without a local one.
+
+    On a commit of `branch` itself this is HEAD, so nothing is frozen that
+    the commit does not already hold.
+    """
+    for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
+        resolved = _git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        if resolved.returncode != 0:
+            continue
+        merge_base = _git(root, "merge-base", "HEAD", resolved.stdout.strip())
+        if merge_base.returncode != 0:
+            raise BaseMissing(
+                f"HEAD shares no history with {ref}, so the frozen versions cannot be "
+                f"checked. Fetch the full history: git fetch --unshallow origin {branch}")
+        return merge_base.stdout.strip()
+    raise BaseMissing(
+        f"neither the branch {branch} nor origin/{branch} exists, so the frozen versions "
+        f"cannot be checked. Fetch it: git fetch origin {branch}:{branch}")
+
+
+def _git(root, *arguments, stdin=None):
+    return subprocess.run(["git", *arguments], cwd=root, input=stdin,
+                          capture_output=True, text=True, check=False)
+
+
+def _checked_git(root, *arguments, stdin=None):
+    result = _git(root, *arguments, stdin=stdin)
+    if result.returncode != 0:
+        raise subprocess.CalledProcessError(result.returncode, ["git", *arguments],
+                                            result.stdout, result.stderr)
+    return result.stdout
+
+
+def _tree_blobs(root, commit):
+    """Every file under schemas/ in `commit`, with its blob ID."""
+    listing = _checked_git(root, "ls-tree", "-r", "-z", commit, "--", f"{SCHEMAS_FOLDER}/")
+    blobs = {}
+    for entry in listing.split("\0"):
+        if entry:
+            header, path = entry.split("\t", 1)
+            blobs[path] = header.split()[2]
+    return blobs
+
+
+def _frozen_blobs(blobs):
+    """The frozen files among `blobs`: path to (kind, version, blob)."""
+    frozen = {}
+    for path, blob in blobs.items():
+        parts = path.split("/")
+        if len(parts) != 3:
+            continue
+        kind, name = parts[1], parts[2]
+        snapshot = _SNAPSHOT.fullmatch(name)
+        fixture = _FIXTURE.fullmatch(name)
+        if snapshot:
+            frozen[path] = (kind, int(snapshot.group(1)), blob)
+        elif fixture:
+            target = int(fixture.group(2))
+            if f"{SCHEMAS_FOLDER}/{kind}/v{target}.json" in blobs:
+                frozen[path] = (kind, target, blob)
+    return frozen
+
+
+def _working_blobs(root, paths):
+    """The blob IDs git would store for `paths` as they are on disk."""
+    if not paths:
+        return []
+    output = _checked_git(root, "hash-object", "--stdin-paths", stdin="\n".join(paths) + "\n")
+    return output.split()
+
+
+def _snapshot_versions(names):
+    return [int(match.group(1)) for name in names if (match := _SNAPSHOT.fullmatch(name))]
+
+
+def _replaced(path, version, names):
+    """Whether an exchange kind's snapshot gave way to a newer one."""
+    return (_SNAPSHOT.fullmatch(path.rsplit("/", 1)[1]) is not None
+            and any(other > version for other in _snapshot_versions(names)))

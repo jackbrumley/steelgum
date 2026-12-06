@@ -236,11 +236,14 @@ fn logs_calls_with_the_client_and_agent_label() -> Result<()> {
     std::fs::create_dir_all(root.join("scenes"))?;
     std::fs::write(
         root.join("steelgum.json"),
-        r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null}"#,
+        r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"2b07fb6b-87fe-5113-a764-17fb82174732","runner":null,"assets":null}"#,
     )?;
     std::fs::write(
         root.join("scenes/room.json"),
-        r#"{"version":1,"objects":[{"id":"crate","center":[0,0.5,0],"size":[1,1,1],"color":[1,2,3],"solid":true}]}"#,
+        steelgum::scene_fixture::upgrade(
+            r#"{"version":1,"objects":[{"id":"crate","center":[0,0.5,0],"size":[1,1,1],"color":[1,2,3],"solid":true}]}"#,
+            "scenes/room.json",
+        ),
     )?;
     let root = root.canonicalize()?;
     let state = folder.path().join("state");

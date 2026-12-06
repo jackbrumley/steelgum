@@ -147,7 +147,7 @@ mod tests {
                 {"id": "west", "center": center, "size": size, "color": [40, 50, 60], "solid": false}
             ]
         });
-        Scene::from_json(&source.to_string()).unwrap()
+        crate::scene_fixture::load(&source.to_string()).unwrap()
     }
 
     #[test]
@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn bottoms_resting_on_a_solid_floor_cannot_flicker_but_tops_can() {
         let scene = |pad_height: f32| {
-            Scene::from_json(
+            crate::scene_fixture::load(
                 &serde_json::json!({
                     "version": 1,
                     "objects": [

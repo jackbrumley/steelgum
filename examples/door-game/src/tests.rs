@@ -114,8 +114,8 @@ fn the_lever_opens_the_door_without_the_plate() {
 
 #[test]
 fn the_shipped_input_actions_are_valid() {
-    let input = input().expect("input.json parses");
-    steelgum::input::InputMap::new(input).expect("input.json is a valid input map");
+    let input = input().expect("steelgum.json declares the input actions");
+    steelgum::input::InputMap::new(input).expect("the input actions are a valid input map");
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn the_shipped_profile_uses_only_the_shipped_input_actions() {
 #[test]
 fn the_scene_uses_only_the_shipped_input_actions() {
     let game = DoorGame::demo_scene().expect("valid demo scene");
-    let input = input().expect("input.json parses");
+    let input = input().expect("steelgum.json declares the input actions");
     assert!(steelgum::interaction::check_actions(game.scene(), &input).is_empty());
 }
 

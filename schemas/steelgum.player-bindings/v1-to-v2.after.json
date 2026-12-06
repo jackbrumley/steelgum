@@ -1,0 +1,11 @@
+{
+  "kind": "steelgum.player-bindings",
+  "version": 2,
+  "actions": {
+    "crouch": [],
+    "jump": [
+      "KeyJ",
+      "Ctrl+Space"
+    ]
+  }
+}

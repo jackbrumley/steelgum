@@ -191,7 +191,8 @@ impl View {
         let target = selected
             .and_then(|id| self.scene().object(id))
             .and_then(|object| object.behavior.as_ref())
-            .and_then(steelgum::Behavior::target);
+            .and_then(steelgum::Behavior::target)
+            .and_then(|uuid| self.scene().label_of(uuid));
         selected
             .into_iter()
             .chain(target)

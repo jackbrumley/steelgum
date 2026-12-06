@@ -17,7 +17,7 @@ use serde::Serialize;
 use steelgum_platform::error_chain::ErrorChain;
 
 /// Folders never searched, as in the game audit's `SKIPPED_DIRECTORIES`.
-const SKIPPED_FOLDERS: [&str; 7] = [
+pub(crate) const SKIPPED_FOLDERS: [&str; 7] = [
     "target",
     ".git",
     "node_modules",

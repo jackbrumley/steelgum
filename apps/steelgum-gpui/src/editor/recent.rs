@@ -1,15 +1,30 @@
+//! Recent projects, saved as `projects.json` in the state folder.
+//!
+//! The file is the per-user kind `steelgum.recent-projects`. Version 1
+//! stored neither `kind` nor `version`; version 2 carries both. Reading an
+//! older file upgrades it and writes it back. An older Steelgum kept only
+//! the last project, in `last-project.json`; when `projects.json` is
+//! missing, that entry becomes the version 1 history and is upgraded the
+//! same way.
+
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use super::Project;
+use steelgum::kinds::per_user;
+use steelgum::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
 use steelgum_platform::error_chain::ErrorChain;
 
 const RECENT_LIMIT: usize = 8;
+const HISTORY_FILE: &str = "projects.json";
+const LAST_PROJECT_FILE: &str = "last-project.json";
 pub(super) const DEFAULT_SIDEBAR_WIDTH: f32 = 182.;
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 pub(super) struct RecentProject {
     pub(super) worktree: PathBuf,
     scene: Option<PathBuf>,
@@ -71,27 +86,73 @@ impl Reopened {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
-struct ProjectHistory {
+/// The project the editor has open and the projects opened before it,
+/// newest first.
+#[derive(Deserialize, JsonSchema, Serialize)]
+pub(crate) struct ProjectHistory {
+    kind: String,
+    version: u32,
     active: Option<RecentProject>,
     recent: Vec<RecentProject>,
+}
+
+impl Default for ProjectHistory {
+    fn default() -> Self {
+        Self {
+            kind: Self::ID.to_owned(),
+            version: Self::VERSION,
+            active: None,
+            recent: Vec::new(),
+        }
+    }
+}
+
+impl EngineKind for ProjectHistory {
+    const ID: &'static str = "steelgum.recent-projects";
+    const VERSION: u32 = 2;
+    const LABEL: &'static str = "Recent projects";
+    const DESCRIPTION: &'static str = "The project the Steelgum editor reopens at startup and the projects opened before it on this computer.";
+    const LOCATION: Location = Location::UserState("Steelgum's state folder, projects.json");
+    const SCOPE: Scope = Scope::PerUser;
+    const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+
+    fn migrations() -> Vec<Migration> {
+        // Version 2 adds only the header the registry writes.
+        vec![Migration {
+            from: 1,
+            upgrade: |_, _| Ok(()),
+        }]
+    }
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// Per-user state names no project file.
+    fn named_files(&self) -> Vec<steelgum::kinds::NamedFile> {
+        Vec::new()
+    }
 }
 
 impl ProjectHistory {
     /// The saved history without recent projects whose folder is gone. The
     /// active entry stays, so a failed reopen can name it.
     fn read(directory: &Path) -> Result<Self> {
-        let mut history = match read_json(&directory.join("projects.json"))? {
-            Some(history) => history,
-            None => {
-                let active: Option<RecentProject> =
-                    read_json(&directory.join("last-project.json"))?;
-                Self {
-                    recent: active.iter().cloned().collect(),
-                    active,
-                }
-            }
+        let path = directory.join(HISTORY_FILE);
+        let value = match read_json::<Value>(&path)? {
+            Some(value) => value,
+            None => match read_json::<Value>(&directory.join(LAST_PROJECT_FILE))? {
+                Some(active) => json!({"active": active, "recent": [active]}),
+                None => return Ok(Self::default()),
+            },
         };
+        let kind = crate::local_kinds::kind::<Self>()?;
+        let mut history = per_user::load(kind, &path, value, |history: &Self| {
+            let mut text = serde_json::to_vec(history)?;
+            text.push(b'\n');
+            Ok(text)
+        })?
+        .document;
         history.recent.retain(|entry| entry.worktree.is_dir());
         Ok(history)
     }
@@ -130,7 +191,7 @@ impl ProjectHistory {
         };
         let mut history = Self::read(&directory)?;
         edit(&mut history);
-        write_json(&directory.join("projects.json"), &history)
+        write_json(&directory.join(HISTORY_FILE), &history)
     }
 }
 
@@ -260,8 +321,9 @@ mod tests {
         let history = ProjectHistory {
             active: Some(entry(&gone)),
             recent: vec![entry(&gone), entry(kept.path())],
+            ..ProjectHistory::default()
         };
-        write_json(&state.path().join("projects.json"), &history)?;
+        write_json(&state.path().join(HISTORY_FILE), &history)?;
         let read = ProjectHistory::read(state.path())?;
         let recent: Vec<_> = read
             .recent
@@ -274,11 +336,28 @@ mod tests {
     }
 
     #[test]
+    fn an_older_history_is_upgraded_and_written_back() -> Result<()> {
+        let state = tempfile::tempdir()?;
+        let project = tempfile::tempdir()?;
+        let last = serde_json::to_vec(&entry(project.path()))?;
+        std::fs::write(state.path().join(LAST_PROJECT_FILE), &last)?;
+        let read = ProjectHistory::read(state.path())?;
+        assert_eq!(read.recent.len(), 1);
+        let saved: Value =
+            serde_json::from_slice(&std::fs::read(state.path().join(HISTORY_FILE))?)?;
+        assert_eq!(saved["kind"], ProjectHistory::ID);
+        assert_eq!(saved["version"], ProjectHistory::VERSION);
+        assert_eq!(saved["active"]["worktree"], json!(project.path()));
+        Ok(())
+    }
+
+    #[test]
     fn a_failed_reopen_falls_back_to_the_next_recent_project_and_names_the_failure() {
         let [last, broken, next] = ["/last", "/broken", "/next"].map(Path::new);
         let history = ProjectHistory {
             active: Some(entry(last)),
             recent: [last, broken, next].map(entry).to_vec(),
+            ..ProjectHistory::default()
         };
         let mut tried = Vec::new();
         let (loaded, failures) = history.reopen(|item| {
@@ -303,6 +382,7 @@ mod tests {
         let closed = ProjectHistory {
             active: None,
             recent: vec![entry(next)],
+            ..ProjectHistory::default()
         };
         let (loaded, failures) = closed.reopen(|item| Ok(item.worktree.clone()));
         assert!(loaded.is_none() && failures.is_empty());

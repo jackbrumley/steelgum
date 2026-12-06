@@ -1,21 +1,25 @@
+use super::test_manifest::{HEADER, derived, upgrade};
 use super::*;
-use crate::Scene;
 
 #[test]
 fn creates_multiple_screens_and_preserves_existing_definitions() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let path = root.join(MANIFEST_FILE);
-    let original = "{\"version\":1,\"name\":\"Keep this formatting\",\"scene\":\"room.json\"";
+    let original = format!("{{{HEADER},\"name\":\"Keep this formatting\",\"scene\":\"room.json\"");
     std::fs::write(&path, format!("{original}}}\n")).unwrap();
     let (main, _) = create_screen(root).unwrap();
     let (other, _) = create_screen(root).unwrap();
     assert_eq!(
-        (main.id.as_str(), main.button_label.as_str()),
+        (main.id.as_str(), main.buttons[0].label.as_str()),
         ("main-menu", "Play")
     );
     assert_ne!(main.id, other.id);
-    assert!(std::fs::read_to_string(path).unwrap().starts_with(original));
+    assert!(
+        std::fs::read_to_string(path)
+            .unwrap()
+            .starts_with(&original)
+    );
     assert_eq!(
         ProjectManifest::discover(root).unwrap().unwrap().screens,
         [main.clone(), other.clone()]
@@ -34,7 +38,7 @@ fn pause_menu_edits_validate_and_preserve_other_manifest_text() {
     let path = root.join(MANIFEST_FILE);
     let existing = PauseMenuConfig::default();
     let manifest = format!(
-        "{{\"version\":1, \"name\":\"Edited by another agent\", \"scene\":\"room.json\", \"pause_menu\":{}}}\n",
+        "{{{HEADER}, \"name\":\"Edited by another agent\", \"scene\":\"room.json\", \"pause_menu\":{}}}\n",
         serde_json::to_string(&existing).unwrap(),
     );
     std::fs::write(&path, &manifest).unwrap();
@@ -51,9 +55,9 @@ fn pause_menu_edits_validate_and_preserve_other_manifest_text() {
 
     edited.sensitivity_default = 35;
     save_pause_menu(root, &existing, &edited).unwrap();
-    assert!(std::fs::read_to_string(path).unwrap().starts_with(
-        "{\"version\":1, \"name\":\"Edited by another agent\", \"scene\":\"room.json\", \"pause_menu\":"
-    ));
+    assert!(std::fs::read_to_string(path).unwrap().starts_with(&format!(
+        "{{{HEADER}, \"name\":\"Edited by another agent\", \"scene\":\"room.json\", \"pause_menu\":"
+    )));
     let loaded = ProjectManifest::discover(root).unwrap().unwrap();
     assert_eq!(loaded.pause_menu.as_ref(), Some(&edited));
     assert!(matches!(
@@ -81,10 +85,12 @@ fn discovers_manifest_and_rejects_paths_leaving_the_project() {
     assert!(ProjectManifest::discover(root.path()).unwrap().is_none());
     std::fs::write(
         &manifest,
-        r#"{
-        "version":1,"name":"Signal Room","scene":"scenes/room.json",
-        "runner":{"manifest":"Cargo.toml","binary":"signal-room"}
-    }"#,
+        format!(
+            r#"{{{HEADER},
+        "name":"Signal Room","scene":"scenes/room.json",
+        "runner":{{"manifest":"Cargo.toml","binary":"signal-room"}}
+    }}"#
+        ),
     )
     .unwrap();
     let project = ProjectManifest::discover(root.path()).unwrap().unwrap();
@@ -92,7 +98,7 @@ fn discovers_manifest_and_rejects_paths_leaving_the_project() {
     assert_eq!(project.runner.unwrap().binary, "signal-room");
     std::fs::write(
         &manifest,
-        r#"{"version":1,"name":"Signal Room","scene":"../outside.json"}"#,
+        format!(r#"{{{HEADER},"name":"Signal Room","scene":"../outside.json"}}"#),
     )
     .unwrap();
     assert!(matches!(
@@ -106,12 +112,14 @@ fn screen_edits_preserve_siblings_validate_actions_and_reject_stale_drafts() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let path = root.join(MANIFEST_FILE);
-    let unrelated = r#"{ "id": "credits", "title": "Credits", "button_label": "Done" }"#;
+    let unrelated = r#"{ "id": "credits", "uuid": "01900000-0000-7000-8000-000000000003", "title": "Credits",
+      "buttons": [{"id": "done", "uuid": "01900000-0000-7000-8000-000000000004", "label": "Done"}] }"#;
     let input = format!(
-        r#"{{
-      "version":1,"name":"Example","scene":"room.json",
+        r#"{{{HEADER},
+      "name":"Example","scene":"room.json",
       "screen_actions":[{{"id":"play","label":"Start game"}}],
-      "screens":[{{"id":"main-menu","title":"Main Menu","button_label":"Play"}},{unrelated}]
+      "screens":[{{"id":"main-menu","uuid":"01900000-0000-7000-8000-000000000001","title":"Main Menu",
+        "buttons":[{{"id":"primary","uuid":"01900000-0000-7000-8000-000000000002","label":"Play"}}]}},{unrelated}]
     }}"#
     );
     std::fs::write(&path, &input).unwrap();
@@ -122,16 +130,24 @@ fn screen_edits_preserve_siblings_validate_actions_and_reject_stale_drafts() {
         .remove(0);
     let mut edited = ScreenDefinition {
         title: "Start Screen".into(),
-        button_label: "Begin".into(),
-        action: Some("missing".into()),
         ..original.clone()
     };
+    edited.buttons[0].label = "Begin".into();
+    edited.buttons[0].action = Some("missing".into());
     assert!(matches!(
         save_screen(root, &original, &edited),
         Err(ProjectError::Invalid { .. })
     ));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), input);
-    edited.action = Some("play".into());
+    edited.buttons[0].action = Some("play".into());
+    let moved = ScreenDefinition {
+        uuid: crate::identity::Uuid::mint(),
+        ..edited.clone()
+    };
+    assert!(matches!(
+        save_screen(root, &original, &moved),
+        Err(ProjectError::Invalid { .. })
+    ));
     save_screen(root, &original, &edited).unwrap();
     assert!(std::fs::read_to_string(&path).unwrap().contains(unrelated));
     assert!(matches!(
@@ -148,13 +164,14 @@ fn screen_edits_preserve_siblings_validate_actions_and_reject_stale_drafts() {
 fn changing_display_name_leaves_project_paths_intact() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    let input =
-        r#"{ "version":1, "name":"Groundsector", "scene":"scenes/ground.json", "assets":null }"#;
-    std::fs::write(root.join(MANIFEST_FILE), input).unwrap();
+    let input = format!(
+        r#"{{ {HEADER}, "name":"Groundsector", "scene":"scenes/ground.json", "assets":null }}"#
+    );
+    std::fs::write(root.join(MANIFEST_FILE), &input).unwrap();
     let manifest = ProjectManifest::discover(root).unwrap().unwrap();
     let mut settings = ProjectSettings::from(&manifest);
     settings.name = "Ground Sector".into();
-    let (new_scene, receipt) = save_project_settings(root, input, &settings).unwrap();
+    let (new_scene, receipt) = save_project_settings(root, &input, &settings).unwrap();
     assert!(new_scene.is_none());
     assert_eq!(
         receipt.after,
@@ -163,8 +180,9 @@ fn changing_display_name_leaves_project_paths_intact() {
 }
 
 #[test]
-fn screens_keep_legacy_buttons_and_validate_ordered_controls_and_transitions() {
-    let manifest = serde_json::json!({
+fn screens_validate_ordered_controls_and_transitions() {
+    let manifest: serde_json::Value = serde_json::from_str(&upgrade(
+        r#"{
         "version": 1,
         "name": "Menu test",
         "scene": "room.json",
@@ -179,29 +197,39 @@ fn screens_keep_legacy_buttons_and_validate_ordered_controls_and_transitions() {
                 {"id":"route","text":"Test route","anchor":"bottom-right"}
             ]}
         ]
-    });
+    }"#,
+    ))
+    .unwrap();
     let parse = |document: &serde_json::Value| {
         ProjectManifest::parse(Path::new(MANIFEST_FILE), document.to_string().as_bytes())
     };
     let project = parse(&manifest).unwrap();
-    let buttons = project.screens[0].menu_buttons();
+    let buttons = &project.screens[0].buttons;
     assert_eq!(buttons[0].action.as_deref(), Some("play"));
-    assert_eq!(buttons[1].target_screen.as_deref(), Some("controls"));
-    assert_eq!(project.screens[1].menu_buttons()[0].id, "primary");
+    assert_eq!(buttons[1].target_screen, Some(project.screens[1].uuid));
+    assert_eq!(project.screens[1].uuid, derived("screen", None, "controls"));
+    assert_eq!(project.screens[1].buttons[0].id, "primary");
     assert_eq!(
         project.screens[2].hud_labels[0].anchor,
         HudAnchor::BottomRight
     );
 
     let mut invalid = manifest.clone();
-    invalid["screens"][0]["buttons"][1]["target_screen"] = "game-hud".into();
+    let hud = project.screens[2].uuid.to_string();
+    invalid["screens"][0]["buttons"][1]["target_screen"] = hud.into();
     assert!(parse(&invalid).is_err());
     let mut invalid = manifest.clone();
     invalid["screens"][0]["buttons"][1]["action"] = "play".into();
     assert!(parse(&invalid).is_err());
-    let mut invalid = manifest;
+    let mut invalid = manifest.clone();
     invalid["screens"][0]["buttons"][1]["id"] = "start".into();
     assert!(parse(&invalid).is_err());
+    let mut invalid = manifest;
+    invalid["screens"][0]["buttons"][1]["uuid"] = invalid["screens"][1]["uuid"].clone();
+    assert!(matches!(
+        parse(&invalid),
+        Err(ProjectError::DuplicateUuid { .. })
+    ));
 }
 
 #[test]
@@ -209,8 +237,8 @@ fn restores_manifest_snapshots_and_preserves_an_external_edit() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let path = root.join(MANIFEST_FILE);
-    let initial = "{\"version\":1, \"name\":\"Example\", \"scene\":\"room.json\"}\n";
-    std::fs::write(&path, initial).unwrap();
+    let initial = format!("{{{HEADER}, \"name\":\"Example\", \"scene\":\"room.json\"}}\n");
+    std::fs::write(&path, &initial).unwrap();
     let (mut screen, create) = create_screen(root).unwrap();
     let original = screen.clone();
     screen.title = "Welcome".into();
@@ -239,10 +267,12 @@ fn restores_starting_scene_and_refuses_to_restore_a_missing_room() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let manifest_path = root.join(MANIFEST_FILE);
-    let original = r#"{"version":1,"name":"Example","scene":"first.json"}"#;
+    let original = format!(r#"{{{HEADER},"name":"Example","scene":"first.json"}}"#);
+    let original = original.as_str();
     std::fs::write(&manifest_path, original).unwrap();
     for name in ["first.json", "second.json"] {
-        std::fs::write(root.join(name), r#"{"version":1,"objects":[]}"#).unwrap();
+        let scene = crate::scene_fixture::upgrade(r#"{"version":1,"objects":[]}"#, name);
+        std::fs::write(root.join(name), scene).unwrap();
     }
     let git = |args: &[&str]| {
         assert!(
@@ -295,7 +325,9 @@ fn discovers_shared_rendering_and_rejects_duplicate_scene_profiles() {
     let root = directory.path();
     let path = root.join(MANIFEST_FILE);
     let mut project = serde_json::json!({
-        "version": 1,
+        "kind": "steelgum.project",
+        "version": 2,
+        "uuid": super::test_manifest::UUID,
         "name": "Render fixture",
         "scene": "room.json",
         "rendering": {
@@ -333,7 +365,7 @@ fn discovers_shared_rendering_and_rejects_duplicate_scene_profiles() {
         .editor_camera_start
         .as_ref()
         .unwrap();
-    let room = Scene::from_json(
+    let room = crate::scene_fixture::load(
         r#"{"version":1,"objects":[{"id":"player-start","center":[10,1,5],
             "size":[1,1,1],"color":[0,0,0],"solid":false}]}"#,
     )
@@ -368,17 +400,19 @@ fn model_bindings_need_a_model_format_and_objects_in_their_scene() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let path = root.join(MANIFEST_FILE);
-    let mut project = serde_json::json!({
-        "version": 1,
+    let project = serde_json::json!({
+        "kind": "steelgum.project",
+        "version": 2,
+        "uuid": super::test_manifest::UUID,
         "name": "Model fixture",
-        "scene": "room.json",
+        "scene": "scenes/room.json",
         "rendering": {
             "environment": {
                 "background": [0, 0, 0], "ambient_brightness": 1.0,
                 "sun_illuminance": 1.0, "sun_from": [0.0, 1.0, 0.0], "sun_shadows": false
             },
             "scenes": [{
-                "scene": "room.json",
+                "scene": "scenes/room.json",
                 "preview_models": [
                     {"asset": "models/crate.preview.json", "objects": ["crate"]},
                     {"asset": "models/lamp.glb", "objects": ["lamp"], "anchor": [0.0, 0.5, 0.0]}
@@ -391,28 +425,73 @@ fn model_bindings_need_a_model_format_and_objects_in_their_scene() {
     let rendering = manifest.rendering.unwrap();
     let profile = rendering.scene(&manifest.scene).unwrap();
     let lamp = profile.model_binding("lamp").unwrap();
-    assert_eq!(lamp.asset, std::path::Path::new("models/lamp.glb"));
+    assert_eq!(lamp.asset, Path::new("models/lamp.glb"));
     assert_eq!(lamp.offset([1., 2., 1.]), [0., 1., 0.]);
     assert!(profile.model_binding("wall").is_none());
 
-    let room = Scene::from_json(
+    let room = crate::scene_fixture::upgrade(
         r#"{"version":1,"objects":[{"id":"crate","center":[0,0.5,0],
             "size":[1,1,1],"color":[0,0,0],"solid":true}]}"#,
-    )
-    .unwrap();
+        "scenes/room.json",
+    );
+    let room = crate::Scene::from_json(&room).unwrap();
     let reason = profile.check_model_objects(&room).unwrap_err();
     assert!(
-        reason.contains("lamp")
-            && reason.contains("models/lamp.glb")
-            && reason.contains("room.json"),
+        reason.contains("lamp") && reason.contains("models/lamp.glb"),
         "{reason}"
     );
+}
 
-    project["rendering"]["scenes"][0]["preview_models"][1]["asset"] =
-        serde_json::json!("models/lamp.obj");
-    std::fs::write(&path, project.to_string()).unwrap();
-    assert!(matches!(
-        ProjectManifest::discover(root),
-        Err(ProjectError::Invalid { reason, .. }) if reason.contains(".gltf")
-    ));
+#[test]
+fn the_project_uuid_must_be_a_canonical_record_uuid() {
+    let parse = |uuid: &str| {
+        let text = format!(
+            r#"{{"kind":"steelgum.project","version":2,"uuid":"{uuid}","name":"Room","scene":"room.json"}}"#
+        );
+        ProjectManifest::parse(Path::new(MANIFEST_FILE), text.as_bytes())
+    };
+    let uuid = super::test_manifest::UUID;
+    assert_eq!(parse(uuid).unwrap().uuid.to_string(), uuid);
+    assert!(parse(&uuid.replace('0', "A")).is_err());
+    assert!(parse("00000000-0000-0000-0000-000000000000").is_err());
+}
+
+#[test]
+fn an_older_manifest_is_refused_with_the_upgrade_command() {
+    let older = r#"{"version":1,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json"}"#;
+    let error = ProjectManifest::parse(Path::new(MANIFEST_FILE), older.as_bytes()).unwrap_err();
+    let message = steelgum_platform::error_chain::ErrorChain(&error).to_string();
+    assert!(message.contains(crate::kinds::UPGRADE_COMMAND), "{message}");
+    let unheaded = format!(
+        r#"{{"version":2,"uuid":"{}","name":"Room","scene":"room.json"}}"#,
+        super::test_manifest::UUID
+    );
+    assert!(ProjectManifest::parse(Path::new(MANIFEST_FILE), unheaded.as_bytes()).is_err());
+}
+
+#[test]
+fn the_migration_needs_the_project_uuid_and_declared_labels() {
+    let kind = crate::kinds::engine_kind::<ProjectManifest>().unwrap();
+    let context = crate::kinds::MigrationContext::without_project(Path::new(MANIFEST_FILE));
+    let upgrade = |text: &str| kind.upgrade(serde_json::from_str(text).unwrap(), &context);
+    let error = upgrade(r#"{"version":1,"name":"Room","scene":"room.json"}"#).unwrap_err();
+    assert!(error.to_string().contains("P1"), "{error}");
+    let dangling = r#"{"version":1,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json",
+        "input":{"contexts":[{"id":"play","label":"Play"}],
+        "actions":[{"id":"jump","label":"Jump","context":"swim","bindings":["Space"]}]}}"#;
+    let error = upgrade(dangling).unwrap_err();
+    assert!(
+        error.to_string().contains("/input/actions/0/context"),
+        "{error}"
+    );
+}
+
+#[test]
+fn steelgum_json_is_a_current_manifest() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let manifest = ProjectManifest::discover(&root).unwrap().unwrap();
+    assert!(
+        manifest.input.is_some(),
+        "the door game's input lives in steelgum.json"
+    );
 }

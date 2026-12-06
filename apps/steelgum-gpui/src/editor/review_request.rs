@@ -281,6 +281,7 @@ impl ReviewWindow {
                     crate::review_flags::NewFlag {
                         scene: scene.clone(),
                         object_id: id.to_owned(),
+                        object_uuid: self.scene_revision().object(id).map(|object| object.uuid),
                         note: self.review_draft.note.trim().to_owned(),
                         revision: if self.before { "before" } else { "after" },
                         request: request.to_owned(),

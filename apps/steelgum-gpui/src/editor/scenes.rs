@@ -228,6 +228,37 @@ impl ReviewWindow {
         self.open_scene(path, Destination::Object(object_id), cx);
     }
 
+    /// Open the scene a scene exit leads to, at its arrival. The exit names
+    /// both by UUID, so the destination file is read to find them.
+    pub(super) fn open_exit_destination(
+        &mut self,
+        scene: steelgum::Uuid,
+        arrival: steelgum::Uuid,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((root, _)) = self.project.source.clone() else {
+            return;
+        };
+        let found = steelgum::scene_links::SceneDirectory::load(&root, &[]).and_then(|scenes| {
+            let path = scenes.resolve(scene)?.to_owned();
+            let file = steelgum::scene_links::read_scene(&root, &path)?;
+            let label = steelgum::scene_links::arrival(&file.scene, arrival)?
+                .id
+                .clone();
+            Ok((path, label))
+        });
+        match found {
+            Ok((path, label)) => self.open_scene_for_object(path, label, cx),
+            Err(error) => {
+                self.status = Some(format!(
+                    "Cannot open the exit's destination: {}",
+                    ErrorChain(&error)
+                ));
+                cx.notify();
+            }
+        }
+    }
+
     pub(super) fn inspect_scene_event(
         &mut self,
         event: &steelgum::telemetry::SceneEvent,
@@ -355,7 +386,13 @@ impl ReviewWindow {
                 self.before = false;
                 self.focus = false;
                 self.viewport.reset_pan();
-                if let Some(id) = event.object.as_ref() {
+                // The UUID finds the object after a rename; the label is
+                // the fallback for events from runners that send none.
+                let renamed = event
+                    .object_uuid
+                    .and_then(|uuid| self.project.review.after().label_of(uuid))
+                    .map(str::to_owned);
+                if let Some(id) = renamed.as_ref().or(event.object.as_ref()) {
                     if self.project.review.after().object(id).is_some() {
                         self.tool = Some(Tool::Objects);
                         self.closing_pane = None;
@@ -481,6 +518,7 @@ mod tests {
                     kind: "trigger-activated".into(),
                     label: "Trigger activated".into(),
                     object: Some("plate".into()),
+                    object_uuid: None,
                     position: Some([0., 0.1, 1.]),
                     scene_sha256: None,
                 };
@@ -508,11 +546,14 @@ mod tests {
         std::fs::create_dir_all(root.join("scenes/bonus"))?;
         std::fs::write(
             root.join("scenes/first.json"),
-            r#"{"version":1,"objects":[]}"#,
+            steelgum::scene_fixture::upgrade(r#"{"version":1,"objects":[]}"#, "scenes/first.json"),
         )?;
         std::fs::write(
             root.join("scenes/bonus/second.json"),
-            r#"{"version":1,"objects":[]}"#,
+            steelgum::scene_fixture::upgrade(
+                r#"{"version":1,"objects":[]}"#,
+                "scenes/bonus/second.json",
+            ),
         )?;
         std::fs::write(
             root.join("scenes/metadata.json"),

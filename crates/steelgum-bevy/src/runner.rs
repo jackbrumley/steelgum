@@ -347,7 +347,7 @@ fn read_route(
     setup: &GameSetup,
     project: Option<&Project>,
 ) -> Result<ScriptedRoute, String> {
-    let route = ScriptedRoute::parse(&read_text(path)?)
+    let route = ScriptedRoute::read(path, &read_text(path)?)
         .map_err(|message| format!("Invalid route {}: {message}", path.display()))?;
     let map = app::input_map(setup, project)?;
     let problems = route.check(declaration, |action| {

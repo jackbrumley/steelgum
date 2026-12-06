@@ -60,7 +60,7 @@ pub(super) fn preview(screen: &ScreenDefinition, workspace: &ReviewWindow) -> An
             .into_any_element();
     }
 
-    let buttons = screen.menu_buttons();
+    let buttons = &screen.buttons;
     container
         .bg(PREVIEW_DIMMER)
         .flex()

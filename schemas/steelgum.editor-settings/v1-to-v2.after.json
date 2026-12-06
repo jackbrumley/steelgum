@@ -1,0 +1,13 @@
+{
+  "kind": "steelgum.editor-settings",
+  "version": 2,
+  "viewport": {
+    "show_fps": false,
+    "quality": {
+      "shadows": "low"
+    }
+  },
+  "agents": {
+    "mcp_enabled": true
+  }
+}

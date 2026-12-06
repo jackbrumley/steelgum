@@ -4,16 +4,19 @@ use super::*;
 use crate::references::RefKind;
 
 const MANIFEST: &str = r#"{
-  "version": 1,
+  "kind": "steelgum.project",
+  "version": 2,
+  "uuid": "01900000-0000-7000-8000-000000000000",
   "name": "Fixture",
   "scene": "scenes/room.json",
   "runner": null,
   "assets": null,
   "screen_actions": [{"id": "play", "label": "Play"}],
-  "screens": [{"id": "options", "title": "Options", "button_label": "Go", "action": "play"}],
+  "screens": [{"id": "options", "uuid": "01900000-0000-7000-8000-000000000051", "title": "Options",
+    "buttons": [{"id": "primary", "uuid": "01900000-0000-7000-8000-0000000000b1", "label": "Go", "action": "play"}]}],
   "input": {
-    "contexts": [{"id": "on-foot", "label": "On foot"}],
-    "actions": [{"id": "fire", "label": "Fire", "context": "on-foot", "bindings": ["MouseLeft"]}]
+    "contexts": [{"id": "on-foot", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "On foot"}],
+    "actions": [{"id": "fire", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Fire", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["MouseLeft"]}]
   },
   "data_documents": [{"id": "loot", "label": "Loot", "path": "data/loot.json"}]
 }
@@ -30,20 +33,29 @@ const YARD: &str = r#"{"version": 1, "objects": [
 ]}
 "#;
 
-const MATERIALS: &str = r#"{"version": 1, "materials": [
-  {"id": "brick", "name": "Brick", "roughness": 0.5, "textures": {"base_color": "textures/brick.png"},
+const MATERIALS: &str = r#"{"kind": "steelgum.surface-materials", "version": 2, "materials": [
+  {"id": "brick", "uuid": "30f858db-dcad-5a8a-aec3-e179068ee717", "name": "Brick", "roughness": 0.5,
+   "textures": {"base_color": "01a2421a-2bcd-7f3c-b60b-49c1773f6c62"},
    "uv": {"projection": "world_box", "tile_size": 1}}
 ]}
 "#;
 
+const BRICK_SIDECAR: &str = r#"{"kind": "steelgum.file-identity", "version": 1,
+  "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c62"}
+"#;
+
 fn fixture() -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
+    let room = crate::scene_fixture::upgrade(ROOM, "scenes/room.json");
+    let yard = crate::scene_fixture::upgrade(YARD, "scenes/yard.json");
     for (path, text) in [
         ("steelgum.json", MANIFEST),
-        ("scenes/room.json", ROOM),
-        ("scenes/yard.json", YARD),
+        ("scenes/room.json", &room),
+        ("scenes/yard.json", &yard),
+        // The material UUID is the one the scene migration derives from `brick`.
         ("materials.json", MATERIALS),
         ("textures/brick.png", "not really a PNG"),
+        ("textures/brick.png.uid", BRICK_SIDECAR),
         ("textures/unused.png", "not really a PNG"),
         ("data/loot.json", "{}"),
     ] {
@@ -110,7 +122,10 @@ fn indexes_records_with_their_files_and_scenes() {
     assert_eq!(door.file, Path::new("scenes/room.json"));
     assert_eq!(door.pointer, "/objects/0/id");
     assert_eq!(door.scene.as_deref(), Some(Path::new("scenes/room.json")));
-    assert_eq!(door.uuid, None, "no format stores UUIDs yet");
+    assert_eq!(
+        door.uuid,
+        Some(crate::scene_fixture::object("scenes/room.json", "door"))
+    );
     let brick = index
         .resolve(&label("brick"), IdKind::Material, None)
         .unwrap();
@@ -328,5 +343,29 @@ fn ambiguity_messages_list_each_candidate_with_its_uuid() {
         format!(
             "\"door\" matches 2 scene object or group records: scenes/a.json ({first}), scenes/b.json ({second}). Give the scene or the UUID"
         )
+    );
+}
+
+#[test]
+fn materials_and_identified_files_resolve_by_uuid() {
+    let (_folder, index) = load();
+    let material = Uuid::parse("30f858db-dcad-5a8a-aec3-e179068ee717").unwrap();
+    let texture = Uuid::parse("01a2421a-2bcd-7f3c-b60b-49c1773f6c62").unwrap();
+    let brick = index
+        .resolve(&Lookup::Uuid(material), IdKind::Material, None)
+        .unwrap();
+    assert_eq!(brick.label, "brick");
+    let file = index
+        .resolve(&Lookup::Uuid(texture), IdKind::Asset, None)
+        .unwrap();
+    assert_eq!(file.file, Path::new("textures/brick.png"));
+    let reference = index
+        .references()
+        .iter()
+        .find(|reference| reference.kind == RefKind::MaterialTexture)
+        .unwrap();
+    assert_eq!(
+        (reference.id.as_str(), reference.uuid),
+        ("textures/brick.png", Some(texture))
     );
 }

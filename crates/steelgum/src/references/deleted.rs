@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::files::ProjectFiles;
+use super::files::SearchedFiles;
 use super::{CodeReference, IdKind, Index, Problem, Reference, ReferenceError, Scenes, Search};
 
 /// The references a delete would leave without their object or group.
@@ -45,7 +45,7 @@ pub fn dangling_references(
     after: &str,
     deleted: &[String],
 ) -> Result<Dangling, ReferenceError> {
-    let mut files = ProjectFiles::load(root)?;
+    let mut files = SearchedFiles::load(root)?;
     files.set_scene(scene, after.to_owned());
     let index = Index::of(root, files);
     let mut dangling = Dangling::default();

@@ -4,9 +4,11 @@
 //! The closure is what the reference owner ([`crate::references`]) reads
 //! and names: `steelgum.json`, every scene, `materials.json`, every
 //! playtest route and declared data document, and every file those name,
-//! such as bound models, textures, schemas and sound clips. Files a data
+//! such as bound models, textures, schemas and sound clips. Files a
 //! document names come from its kind ([`crate::kinds::EngineKind::named_files`]),
-//! so this module keeps no list of its own.
+//! so this module keeps no list of its own. A file named by UUID is found
+//! through [`ProjectFiles`], and every copied file takes its `.uid`
+//! sidecar along, so the copy keeps each file's identity.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -14,7 +16,10 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::documents::{self, DocumentError};
-use crate::kinds::{self, FileBase, KindContext, KindError, NamedFiles};
+use crate::identity::Uuid;
+use crate::identity::files::sidecar_path;
+use crate::identity::project_files::{ProjectFileError, ProjectFiles};
+use crate::kinds::{self, FileBase, FileRef, Kind, KindContext, KindError, NamedFiles};
 use crate::project::{ProjectError, ProjectManifest, resolve_project_path};
 use crate::references::{IdKind, Problem, RefKind, ReferenceError, scan_project_files};
 
@@ -33,6 +38,14 @@ pub enum ClosureError {
         referrer: PathBuf,
         pointer: String,
     },
+    #[error("{} names the file {uuid} at {pointer:?}, but no project file has that UUID", referrer.display())]
+    Unknown {
+        uuid: Uuid,
+        referrer: PathBuf,
+        pointer: String,
+    },
+    #[error("could not read the UUIDs of the project's files")]
+    Files(#[source] Box<ProjectFileError>),
     #[error("{} names {} at {pointer:?} inside the assets folder, but steelgum.json names no assets folder", referrer.display(), path.display())]
     NoAssetsFolder {
         path: PathBuf,
@@ -118,6 +131,8 @@ fn closure(root: &Path) -> Result<Closure, ClosureError> {
     if !scan.problems.is_empty() {
         return Err(ClosureError::Unreadable(scan.problems));
     }
+    let identified =
+        ProjectFiles::load(root).map_err(|source| ClosureError::Files(Box::new(source)))?;
     let mut files: Closure = read.into_iter().collect();
     for reference in &scan.references {
         let names_file = matches!(reference.target, Some(IdKind::Asset | IdKind::Scene));
@@ -127,31 +142,63 @@ fn closure(root: &Path) -> Result<Closure, ClosureError> {
         if reference.kind.is_definition() || !names_file || folder {
             continue;
         }
-        add(
-            root,
-            &mut files,
-            PathBuf::from(&reference.id),
-            &reference.file,
-            &reference.pointer,
-        )?;
+        // A file reference that stores a UUID resolves through the one
+        // resolver; scenes and path references carry their path.
+        let path = match (reference.target, reference.uuid) {
+            (Some(IdKind::Asset), Some(uuid)) => {
+                resolve(&identified, uuid, &reference.file, &reference.pointer)?
+            }
+            _ => PathBuf::from(&reference.id),
+        };
+        add(root, &mut files, path, &reference.file, &reference.pointer)?;
     }
-    add_document_files(root, &mut files)?;
+    add_document_files(root, &identified, &mut files)?;
+    add_sidecars(root, &mut files);
     Ok(files)
 }
 
-/// The files each registered data document names, by its kind.
-fn add_document_files(root: &Path, files: &mut Closure) -> Result<(), ClosureError> {
+fn resolve(
+    identified: &ProjectFiles,
+    uuid: Uuid,
+    referrer: &Path,
+    pointer: &str,
+) -> Result<PathBuf, ClosureError> {
+    identified
+        .path_buf(uuid)
+        .map_err(|_| ClosureError::Unknown {
+            uuid,
+            referrer: referrer.to_owned(),
+            pointer: pointer.to_owned(),
+        })
+}
+
+/// The files each document in the closure names, by its kind: the
+/// manifest and the registered data documents.
+fn add_document_files(
+    root: &Path,
+    identified: &ProjectFiles,
+    files: &mut Closure,
+) -> Result<(), ClosureError> {
     let engine = kinds::engine().map_err(DocumentError::from)?;
     let assets = ProjectManifest::discover(root)
         .map_err(DocumentError::from)?
         .and_then(|manifest| manifest.assets);
+    let mut pending: Vec<(PathBuf, &Kind)> = Vec::new();
+    if let Some(manifest) = engine.get(<ProjectManifest as kinds::EngineKind>::ID) {
+        pending.push((PathBuf::from(crate::project::MANIFEST_FILE), manifest));
+    }
     for (document, kind_id) in documents::registered(root)? {
         // An optional fixed document, such as `materials.json`, may be absent.
         // A declared one that is missing was reported by the scan above.
-        let Some(kind) = engine.get(&kind_id) else {
-            continue;
-        };
-        if !root.join(&document).is_file() {
+        if let Some(kind) = engine.get(&kind_id)
+            && root.join(&document).is_file()
+        {
+            pending.push((document, kind));
+        }
+    }
+    let mut read: BTreeSet<PathBuf> = BTreeSet::new();
+    while let Some((document, kind)) = pending.pop() {
+        if !read.insert(document.clone()) {
             continue;
         }
         let invalid = |source| ClosureError::Document {
@@ -165,12 +212,31 @@ fn add_document_files(root: &Path, files: &mut Closure) -> Result<(), ClosureErr
             named_files: NamedFiles::Skip,
         };
         for named in kind.named_files(value, &context).map_err(invalid)? {
-            let path = match (named.base, &assets) {
-                (FileBase::Project, _) => named.path,
-                (FileBase::Assets, Some(folder)) => folder.join(&named.path),
-                (FileBase::Assets, None) => {
+            let path = match (named.file, &assets) {
+                (FileRef::Uuid(uuid), _) => resolve(identified, uuid, &document, &named.pointer)?,
+                (
+                    FileRef::Path {
+                        path,
+                        base: FileBase::Project,
+                    },
+                    _,
+                ) => path,
+                (
+                    FileRef::Path {
+                        path,
+                        base: FileBase::Assets,
+                    },
+                    Some(folder),
+                ) => folder.join(path),
+                (
+                    FileRef::Path {
+                        path,
+                        base: FileBase::Assets,
+                    },
+                    None,
+                ) => {
                     return Err(ClosureError::NoAssetsFolder {
-                        path: named.path,
+                        path,
                         referrer: document,
                         pointer: named.pointer,
                     });
@@ -180,6 +246,15 @@ fn add_document_files(root: &Path, files: &mut Closure) -> Result<(), ClosureErr
         }
     }
     Ok(())
+}
+
+/// The `.uid` sidecar of every file in the closure that has one.
+fn add_sidecars(root: &Path, files: &mut Closure) {
+    let sidecars: Vec<PathBuf> = (files.iter())
+        .map(|file| sidecar_path(file))
+        .filter(|sidecar| root.join(sidecar).is_file())
+        .collect();
+    files.extend(sidecars);
 }
 
 fn read_json(root: &Path, document: &Path) -> Result<serde_json::Value, ClosureError> {

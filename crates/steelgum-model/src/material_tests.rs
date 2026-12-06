@@ -4,6 +4,7 @@ use std::f32::consts::FRAC_PI_2;
 use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Vec3};
+use steelgum::identity::project_files::ProjectFiles;
 use steelgum::rendering::material::{AlphaMode, ImageRef, UvTransform, Wrap};
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -162,7 +163,7 @@ fn external_images_load_and_missing_or_broken_ones_are_reported() {
         model: gltf.clone(),
         image: 0,
     };
-    let mut reader = ImageReader::new(folder.path());
+    let mut reader = ImageReader::new(folder.path(), ProjectFiles::default());
     let external = reader.pixels(&reference).unwrap();
     assert_eq!(external, textured().images[0].decode().unwrap());
 
@@ -181,4 +182,30 @@ fn external_images_load_and_missing_or_broken_ones_are_reported() {
         path: "paint.png".into(),
     };
     assert_eq!(reader.pixels(&file).unwrap(), external);
+}
+
+#[test]
+fn an_image_named_by_file_uuid_loads_through_its_sidecar() {
+    let folder = tempfile::tempdir().unwrap();
+    textured_fixture::write_gltf(folder.path()).unwrap();
+    let identified =
+        steelgum::identity::files::identify(folder.path(), Path::new("paint.png")).unwrap();
+    let files = ProjectFiles::load(folder.path()).unwrap();
+    let mut reader = ImageReader::new(folder.path(), files);
+    let by_uuid = ImageRef::Asset {
+        file: identified.uuid,
+    };
+    let by_path = ImageRef::File {
+        path: "paint.png".into(),
+    };
+    assert_eq!(
+        reader.pixels(&by_uuid).unwrap(),
+        reader.pixels(&by_path).unwrap()
+    );
+
+    let unknown = ImageRef::Asset {
+        file: steelgum::identity::Uuid::mint(),
+    };
+    let error = ErrorChain(&reader.pixels(&unknown).unwrap_err()).to_string();
+    assert!(error.contains("no project file has the UUID"), "{error}");
 }

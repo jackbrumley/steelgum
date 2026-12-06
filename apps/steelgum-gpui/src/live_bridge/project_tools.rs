@@ -383,7 +383,7 @@ fn base_definitions() -> Vec<Value> {
         }),
         json!({
             "name": VALIDATE_TOOL,
-            "description": "Check that the project loads with this Steelgum: steelgum.json, materials.json, every scene, playtest route and registered data document. Each error names its file, the JSON Pointer of the field and the reason, with kinds such as unknown_field and newer_version for files written for a newer engine, and reference for broken links, bindings and materials. Also lists coplanar face warnings.",
+            "description": "Check that the project loads with this Steelgum: steelgum.json, materials.json, every scene, playtest route and registered data document. Each error names its file, the JSON Pointer of the field and the reason, with kinds such as unknown_field and newer_version for files written for a newer engine, and reference for broken links, bindings and materials. Also lists warnings: coplanar faces, and no_provenance for each referenced file whose .uid sidecar records no source, author, licence and import date.",
             "inputSchema": no_arguments,
             "annotations": read_only,
         }),
@@ -478,10 +478,13 @@ mod tests {
         std::fs::create_dir_all(root.join("scenes"))?;
         std::fs::write(
             root.join("steelgum.json"),
-            r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
                 "object_properties":[{"id":"cover","label":"Cover","kind":"choice","choices":["screen","shield"]}]}"#,
         )?;
-        std::fs::write(root.join("scenes/room.json"), SCENE)?;
+        std::fs::write(
+            root.join("scenes/room.json"),
+            steelgum::scene_fixture::upgrade(SCENE, "scenes/room.json"),
+        )?;
         let root = root.canonicalize()?;
         let context = ProjectContext::at(&root, &folder.path().join("state"));
         Ok((folder, context))
@@ -552,6 +555,7 @@ mod tests {
             review_flags::NewFlag {
                 scene: PathBuf::from("scenes/room.json"),
                 object_id: "wall-north".to_owned(),
+                object_uuid: None,
                 note: "Too short".to_owned(),
                 revision: "after",
                 request: "Review North wall in Steelgum.".to_owned(),

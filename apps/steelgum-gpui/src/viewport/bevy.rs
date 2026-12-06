@@ -389,7 +389,7 @@ fn update_outline(world: &mut World, view: &View, orbit: Orbit, size: [u32; 2]) 
         .behavior
         .as_ref()
         .and_then(steelgum::Behavior::target)
-        && let Some(target) = view.scene().object(target)
+        && let Some(target) = view.scene().object_by_uuid(target)
     {
         box_outline(world, displayed, target_material.clone(), 0.054);
         box_outline(

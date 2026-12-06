@@ -144,28 +144,35 @@ pub fn apply_scene_edit(
         }
         _ => None,
     };
-    if let SceneEdit::Material {
-        material: Some(material),
-        ..
-    } = &command
-    {
-        crate::materials::require(worktree, material)?;
-    }
+    let material = match &command {
+        SceneEdit::Material {
+            material: Some(material),
+            ..
+        } => Some(crate::materials::resolve(worktree, material)?),
+        _ => None,
+    };
     let destination = match &command {
         SceneEdit::Properties { properties, .. } => match &properties.behavior {
-            Some(Behavior::EnterScene { scene, arrival }) => Some((scene.clone(), arrival.clone())),
+            Some(Behavior::EnterScene { scene, arrival }) => Some((*scene, *arrival)),
             _ => None,
         },
         _ => None,
     };
     let deleted = match &command {
-        SceneEdit::Delete { id } => Some(BTreeSet::from([id.clone()])),
+        SceneEdit::Delete { id } => Some(id.clone()),
         _ => None,
     };
     let (after, object_id) = edit_scene(worktree, scene_path, expected, |source| {
-        let (changed, id) = edit_text(source, command)?;
+        let (changed, id) = match command {
+            SceneEdit::Material { ids, .. } => {
+                crate::materials::assign(source, &Scene::draft(source)?, &ids, material)?
+            }
+            command => edit_text(source, command)?,
+        };
         if let Some(deleted) = &deleted {
-            refuse_trigger_targets(&Scene::draft(&changed)?, deleted)?;
+            let before = Scene::draft(source)?;
+            let doomed = before.uuid_of(deleted).into_iter().collect();
+            refuse_trigger_targets(&before, &Scene::draft(&changed)?, &doomed)?;
         }
         if let Some(object_id) = &checked_properties {
             let definitions = property_definitions(worktree)?;
@@ -183,12 +190,8 @@ pub fn apply_scene_edit(
             )?;
         }
         if let Some((destination, arrival)) = destination {
-            let target = if destination == scene_path {
-                Scene::from_json(&changed)?
-            } else {
-                crate::scene_links::read_scene(worktree, &destination)?.scene
-            };
-            crate::scene_links::arrival(&target, &arrival)?;
+            let here = Scene::from_json(&changed)?;
+            crate::scene_links::check_exit(worktree, &here, destination, arrival)?;
         }
         Ok((changed.clone(), (changed, id)))
     })?;
@@ -276,6 +279,7 @@ pub(crate) fn edit_text(
         SceneEdit::AddBox { target } => {
             let object = SceneObject {
                 id: unique_id(&scene, "box")?,
+                uuid: crate::identity::Uuid::mint(),
                 name: Some("Box".into()),
                 center: box_center(&scene, target).ok_or(SceneEditError::NoSpace)?,
                 size: [1.; 3],
@@ -294,10 +298,13 @@ pub(crate) fn edit_text(
         SceneEdit::Delete { id } => {
             let (start, end) = object_range(source, &scene, &id)?;
             let changed = crate::file_edit::remove_json(source, start, end);
+            let uuid = scene
+                .uuid_of(&id)
+                .ok_or_else(|| SceneEditError::MissingObject(id.clone()))?;
             let mut groups = scene.groups().to_vec();
-            crate::scene_groups::remove_member(&mut groups, &id);
+            crate::scene_groups::remove_member(&mut groups, uuid);
             // Glue settings may name the object as a piece or as an anchor.
-            crate::scene_structures::forget_object(&mut groups, &id);
+            crate::scene_structures::forget_object(&mut groups, uuid);
             if groups == scene.groups() {
                 return Ok((changed, id));
             }
@@ -308,12 +315,14 @@ pub(crate) fn edit_text(
                 .object(&id)
                 .cloned()
                 .ok_or(SceneEditError::MissingObject(id.clone()))?;
+            let source_uuid = object.uuid;
             object.id = unique_id(&scene, &format!("{id}-copy"))?;
+            object.uuid = crate::identity::Uuid::mint();
             let x = object.size[0];
             object.center[0] += x + 0.25;
             let changed = append_object(source, &object)?;
             let mut groups = scene.groups().to_vec();
-            if !crate::scene_groups::add_beside(&mut groups, &id, &object.id) {
+            if !crate::scene_groups::add_beside(&mut groups, source_uuid, object.uuid) {
                 return Ok((changed, object.id));
             }
             Ok((
@@ -354,26 +363,18 @@ pub(crate) fn edit_text(
             let replacement = serde_json::to_string(&object).map_err(SceneError::from)?;
             let mut changed = source.to_owned();
             changed.replace_range(start..end, &replacement);
-            if !object.properties.is_empty() {
-                changed = raise_version(&changed, crate::FIRST_PROPERTIES_VERSION)?;
-            }
-            if object.mover.is_some()
-                || object.interactable.is_some()
-                || object.light.is_some()
-                || matches!(object.behavior, Some(Behavior::Activate { .. }))
-            {
-                changed = raise_version(&changed, crate::FIRST_LOGIC_VERSION)?;
-            }
             Ok((changed, id))
         }
         SceneEdit::Group(edit) => crate::scene_groups::edit(source, &scene, edit),
-        SceneEdit::Material { ids, material } => {
-            crate::materials::assign(source, &scene, &ids, material.as_deref())
-        }
+        SceneEdit::Material { .. } => Err(SceneEditError::Batch(
+            "a material edit resolves its material in the project first; use apply_scene_edit"
+                .into(),
+        )),
         SceneEdit::Environment(environment) => {
             let (text, _) = crate::scene_ops::apply_text(
                 source,
                 &[crate::scene_ops::SceneOp::SetEnvironment { environment }],
+                &crate::scene_ops::Lookups(None),
             )?;
             Ok((text, String::new()))
         }
@@ -385,41 +386,23 @@ pub(crate) fn edit_text(
 /// the trigger's target is invalid. `scene` is the result, as a draft because
 /// the full validation would fail first, and `doomed` the IDs it no longer has.
 pub(crate) fn refuse_trigger_targets(
+    before: &Scene,
     scene: &Scene,
-    doomed: &BTreeSet<String>,
+    doomed: &BTreeSet<crate::identity::Uuid>,
 ) -> Result<(), SceneEditError> {
     for holder in scene.objects() {
         if let Some(target) = holder.behavior.as_ref().and_then(Behavior::target)
-            && doomed.contains(target)
+            && doomed.contains(&target)
         {
             return Err(SceneEditError::DeleteLeavesTriggerTarget {
-                deleted: target.to_owned(),
+                deleted: before
+                    .label_of(target)
+                    .map_or_else(|| target.to_string(), str::to_owned),
                 holder: holder.id.clone(),
             });
         }
     }
     Ok(())
-}
-
-/// Raise the scene's `version` to at least `minimum`, keeping all other text.
-pub(crate) fn raise_version(source: &str, minimum: u32) -> Result<String, SceneEditError> {
-    #[derive(Deserialize)]
-    struct Version<'a> {
-        #[serde(borrow)]
-        version: &'a RawValue,
-    }
-    let layout: Version<'_> = serde_json::from_str(source).map_err(SceneError::from)?;
-    let current: u32 = serde_json::from_str(layout.version.get()).map_err(SceneError::from)?;
-    if current >= minimum {
-        return Ok(source.to_owned());
-    }
-    let start = layout.version.get().as_ptr().addr() - source.as_ptr().addr();
-    let mut changed = source.to_owned();
-    changed.replace_range(
-        start..start + layout.version.get().len(),
-        &minimum.to_string(),
-    );
-    Ok(changed)
 }
 
 /// The first free `prefix-N` ID. Objects and groups share one ID space.
@@ -548,7 +531,9 @@ pub(crate) fn edit_scene<T>(
     if changed == expected {
         return Ok(result);
     }
-    Scene::from_json(&changed)?;
+    let after = Scene::from_json(&changed)?;
+    // A UUID never changes, whatever the edit, including undo and redo.
+    crate::scene_identity::check_kept(&Scene::draft(expected)?, &after)?;
 
     if !crate::file_edit::replace_unchanged(
         &requested,

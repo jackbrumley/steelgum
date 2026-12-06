@@ -146,10 +146,10 @@ mod tests {
     #[test]
     fn the_prompt_names_the_bound_key_and_a_hold() {
         let config: InputConfig = serde_json::from_value(serde_json::json!({
-            "contexts": [{"id": "play", "label": "Play"}],
+            "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
             "actions": [
-                {"id": "use", "label": "Use", "context": "play", "bindings": ["KeyE", "KeyF"]},
-                {"id": "board", "label": "Board", "context": "play", "bindings": []}
+                {"id": "use", "uuid": "01900000-0000-7000-8000-000000000102", "label": "Use", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE", "KeyF"]},
+                {"id": "board", "uuid": "01900000-0000-7000-8000-000000000103", "label": "Board", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": []}
             ]
         }))
         .unwrap();

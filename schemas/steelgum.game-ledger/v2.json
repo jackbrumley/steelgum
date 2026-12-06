@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Game code ledger",
+  "description": "steelgum-game-ledger.json: every code file in a game, the porting items that replace it, and a baseline that only falls.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 2,
+      "description": "The ledger version."
+    },
+    "rules_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The audit rules the counts were measured with."
+    },
+    "baseline": {
+      "type": "object",
+      "description": "Total lines, test lines and flag counts. The baseline only falls.",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "test_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "flags": {
+          "type": "object",
+          "properties": {
+            "engine-domain": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tuning-constant": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "style": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "embedded-data": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "raw-input": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "external-tooling": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "engine-domain",
+            "tuning-constant",
+            "style",
+            "embedded-data",
+            "raw-input",
+            "external-tooling"
+          ]
+        }
+      },
+      "required": [
+        "lines",
+        "test_lines",
+        "flags"
+      ],
+      "additionalProperties": false
+    },
+    "files": {
+      "type": "object",
+      "description": "Every code file in the game, by relative path.",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "port_item": {
+                "description": "A porting plan item number, \"game-rule\" or \"unmapped\".",
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "enum": [
+                      "game-rule",
+                      "unmapped"
+                    ]
+                  }
+                ]
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "port_item",
+              "note"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "port_items": {
+                "type": "array",
+                "items": {
+                  "description": "A porting plan item number, or \"game-rule\".",
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "const": "game-rule"
+                    }
+                  ]
+                },
+                "minItems": 2,
+                "uniqueItems": true
+              },
+              "shares": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                }
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "port_items",
+              "note"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "approved_growth": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "A YYYY-MM-DD date.",
+            "minLength": 10,
+            "maxLength": 10
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "approved_by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tool_request": {
+            "type": "string",
+            "minLength": 1
+          },
+          "flags": {
+            "type": "object",
+            "properties": {
+              "engine-domain": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tuning-constant": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "style": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "embedded-data": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "raw-input": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "external-tooling": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "date",
+          "files",
+          "lines",
+          "approved_by",
+          "tool_request"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "rebaselines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "A YYYY-MM-DD date.",
+            "minLength": 10,
+            "maxLength": 10
+          },
+          "rules_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "previous_rules_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "before": {
+            "type": "object",
+            "properties": {
+              "lines": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "test_lines": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "flags": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "required": [
+              "lines",
+              "test_lines",
+              "flags"
+            ],
+            "additionalProperties": false
+          },
+          "after": {
+            "type": "object",
+            "properties": {
+              "lines": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "test_lines": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "flags": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "required": [
+              "lines",
+              "test_lines",
+              "flags"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "date",
+          "rules_version",
+          "previous_rules_version",
+          "reason",
+          "before",
+          "after"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "version",
+    "rules_version",
+    "baseline",
+    "files",
+    "approved_growth",
+    "rebaselines"
+  ],
+  "additionalProperties": false
+}

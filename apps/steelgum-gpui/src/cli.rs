@@ -6,7 +6,9 @@ use std::ffi::OsString;
 
 use anyhow::{Context as _, Result, bail};
 
-use crate::{editor, live_bridge, mcp_supervisor, recipes, references_cli, setup, studio, updates};
+use crate::{
+    editor, files_cli, live_bridge, mcp_supervisor, recipes, references_cli, setup, studio, updates,
+};
 
 pub(crate) const OPEN_USAGE: &str = "steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]";
 
@@ -64,6 +66,11 @@ pub(crate) static COMMANDS: &[CliCommand] = &[
             "steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] [--allow-code-references] [--json] object|material FROM TO",
         ),
         run: |arguments| references_cli::run_rename(&arguments[1..]),
+    },
+    CliCommand {
+        flags: &[files_cli::ADOPT_FLAG],
+        usage: Some(files_cli::ADOPT_USAGE),
+        run: |arguments| files_cli::run_adopt(&arguments[1..]),
     },
     CliCommand {
         flags: &["--version", "-V"],

@@ -139,9 +139,25 @@ pub struct ExpectedTransition {
 impl ScriptedRoute {
     /// Read a route and check its shape. [`Self::check`] then checks it
     /// against the game. The error lists every problem, one per line.
+    ///
+    /// `text` is the route without its file header; [`Self::read`] reads a
+    /// route file.
     pub fn parse(text: &str) -> Result<Self, String> {
+        let body = serde_json::from_str(text).map_err(|error| ErrorChain(&error).to_string())?;
+        Self::from_body(body)
+    }
+
+    /// Read a route file: its header must be current, then the route is
+    /// read as [`Self::parse`] does.
+    pub fn read(route: &Path, text: &str) -> Result<Self, String> {
+        let body =
+            super::route_body(route, text).map_err(|error| ErrorChain(&error).to_string())?;
+        Self::from_body(body)
+    }
+
+    fn from_body(body: Value) -> Result<Self, String> {
         let route: Self =
-            serde_json::from_str(text).map_err(|error| ErrorChain(&error).to_string())?;
+            serde_json::from_value(body).map_err(|error| ErrorChain(&error).to_string())?;
         let problems = route.shape_problems();
         if problems.is_empty() {
             Ok(route)

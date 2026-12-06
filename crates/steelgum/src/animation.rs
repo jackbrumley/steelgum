@@ -31,7 +31,7 @@ mod tests;
 
 pub use builder::{ClipBuilder, Placement, WorldAttachment, WorldFrame};
 pub use clip::{AttachmentTrack, Clip, Curve, Interpolation, TransformTrack};
-pub use file::{CLIP_EXTENSION, CLIP_FORMAT, CLIP_VERSION, ClipFile};
+pub use file::{CLIP_EXTENSION, CLIP_VERSION, ClipFile};
 
 /// An animation, skeleton or clip file that breaks the rules.
 #[derive(Debug, thiserror::Error)]

@@ -16,7 +16,7 @@ const LAMP: &str = r#"{"id":"lamp","center":[0,3,0],"size":[0.4,0.1,0.4],"color"
     "solid":false,"light":{"kind":"spot","color":[255,230,200],"intensity":900,"range":10,"cone_degrees":60}}"#;
 
 fn scene(version: u32, environment: &str, objects: &str) -> Result<Scene, SceneError> {
-    Scene::from_json(&format!(
+    crate::scene_fixture::load(&format!(
         r#"{{"version":{version},"environment":{environment},"objects":[{objects}]}}"#
     ))
 }
@@ -58,7 +58,7 @@ fn invalid_values_name_their_field() {
 
 #[test]
 fn version_1_scenes_still_load_without_an_environment() {
-    let scene = Scene::from_json(
+    let scene = crate::scene_fixture::load(
         r#"{"version":1,"objects":[{"id":"a","center":[0,0,0],"size":[1,1,1],"color":[1,2,3],"solid":true}]}"#,
     )
     .expect("an old scene loads");

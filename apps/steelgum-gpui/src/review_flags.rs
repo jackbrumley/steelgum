@@ -3,26 +3,41 @@
 //! The editor records a flag when someone flags an object for review. The MCP
 //! server lists and resolves the same flags without a running window. Flags are
 //! local tool state, kept outside the project so they never enter Git.
+//!
+//! Each worktree's store is the per-user kind `steelgum.review-flags`.
+//! Version 1 stored `version` without `kind`; version 2 carries the full
+//! header and the flagged object's UUID beside its label. Reading an older
+//! store upgrades it and writes it back.
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use steelgum::identity::Uuid;
+use steelgum::kinds::per_user;
+use steelgum::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
 
+/// The folder keeps the name of the first store layout; the header now
+/// carries the version.
 const DIRECTORY: &str = "review-flags-v1";
-const STORE_VERSION: u32 = 1;
 const MAX_STORE_BYTES: u64 = 4 * 1024 * 1024;
 pub(crate) const MAX_RESOLUTION_CHARS: usize = 512;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Flag {
     pub(crate) id: String,
     pub(crate) created: String,
     pub(crate) scene: PathBuf,
+    /// The flagged object's label.
     pub(crate) object_id: String,
+    /// The flagged object's UUID, beside its label, once scenes give their
+    /// objects UUIDs (step F1 of `docs/data-formats.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) object_uuid: Option<Uuid>,
     pub(crate) note: String,
     pub(crate) revision: String,
     pub(crate) request: String,
@@ -32,7 +47,7 @@ pub(crate) struct Flag {
     pub(crate) resolution: Option<Resolution>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Resolution {
     pub(crate) resolved: String,
@@ -43,19 +58,71 @@ pub(crate) struct Resolution {
 pub(crate) struct NewFlag {
     pub(crate) scene: PathBuf,
     pub(crate) object_id: String,
+    /// The object's UUID in the scene the flag was raised on.
+    pub(crate) object_uuid: Option<Uuid>,
     pub(crate) note: String,
     pub(crate) revision: &'static str,
     pub(crate) request: String,
     pub(crate) screenshot: Option<PathBuf>,
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+/// One worktree's flags.
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Store {
+pub(crate) struct Store {
+    kind: String,
     version: u32,
+    /// The number of the last flag created, for the next flag's ID.
     next: u64,
     worktree: PathBuf,
     flags: Vec<Flag>,
+}
+
+impl EngineKind for Store {
+    const ID: &'static str = "steelgum.review-flags";
+    const VERSION: u32 = 2;
+    const LABEL: &'static str = "Review flags";
+    const DESCRIPTION: &'static str =
+        "The objects a person flagged for review in one worktree, and how agents resolved them.";
+    const LOCATION: Location =
+        Location::UserState("Steelgum's state folder, review-flags-v1/<worktree>.json");
+    const SCOPE: Scope = Scope::PerUser;
+    const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+
+    fn migrations() -> Vec<Migration> {
+        // Version 2 adds the header and the optional `object_uuid`.
+        vec![Migration {
+            from: 1,
+            upgrade: |_, _| Ok(()),
+        }]
+    }
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// Per-user state names no project file.
+    fn named_files(&self) -> Vec<steelgum::kinds::NamedFile> {
+        Vec::new()
+    }
+}
+
+impl Store {
+    fn empty(worktree: &Path) -> Self {
+        Self {
+            kind: Self::ID.to_owned(),
+            version: Self::VERSION,
+            next: 0,
+            worktree: worktree.to_owned(),
+            flags: Vec::new(),
+        }
+    }
+
+    fn encode(&self) -> serde_json::Result<Vec<u8>> {
+        let mut text = serde_json::to_vec_pretty(self)?;
+        text.push(b'\n');
+        Ok(text)
+    }
 }
 
 /// Save a new open flag and return its stable ID.
@@ -68,6 +135,7 @@ pub(crate) fn record(state: &Path, worktree: &Path, flag: NewFlag) -> Result<Str
             created: now(),
             scene: flag.scene,
             object_id: flag.object_id,
+            object_uuid: flag.object_uuid,
             note: flag.note,
             revision: flag.revision.to_owned(),
             request: flag.request,
@@ -79,8 +147,7 @@ pub(crate) fn record(state: &Path, worktree: &Path, flag: NewFlag) -> Result<Str
 }
 
 pub(crate) fn list(state: &Path, worktree: &Path) -> Result<Vec<Flag>> {
-    let path = store_path(state, worktree)?;
-    Ok(read(&path, worktree)?.flags)
+    locked(state, worktree, |path| Ok(read(path, worktree)?.flags))
 }
 
 /// Mark an open flag as handled, with a short account of what changed.
@@ -112,6 +179,18 @@ fn update<T>(
     worktree: &Path,
     change: impl FnOnce(&mut Store) -> Result<T>,
 ) -> Result<T> {
+    locked(state, worktree, |path| {
+        let mut store = read(path, worktree)?;
+        let result = change(&mut store)?;
+        steelgum::file_edit::replace_local_state(path, &store.encode()?)
+            .with_context(|| format!("Could not save {}", path.display()))?;
+        Ok(result)
+    })
+}
+
+/// Run `body` on the store's path while holding its lock. Readers lock it
+/// too, because reading an older store writes it back upgraded.
+fn locked<T>(state: &Path, worktree: &Path, body: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
     let path = store_path(state, worktree)?;
     let directory = path.parent().context("Review flag store has no folder")?;
     fs::create_dir_all(directory)
@@ -125,13 +204,7 @@ fn update<T>(
         .context("Could not open the review flag lock")?;
     lock.lock()
         .context("Could not lock the review flag store")?;
-    let mut store = read(&path, worktree)?;
-    let result = change(&mut store)?;
-    let mut text = serde_json::to_vec_pretty(&store)?;
-    text.push(b'\n');
-    steelgum::file_edit::replace_local_state(&path, &text)
-        .with_context(|| format!("Could not save {}", path.display()))?;
-    Ok(result)
+    body(&path)
 }
 
 fn read(path: &Path, worktree: &Path) -> Result<Store> {
@@ -148,24 +221,16 @@ fn read(path: &Path, worktree: &Path) -> Result<Store> {
             bytes
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Store {
-                version: STORE_VERSION,
-                worktree: worktree.to_owned(),
-                ..Store::default()
-            });
+            return Ok(Store::empty(worktree));
         }
         Err(error) => {
             return Err(error).with_context(|| format!("Could not read {}", path.display()));
         }
     };
-    let store: Store = serde_json::from_slice(&bytes)
+    let value = serde_json::from_slice(&bytes)
         .with_context(|| format!("Could not decode {}", path.display()))?;
-    ensure!(
-        store.version == STORE_VERSION,
-        "{} uses unsupported review flag version {}",
-        path.display(),
-        store.version
-    );
+    let kind = crate::local_kinds::kind::<Store>()?;
+    let store = per_user::load(kind, path, value, Store::encode)?.document;
     ensure!(
         store.worktree == worktree,
         "{} belongs to {}, not {}",
@@ -198,6 +263,7 @@ mod tests {
 
     fn sample(object: &str) -> NewFlag {
         NewFlag {
+            object_uuid: None,
             scene: PathBuf::from("scenes/ground.json"),
             object_id: object.to_owned(),
             note: "Door is too low".to_owned(),
@@ -241,6 +307,28 @@ mod tests {
         assert!(resolve(state.path(), &worktree, "flag-1", "  ").is_err());
         resolve(state.path(), &worktree, "flag-1", "Done")?;
         assert!(resolve(state.path(), &worktree, "flag-1", "Again").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_version_one_store_is_upgraded_and_written_back() -> Result<()> {
+        let state = tempfile::tempdir()?;
+        let worktree = state.path().join("game");
+        let path = store_path(state.path(), &worktree)?;
+        fs::create_dir_all(path.parent().unwrap())?;
+        let flag = serde_json::json!({
+            "id": "flag-1", "created": "2026-12-04T10:00:00+11:00",
+            "scene": "scenes/ground.json", "object_id": "door", "note": "Too low",
+            "revision": "after", "request": "Review Door"
+        });
+        let old =
+            serde_json::json!({"version": 1, "next": 1, "worktree": worktree, "flags": [flag]});
+        fs::write(&path, serde_json::to_vec(&old)?)?;
+        let flags = list(state.path(), &worktree)?;
+        assert_eq!(flags[0].object_id, "door");
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+        assert_eq!(saved["kind"], Store::ID);
+        assert_eq!(saved["version"], Store::VERSION);
         Ok(())
     }
 

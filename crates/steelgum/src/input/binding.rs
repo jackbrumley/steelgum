@@ -373,3 +373,23 @@ impl<'de> Deserialize<'de> for Binding {
         text.parse().map_err(serde::de::Error::custom)
     }
 }
+
+impl schemars::JsonSchema for Binding {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Binding".into()
+    }
+
+    /// A string. Steelgum's schema validator has no `pattern`, so parsing
+    /// the binding checks its key and modifier names when it is loaded.
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "minLength": 1,
+            "description": "A physical input with optional modifiers, such as `KeyW`, `MouseLeft`, `WheelDown` or `Shift+Tab`. Key names are W3C UI Events `code` values.",
+        })
+    }
+}

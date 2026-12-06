@@ -206,7 +206,7 @@ pub(crate) fn problems(scene: &Scene) -> Vec<Problem> {
             }
         }
         if let Some(Behavior::Activate { target, on }) = &object.behavior {
-            problems.extend(activation_problems(scene, object, target, *on, &at));
+            problems.extend(activation_problems(scene, object, *target, *on, &at));
         }
     }
     problems
@@ -215,7 +215,7 @@ pub(crate) fn problems(scene: &Scene) -> Vec<Problem> {
 fn activation_problems(
     scene: &Scene,
     trigger: &SceneObject,
-    target: &str,
+    target: crate::identity::Uuid,
     on: Activation,
     at: &str,
 ) -> Vec<Problem> {
@@ -226,17 +226,17 @@ fn activation_problems(
             message,
         });
     };
-    match scene.object(target) {
-        _ if target == trigger.id => {
+    match scene.object_by_uuid(target) {
+        _ if target == trigger.uuid => {
             problem("behavior/target", "must name another object".into());
         }
         None => problem(
             "behavior/target",
-            format!("{target:?} is not an object in this scene"),
+            format!("{target} is not the UUID of an object in this scene"),
         ),
         Some(object) if object.mover.is_none() => problem(
             "behavior/target",
-            format!("{target:?} has no mover to activate"),
+            format!("{:?} has no mover to activate", object.id),
         ),
         Some(_) => {}
     }

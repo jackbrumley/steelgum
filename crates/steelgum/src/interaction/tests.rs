@@ -10,7 +10,7 @@ use crate::{Scene, SceneError};
 const STEP: Duration = Duration::from_millis(20);
 
 fn scene(lever: &str) -> Scene {
-    Scene::from_json(&format!(
+    crate::scene_fixture::load(&format!(
         r#"{{"version": 6, "objects": [
           {{"id": "lever", "center": [0, 1, -2], "size": [0.2, 0.4, 0.2], "color": [1, 1, 1], "solid": true,
             "interactable": {lever}}},
@@ -195,7 +195,7 @@ fn invalid_interactables_are_reported_at_their_pointers() {
       {"id": "lever", "center": [0, 1, -2], "size": [0.2, 0.4, 0.2], "color": [1, 1, 1], "solid": true,
        "interactable": {"action": "Use It", "prompt": "", "radius": 0, "cone_degrees": 270,
                         "hold_seconds": -1, "requires": {"state": "Power", "equals": 1}}}]}"#;
-    let Err(SceneError::Problems(problems)) = Scene::from_json(text) else {
+    let Err(SceneError::Problems(problems)) = crate::scene_fixture::load(text) else {
         panic!("expected problems");
     };
     let pointers: Vec<&str> = problems
@@ -221,8 +221,9 @@ fn actions_and_requirements_are_checked_against_the_game() {
         r#"{"action": "pull", "prompt": "Pull", "radius": 1, "requires": {"state": "power.on", "equals": 3}}"#,
     );
     let input: crate::input::InputConfig = serde_json::from_value(json!({
-        "contexts": [{"id": "play", "label": "Play"}],
-        "actions": [{"id": "use", "label": "Use", "context": "play", "bindings": ["KeyE"]}]
+        "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
+        "actions": [{"id": "use", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Use",
+            "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}]
     }))
     .unwrap();
     let problems = check_actions(&scene, &input);
@@ -268,7 +269,7 @@ fn the_schemas_and_engine_state_keys_fit_steelgum_s_schema_checker() {
 
 /// A thin floor pad with 0.35 m of reach across the floor.
 fn floor_pad() -> Scene {
-    Scene::from_json(
+    crate::scene_fixture::load(
         r#"{"version": 6, "objects": [
           {"id": "pad", "center": [0, 0.035, 0], "size": [1, 0.07, 1], "color": [1, 1, 1], "solid": false,
             "interactable": {"action": "use", "prompt": "Open arsenal", "radius": 0.35}}

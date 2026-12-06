@@ -4,6 +4,7 @@
 use bevy::{ecs as bevy_ecs, prelude::*};
 use std::path::Path;
 use steelgum::SceneObject;
+use steelgum::identity::project_files::ProjectFiles;
 
 use steelgum::rendering::SceneRendering;
 use steelgum_bevy::scene::{BoundModel, BoundModelError, PreviewMaterials, SceneMesh, SceneModels};
@@ -29,7 +30,15 @@ pub(super) fn load(world: &mut World, view: &View, unlit: bool) -> (SceneModels,
         return (SceneModels::default(), Vec::new());
     };
     // Each load starts afresh, so a reloaded scene frees the last one's textures.
-    world.insert_resource(PreviewMaterials::new(root));
+    let files = match ProjectFiles::load(root) {
+        Ok(files) => files,
+        Err(error) => {
+            let notice = format!("Bound models are drawn as boxes: {}", ErrorChain(&error));
+            steelgum_platform::log::warn(format_args!("Viewport: {notice}"));
+            return (SceneModels::default(), vec![notice]);
+        }
+    };
+    world.insert_resource(PreviewMaterials::new(root, files));
     load_profile(world, root, profile, unlit)
 }
 
@@ -137,7 +146,7 @@ mod tests {
             .init_asset::<StandardMaterial>()
             .init_asset::<Image>();
         let world = app.world_mut();
-        world.insert_resource(PreviewMaterials::new(root));
+        world.insert_resource(PreviewMaterials::new(root, ProjectFiles::default()));
 
         let (models, notices) = load_profile(world, root, profile, false);
         assert!(models.get("crate").is_some());

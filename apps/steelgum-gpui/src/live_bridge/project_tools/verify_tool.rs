@@ -70,11 +70,11 @@ mod tests {
         std::fs::create_dir(root.join("scenes"))?;
         std::fs::write(
             root.join("steelgum.json"),
-            r#"{"version":1,"name":"Test","scene":"scenes/room.json"}"#,
+            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json"}"#,
         )?;
         std::fs::write(
             root.join("scenes/room.json"),
-            r#"{"version":5,"objects":[]}"#,
+            steelgum::scene_fixture::upgrade(r#"{"version":5,"objects":[]}"#, "scenes/room.json"),
         )?;
         let result = run(root, args(json!({"only": ["compatibility"]})))?;
         assert_eq!(result["passed"], true, "{result}");

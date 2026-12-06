@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
-use super::files::ProjectFiles;
+use super::files::SearchedFiles;
 use super::{
     CodeReference, IdKind, Index, Reference, ReferenceError, ReferenceReport, Scenes, Search,
     Searched, path_list, scan, token,
@@ -191,7 +191,10 @@ pub fn rename_id(root: &Path, request: &RenameRequest) -> Result<RenamePlan, Ref
     check_code(request, &report.code)?;
 
     let mut by_file: BTreeMap<PathBuf, Vec<Reference>> = BTreeMap::new();
-    for reference in report.definitions.iter().chain(&report.references) {
+    // A reference that stores the record's UUID names it whatever its
+    // label, so only the label and references by label change.
+    let by_label = (report.references.iter()).filter(|reference| reference.uuid.is_none());
+    for reference in report.definitions.iter().chain(by_label) {
         by_file
             .entry(reference.file.clone())
             .or_default()
@@ -398,7 +401,7 @@ fn rewrite_file(
 
 /// Every renamed file must still load, and nothing the search covers may
 /// name the old ID.
-fn check_result(search: &Search, renamed: &ProjectFiles) -> Result<(), ReferenceError> {
+fn check_result(search: &Search, renamed: &SearchedFiles) -> Result<(), ReferenceError> {
     let (after, problems) = scan::scan(renamed);
     if !problems.is_empty() {
         let list: Vec<_> = problems

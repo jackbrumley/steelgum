@@ -111,7 +111,7 @@ mod tests {
 
     fn roof(rotation: [f32; 3]) -> SceneObject {
         serde_json::from_str(&format!(
-            r#"{{"id":"roof","center":[0,3,0],"size":[4,0.2,6],"color":[1,1,1],"solid":true,"rotation":{rotation:?}}}"#
+            r#"{{"id":"roof","uuid":"01900000-0000-7000-8000-000000000001","center":[0,3,0],"size":[4,0.2,6],"color":[1,1,1],"solid":true,"rotation":{rotation:?}}}"#
         ))
         .unwrap()
     }

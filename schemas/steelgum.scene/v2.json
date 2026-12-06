@@ -1,0 +1,167 @@
+{
+  "$defs": {
+    "Behavior": {
+      "description": "A renderer-independent behavior definition attached to an authored object.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Lifts a solid target straight up by `lift` metres at once, the first\ntime the subject enters this pass-through object, and keeps it there.",
+          "properties": {
+            "kind": {
+              "const": "open_door_on_enter",
+              "type": "string"
+            },
+            "lift": {
+              "format": "float",
+              "type": "number"
+            },
+            "target": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "target",
+            "lift"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "arrival": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "enter_scene",
+              "type": "string"
+            },
+            "scene": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "scene",
+            "arrival"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SceneGroup": {
+      "additionalProperties": false,
+      "description": "A named set of objects that the editor lists, selects, moves and duplicates\nas one item. Members keep their own world positions.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "members"
+      ],
+      "type": "object"
+    },
+    "SceneObject": {
+      "additionalProperties": false,
+      "properties": {
+        "behavior": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Behavior"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "center": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "color": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "solid": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "center",
+        "size",
+        "color",
+        "solid"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "groups": {
+      "items": {
+        "$ref": "#/$defs/SceneGroup"
+      },
+      "type": "array"
+    },
+    "objects": {
+      "items": {
+        "$ref": "#/$defs/SceneObject"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 2,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "version",
+    "objects"
+  ],
+  "title": "SceneDocument",
+  "type": "object"
+}

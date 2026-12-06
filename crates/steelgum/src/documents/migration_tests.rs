@@ -54,7 +54,7 @@ fn project() -> (tempfile::TempDir, KindRegistry) {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(
         folder.path().join(MANIFEST_FILE),
-        r#"{"version":1,"name":"Test","scene":"room.json","runner":null,"assets":null}"#,
+        r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"room.json","runner":null,"assets":null}"#,
     )
     .unwrap();
     std::fs::write(folder.path().join("lighting.json"), STORED).unwrap();

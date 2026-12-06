@@ -218,11 +218,7 @@ impl EngineKind for Recipe {
         self.step
             .inputs()
             .into_iter()
-            .map(|input| NamedFile {
-                pointer: input.pointer,
-                path: input.path,
-                base: FileBase::Project,
-            })
+            .map(|input| NamedFile::path(input.pointer, input.path, FileBase::Project))
             .collect()
     }
 }

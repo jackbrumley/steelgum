@@ -122,7 +122,9 @@ fn rules_only_routes_play_in_a_project_copy_without_textures() {
         .plugin(DoorGamePlugin)
         .playtest(&route, None, false)
         .expect_err("a full route loads the textures");
-    assert!(error.contains("color.png"), "{error}");
+    // Textures are named by file UUID; the copy has neither the files nor
+    // their sidecars.
+    assert!(error.contains("base_color texture"), "{error}");
 }
 
 #[test]
@@ -151,7 +153,8 @@ fn a_wrong_expectation_fails_with_what_the_game_published() {
     let route = folder.path().join("route.json");
     std::fs::write(
         &route,
-        r#"{"scene": "examples/door-game/scenes/room.json",
+        r#"{"kind": "steelgum.playtest-route", "version": 2,
+            "scene": "examples/door-game/scenes/room.json",
             "steps": [{"ticks": 10}],
             "expect": [{"state": "logic.movers", "equals": {"door": "open"}},
                        {"event": "goal-reached"}]}"#,
@@ -177,7 +180,8 @@ fn routes_that_do_not_fit_the_game_are_refused_before_it_runs() {
     let route = folder.path().join("route.json");
     std::fs::write(
         &route,
-        r#"{"scene": "examples/door-game/scenes/room.json",
+        r#"{"kind": "steelgum.playtest-route", "version": 2,
+            "scene": "examples/door-game/scenes/room.json",
             "steps": [{"ticks": 1, "actions": ["jump"]}],
             "expect": [{"state": "player.speed", "at_least": 1}]}"#,
     )
@@ -201,7 +205,8 @@ fn a_scene_whose_interactable_names_an_unknown_action_is_refused() {
     let route = folder.path().join("route.json");
     std::fs::write(
         &route,
-        r#"{"steps": [{"ticks": 1}], "expect": [{"state": "goal.reached", "equals": false}]}"#,
+        r#"{"kind": "steelgum.playtest-route", "version": 2,
+            "steps": [{"ticks": 1}], "expect": [{"state": "goal.reached", "equals": false}]}"#,
     )
     .expect("write the route");
     let error = match runner().playtest(&route, Some(&path), false) {

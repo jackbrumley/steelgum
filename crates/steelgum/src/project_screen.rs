@@ -6,19 +6,22 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+use crate::identity::Uuid;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-steelgum-record" = "screen"))]
 pub struct ScreenDefinition {
+    /// The screen's label, unique in the project and renameable.
     pub id: String,
+    /// The screen's identity. Buttons name a screen by it.
+    pub uuid: Uuid,
     pub title: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub button_label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub action: Option<String>,
     #[serde(default, skip_serializing_if = "ScreenKind::is_menu")]
     pub kind: ScreenKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub buttons: Option<Vec<ScreenButtonDefinition>>,
+    /// A menu's buttons, in focus order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<ScreenButtonDefinition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hud_labels: Vec<HudLabelDefinition>,
     /// A HUD widget that shows the available interaction's prompt with the
@@ -28,7 +31,7 @@ pub struct ScreenDefinition {
 }
 
 /// Where a HUD screen shows the interaction prompt. See [`crate::interaction`].
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InteractionPrompt {
     pub anchor: PromptAnchor,
@@ -49,7 +52,7 @@ fn is_origin(offset: &[i32; 2]) -> bool {
 
 /// The point of the window the interaction prompt is placed from: a corner,
 /// inset from the window's edges, or the centre, where a reticle sits.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PromptAnchor {
     TopLeft,
@@ -71,7 +74,9 @@ pub fn prompt_text(key: &str, prompt: &str, hold: bool) -> String {
 
 pub const MAX_SCREEN_ELEMENTS: usize = 4;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum ScreenKind {
     #[default]
@@ -85,18 +90,24 @@ impl ScreenKind {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScreenButtonDefinition {
+    /// The button's label, unique on its screen.
     pub id: String,
+    pub uuid: Uuid,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
+    /// The UUID of the menu screen the button opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_screen: Option<String>,
+    #[schemars(extend("x-steelgum-ref" = "screen"))]
+    pub target_screen: Option<Uuid>,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum HudAnchor {
     #[default]
@@ -124,10 +135,12 @@ impl HudAnchor {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HudLabelDefinition {
+    /// A renameable label, unique on its screen.
     pub id: String,
+    pub uuid: Uuid,
     pub text: String,
     #[serde(default)]
     pub anchor: HudAnchor,
@@ -135,7 +148,7 @@ pub struct HudLabelDefinition {
     pub binding: Option<HudBinding>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HudBinding {
     pub key: String,
@@ -151,7 +164,7 @@ impl HudBinding {
 }
 
 /// A named scalar published by a running game or supplied as an editor sample.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum HudValue {
     Integer(i64),
@@ -201,41 +214,17 @@ impl HudLabelDefinition {
     }
 }
 
-impl ScreenDefinition {
-    /// Return the explicit focus order, or the single button that
-    /// `button_label` and `action` describe when the screen lists none.
-    pub fn menu_buttons(&self) -> Cow<'_, [ScreenButtonDefinition]> {
-        match &self.buttons {
-            Some(buttons) => Cow::Borrowed(buttons),
-            None if self.button_label.is_empty() => Cow::Borrowed(&[]),
-            None => Cow::Owned(vec![ScreenButtonDefinition {
-                id: "primary".to_owned(),
-                label: self.button_label.clone(),
-                action: self.action.clone(),
-                target_screen: None,
-            }]),
-        }
-    }
-}
-
 pub(super) fn validate_screen(
     screen: &ScreenDefinition,
-    menu_ids: &HashSet<&str>,
+    menus: &HashSet<Uuid>,
     actions: &HashSet<&str>,
 ) -> Result<(), &'static str> {
     use crate::pause_menu::valid_label;
 
-    if !valid_label(&screen.title)
-        || (screen.buttons.is_none()
-            && !screen.button_label.is_empty()
-            && !valid_label(&screen.button_label))
-    {
+    if !valid_label(&screen.title) {
         return Err("screen labels need 1 to 24 printable ASCII characters");
     }
-    if screen.buttons.is_none() && screen.button_label.is_empty() && screen.action.is_some() {
-        return Err("a legacy action requires a button label");
-    }
-    let buttons = screen.menu_buttons();
+    let buttons = &screen.buttons;
     if buttons.len() > MAX_SCREEN_ELEMENTS || screen.hud_labels.len() > MAX_SCREEN_ELEMENTS {
         return Err("a screen can have up to four buttons and four HUD labels");
     }
@@ -256,8 +245,8 @@ pub(super) fn validate_screen(
         {
             return Err("screen buttons must use a registered action ID");
         }
-        if let Some(target) = button.target_screen.as_deref() {
-            if target == screen.id || !menu_ids.contains(target) {
+        if let Some(target) = button.target_screen {
+            if target == screen.uuid || !menus.contains(&target) {
                 return Err("screen buttons must target another menu screen");
             }
             if button.action.is_some() {
@@ -306,8 +295,10 @@ mod tests {
 
     #[test]
     fn hud_binding_uses_typed_live_values_and_preserves_static_labels() {
-        let mut label: HudLabelDefinition =
-            serde_json::from_str(r#"{"id":"doors","text":"Doors"}"#).unwrap();
+        let mut label: HudLabelDefinition = serde_json::from_str(
+            r#"{"id":"doors","uuid":"01900000-0000-7000-8000-000000000001","text":"Doors"}"#,
+        )
+        .unwrap();
         assert_eq!(label.display_text(Some(&HudValue::Integer(3))), "Doors");
 
         label.binding = Some(HudBinding {
@@ -325,15 +316,15 @@ mod tests {
     #[test]
     fn the_prompt_can_sit_below_the_centre_within_its_offset_limit() {
         let mut screen: ScreenDefinition = serde_json::from_str(
-            r#"{"id":"play","title":"Play","kind":"hud",
+            r#"{"id":"play","uuid":"01900000-0000-7000-8000-000000000001","title":"Play","kind":"hud",
                 "interaction_prompt":{"anchor":"center","offset":[0,48]}}"#,
         )
         .unwrap();
-        let empty = HashSet::new();
+        let (menus, actions) = (HashSet::new(), HashSet::new());
         let prompt = screen.interaction_prompt.clone().unwrap();
         assert_eq!(prompt.anchor, PromptAnchor::Center);
         assert_eq!(prompt.offset, [0, 48]);
-        assert!(validate_screen(&screen, &empty, &empty).is_ok());
+        assert!(validate_screen(&screen, &menus, &actions).is_ok());
         let corner: InteractionPrompt =
             serde_json::from_str(r#"{"anchor":"bottom-left"}"#).unwrap();
         assert_eq!(corner.offset, [0, 0]);
@@ -345,7 +336,7 @@ mod tests {
             anchor: PromptAnchor::Center,
             offset: [0, -5000],
         });
-        assert!(validate_screen(&screen, &empty, &empty).is_err());
+        assert!(validate_screen(&screen, &menus, &actions).is_err());
         let fraction =
             serde_json::from_str::<InteractionPrompt>(r#"{"anchor":"center","offset":[0,0.5]}"#);
         assert!(fraction.is_err(), "offsets are whole pixels");
@@ -354,20 +345,20 @@ mod tests {
     #[test]
     fn invalid_hud_sample_or_key_is_rejected() {
         let mut screen: ScreenDefinition = serde_json::from_str(
-            r#"{"id":"status","title":"Status","kind":"hud","hud_labels":[
-                {"id":"door","text":"Door","binding":{"key":"door-state","sample":"Closed"}}
+            r#"{"id":"status","uuid":"01900000-0000-7000-8000-000000000002","title":"Status","kind":"hud","hud_labels":[
+                {"id":"door","uuid":"01900000-0000-7000-8000-000000000003","text":"Door","binding":{"key":"door-state","sample":"Closed"}}
             ]}"#,
         )
         .unwrap();
-        let empty = HashSet::new();
-        assert!(validate_screen(&screen, &empty, &empty).is_ok());
+        let (menus, actions) = (HashSet::new(), HashSet::new());
+        assert!(validate_screen(&screen, &menus, &actions).is_ok());
         let binding = screen.hud_labels[0].binding.as_mut().unwrap();
         binding.sample = HudValue::Text("Open\nClosed".into());
-        assert!(validate_screen(&screen, &empty, &empty).is_err());
+        assert!(validate_screen(&screen, &menus, &actions).is_err());
 
         let binding = screen.hud_labels[0].binding.as_mut().unwrap();
         binding.sample = HudValue::Bool(false);
         binding.key = "Door State".into();
-        assert!(validate_screen(&screen, &empty, &empty).is_err());
+        assert!(validate_screen(&screen, &menus, &actions).is_err());
     }
 }

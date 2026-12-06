@@ -5,14 +5,19 @@ use serde_json::{Value, json};
 use super::*;
 use crate::kinds::{self, KindContext};
 
-const MANIFEST: &str = r#"{"version":1,"name":"Sounds","scene":"scenes/room.json",
-  "data_documents":[{"id":"sounds","label":"Sounds","path":"sounds.json","kind":"steelgum.sound-bank"}]}"#;
+fn manifest() -> String {
+    format!(
+        r#"{{{},"name":"Sounds","scene":"scenes/room.json",
+  "data_documents":[{{"id":"sounds","label":"Sounds","path":"sounds.json","kind":"steelgum.sound-bank"}}]}}"#,
+        crate::project::test_manifest::HEADER
+    )
+}
 
 fn project() -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("a temporary project");
     let root = folder.path();
     std::fs::create_dir_all(root.join("sounds")).expect("a sounds folder");
-    std::fs::write(root.join("steelgum.json"), MANIFEST).expect("the manifest");
+    std::fs::write(root.join("steelgum.json"), manifest()).expect("the manifest");
     std::fs::write(root.join("sounds/click.wav"), wav::tone(22_050, 0.1, 880.)).expect("a clip");
     std::fs::write(root.join("sounds/tock.wav"), wav::tone(22_050, 0.2, 440.)).expect("a clip");
     std::fs::write(root.join("sounds/drone.wav"), wav::tone(8_000, 3., 110.)).expect("a clip");
@@ -152,7 +157,7 @@ fn skipping_named_files_checks_bank_data_without_opening_clips() {
 fn validation_reports_an_event_two_banks_share() {
     let folder = project();
     let root = folder.path();
-    let manifest = MANIFEST.replace(
+    let manifest = manifest().replace(
         r#""kind":"steelgum.sound-bank"}]"#,
         r#""kind":"steelgum.sound-bank"},
           {"id":"more-sounds","label":"More","path":"more.json","kind":"steelgum.sound-bank"}]"#,

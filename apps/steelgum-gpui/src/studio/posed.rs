@@ -13,7 +13,7 @@ use glam::{Mat4, Vec3};
 use serde_json::{Value, json};
 use steelgum::animation::{Clip, ClipFile, Pose, Skeleton};
 use steelgum::project::resolve_project_path;
-use steelgum::rendering::model::{MeshPart, StaticModel};
+use steelgum::rendering::model::{MeshPart, PreviewModel, StaticModel};
 use steelgum_model::clearance::{Pairs, Surface, measure};
 use steelgum_model::skinning::{PosedPart, skin};
 use steelgum_model::static_model;
@@ -292,7 +292,7 @@ pub(super) fn transformed(mut part: MeshPart, matrix: Mat4) -> MeshPart {
 
 fn write(directory: &Path, stem: &str, parts: Vec<MeshPart>) -> Result<Piece> {
     let path = directory.join(format!("{stem}.json"));
-    std::fs::write(&path, serde_json::to_vec(&StaticModel { parts })?)
+    std::fs::write(&path, serde_json::to_vec(&PreviewModel::new(parts))?)
         .with_context(|| format!("Could not write {}", path.display()))?;
     Ok(Piece::Posed { path })
 }
@@ -378,7 +378,7 @@ mod tests {
         let Piece::Posed { path } = piece else {
             panic!("posed pieces only")
         };
-        let model: StaticModel = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let model = StaticModel::read(path).unwrap();
         model
             .parts
             .into_iter()

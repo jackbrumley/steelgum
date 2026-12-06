@@ -2,7 +2,7 @@ use super::*;
 
 /// A scene with a floor, the given structure groups and objects.
 fn scene(groups: &str, objects: &[String]) -> Scene {
-    Scene::from_json(&format!(
+    steelgum::scene_fixture::load(&format!(
         r#"{{"version": 4, "groups": [{groups}], "objects": [
           {{"id": "floor", "center": [0, -0.5, 0], "size": [40, 1, 40], "color": [1, 1, 1], "solid": true}},
           {}

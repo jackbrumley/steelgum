@@ -26,7 +26,7 @@ use serde_json::{Map, Value};
 use super::scripted::RouteStep;
 
 /// One tick of the timeline.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct TraceEntry {
     pub tick: u32,
     /// The step whose first tick this is, and the input it applies.
@@ -41,7 +41,7 @@ pub struct TraceEntry {
 }
 
 /// What a route step applies over its ticks.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct AppliedStep {
     /// The step's position in the route, from zero.
     pub index: usize,

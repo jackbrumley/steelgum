@@ -187,8 +187,7 @@ impl Writer<'_> {
         if added.is_empty() {
             return;
         }
-        let (Some((_, first_key, first)), Some((_, _, last))) = (entries.first(), entries.last())
-        else {
+        let (Some((_, first_key, first)), Some(_)) = (entries.first(), entries.last()) else {
             edits.push((
                 old.range.clone(),
                 self.render_in_place(old, &Node::Object(new.to_vec())),
@@ -210,22 +209,40 @@ impl Writer<'_> {
             .iter()
             .map(|(_, _, child)| child)
             .find(|child| !matches!(child.kind, Kind::Leaf(_)));
-        let mut insertion = String::new();
+        // Each new member goes after the member before it in the new
+        // order, so a header or an identity lands where its type writes it.
+        // Members with no kept member before them go before the first one.
+        let mut insertions: Vec<(usize, String)> = Vec::new();
         for (key, value) in added {
-            insertion.push(',');
-            insertion.push_str(&separator);
-            push_string(key, &mut insertion);
-            insertion.push_str(colon);
+            let at = new.iter().position(|(name, _)| name == key).unwrap_or(0);
+            let anchor = new[..at].iter().rev().find_map(|(name, _)| {
+                entries
+                    .iter()
+                    .find(|(old, _, _)| old == name)
+                    .map(|(_, _, child)| child.range.end)
+            });
+            let mut member = String::new();
+            push_string(key, &mut member);
+            member.push_str(colon);
             match sibling {
                 Some(sibling) if !self.text(&sibling.range).contains('\n') => {
-                    render_compact(value, spaced, &mut insertion)
+                    render_compact(value, spaced, &mut member)
                 }
-                _ if separator.contains('\n') => render_pretty(value, &indent, &mut insertion),
-                _ => render_compact(value, spaced, &mut insertion),
+                _ if separator.contains('\n') => render_pretty(value, &indent, &mut member),
+                _ => render_compact(value, spaced, &mut member),
+            }
+            let (position, text) = match anchor {
+                Some(end) => (end, format!(",{separator}{member}")),
+                None => (*first_key, format!("{member},{separator}")),
+            };
+            match insertions.iter_mut().find(|(at, _)| *at == position) {
+                Some((_, existing)) => existing.push_str(&text),
+                None => insertions.push((position, text)),
             }
         }
-        let end = last.range.end;
-        edits.push((end..end, insertion));
+        for (position, text) in insertions {
+            edits.push((position..position, text));
+        }
     }
 
     fn array(&self, old: &Spanned, items: &[Spanned], new: &[Node], edits: &mut Edits) {

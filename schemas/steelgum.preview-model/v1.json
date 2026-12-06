@@ -1,0 +1,86 @@
+{
+  "$defs": {
+    "MeshPart": {
+      "additionalProperties": false,
+      "properties": {
+        "colors": {
+          "description": "Linear RGBA vertex colours.",
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "indices": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "metallic": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "normals": {
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "positions": {
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "roughness": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "positions",
+        "normals",
+        "colors",
+        "indices",
+        "roughness"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "parts": {
+      "items": {
+        "$ref": "#/$defs/MeshPart"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "parts"
+  ],
+  "title": "StaticModel",
+  "type": "object"
+}

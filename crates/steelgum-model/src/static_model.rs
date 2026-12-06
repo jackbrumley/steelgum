@@ -68,7 +68,8 @@ mod tests {
     use super::*;
     use steelgum_platform::error_chain::ErrorChain;
 
-    const TRIANGLE: &str = r#"{"parts":[{"positions":[[0,0,0],[1,0,0],[0,1,0]],
+    const TRIANGLE: &str = r#"{"kind":"steelgum.preview-model","version":2,
+        "uuid":"01900000-0000-7000-8000-0000000000b1","parts":[{"positions":[[0,0,0],[1,0,0],[0,1,0]],
         "normals":[[0,0,1],[0,0,1],[0,0,1]],"colors":[[1,1,1,1],[1,1,1,1],[1,1,1,1]],
         "indices":[0,1,2],"roughness":0.5}]}"#;
 

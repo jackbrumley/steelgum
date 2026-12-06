@@ -1,0 +1,60 @@
+{
+  "kind": "steelgum.playtest-run",
+  "version": 2,
+  "finished_at": 1764900000000,
+  "result": {
+    "route": "playtests/door-room.json",
+    "scene": "scenes/room.json",
+    "report": {
+      "scene_sha256": "5f2b8a1c9d0e7f6a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809a1b",
+      "ticks": 135,
+      "goal_reached": true,
+      "events": [
+        {
+          "tick": 40,
+          "trigger": "plate",
+          "door": "door",
+          "scene": "scenes/room.json"
+        }
+      ],
+      "scene_events": [
+        {
+          "tick": 41,
+          "scene": "scenes/room.json",
+          "kind": "mover-opened",
+          "label": "Door opened",
+          "object": "door",
+          "position": [
+            0.0,
+            1.0,
+            -2.0
+          ],
+          "object_uuid": "0193a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2c"
+        }
+      ],
+      "scenes": [],
+      "transitions": [],
+      "assertions": [
+        {
+          "id": "goal",
+          "label": "Reach the goal",
+          "passed": true,
+          "detail": "goal.reached is true",
+          "scene": "scenes/room.json",
+          "object": "goal"
+        }
+      ]
+    },
+    "passed": true,
+    "expected_event": true,
+    "expected_trigger": "plate",
+    "expected_door": "door",
+    "inspect": "plate",
+    "inspect_scene": "scenes/room.json",
+    "route_sha256": "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+    "inspect_uuid": "0193a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b"
+  },
+  "capture": {
+    "Unavailable": "Runs outside the editor have no viewport capture"
+  }
+}

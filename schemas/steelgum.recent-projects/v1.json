@@ -1,0 +1,53 @@
+{
+  "type": "object",
+  "properties": {
+    "active": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RecentProject"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "recent": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RecentProject"
+      }
+    }
+  },
+  "required": [
+    "recent"
+  ],
+  "description": "The project the editor has open and the projects opened before it,\nnewest first.",
+  "title": "ProjectHistory",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "RecentProject": {
+      "type": "object",
+      "properties": {
+        "worktree": {
+          "type": "string"
+        },
+        "scene": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "worktree"
+      ]
+    }
+  }
+}

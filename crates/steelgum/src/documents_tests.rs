@@ -4,15 +4,17 @@ use super::*;
 use steelgum_platform::error_chain::ErrorChain;
 
 const MANIFEST: &str = r#"{
-  "version": 1,
+  "kind": "steelgum.project",
+  "version": 2,
+  "uuid": "01900000-0000-7000-8000-000000000000",
   "name": "Test",
   "scene": "scenes/room.json",
   "runner": null,
   "assets": null,
   "input": {
-    "contexts": [{"id": "gameplay", "label": "Gameplay"}],
+    "contexts": [{"id": "gameplay", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Gameplay"}],
     "actions": [
-      {"id":"fire","label":"Fire","context":"gameplay","bindings":["MouseLeft"]}
+      {"id":"fire","uuid":"01900000-0000-7000-8000-0000000000a1","label":"Fire","context":"01900000-0000-7000-8000-0000000000c1","bindings":["MouseLeft"]}
     ]
   },
   "data_documents": [
@@ -47,20 +49,21 @@ const SCHEMA: &str = r#"{
 fn project() -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
+    let room = crate::scene_fixture::upgrade(ROOM, "scenes/room.json");
     for (path, text) in [
         ("steelgum.json", MANIFEST),
         ("data/catalogue.json", CATALOGUE),
         ("data/catalogue.schema.json", SCHEMA),
-        (
-            "scenes/room.json",
-            r#"{"version":1,"objects":[{"id":"player-start","center":[0,0.5,0],"size":[1,1,1],"color":[1,1,1],"solid":false},{"id":"pad","center":[0,0,2],"size":[1,0.1,1],"color":[1,1,1],"solid":false},{"id":"door","center":[0,1,4],"size":[2,2,0.2],"color":[1,1,1],"solid":true}]}"#,
-        ),
+        ("scenes/room.json", &room),
     ] {
         std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
         std::fs::write(root.join(path), text).unwrap();
     }
     folder
 }
+
+/// The room, authored in version 1.
+const ROOM: &str = r#"{"version":1,"objects":[{"id":"player-start","center":[0,0.5,0],"size":[1,1,1],"color":[1,1,1],"solid":false},{"id":"pad","center":[0,0,2],"size":[1,0.1,1],"color":[1,1,1],"solid":false},{"id":"door","center":[0,1,4],"size":[2,2,0.2],"color":[1,1,1],"solid":true}]}"#;
 
 fn ops(value: serde_json::Value) -> Vec<PatchOp> {
     serde_json::from_value(value).unwrap()
@@ -145,7 +148,7 @@ fn the_manifest_edit_must_parse_and_keep_input_bindings_unique() {
     let sha = read(root, "steelgum.json").unwrap().sha256;
     let conflict = ErrorChain(&edit(root, "steelgum.json", Some(&sha), None, &ops(json!([
         {"op": "add", "path": "/input/actions/-",
-         "value": {"id": "shoot", "label": "Shoot", "context": "gameplay", "bindings": ["MouseLeft"]}}
+         "value": {"id": "shoot", "uuid": "01900000-0000-7000-8000-0000000000a2", "label": "Shoot", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["MouseLeft"]}}
     ]))).unwrap_err()).to_string();
     assert!(
         conflict.contains("triggers both \"fire\" and \"shoot\""),
@@ -158,7 +161,7 @@ fn the_manifest_edit_must_parse_and_keep_input_bindings_unique() {
         None,
         &ops(json!([
             {"op": "add", "path": "/input/actions/-",
-             "value": {"id": "crouch", "label": "Crouch", "context": "gameplay", "bindings": ["KeyC"]}}
+             "value": {"id": "crouch", "uuid": "01900000-0000-7000-8000-0000000000a3", "label": "Crouch", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyC"]}}
         ])),
     )
     .unwrap();
@@ -180,7 +183,7 @@ fn the_manifest_edit_must_parse_and_keep_input_bindings_unique() {
 fn creates_playtests_that_name_real_objects() {
     let folder = project();
     let root = folder.path();
-    let route = json!({"scene": "scenes/room.json", "expected_trigger": "pad", "expected_door": "gate",
+    let route = json!({"kind": "steelgum.playtest-route", "version": 2, "scene": "scenes/room.json", "expected_trigger": "pad", "expected_door": "gate",
                        "steps": [{"forward": 1, "strafe": 0, "ticks": 60}]});
     let error = edit(root, "playtests/walk.json", None, Some(&route), &[])
         .unwrap_err()
@@ -324,7 +327,7 @@ fn rejects_bad_declarations() {
 fn edits_a_registered_kind_with_its_schema_and_rules() {
     let folder = project();
     let root = folder.path();
-    let paint = json!({"id": "paint", "name": "Paint", "roughness": 0.5,
+    let paint = json!({"id": "paint", "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c41", "name": "Paint", "roughness": 0.5,
                        "uv": {"projection": "world_box", "tile_size": 1}});
     let add = |material: serde_json::Value| {
         ops(json!([{"op": "add", "path": "/materials", "value": [material]}]))
@@ -345,7 +348,9 @@ fn edits_a_registered_kind_with_its_schema_and_rules() {
     assert!(!root.join("materials.json").exists(), "a plan never writes");
     assert_eq!(planned.kind.as_deref(), Some("steelgum.surface-materials"));
     assert!(
-        planned.after.starts_with("{\n  \"version\": 1,"),
+        planned
+            .after
+            .starts_with("{\n  \"kind\": \"steelgum.surface-materials\",\n  \"version\": 2,"),
         "{}",
         planned.after
     );

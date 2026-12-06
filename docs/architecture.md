@@ -126,8 +126,10 @@ committed. The project review marks its objects as additions.
 
 ## Project workspace
 
-The versioned `steelgum.json` manifest locates the starting scene, optional
-assets, and a Cargo binary for the game. Desktop and agent commands use the
+The `steelgum.json` manifest, the registered kind `steelgum.project`
+(version 2), locates the starting scene, optional assets, and a Cargo
+binary for the game. It starts with the file header and the project's
+`uuid`, which tools mint once and never change. Desktop and agent commands use the
 same manifest discovery and Git comparison. The agent JSON interface
 inspects projects, resolves selected objects by stable ID, and formats review
 requests.
@@ -140,8 +142,8 @@ game's built-in font. The UI tool previews the settings over the scene and
 saves edits to the same manifest that the game loads at startup. The game
 owns input, cursor capture, and the player's current sensitivity.
 
-The optional `screens` list adds screens with a stable `id`, a `title`,
-and a `button_label`. Expand **UI** in the tool sidebar, then select a
+The optional `screens` list adds screens with a stable `id`, a `uuid` and
+a `title`. Expand **UI** in the tool sidebar, then select a
 screen to open its preview and properties. Choosing another tool
 collapses the screen list.
 **New Screen** appends a template. Use **Edit** in a custom screen's
@@ -151,10 +153,13 @@ order. Each button can use a registered `screen_actions` ID or open
 another menu screen. HUD screens layer up to four text labels at viewport
 corners. The preview updates while you edit.
 
-Menu definitions save ordered `buttons` objects with stable IDs and
-optional `action` or `target_screen` fields. Legacy `button_label` and
-`action` fields still load as one button. A HUD screen declares
-`"kind": "hud"` and `hud_labels` with `id`, `text`, and `anchor`.
+Menu definitions save ordered `buttons` objects with stable IDs, UUIDs
+and optional `action` or `target_screen` fields. `target_screen` stores
+the UUID of the menu screen it opens. A HUD screen declares
+`"kind": "hud"` and `hud_labels` with `id`, `uuid`, `text`, and
+`anchor`. Version 1 manifests described a single button with a screen's
+`button_label` and `action`; the version 2 migration turns it into a
+`primary` button.
 Game code chooses where to show the authored screens and implements
 the registered actions.
 **Open Definition** opens the manifest or the current scene file in the
@@ -455,12 +460,38 @@ property under **Gameplay properties**: a field for numbers (empty leaves it
 unset), one option per choice and an On/Off toggle for flags. The selected
 object's properties also appear in its read-only summary.
 
-### Scene version 4
+### Scene version 7
 
-Scene version 4 adds three things: an optional object `rotation`, typed
-group `properties` and destructible `structure` blocks on groups. Older
-scenes load unchanged. The first batch edit that needs any of them raises
-the scene to version 4 and keeps the rest of its text.
+A scene file is the registered kind `steelgum.scene`, version 7. It starts
+with the header and the scene's own `uuid`:
+
+```json
+{"kind": "steelgum.scene", "version": 7, "uuid": "…",
+ "groups": [{"id": "entry", "uuid": "…", "name": "Entry", "members": ["<door uuid>", "<plate uuid>"]}],
+ "objects": [
+   {"id": "door", "uuid": "<door uuid>", "center": [0, 1, 0], "size": [1, 2, 0.2], "color": [9, 9, 9], "solid": true},
+   {"id": "plate", "uuid": "<plate uuid>", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false,
+    "behavior": {"kind": "open_door_on_enter", "target": "<door uuid>", "lift": 2}}]}
+```
+
+- Every object and group has a renameable label `id` and an immutable
+  `uuid`. Tools mint a UUIDv7 for every created or duplicated record.
+- Every reference stores the UUID alone: group members, door and
+  `activate` targets, structure `densities` keys and `bonds` ends, an
+  object's `material`, and a scene exit's `scene` (the destination file's
+  `uuid`) and `arrival` (an object UUID in that scene).
+- The loader refuses any other version with an error naming
+  `steelgum --upgrade-project`, and refuses missing, malformed and
+  duplicate UUIDs and references to records the scene lacks. An edit that
+  changes a record's UUID is refused, undo and redo included.
+- Scene edit operations still take labels: `steelgum_edit_scene` accepts a
+  label or a UUID for a behavior's target, an exit's scene (a path or UUID)
+  and arrival, and a material, and stores the UUID. A batch can create a
+  door and the trigger that opens it together.
+
+Versions 2 to 6 added groups, typed properties, rotation with structures
+and group properties, materials, then logic, lights and the environment.
+`docs/data-formats.md` records their history.
 
 ### Object rotation and group properties
 
@@ -655,9 +686,11 @@ limits, and fixes `kind` to the kind's ID and `version` to its current
 version. It rejects a schema that uses a keyword Steelgum's own checker does
 not validate, a missing header field, and a migration chain with a gap.
 Kind IDs are `steelgum.NAME`. A kind lives at a fixed path, such as
-`materials.json` for the surface material library, which needs no manifest
-entry, or wherever the project declares it with `kind` in
-`data_documents`.
+`materials.json` for the surface material library or `steelgum.json`
+for the manifest, which need no manifest entry; in files found by name,
+such as preview models (`**/*.preview.json` and `**/previews/*.json`,
+kind `steelgum.preview-model`); or wherever the project declares it with
+`kind` in `data_documents`.
 
 `Kind::load` reads the file header (`kind` and `version`), validates the
 schema, deserializes the type and runs `check`. Every problem carries a
@@ -1174,35 +1207,38 @@ available. The rest of the HUD runtime is porting item 6.
 ### Surface materials
 
 A project's surface materials live in `materials.json` beside
-`steelgum.json`. Each material has a stable `id`, a display `name`, PBR
-factors, optional texture maps and a UV layout. A scene object names one
-with `"material": "concrete"` and is drawn with it instead of its flat
-`color`. Scenes with materials use scene version 5. Assigning the first
-material raises an older scene to version 5 and keeps the rest of its text;
-older scenes load unchanged, so no migration is needed.
+`steelgum.json`, the registered kind `steelgum.surface-materials` at
+version 2. Each material has a renameable label `id`, an immutable `uuid`
+that tools mint, a display `name`, PBR factors, optional texture maps and a
+UV layout. A scene object names one
+by its UUID in `material` and is drawn with it instead of its flat
+`color`. Tools take the material's label or UUID.
 
 ```json
 {
-  "version": 1,
+  "kind": "steelgum.surface-materials",
+  "version": 2,
   "materials": [
     {
       "id": "concrete",
+      "uuid": "0193b7a2-41c5-7e0a-9c3d-2f6a8b1e4d70",
       "name": "Concrete",
       "roughness": 1.0,
       "textures": {
-        "base_color": "assets/textures/concrete/color.png",
-        "normal": "assets/textures/concrete/normal.png",
-        "orm": "assets/textures/concrete/orm.png"
+        "base_color": "0193b7a2-41c5-7e0a-9c3d-2f6a8b1e4d71",
+        "normal": "0193b7a2-41c5-7e0a-9c3d-2f6a8b1e4d72",
+        "orm": "0193b7a2-41c5-7e0a-9c3d-2f6a8b1e4d73"
       },
       "uv": {"projection": "world_box", "tile_size": 2.0}
     },
     {
       "id": "painted-steel",
+      "uuid": "0193b7a2-41c5-7e0a-9c3d-2f6a8b1e4d74",
       "name": "Painted steel",
       "object_tint": true,
       "roughness": 1.0,
       "metallic": 1.0,
-      "textures": {"base_color": "assets/textures/painted-steel/color.png"},
+      "textures": {"base_color": "0193b7a2-41c5-7e0a-9c3d-2f6a8b1e4d75"},
       "uv": {"projection": "object_box", "tile_size": 1.0}
     }
   ]
@@ -1214,8 +1250,12 @@ older scenes load unchanged, so no migration is needed.
   too, so one painted material serves many colours.
 - `roughness` and `metallic` multiply the ORM texture's green and blue
   channels. Use 1 with an ORM texture and the real value without one.
-- Textures are project-relative 8-bit PNG files of at most 8192 pixels a
-  side and 64 MiB. `base_color` is sRGB. `normal` is a tangent-space normal
+- Textures are 8-bit PNG project files of at most 8192 pixels a side and
+  64 MiB, each named by its file UUID. The UUID lives in a `.uid` sidecar
+  beside the file (`color.png.uid`, kind `steelgum.file-identity`), so a
+  texture keeps its identity when it moves with its sidecar.
+  `steelgum_edit_material` takes a path or a UUID and writes the sidecar a
+  path lacks; `steelgum_materials` lists each UUID's file. `base_color` is sRGB. `normal` is a tangent-space normal
   map in the OpenGL convention, green up. `orm` packs linear occlusion (red),
   roughness (green) and metallic (blue), as glTF does.
 - `uv.tile_size` is the metres one texture repeat covers on every face.
@@ -1225,8 +1265,8 @@ older scenes load unchanged, so no migration is needed.
   the pattern moves with the object. Vertical faces are upright. A rotated
   object projects along its own axes, so its texture turns with it.
 
-Loading the library checks its IDs, factors, tile sizes and every texture
-file. `steelgum_validate` also reports objects that name a missing material.
+Loading the library checks its IDs and UUIDs, factors, tile sizes, and
+resolves and checks every texture file through the project's sidecars. `steelgum_validate` also reports objects that name a missing material.
 The renderer (`steelgum_bevy::scene::SurfaceMaterials`) decodes each texture
 once, builds its mip levels, and gives each textured object a unit cube with
 UVs and tangents from its size. It describes each material as a
@@ -1250,16 +1290,16 @@ through MCP.
 
 ### Scene environment and lights
 
-Scene version 6 adds an optional `environment` block and an optional
-`light` on objects, beside movers, interactables and `activate` triggers
-(see [Scene logic](#scene-logic-triggers-and-movers)): all five arrived in
-version 6, with one migration. Older scenes load unchanged; the first edit
-that adds any of them raises the scene to version 6 and keeps the rest of
-its text.
+A scene has an optional `environment` block and objects an optional
+`light`, beside movers, interactables and `activate` triggers (see
+[Scene logic](#scene-logic-triggers-and-movers)). All five arrived in scene
+version 6.
 
 ```json
 {
-  "version": 6,
+  "kind": "steelgum.scene",
+  "version": 7,
+  "uuid": "…",
   "environment": {
     "sun": {
       "position": {"kind": "time_of_day", "hour": 15.5, "latitude_degrees": -37.8,
@@ -2024,15 +2064,19 @@ as fractions of the object's size. The default is bottom center
 (`[0, -0.5, 0]`). The model keeps its authored scale and the box supplies
 picking, selection, and editing bounds.
 
-An asset is a baked preview model `.json` or a `.glb` or `.gltf` file;
-`ModelFormat::of` decides by extension, and project validation refuses
-any other. `steelgum_model::static_model::read` is the one reader: a
+An asset is a baked preview model `.json` or a `.glb` or `.gltf` file,
+named by file UUID: the preview model stores its own, and a glTF file
+keeps it in its `.uid` sidecar. `ProjectFiles` turns the UUID into the
+file, and `ModelFormat::of` decides the format by that file's extension,
+refusing any other. `steelgum_model::static_model::read` is the one reader: a
 preview model gives its indexed triangles with positions, normals, linear
 vertex colours, roughness and metallic values, and optionally UV sets,
-tangents and a full `material` with textures; a glTF file gives its meshes
-at rest with their glTF materials and textures. `SceneModels::load`
-(`steelgum-bevy`) turns them into Bevy meshes through the preview material
-chain below, each asset once.
+tangents and a full `material` with textures, each image named by file
+UUID (`{"kind": "asset", "file": UUID}`); a glTF file gives its meshes
+at rest with their glTF materials and textures. `SceneModels::load(world,
+root, profile, &files, unlit)` (`steelgum-bevy`) turns them into Bevy
+meshes through the preview material chain below, each asset once, and
+`SceneModels::get(object.uuid)` gives an object's model.
 
 The editor viewport and the game runner both draw from `SceneModels`, and
 `bound_model_transform` places a model for all three of the viewport, the
@@ -2121,9 +2165,11 @@ Decisions:
    attachments either relative to a joint or in the character's own space.
    The builder converts to local space and checks every name. Joints a frame
    leaves out hold their rest pose under their parent.
-5. **Clip files are versioned JSON** (`NAME.clip.json`, format
-   `steelgum-clip`, version 1), naming the skeleton's GLB. Loading checks the
-   version, key order and every joint against the skeleton. Clips also load
+5. **Clip files are versioned JSON** (`NAME.clip.json`, the registered kind
+   `steelgum.animation-clip`, version 2), naming the skeleton's GLB. Each
+   clip file keeps its own `uuid`. Loading checks the header, key order and
+   every joint against the skeleton; an older clip names
+   `steelgum --upgrade-project`. Clips also load
    straight from a GLB's animations; cubic spline curves are resampled to
    linear keys at 60 per second. A 31-frame, 53-joint clip is about 300 KB as
    JSON. Writing clips as glTF animations, or a binary form, is a follow-up the
@@ -2184,7 +2230,8 @@ renders, strips and thumbnails do (see below).
    the image. CPU skinning keeps the UVs and turns the tangents.
 2. A posed part carries a renderer-free `steelgum::rendering::material::
    PbrMaterial` whose texture slots name their image as a glTF file and
-   index (`ImageRef::Gltf`) or an image file (`ImageRef::File`). The
+   index (`ImageRef::Gltf`), an image file (`ImageRef::File`) or, in a
+   project's preview model, an image file by UUID (`ImageRef::Asset`). The
    material colour stays in the vertex colours, so clearance colouring
    still replaces it.
 3. `steelgum_bevy::scene::standard_material` is the one function that turns

@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Game code ledger",
+  "description": "steelgum-game-ledger.json: every code file in a game, the porting items that replace it, and a baseline that only falls.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1,
+      "description": "The ledger version."
+    },
+    "baseline": {
+      "type": "object",
+      "description": "Total lines, test lines and flag counts. The baseline only falls.",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "test_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "flags": {
+          "type": "object",
+          "properties": {
+            "engine-domain": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tuning-constant": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "embedded-data": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "raw-input": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "external-tooling": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "engine-domain",
+            "tuning-constant",
+            "embedded-data",
+            "raw-input",
+            "external-tooling"
+          ]
+        }
+      },
+      "required": [
+        "lines",
+        "test_lines",
+        "flags"
+      ],
+      "additionalProperties": false
+    },
+    "files": {
+      "type": "object",
+      "description": "Every code file in the game, by relative path.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "port_item": {
+            "description": "A porting plan item number, \"game-rule\" or \"unmapped\".",
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "enum": [
+                  "game-rule",
+                  "unmapped"
+                ]
+              }
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "port_item",
+          "note"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "approved_growth": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "A YYYY-MM-DD date.",
+            "minLength": 10,
+            "maxLength": 10
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "approved_by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tool_request": {
+            "type": "string",
+            "minLength": 1
+          },
+          "flags": {
+            "type": "object",
+            "properties": {
+              "engine-domain": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tuning-constant": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "embedded-data": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "raw-input": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "external-tooling": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "date",
+          "files",
+          "lines",
+          "approved_by",
+          "tool_request"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "version",
+    "baseline",
+    "files",
+    "approved_growth"
+  ],
+  "additionalProperties": false
+}

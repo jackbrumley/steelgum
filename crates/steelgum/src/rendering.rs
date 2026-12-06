@@ -13,7 +13,7 @@ use crate::{
 pub mod material;
 pub mod model;
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectRendering {
     pub environment: RenderEnvironment,
@@ -23,7 +23,7 @@ pub struct ProjectRendering {
     pub scenes: Vec<SceneRendering>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenderEnvironment {
     pub background: [u8; 3],
@@ -36,7 +36,7 @@ pub struct RenderEnvironment {
     pub sun_shadows: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SceneRendering {
     pub scene: PathBuf,
@@ -77,7 +77,7 @@ impl SceneRendering {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditorCameraStart {
     pub anchor: String,
@@ -110,7 +110,7 @@ impl EditorCameraStart {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EnclosureGrid {
     pub spacing: f32,
@@ -229,11 +229,6 @@ impl ProjectRendering {
             let mut modeled = HashSet::new();
             for model in &appearance.preview_models {
                 validate_relative(&model.asset)?;
-                if model::ModelFormat::of(&model.asset).is_err() {
-                    return Err(invalid(
-                        "preview model assets must be .glb, .gltf or preview model .json files",
-                    ));
-                }
                 if model.objects.is_empty()
                     || !model
                         .objects

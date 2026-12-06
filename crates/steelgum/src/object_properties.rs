@@ -20,7 +20,7 @@ const MAX_DESCRIPTION_LENGTH: usize = 240;
 const MAX_TEXT_LENGTH: usize = 128;
 
 /// A property value. Its kind must match the property's declaration.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum PropertyValue {
     Flag(bool),
@@ -295,7 +295,7 @@ mod tests {
 
     fn object(properties: &str) -> SceneObject {
         serde_json::from_str(&format!(
-            r#"{{"id":"panel","center":[0,1,0],"size":[1,2,0.1],"color":[9,9,9],"solid":true,"properties":{properties}}}"#
+            r#"{{"id":"panel","uuid":"01900000-0000-7000-8000-000000000001","center":[0,1,0],"size":[1,2,0.1],"color":[9,9,9],"solid":true,"properties":{properties}}}"#
         ))
         .unwrap()
     }

@@ -1,14 +1,15 @@
 use super::*;
 
-const MANIFEST: &str = r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
   "object_properties":[{"id":"cover","label":"Cover","kind":"choice","choices":["shield"]}]}"#;
 
 const ROOM: &str = r#"{"version":5,"objects":[
   {"id":"wall","center":[0,1,0],"size":[4,2,0.2],"color":[9,9,9],"solid":true,"material":"paint"}
 ]}"#;
 
-const MATERIALS: &str = r#"{"version":1,"materials":[
-  {"id":"paint","name":"Paint","roughness":0.5,"uv":{"projection":"world_box","tile_size":1}}
+// The material UUID the scene migration derives from the label `paint`.
+const MATERIALS: &str = r#"{"kind":"steelgum.surface-materials","version":2,"materials":[
+  {"id":"paint","uuid":"79cf1ecc-9df0-54a6-9178-7516345ac41d","name":"Paint","roughness":0.5,"uv":{"projection":"world_box","tile_size":1}}
 ]}"#;
 
 struct Project {
@@ -20,9 +21,17 @@ impl Project {
         let folder = tempfile::tempdir().unwrap();
         let project = Self { folder };
         project.write("steelgum.json", MANIFEST);
-        project.write("scenes/room.json", ROOM);
+        project.write_scene(ROOM);
         project.write("materials.json", MATERIALS);
         project
+    }
+
+    /// Write a version 5 scene, raised to the current version, as the room.
+    fn write_scene(&self, legacy: &str) {
+        self.write(
+            "scenes/room.json",
+            &crate::scene_fixture::upgrade(legacy, "scenes/room.json"),
+        );
     }
 
     fn root(&self) -> &Path {
@@ -58,7 +67,7 @@ fn reports_each_valid_scene_change_once() {
         "the starting content is the baseline"
     );
 
-    project.write("scenes/room.json", &ROOM.replace("[0,1,0]", "[2,1,0]"));
+    project.write_scene(&ROOM.replace("[0,1,0]", "[2,1,0]"));
     let reloads = watcher.poll();
     let [Reload::Scene { path, scene }] = reloads.as_slice() else {
         panic!("expected a scene reload, got {reloads:?}");
@@ -68,11 +77,11 @@ fn reports_each_valid_scene_change_once() {
     assert!(watcher.poll().is_empty());
 
     // Saving the same bytes again is not a change.
-    project.write("scenes/room.json", &ROOM.replace("[0,1,0]", "[2,1,0]"));
+    project.write_scene(&ROOM.replace("[0,1,0]", "[2,1,0]"));
     assert!(watcher.poll().is_empty());
 
     watcher.unwatch_scene(Path::new("scenes/room.json"));
-    project.write("scenes/room.json", ROOM);
+    project.write_scene(ROOM);
     assert!(watcher.poll().is_empty());
 }
 
@@ -86,19 +95,19 @@ fn rejects_a_scene_the_game_could_not_use_and_recovers() {
     assert_eq!(path, Path::new("scenes/room.json"));
     assert!(watcher.poll().is_empty(), "a rejection is reported once");
 
-    project.write("scenes/room.json", &ROOM.replace("\"paint\"", "\"marble\""));
+    project.write_scene(&ROOM.replace("\"paint\"", "\"marble\""));
     let (_, reason) = rejection(watcher.poll());
-    assert!(reason.contains("marble"), "{reason}");
+    assert!(reason.contains("\"wall\" uses material"), "{reason}");
 
     let typed = ROOM.replace(
         "\"material\":\"paint\"",
         "\"properties\":{\"cover\":\"glass\"}",
     );
-    project.write("scenes/room.json", &typed);
+    project.write_scene(&typed);
     let (_, reason) = rejection(watcher.poll());
     assert!(reason.contains("glass"), "{reason}");
 
-    project.write("scenes/room.json", ROOM);
+    project.write_scene(ROOM);
     assert!(matches!(watcher.poll().as_slice(), [Reload::Scene { .. }]));
 }
 
@@ -176,7 +185,11 @@ fn lists_changed_paths_including_the_manifest_without_loading_them() {
 fn follows_a_project_whose_manifest_appears_later() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
-    std::fs::write(root.join("room.json"), ROOM).unwrap();
+    std::fs::write(
+        root.join("room.json"),
+        crate::scene_fixture::upgrade(ROOM, "room.json"),
+    )
+    .unwrap();
     let mut watcher = ProjectWatcher::new(root);
     watcher.watch_scene(Path::new("room.json"));
     assert!(watcher.changes().is_empty());

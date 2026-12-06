@@ -13,26 +13,28 @@ Steelgum validates the declarations when the manifest loads. The
 ```json
 "input": {
   "contexts": [
-    {"id": "gameplay", "label": "Gameplay"},
-    {"id": "on-foot", "label": "On foot", "parent": "gameplay"},
-    {"id": "seated", "label": "In a vehicle", "parent": "gameplay"},
-    {"id": "menu", "label": "Menus"}
+    {"id": "gameplay", "uuid": "6b259fef-b23c-54ff-b560-382a9f7f7ec6", "label": "Gameplay"},
+    {"id": "on-foot", "uuid": "a76b3c9c-f5d1-5088-afa2-e034a6f702ff", "label": "On foot",
+     "parent": "6b259fef-b23c-54ff-b560-382a9f7f7ec6"}
   ],
   "actions": [
-    {"id": "fire", "label": "Fire", "context": "gameplay", "bindings": ["MouseLeft"]},
-    {"id": "jump", "label": "Jump", "context": "on-foot", "bindings": ["Space"]},
-    {"id": "crouch", "label": "Crouch", "context": "on-foot", "bindings": ["KeyC"]},
-    {"id": "observe", "label": "Observe", "context": "seated", "bindings": ["KeyC"]},
-    {"id": "sprint", "label": "Sprint", "context": "on-foot", "bindings": ["ShiftLeft", "ShiftRight"]},
-    {"id": "menu-next", "label": "Next item", "context": "menu", "bindings": ["ArrowDown", "Tab"]},
-    {"id": "menu-previous", "label": "Previous item", "context": "menu", "bindings": ["ArrowUp", "Shift+Tab"]}
+    {"id": "fire", "uuid": "41d81ca6-1221-5dbf-96a1-da7e659e91a2", "label": "Fire",
+     "context": "6b259fef-b23c-54ff-b560-382a9f7f7ec6", "bindings": ["MouseLeft"]},
+    {"id": "jump", "uuid": "c491fcc9-3b59-5ca9-8ffb-2fa74bbf016e", "label": "Jump",
+     "context": "a76b3c9c-f5d1-5088-afa2-e034a6f702ff", "bindings": ["Space", "Shift+KeyJ"]}
   ]
 }
 ```
 
-- **Action IDs** are stable IDs, like scene object IDs. Games and saved player
-  bindings refer to an action by its ID. The label is the name a controls
-  screen shows.
+- **Action and context IDs** are labels: unique in the project and
+  renameable. Game code looks an action or context up by its label. The
+  `label` field is the name a controls screen shows.
+- **UUIDs** are each record's identity (see [Data formats](data-formats.md)).
+  An action's `context` and a context's `parent` store the UUID of the
+  context they name, so renaming a context changes nothing else. Tools mint
+  UUIDs; never type one. The `steelgum.project` version 2 migration gave
+  existing contexts and actions UUIDs derived from the project UUID and
+  their labels.
 - **Bindings** name a physical input. Keys use the W3C `code` names, which
   identify a key's position regardless of keyboard layout: `KeyW`, `Digit1`,
   `Space`, `ShiftLeft`, `ArrowUp`, `F5`, `Numpad0`. Mouse buttons are
@@ -56,8 +58,9 @@ Validation rejects, with the IDs involved:
   same key may appear in contexts that never overlap, such as `KeyC` for
   crouch on foot and observe in a vehicle.
 
-The `input` section is optional and additive, so existing version 1 manifests
-load unchanged and the manifest version stays 1.
+The `input` section is optional. It has been part of the manifest kind
+`steelgum.project` since version 2; a version 1 manifest is refused until
+`steelgum --upgrade-project` raises it.
 
 ## Resolving actions
 

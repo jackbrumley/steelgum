@@ -7,19 +7,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::Lookups;
 use super::{DEFAULT_COLOR, PropertyChanges, SceneOp};
+use crate::identity::Uuid;
 use crate::json_text::{Node, Numbers, rewrite};
 use crate::object_properties::PropertyValue;
 use crate::scene_edit::{SceneEdit, SceneEditError, edit_text, unique_id};
 use crate::scene_groups::GroupEdit;
 use crate::scene_rotation::{wrap_degrees, yaw_about};
-use crate::{
-    Behavior, FIRST_LOGIC_VERSION, FIRST_MATERIAL_VERSION, FIRST_PROPERTIES_VERSION,
-    FIRST_STRUCTURE_ROTATION_VERSION, Scene, SceneDocument, SceneError, SceneObject, identity,
-    valid_name,
-};
+use crate::{Scene, SceneDocument, SceneError, SceneObject, identity, valid_name};
 
-pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), SceneEditError> {
+pub(super) fn apply_op(
+    source: &str,
+    op: SceneOp,
+    lookups: &Lookups<'_>,
+) -> Result<(String, String), SceneEditError> {
     match op {
         SceneOp::CreateObject {
             id,
@@ -36,29 +38,40 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             interactable,
             light,
             group,
-        } => typed(source, |document| {
-            fresh_id(document, &id)?;
-            check_name(&id, name.as_deref())?;
-            document.objects.push(SceneObject {
-                id: id.clone(),
-                name,
-                center,
-                size,
-                color: color.unwrap_or(DEFAULT_COLOR),
-                solid: solid.unwrap_or(true),
-                rotation,
-                behavior,
-                properties,
-                material,
-                mover,
-                interactable,
-                light,
-            });
-            if let Some(group) = group {
-                group_mut(document, &group)?.members.push(id.clone());
-            }
-            Ok(id)
-        }),
+        } => {
+            let material = material
+                .map(|material| lookups.material(&material))
+                .transpose()?;
+            typed(source, |document| {
+                fresh_id(document, &id)?;
+                check_name(&id, name.as_deref())?;
+                let uuid = Uuid::mint();
+                // A trigger may name itself or objects created before it.
+                let behavior = behavior
+                    .map(|behavior| lookups.behavior(behavior, document))
+                    .transpose()?;
+                document.objects.push(SceneObject {
+                    id: id.clone(),
+                    uuid,
+                    name,
+                    center,
+                    size,
+                    color: color.unwrap_or(DEFAULT_COLOR),
+                    solid: solid.unwrap_or(true),
+                    rotation,
+                    behavior,
+                    properties,
+                    material,
+                    mover,
+                    interactable,
+                    light,
+                });
+                if let Some(group) = group {
+                    group_mut(document, &group)?.members.push(uuid);
+                }
+                Ok(id)
+            })
+        }
         SceneOp::DuplicateObject {
             id,
             new_id,
@@ -74,6 +87,9 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                 Some(new_id) => new_id,
                 None => unique_id(&scene, &format!("{id}-copy"))?,
             };
+            // A copy is a new record with its own identity.
+            let source_uuid = copy.uuid;
+            copy.uuid = Uuid::mint();
             // Without an offset the copy sits beside the original, as in the editor.
             let offset = offset.unwrap_or([copy.size[0] + 0.25, 0., 0.]);
             add(&mut copy.center, offset);
@@ -84,8 +100,9 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             typed(source, |document| {
                 fresh_id(document, &copy.id)?;
                 let copy_id = copy.id.clone();
+                let copy_uuid = copy.uuid;
                 document.objects.push(copy);
-                crate::scene_groups::add_beside(&mut document.groups, &id, &copy_id);
+                crate::scene_groups::add_beside(&mut document.groups, source_uuid, copy_uuid);
                 Ok(copy_id)
             })
         }
@@ -103,35 +120,47 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             mover,
             interactable,
             light,
-        } => typed(source, |document| {
-            check_name(&id, name.as_deref())?;
-            let object = object_mut(document, &id)?;
-            object.name = name.or(object.name.take());
-            object.center = center.unwrap_or(object.center);
-            object.size = size.unwrap_or(object.size);
-            object.color = color.unwrap_or(object.color);
-            object.solid = solid.unwrap_or(object.solid);
-            if let Some(rotation) = rotation {
-                object.rotation = rotation;
-            }
-            if let Some(behavior) = behavior {
-                object.behavior = behavior;
-            }
-            if let Some(material) = material {
-                object.material = material;
-            }
-            if let Some(mover) = mover {
-                object.mover = mover;
-            }
-            if let Some(interactable) = interactable {
-                object.interactable = interactable;
-            }
-            if let Some(light) = light {
-                object.light = light;
-            }
-            apply_properties(&mut object.properties, properties);
-            Ok(id)
-        }),
+        } => {
+            let material = match material {
+                Some(Some(material)) => Some(Some(lookups.material(&material)?)),
+                Some(None) => Some(None),
+                None => None,
+            };
+            typed(source, |document| {
+                check_name(&id, name.as_deref())?;
+                let behavior = match behavior {
+                    Some(Some(behavior)) => Some(Some(lookups.behavior(behavior, document)?)),
+                    Some(None) => Some(None),
+                    None => None,
+                };
+                let object = object_mut(document, &id)?;
+                object.name = name.or(object.name.take());
+                object.center = center.unwrap_or(object.center);
+                object.size = size.unwrap_or(object.size);
+                object.color = color.unwrap_or(object.color);
+                object.solid = solid.unwrap_or(object.solid);
+                if let Some(rotation) = rotation {
+                    object.rotation = rotation;
+                }
+                if let Some(behavior) = behavior {
+                    object.behavior = behavior;
+                }
+                if let Some(material) = material {
+                    object.material = material;
+                }
+                if let Some(mover) = mover {
+                    object.mover = mover;
+                }
+                if let Some(interactable) = interactable {
+                    object.interactable = interactable;
+                }
+                if let Some(light) = light {
+                    object.light = light;
+                }
+                apply_properties(&mut object.properties, properties);
+                Ok(id)
+            })
+        }
         SceneOp::DeleteObject { id } => edit_text(source, SceneEdit::Delete { id }),
         SceneOp::CreateGroup {
             id,
@@ -193,18 +222,22 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
             if scene.group(&group).is_none() {
                 return Err(SceneEditError::MissingGroup(group));
             }
-            let doomed: BTreeSet<String> = scene
+            let doomed: BTreeSet<Uuid> = scene
                 .group_objects(&group)
                 .into_iter()
-                .map(|object| object.id.clone())
+                .map(|object| object.uuid)
                 .collect();
+            let group_uuid = scene
+                .uuid_of(&group)
+                .ok_or_else(|| SceneEditError::MissingGroup(group.clone()))?;
             typed(source, |document| {
                 document
                     .objects
-                    .retain(|object| !doomed.contains(&object.id));
+                    .retain(|object| !doomed.contains(&object.uuid));
                 let mut groups = std::mem::take(&mut document.groups);
-                for id in doomed.iter().chain([&group]) {
-                    crate::scene_groups::remove_member(&mut groups, id);
+                for uuid in doomed.iter().chain([&group_uuid]) {
+                    crate::scene_groups::remove_member(&mut groups, *uuid);
+                    crate::scene_structures::forget_object(&mut groups, *uuid);
                 }
                 groups.retain(|candidate| !scene.is_within(&candidate.id, &group));
                 document.groups = groups;
@@ -230,6 +263,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                             ids: vec![copy.clone()],
                             offset,
                         },
+                        lookups,
                     )?
                     .0
                 }
@@ -243,6 +277,7 @@ pub(super) fn apply_op(source: &str, op: SceneOp) -> Result<(String, String), Sc
                         name: Some(name),
                         properties: BTreeMap::new(),
                     },
+                    lookups,
                 ),
                 None => Ok((text, copy)),
             }
@@ -334,40 +369,6 @@ fn typed(
     let scene = Scene::draft(source)?;
     let mut document = scene.document;
     let id = edit(&mut document)?;
-    let needs = if document.environment.is_some()
-        || document.objects.iter().any(|object| {
-            object.mover.is_some()
-                || object.interactable.is_some()
-                || object.light.is_some()
-                || matches!(object.behavior, Some(Behavior::Activate { .. }))
-        }) {
-        FIRST_LOGIC_VERSION
-    } else if document
-        .objects
-        .iter()
-        .any(|object| object.material.is_some())
-    {
-        FIRST_MATERIAL_VERSION
-    } else if document
-        .objects
-        .iter()
-        .any(|object| object.rotation.is_some())
-        || document
-            .groups
-            .iter()
-            .any(|group| !group.properties.is_empty() || group.structure.is_some())
-    {
-        FIRST_STRUCTURE_ROTATION_VERSION
-    } else if document
-        .objects
-        .iter()
-        .any(|object| !object.properties.is_empty())
-    {
-        FIRST_PROPERTIES_VERSION
-    } else {
-        document.version
-    };
-    document.version = document.version.max(needs);
     let node = Node::from_serialize(&document).map_err(SceneError::from)?;
     let text = rewrite(source, &node, Numbers::F32).map_err(SceneError::from)?;
     Ok((text, id))
@@ -435,7 +436,8 @@ fn group_mut<'a>(
         .ok_or_else(|| SceneEditError::MissingGroup(id.to_owned()))
 }
 
-/// Give a just-created object or group the caller's ID, updating references.
+/// Give a just-created object or group the caller's label. References
+/// store its UUID, so they need no change.
 fn rename_id(
     document: &mut SceneDocument,
     from: &str,
@@ -446,20 +448,10 @@ fn rename_id(
         if object.id == from {
             object.id.clone_from(&to);
         }
-        if let Some(target) = object.behavior.as_mut().and_then(Behavior::target_mut)
-            && target == from
-        {
-            target.clone_from(&to);
-        }
     }
     for group in &mut document.groups {
         if group.id == from {
             group.id.clone_from(&to);
-        }
-        for member in &mut group.members {
-            if member == from {
-                member.clone_from(&to);
-            }
         }
     }
     Ok(to)

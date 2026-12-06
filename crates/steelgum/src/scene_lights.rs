@@ -13,7 +13,7 @@ pub const MAX_INTENSITY: f32 = 10_000_000.;
 pub const MAX_RANGE: f32 = 1_000.;
 
 /// A point or spot light on a scene object.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Light {
     /// Shines equally in every direction.

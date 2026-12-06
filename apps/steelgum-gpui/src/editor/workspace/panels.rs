@@ -121,7 +121,7 @@ impl ReviewWindow {
                 format!("Open {target} by {lift}")
             }
             Some(steelgum::Behavior::EnterScene { scene, arrival }) => {
-                format!("Enter {} at {arrival}", scene.display())
+                format!("Enter scene {scene} at {arrival}")
             }
             Some(steelgum::Behavior::Activate { target, on }) => {
                 format!("Activate {target} on {on:?}")
@@ -254,7 +254,8 @@ impl ReviewWindow {
                 .when_some(object.behavior.as_ref(), |pane, behavior| match behavior {
                     steelgum::Behavior::OpenDoorOnEnter { target, .. }
                     | steelgum::Behavior::Activate { target, .. } => {
-                        let target = target.clone();
+                        let target = (self.project.review.after().label_of(*target))
+                            .map_or_else(|| target.to_string(), str::to_owned);
                         pane.child(note("Amber outlines show the trigger volume and target."))
                             .child(
                                 action(
@@ -268,11 +269,11 @@ impl ReviewWindow {
                             )
                     }
                     steelgum::Behavior::EnterScene { scene, arrival } => {
-                        let (scene, arrival) = (scene.clone(), arrival.clone());
+                        let (scene, arrival) = (*scene, *arrival);
                         pane.child(
                             action("jump-to-arrival", "Open Destination", false).on_click(
                                 cx.listener(move |view, _, _, cx| {
-                                    view.open_scene_for_object(scene.clone(), arrival.clone(), cx);
+                                    view.open_exit_destination(scene, arrival, cx);
                                 }),
                             ),
                         )

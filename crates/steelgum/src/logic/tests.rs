@@ -16,7 +16,7 @@ fn scene(door_mover: &str, plate_behavior: &str) -> String {
 }
 
 fn door_scene(wait: &str) -> Scene {
-    Scene::from_json(&scene(
+    crate::scene_fixture::load(&scene(
         &format!(
             r#"{{"kind": "door", "axis": "y", "distance": 2, "speed": 4, "easing": "linear"{wait}}}"#
         ),
@@ -111,7 +111,7 @@ fn smooth_easing_eases_the_travel() {
 
 #[test]
 fn an_interaction_toggles_a_lift_and_its_rotated_axis_is_followed() {
-    let scene = Scene::from_json(
+    let scene = crate::scene_fixture::load(
         r#"{"version": 6, "objects": [
           {"id": "lift", "center": [0, 0, 0], "size": [2, 0.2, 2], "color": [1, 1, 1], "solid": true,
            "rotation": [0, 90, 0],
@@ -138,7 +138,7 @@ fn an_interaction_toggles_a_lift_and_its_rotated_axis_is_followed() {
 
 #[test]
 fn a_slider_without_triggers_shuttles_and_pauses_at_each_end() {
-    let scene = Scene::from_json(
+    let scene = crate::scene_fixture::load(
         r#"{"version": 6, "objects": [
           {"id": "platform", "center": [0, 0, 0], "size": [2, 0.2, 2], "color": [1, 1, 1], "solid": true,
            "mover": {"kind": "slider", "axis": "z", "distance": -1, "speed": 10, "easing": "linear", "wait": 0.1}}
@@ -159,7 +159,7 @@ fn a_slider_without_triggers_shuttles_and_pauses_at_each_end() {
 
 #[test]
 fn an_open_door_on_enter_trigger_lifts_its_door_at_once_and_only_once() {
-    let scene = Scene::from_json(
+    let scene = crate::scene_fixture::load(
         r#"{"version": 1, "objects": [
           {"id": "door", "center": [0, 1, 0], "size": [2, 2, 0.2], "color": [1, 1, 1], "solid": true},
           {"id": "plate", "center": [0, 0.05, 3], "size": [1, 0.1, 1], "color": [1, 1, 1], "solid": false,
@@ -177,7 +177,7 @@ fn an_open_door_on_enter_trigger_lifts_its_door_at_once_and_only_once() {
 }
 
 fn problems(text: &str) -> Vec<String> {
-    match Scene::from_json(text) {
+    match crate::scene_fixture::load(text) {
         Err(SceneError::Problems(problems)) => problems.iter().map(ToString::to_string).collect(),
         other => panic!("expected problems, got {other:?}"),
     }
@@ -199,13 +199,35 @@ fn invalid_movers_and_triggers_are_reported_at_their_pointers() {
             "/objects/1/behavior/on: an interact trigger needs an interactable on the same object",
         ]
     );
-    let missing = problems(&scene(
-        r#"{"kind": "lift", "axis": "y", "distance": 1, "speed": 1, "easing": "linear"}"#,
-        r#"{"kind": "activate", "target": "nothing", "on": "enter"}"#,
-    ));
+    // The migration refuses a label the scene lacks, so the dangling
+    // target is a UUID no object has.
+    let nothing = crate::scene_fixture::object("scene.json", "nothing");
+    let text = crate::scene_fixture::upgrade(
+        &scene(
+            r#"{"kind": "lift", "axis": "y", "distance": 1, "speed": 1, "easing": "linear"}"#,
+            r#"{"kind": "activate", "target": "door", "on": "enter"}"#,
+        ),
+        "scene.json",
+    )
+    .replacen(
+        &format!(
+            r#""target": "{}""#,
+            crate::scene_fixture::object("scene.json", "door")
+        ),
+        &format!(r#""target": "{nothing}""#),
+        1,
+    );
+    let missing = match Scene::from_json(&text) {
+        Err(SceneError::Problems(problems)) => {
+            problems.iter().map(ToString::to_string).collect::<Vec<_>>()
+        }
+        other => panic!("expected problems, got {other:?}"),
+    };
     assert_eq!(
         missing,
-        ["/objects/1/behavior/target: \"nothing\" is not an object in this scene"]
+        [format!(
+            "/objects/1/behavior/target: {nothing} is not the UUID of an object in this scene"
+        )]
     );
 }
 
@@ -238,7 +260,7 @@ fn a_placed_trigger_fires_where_the_game_put_it() {
 
 #[test]
 fn a_placed_trigger_turns_with_its_rotation() {
-    let scene = Scene::from_json(
+    let scene = crate::scene_fixture::load(
         r#"{"version": 6, "objects": [
           {"id": "door", "center": [0, 1, 0], "size": [2, 2, 0.2], "color": [1, 1, 1], "solid": true,
            "mover": {"kind": "door", "axis": "y", "distance": 2, "speed": 4, "easing": "linear"}},
@@ -285,7 +307,7 @@ fn movers_structure_pieces_and_unknown_objects_cannot_be_placed() {
     );
     assert_eq!(logic.center("door"), Some([0., 1., 0.]));
 
-    let shack = Scene::from_json(
+    let shack = crate::scene_fixture::load(
         r#"{"version": 6,
           "groups": [{"id": "shack", "name": "Shack", "members": ["post", "beam"],
                       "structure": {"density": 1, "glue": 1}}],

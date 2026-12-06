@@ -1,0 +1,180 @@
+//! The registry of kinds a project can use, and the engine's own kinds
+//! registered once for every caller.
+
+use std::path::Path;
+use std::sync::OnceLock;
+
+use serde_json::Value;
+
+use super::{
+    ENGINE_NAMESPACE, EngineKind, FileHeader, HeaderError, Kind, KindContext, KindError, Location,
+    Problem, header,
+};
+use steelgum_platform::error_chain::ErrorChain;
+
+/// The kinds a project can use.
+#[derive(Default)]
+pub struct KindRegistry {
+    kinds: Vec<Kind>,
+}
+
+impl KindRegistry {
+    /// Register an engine kind, deriving its schema and checking that the
+    /// schema uses only keywords Steelgum validates.
+    pub fn register<T: EngineKind>(&mut self) -> Result<(), String> {
+        let id = T::ID;
+        let name = id
+            .strip_prefix(ENGINE_NAMESPACE)
+            .and_then(|name| name.strip_prefix('.'));
+        if !name.is_some_and(crate::identity::valid_label) {
+            return Err(format!(
+                "kind ID {id:?} must be {ENGINE_NAMESPACE}.NAME with a lowercase NAME"
+            ));
+        }
+        if self.get(id).is_some() {
+            return Err(format!("kind {id:?} is registered twice"));
+        }
+        if let Location::Fixed(path) = T::LOCATION {
+            crate::project::validate_relative(Path::new(path))
+                .map_err(|error| format!("kind {id:?} path {path:?}: {}", ErrorChain(&error)))?;
+            if self.fixed(Path::new(path)).is_some() {
+                return Err(format!("two kinds claim {path}"));
+            }
+        }
+        let migrations = T::migrations();
+        for migration in &migrations {
+            let repeated = migrations
+                .iter()
+                .filter(|other| other.from == migration.from)
+                .count()
+                > 1;
+            if migration.from >= T::VERSION || repeated {
+                return Err(format!(
+                    "kind {id:?} has a repeated or future migration from version {}",
+                    migration.from
+                ));
+            }
+        }
+        // The chain is contiguous: every shipped version has its step.
+        if let Some(from) = (1..T::VERSION).find(|from| !migrations.iter().any(|m| m.from == *from))
+        {
+            return Err(format!(
+                "kind {id:?} has no migration from version {from}; every version from 1 needs one"
+            ));
+        }
+        header::check_unheaded(id, T::VERSION, T::UNHEADED)?;
+        let schema = header::header_schema(
+            id,
+            T::VERSION,
+            T::UNHEADED,
+            schemars::schema_for!(T).to_value(),
+        )?;
+        crate::json_schema::check_schema(&schema).map_err(|problem| {
+            format!("kind {id:?} derives a schema Steelgum cannot check: {problem}")
+        })?;
+        self.kinds.push(Kind {
+            id: id.to_owned(),
+            version: T::VERSION,
+            label: T::LABEL.to_owned(),
+            description: T::DESCRIPTION.to_owned(),
+            location: T::LOCATION,
+            scope: T::SCOPE,
+            unheaded: T::UNHEADED,
+            schema,
+            migrations,
+            check: Box::new(|value, context| match serde_json::from_value::<T>(value) {
+                Ok(document) => document.check(context),
+                Err(error) => vec![Problem {
+                    pointer: String::new(),
+                    message: ErrorChain(&error).to_string(),
+                }],
+            }),
+            files: Box::new(|value| {
+                serde_json::from_value::<T>(value)
+                    .map(|document| document.named_files())
+                    .map_err(|error| ErrorChain(&error).to_string())
+            }),
+        });
+        Ok(())
+    }
+
+    /// The kind a full-header document names, for a file found without a
+    /// known location. The caller then checks its version.
+    pub fn identify(&self, value: &Value) -> Result<&Kind, HeaderError> {
+        let header = FileHeader::read(value)?;
+        self.get(&header.kind)
+            .ok_or(HeaderError::UnknownKind(header.kind))
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Kind> {
+        self.kinds.iter().find(|kind| kind.id == id)
+    }
+
+    /// The kind that owns a fixed project path, such as `materials.json`.
+    pub fn fixed(&self, path: &Path) -> Option<&Kind> {
+        self.kinds.iter().find(
+            |kind| matches!(kind.location, Location::Fixed(fixed) if Path::new(fixed) == path),
+        )
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Kind> {
+        self.kinds.iter()
+    }
+}
+
+/// Every engine kind. A new engine system adds its type here.
+fn register_engine_kinds(registry: &mut KindRegistry) -> Result<(), String> {
+    registry.register::<crate::materials::MaterialLibrary>()?;
+    registry.register::<crate::look::AssetLook>()?;
+    crate::playtest::register_kinds(registry)?;
+    registry.register::<crate::input::PlayerBindings>()?;
+    registry.register::<crate::audio::SoundBank>()?;
+    registry.register::<crate::camera::CameraProfile>()?;
+    registry.register::<crate::character::CharacterProfile>()?;
+    registry.register::<crate::recipe::Recipe>()?;
+    registry.register::<crate::project::ProjectManifest>()?;
+    registry.register::<crate::rendering::model::PreviewModel>()?;
+    registry.register::<crate::identity::files::FileIdentity>()?;
+    registry.register::<crate::animation::ClipFile>()?;
+    registry.register::<crate::SceneDocument>()?;
+    Ok(())
+}
+
+/// Steelgum's own kinds did not register: a defect in Steelgum, not in the
+/// project. `kinds::tests` registers them, so the test suite catches it.
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("Steelgum's document kinds are invalid: {0}")]
+pub struct EngineKindsError(String);
+
+/// The engine's kinds, registered once.
+pub fn engine() -> Result<&'static KindRegistry, EngineKindsError> {
+    static ENGINE: OnceLock<Result<KindRegistry, EngineKindsError>> = OnceLock::new();
+    ENGINE
+        .get_or_init(|| {
+            let mut registry = KindRegistry::default();
+            register_engine_kinds(&mut registry).map_err(EngineKindsError)?;
+            Ok(registry)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// The engine kind a type registered, for typed loading.
+pub fn engine_kind<T: EngineKind>() -> Result<&'static Kind, EngineKindsError> {
+    engine()?.get(T::ID).ok_or_else(|| {
+        EngineKindsError(format!("{} is not listed in register_engine_kinds", T::ID))
+    })
+}
+
+/// Load a typed engine document at its current version: validate and deserialize it.
+pub fn load<T: EngineKind>(value: Value, context: &KindContext<'_>) -> Result<T, KindError> {
+    let kind = engine_kind::<T>().map_err(|error| KindError {
+        kind: T::ID.to_owned(),
+        problems: vec![Problem {
+            pointer: String::new(),
+            message: ErrorChain(&error).to_string(),
+        }],
+    })?;
+    let value = kind.load(value, context)?;
+    serde_json::from_value(value).map_err(|error| kind.problem("", ErrorChain(&error).to_string()))
+}

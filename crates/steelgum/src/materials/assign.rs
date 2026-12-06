@@ -5,8 +5,9 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use super::{MaterialError, MaterialLibrary};
-use crate::scene_edit::{SceneEditError, object_range, raise_version};
-use crate::{FIRST_MATERIAL_VERSION, Scene, SceneError};
+use crate::identity::Uuid;
+use crate::scene_edit::{SceneEditError, object_range};
+use crate::{Scene, SceneError};
 
 /// Set or clear `material` on each listed object, returning the new text and the first ID.
 ///
@@ -15,7 +16,7 @@ pub(crate) fn assign(
     source: &str,
     scene: &Scene,
     ids: &[String],
-    material: Option<&str>,
+    material: Option<Uuid>,
 ) -> Result<(String, String), SceneEditError> {
     let first = ids.first().ok_or(SceneEditError::NoObjects)?.clone();
     let mut ranges = Vec::with_capacity(ids.len());
@@ -29,10 +30,10 @@ pub(crate) fn assign(
             .object(id)
             .ok_or_else(|| SceneEditError::MissingObject(id.clone()))?
             .clone();
-        if object.material.as_deref() == material {
+        if object.material == material {
             continue;
         }
-        object.material = material.map(str::to_owned);
+        object.material = material;
         ranges.push((range, object));
     }
     if ranges.is_empty() {
@@ -45,15 +46,13 @@ pub(crate) fn assign(
         let replacement = serde_json::to_string(&object).map_err(SceneError::from)?;
         changed.replace_range(start..end, &replacement);
     }
-    if material.is_some() {
-        changed = raise_version(&changed, FIRST_MATERIAL_VERSION)?;
-    }
     Ok((changed, first))
 }
 
-/// Check that the project's library defines `material` before objects use it.
-pub(crate) fn require(worktree: &Path, material: &str) -> Result<(), MaterialError> {
+/// The UUID of the material a tool argument names by label or UUID, which
+/// the project's library must define before objects use it.
+pub(crate) fn resolve(worktree: &Path, material: &str) -> Result<Uuid, MaterialError> {
     MaterialLibrary::load(worktree)?
-        .and_then(|library| library.material(material).map(drop))
+        .and_then(|library| library.lookup(material).map(|found| found.uuid))
         .ok_or_else(|| MaterialError::Undefined(material.to_owned()))
 }

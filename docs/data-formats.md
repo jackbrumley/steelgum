@@ -9,10 +9,204 @@ Built so far:
 - Step V1: the [file header](#file-header) check, the registry's refusal of
   older authored files, and the [history checks](#kind-history) for schema
   snapshots and migration fixtures.
+- Step P1: Steelgum's `steelgum.json` carries its project `uuid`, an
+  optional field the version 1 loader accepts. Groundsector's manifest
+  needs the same commit before its records migrate.
+- Step F1: scenes are the kind `steelgum.scene` version 7, with the
+  header, the scene `uuid`, object and group UUIDs and every in-scene
+  reference stored as a UUID. See [Step F1 as built](#step-f1-as-built).
+- Step F2, in part: see [Step F2 as built](#step-f2-as-built).
+- Step F3: `.uid` sidecars (`steelgum.file-identity` version 1) with
+  `--adopt-files`, surface materials version 2 and clip files version 2.
+  See [Step F3](#step-f3) for what it leaves to other steps.
+- Step F4, the header part (see [Step F4 status](#step-f4-status)):
+  playtest routes, run history, player bindings, review flags, desktop
+  settings, recent projects, the agent activity log and the game ledger
+  carry `kind` and `version`, with their history in `schemas/`.
 
-Asset looks (`steelgum.asset-look`), sound banks and recipes carry the `kind` field from version 1.
-No other project format stores a UUID or a `kind` field yet. The format
-steps F1 to F4 add both, in one migration.
+F1, F2, F3 and F4 wait together on the `formats` integration branch for
+the other format steps and the Groundsector upgrade.
+
+Asset looks (`steelgum.asset-look`), sound banks, recipes, and camera and
+character profiles carry the `kind` field from version 1.
+The manifest and preview models carry the header and UUIDs from version 2
+(step F2); surface materials, clips and sidecars from F3. The other format
+steps add both to the remaining formats, in one migration.
+
+### Step F1 as built
+
+The plan below called the scene step version 6. Scene version 6 shipped
+first, with movers, interactables, `activate` triggers, the environment and
+lights, so the identity change is version 7.
+
+- `steelgum.scene` is registered with `Location::Scenes` (the starting
+  scene, every JSON file under `scenes/`, and scene files beside the
+  starting scene) and `Unheaded::VersionOnly { through: 6 }`.
+  `scene_kind.rs` owns the kind, `scene_migration.rs` the step to 7,
+  `scene_identity.rs` the identity rules and `scene_directory.rs` the
+  lookup of a scene file by its UUID.
+- Version 7 adds the header and the scene `uuid`, gives objects and groups
+  a `uuid` (records of kind `object`), and stores as UUIDs: group
+  `members`, door and `activate` targets, structure `densities` keys and
+  `bonds` ends, `material` (a material record), and a scene exit's `scene`
+  (a scene record) and `arrival` (an object in that scene). The schema
+  marks each with `x-steelgum-record` or `x-steelgum-ref`. Scenes hold no
+  light anchors and the environment names no records; an interactable's
+  `action` stays a label (see below).
+- Every loader (`Scene::from_json`, and `Scene::draft` between batch
+  operations) checks the header first, so an older scene names
+  `steelgum --upgrade-project`. A draft also checks UUID shape (through
+  `Uuid` deserializing), that no UUID names two records or the scene, and
+  that group members resolve. The full load also refuses door targets,
+  `activate` targets and structure references that name no record.
+  `steelgum_validate` reports a scene or record UUID that another scene
+  file repeats.
+- `edit_scene`, the one writer of scene edits, refuses a result in which a
+  record that keeps its label, or the scene itself, has another UUID. Undo
+  and redo pass through it too.
+- Every create mints a UUIDv7: **Add Box**, `create_object`,
+  `create_group`, **New Scene**. Every copy mints new UUIDs and remaps
+  references inside the copied set: `duplicate_object`, **Duplicate**,
+  `duplicate_group` (members, targets and structure pieces) and
+  **Duplicate Current Scene** (the scene, every record, and exits that led
+  back to the original).
+- Scene operations keep taking labels. `BehaviorInput` in
+  `scene_ops/input.rs` accepts a label or UUID for a target, an exit's
+  scene (path or UUID) and arrival, and `material` a label or UUID; the
+  scene stores the UUID. Group and selection arguments stay labels.
+- The 6 to 7 step derives every UUID: the scene from `steelgum/file/PATH`,
+  objects and groups from `steelgum/object/PATH/LABEL`, materials from
+  `steelgum/material/LABEL`, and an exit's scene and arrival from the
+  destination's path and label. It refuses a reference to a label the scene
+  does not define, as version 6 did.
+- The reference scanner reports each scene file as a `scene_file` record
+  with its UUID, objects and groups with their UUIDs, and each in-scene
+  reference with the UUID it stores and its target's label as `id`. The
+  project index therefore resolves scenes, objects and groups by UUID.
+  A rename changes only the label and references by label.
+- `examples/door-game/scenes/room.json` was raised by running the
+  migration. Test scenes are written in older versions and raised by
+  `scene_fixture::upgrade` (feature `test-support`), which runs the
+  registered steps with the fixture project UUID; no test scene carries a
+  hand-written UUID unless it tests a malformed one.
+- `json_text::rewrite` now inserts a new member after the member before it
+  in the written type's order, so migrated and edited files carry `kind`
+  and `version` first and `uuid` after `id`.
+- The F4 fields are filled: a playtest run's `inspect_uuid`, a new review
+  flag's `object_uuid`, and the runner's telemetry `object_uuid`, read once
+  per scene file. The editor finds an event's object by UUID first.
+
+#### Scene history
+
+Before F1 the scene loader read versions 1 to 6 and an edit raised the
+version when it first needed a feature. That is replaced by registry steps:
+1 to 2, 2 to 3, 3 to 4, 4 to 5 and 5 to 6 change nothing but the version,
+because each of those versions only added optional members; 6 to 7 is the
+identity step. Each step has fixtures in `schemas/steelgum.scene/`.
+
+The snapshots `v1.json` to `v5.json` take a smaller faithful route than
+rebuilding each Rust type from Git: `v6.json` was derived from the version
+6 types, and each older snapshot is `v6.json` without the members the
+version 6 reader's gates (`FIRST_GROUP_VERSION` and the others, removed in
+F1) refused at that version. Those gates were the only difference between
+the versions, so each snapshot describes exactly what the last engine that
+read the version accepted. Git history (`git log -p` on `lib.rs`) agrees:
+display names and behaviors predate version 2 inside version 1, and the
+environment and lights joined version 6 before it shipped.
+
+#### Left for later steps
+
+- An interactable's `action` stays a label. With no `input` section the
+  game's built-in input decides the actions, so the target is not always a
+  record. It becomes an input action UUID once every game declares its
+  input (F6 with the manifest's own references).
+- Scene references from the manifest and playtest routes (starting scene,
+  gameplay bindings, rendering scenes, editor-only objects, route objects
+  and transitions) stay labels and paths until F6 turns them into UUIDs.
+- F5: label resolution in `steelgum_edit_document`, a UUID in
+  `steelgum_find_references` and `steelgum_rename_id`, and `uuid` beside
+  `id` in every tool's output.
+- The runner and Groundsector's game code still move between scenes by
+  path and arrival label; M1 switches the game code to the exit's UUIDs.
+
+### Step F2 as built
+
+- `steelgum.project` version 2 is a registered kind at `steelgum.json`.
+  It requires the header and the project `uuid`. Input contexts and
+  actions, screens, screen buttons and HUD labels carry a `uuid` beside
+  their `id`. A context's `parent`, an action's `context` and a button's
+  `target_screen` store UUIDs. The schema marks contexts, actions and
+  screens as records and those three fields as references. The manifest
+  loader checks that no UUID names two records.
+- Version 1 described one button with a screen's `button_label` and
+  `action`. That button had no entry to hold a UUID, so the step turns it
+  into a `primary` button and version 2 drops both fields.
+- The step from version 1 derives each UUID from the project UUID in the
+  manifest itself, so it needs no other file. It refuses a manifest
+  without one and a reference to a label nothing declares. Derived names:
+  `steelgum/input_context/LABEL`, `steelgum/input_action/LABEL`,
+  `steelgum/screen/LABEL`, `steelgum/screen_button/SCREEN/LABEL` and
+  `steelgum/hud_label/SCREEN/LABEL`, where SCREEN is the screen's label.
+- `steelgum.preview-model` version 2 adds the header and the file's
+  `uuid`, derived as `steelgum/file/PATH` from the project-relative path.
+  Previews are found by the new `Location::Patterns`
+  (`**/*.preview.json`, `**/previews/*.json`). Their step needs the
+  project UUID, which it reads through `MigrationContext::project`. The
+  history checks fill the context with a fixture project UUID.
+- The door game's `input.json` is folded into Steelgum's `steelgum.json`,
+  which `door_game::input()` reads.
+- Steelgum's `steelgum.json` and the kinds' fixtures were made by running
+  the migration steps, not by hand.
+
+Left for later steps:
+
+- References from the manifest to scenes, scene objects and files keep
+  their paths and labels: the starting `scene`, gameplay bindings,
+  `rendering.scenes`, `editor_only_objects`, the enclosure grid, the
+  camera anchor and preview model `objects` and `asset`. They need the
+  scene and object UUIDs of F1 and a lookup from a preview UUID to its
+  path, so they become UUIDs in a later manifest version.
+- Screen buttons and HUD labels have no `IdKind`, so their schemas carry
+  no record mark and the reference index does not list them.
+- Tools do not yet mint UUIDs for records added through
+  `steelgum_edit_document`, and the reference scanner reports a stored
+  UUID with its target's label (step F5).
+
+### Step F4 status
+
+| Kind | Version | Owner | Done | Waits for |
+| --- | --- | --- | --- | --- |
+| `steelgum.playtest-route` | 2 | `steelgum/playtest/route.rs` | Header; `RouteInfo::parse` and `route_body` refuse other versions | F1 and F6: `scene`, `expected_trigger`, `expected_door` and `expected_transitions` become UUID references |
+| `steelgum.playtest-run` | 2 | `steelgum/playtest/history.rs` | Header line; optional `result.inspect_uuid` | F1: the run fills `inspect_uuid` |
+| `steelgum.player-bindings` | 2 | `steelgum/input/player.rs` | Header | F2 and F6: keys become input action UUIDs |
+| `steelgum.review-flags` | 2 | `gpui/review_flags.rs` | Header; optional `object_uuid` | F1: a new flag stores the object's UUID |
+| `steelgum.editor-settings` | 2 | `gpui/settings.rs` | Header | none |
+| `steelgum.recent-projects` | 2 | `gpui/editor/recent.rs` | Header; `last-project.json` becomes version 1 of `projects.json` | none |
+| `steelgum.agent-activity` | 2 | `gpui/agent_activity.rs` | Header line; the log is one document `{kind, version, entries}` | none |
+| `steelgum.game-ledger` | 3 | `scripts/game_audit_ledger.py` | Header; `load` refuses versions 1 and 2 | F6: `--upgrade-project` must run the ledger's `upgrade` |
+| Telemetry packets | none | `steelgum/telemetry.rs` | Optional `object_uuid` beside `object` | F1: the runner fills it |
+
+Notes on the plan above:
+
+- The reference rewrites need the project UUID (P1, now read through
+  `MigrationContext::project`), the label index in `MigrationContext`
+  (F6), and record UUIDs (F1, F2). F4 was built before P1, F2 and F6 met
+  it on `formats`, so each kind's version 2 step only adds the header. F6 either
+  extends those steps and their fixtures before `formats` merges, so the
+  unshipped version 2 snapshots of routes and player bindings change once,
+  or adds version 3. Jack decides.
+- The agent activity kind is version 2, not 4. Version 1 is the
+  headerless log in `agent-activity-v3/`. The registry needs a contiguous
+  chain from version 1, and the logs of the `-v1` and `-v2` folders lack
+  the session data later entries require, so a chain through them would
+  fabricate it. The folder names `agent-activity-v3`, `review-flags-v1`
+  and `playtest-runs-v1` stay, so existing files stay where they are.
+- The editor's kinds have their Rust types in the editor, so
+  `gpui/local_kinds.rs` registers them and runs their history test;
+  `kinds::history::EDITOR_KINDS` names them for the engine's `schemas/`
+  check. The ledger has no Rust type: `history::SCRIPT_KINDS` names it,
+  `history::check_files` checks its snapshots and fixtures, and the
+  Python tests run its steps.
 
 ## Decisions
 
@@ -120,12 +314,12 @@ registered kind. A kind declares:
 | --- | --- |
 | `ID`, `LABEL`, `DESCRIPTION` | Stable ID and text for agents |
 | `VERSION` | The current version |
-| `LOCATION` | A fixed project path, or declared in `data_documents`. Formats found by folder or extension (scenes, routes, clips, previews, sidecars) get a location variant each in their format step |
+| `LOCATION` | A fixed project path (`Fixed`), declared in `data_documents` (`Declared`), or files found by name with glob patterns (`Patterns`: `**/*.clip.json` for clips, `**/*.uid` for sidecars, `**/*.preview.json` and `**/previews/*.json` for preview models). Scenes and routes get theirs in their format step |
 | `SCOPE` | `Authored` or `PerUser` |
 | `UNHEADED` | Which shipped versions stored less than the header |
 | `migrations()` | One step per version from 1 to `VERSION - 1` |
 | `check()` | Rules a schema cannot state |
-| `named_files()` | Every project file a document reads, with its JSON Pointer and whether the path is relative to the project or to the assets folder. Every kind answers, even with an empty list, so `project::copy_closure` cannot miss a kind's files |
+| `named_files()` | Every project file a document reads, with its JSON Pointer, as the document stores it: a path relative to the project or to the assets folder (`FileRef::Path`), or a file UUID (`FileRef::Uuid`) that `ProjectFiles` resolves. Every kind answers, even with an empty list (clips, sidecars, per-user and exchange files name none), so `project::copy_closure` cannot miss a kind's files |
 
 Registration fails when:
 
@@ -215,11 +409,19 @@ The example must be a current document that matches the current schema, and
 `Kind::upgrade` must return it unchanged with no `migrated_from`. That is
 the idempotence test.
 
-A migration step sees a `MigrationContext`. On fixtures its document path
-is `fixture.json`. The identity migration's context adds the project UUID
-and the old label index (step F6); its fixtures then live in a fixture
-project, as [The test](#the-test) below describes, and the per-kind
-fixtures hold the result for one file of that project.
+A migration step sees a `MigrationContext`: the document's path and the
+project UUID, which every derived UUID needs. The UUID is private: a step
+reads it only through `MigrationContext::project`, which refuses a missing
+one. `MigrationContext::in_project` and `MigrationContext::without_project`
+build the two cases. The manifest's own step reads the `uuid` stored in the
+manifest it migrates, since that file is the UUID's source. On fixtures the
+path is `fixture.json` and the project is
+`kinds::history::FIXTURE_PROJECT`. Per-user files have no
+project UUID. The upgrade command (step F6) fills it from the manifest's
+`uuid` (step P1) and adds the old label index; the identity migration's
+fixtures then live in a fixture project, as [The test](#the-test) below
+describes, and the per-kind fixtures hold the result for one file of that
+project.
 
 ### Other checks
 
@@ -227,9 +429,9 @@ fixtures hold the result for one file of that project.
   with no registered kind fails.
 - `only_listed_kinds_lack_the_header_at_their_current_version`: the list
   `NOT_YET_HEADED` names the kinds whose current version predates the
-  header. Today it holds `steelgum.surface-materials`. It only shrinks: the
-  format step that adds the header removes the kind, and the test fails if
-  the list and the registry disagree.
+  header. It has been empty since F3 raised `steelgum.surface-materials` to
+  version 2. It only shrinks: the test fails if the list and the registry
+  disagree.
 - Hygiene rule `kind-history` (`scripts/hygiene_schemas.py`) checks every
   folder's layout without building: contiguous snapshots, both fixtures of
   every step, an example, and no stray files.
@@ -334,7 +536,7 @@ from Groundsector `365ac68`.
 | File | Owner | Kind ID | Now | Target | `Unheaded` | Groundsector files | Step |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `steelgum.json` | `steelgum/project.rs` | `steelgum.project` | 1 | 2 | `VersionOnly { through: 1 }` | 1 | F2 |
-| `scenes/*.json` | `steelgum/lib.rs` | `steelgum.scene` | 5 (reads 1 to 5) | 6 | `VersionOnly { through: 5 }` | 3 (two at 2, one at 5) | F1 |
+| `scenes/*.json` | `steelgum/lib.rs`, `steelgum/scene_kind.rs` | `steelgum.scene` | 6 (reads 1 to 6) | 7 | `VersionOnly { through: 6 }` | 3 (two at 2, one at 5) | F1 |
 | `materials.json` | `steelgum/materials.rs` | `steelgum.surface-materials` | 1 | 2 | `VersionOnly { through: 1 }` | 1 | F3 |
 | `playtests/*.json` | `steelgum/playtest.rs` | `steelgum.playtest-route` | none | 2 | `Bare { through: 1 }` | 7 | F4 |
 | `*.preview.json`, `previews/*.json` | `steelgum/rendering/model.rs` | `steelgum.preview-model` | none | 2 | `Bare { through: 1 }` | 33 | F2 |
@@ -390,16 +592,6 @@ packets.
 | Game declaration | `steelgum/declaration.rs` | 1 |
 | Recipe job and result | `steelgum/recipe/exchange.rs`, `crates/steelgum-blender/scripts/steelgum_recipe.py` | 1 (headed: `steelgum.recipe-job`, `steelgum.recipe-result`) |
 | Render and animation strip jobs and results | `gpui/studio.rs`, `gpui/studio/animation.rs` | none |
-| `cargo dev land` lock and queue tickets (`steelgum.land-claim`) | `tools/steelgum-dev/src/land/claim.rs` | 1 |
-
-The land claim carries `kind` and `version` because `cargo dev` processes
-built from different revisions share one lock. A claim of another kind or
-version is reported as unreadable and waited on, never guessed at or
-removed. Like the other exchange formats it lives only while its process
-runs, so it has no migrations. It is not in the kind registry and has no
-`schemas/` snapshot until step X1 adds the `Exchange` scope; the machine's
-verify slot files (`scripts/verify_slots.py`) are the same kind of runtime
-record.
 
 ### Not Steelgum's
 
@@ -525,6 +717,64 @@ checks that the object belongs to that scene.
 - Every other file gets a `.uid` sidecar of kind `steelgum.file-identity`:
   `color.png` has `color.png.uid`, which holds
   `{"kind": "steelgum.file-identity", "version": 1, "uuid": "…"}`.
+- `identity::project_files::ProjectFiles` is the one resolver of a file
+  UUID, whichever way the file keeps it: a model binding's `asset`, a
+  material's texture and a preview model's texture image all resolve
+  through it. A sidecar's own `uuid` names the file beside it, never the
+  sidecar.
+- A preview model in a project names each texture image by file UUID,
+  `{"kind": "asset", "file": "…"}`; its kind check refuses a `file` or
+  `gltf` image path. A preview model Steelgum writes for one render job,
+  read with `StaticModel::parse`, may still name images by path.
+
+A sidecar may also record the file's provenance:
+
+```json
+{
+  "kind": "steelgum.file-identity",
+  "version": 1,
+  "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c02",
+  "provenance": {
+    "source": "https://example.com/packs/brick-textures",
+    "author": "Example Studio",
+    "licence": "LicenseRef-Example-Store-Standard",
+    "purchase": "order 10423",
+    "imported": "2026-12-05"
+  }
+}
+```
+
+- `source`, `author`, `licence` and `imported` are required, and
+  `purchase` is left out when the file was not bought. Text fields may
+  not be empty. Unknown fields are refused.
+- `licence` is an SPDX license expression: identifiers from the SPDX
+  License List joined by `AND`, `OR` and `WITH` an exception, with
+  parentheses, or `LicenseRef-` followed by letters, digits, `.` and `-`
+  for a licence the list lacks, such as a store's own. The identifiers
+  are checked against the list committed beside
+  `identity/files/provenance.rs` (SPDX License List 3.29.0, retired
+  identifiers left out), with the exact spelling the list uses.
+- `imported` is a real calendar date written `YYYY-MM-DD`.
+- The schema validator has no `pattern`, so the licence and date are
+  checked in code whenever a sidecar loads.
+- Provenance is optional, so files adopted before it existed still load.
+  `steelgum_validate` warns (`no_provenance`) about each file some record
+  references by UUID whose sidecar has none. Adopted files nothing
+  references get no warning.
+- `files::set_provenance(root, file, provenance)` writes it: it mints the
+  sidecar when the file has none, otherwise it keeps the UUID and replaces
+  the provenance, refusing a sidecar that changed since it was read.
+  `files::provenance(root, file)` reads it.
+
+`identity/files.rs` owns sidecars. `files::identify` reads a file's UUID
+or writes its sidecar with a new UUIDv7, `files::derive` gives the
+migration's UUIDv5 from the project UUID and `steelgum/file/PATH`, and
+`FileIndex::load` reads every sidecar in the project, refusing an invalid
+or orphaned one and two with one UUID. A file never gets a sidecar when it
+is a `.uid` file, hidden, or one of Steelgum's own formats: a name ending
+`.clip.json` or `.preview.json`, a `.json` file in a `previews` folder, in
+the top-level `scenes` or `playtests` folder, `steelgum.json`,
+`materials.json`, or any JSON file whose header names a registered kind.
 
 Sidecars are chosen over a registry in `steelgum.json` because parallel
 branches adding assets never conflict on them, `steelgum.json` is already
@@ -532,8 +782,11 @@ the most edited file, and Godot 4.4 (`.uid`) and Unity (`.meta`) chose
 sidecars for the same reasons.
 
 A file gets its sidecar when a tool first makes it referenceable:
-**Import Asset**, a tool that sets a texture, or the migration.
-`steelgum --adopt-files PATH` mints sidecars for a whole folder.
+**Import Asset**, a tool that sets a texture (built: `steelgum_edit_material`
+through `save_material`), or the migration.
+`steelgum --adopt-files [--project PATH] [--dry-run] [--json] FOLDER`
+(built in F3, calling `files::adopt_files`) mints sidecars for a whole
+folder. Its MCP tool waits for approval of the `adopt` verb.
 
 Paths that tell Steelgum where to look are locations, not references, and
 stay paths: `assets`, `runner.manifest`, and `data_documents[].path`,
@@ -559,6 +812,8 @@ verify-game`, Play and every write check:
   and reference kind. There is no lookup by label after that.
 - **Wrong kind**: a reference to a record of another kind.
 - **Orphan sidecar**: a `.uid` file whose file is missing.
+- **No provenance** (a warning): a referenced file whose sidecar records
+  no provenance.
 
 ### Immutability
 
@@ -633,7 +888,7 @@ the header to each:
 
 | Kind | Now | After | Change |
 | --- | --- | --- | --- |
-| `steelgum.scene` | 5 | 6 | Header; top-level `uuid`; object and group `uuid`; members, door target, exit scene and arrival, structure density keys and bond ends, and `material` become UUIDs |
+| `steelgum.scene` | 6 | 7 | Header; top-level `uuid`; object and group `uuid`; members, door and `activate` targets, exit scene and arrival, structure density keys and bond ends, and `material` become UUIDs (built, F1) |
 | `steelgum.project` | 1 | 2 | Header; project `uuid`; `uuid` on input contexts and actions, screens, buttons and HUD labels; every object, scene and file reference becomes a UUID |
 | `steelgum.surface-materials` | 1 | 2 | Header; material `uuid`; texture paths become file UUIDs; record and reference marks |
 | `steelgum.animation-clip` | 1 | 2 | Header; file `uuid`; `skeleton` and attachment `asset` become file UUIDs |
@@ -647,11 +902,10 @@ A scene cannot be upgraded alone, because the identity migration needs the
 project UUID and the other files: `editor_only_objects`, for example, needs
 every scene to find its matches.
 
-The scene loader today upgrades versions 1 to 4 in memory. F1 replaces that
-with migration steps 1 to 5, each with fixtures, and reconstructs the
-snapshots of versions 1 to 5 from the scene types in Git history. The
-same holds for any other kind with shipped versions older than its
-registry entry.
+F1 replaced the scene loader's in-memory reading of versions 1 to 6 with
+migration steps 1 to 6, each with fixtures (see
+[Scene history](#scene-history)). The same holds for any other kind with
+shipped versions older than its registry entry.
 
 ### Deterministic IDs for existing records
 
@@ -790,7 +1044,7 @@ from F1 on, so `formats` merges to `dev` only as a whole, followed by M1.
 | --- | --- | --- | --- | --- |
 | V1 (done) | File header, `Scope`, `Unheaded`, loaders refuse older versions, `upgrade_per_user`, history checks, `kind-history` hygiene, materials v1 snapshot | `kinds.rs`, `kinds/header.rs`, `kinds/history.rs`, `kinds/*_tests.rs`, `documents.rs`, `documents/rules.rs`, `documents/migration_tests.rs`, `materials.rs`, `materials/kind.rs`, `reload.rs`, `steelgum-bevy/src/live_reload.rs`, `schemas/steelgum.surface-materials/`, `scripts/hygiene_schemas.py` | G4 | done |
 | P1 | Commit a project `uuid` to Steelgum's and Groundsector's `steelgum.json`, as a field the version 1 loader accepts | `project.rs`, `steelgum.json`, Groundsector `steelgum.json` | G1 | none; lands first |
-| F1 | Scene kind `steelgum.scene` version 6: register scenes as a kind with a folder location, header, model `Uuid` fields, scene `uuid`, minting in create paths; migration steps 1 to 5 with fixtures replacing the in-memory upgrade; reconstructed snapshots v1 to v5 | `lib.rs`, `scene_groups.rs`, `scene_structures.rs`, `scene_links.rs`, `scene_create.rs`, `scene_rotation.rs`, `compatibility/scenes.rs`, scene tests, `schemas/steelgum.scene/` | P1, ports 4 and 5 | F2, F3, F4 |
+| F1 (built) | Scene kind `steelgum.scene` version 7: register scenes as a kind with a folder location, header, model `Uuid` fields, scene `uuid`, minting in create paths; migration steps 1 to 6 with fixtures replacing the in-memory upgrade; snapshots v1 to v6 | `lib.rs`, `scene_groups.rs`, `scene_structures.rs`, `scene_links.rs`, `scene_create.rs`, `scene_rotation.rs`, `compatibility/scenes.rs`, scene tests, `schemas/steelgum.scene/` | P1, ports 4 and 5 | F2, F3, F4 |
 | F2 | Manifest kind `steelgum.project` version 2 and preview models `steelgum.preview-model` version 2: input, screens, buttons, HUD labels, gameplay bindings, rendering references; previews with header and `uuid`; door-game `input.json` folded into its manifest | `project.rs`, `input.rs`, `project_screen.rs`, `gameplay_bindings.rs`, `rendering.rs`, `rendering/model.rs`, `project_controls.rs`, `project_tests.rs`, `input/tests.rs`, `gpui/studio/posed.rs`, `examples/door-game/src/lib.rs`, `examples/door-game/input.json`, `schemas/steelgum.project/`, `schemas/steelgum.preview-model/` | P1 | F1, F3, F4 |
 | F3 | Files and materials: `identity/files.rs` with `steelgum.file-identity` sidecars; materials version 2 (removes it from `NOT_YET_HEADED`); clip version 2 | `identity/files.rs`, `identity.rs`, `materials.rs`, `materials/edit.rs`, `materials/assign.rs`, `materials/kind.rs`, `materials/tests.rs`, `animation/file.rs`, `kinds/history_tests.rs`, `crates/steelgum-model/fixtures/*.clip.json`, `schemas/steelgum.surface-materials/`, `schemas/steelgum.file-identity/`, `schemas/steelgum.animation-clip/` | P1 | F1, F2, F4 |
 | F4 | Playtest and per-user files: routes version 2, observed routes, run history, player bindings version 2, telemetry object UUID, review flags, desktop settings, recent projects, agent activity log, game ledger version 3 | `playtest.rs`, `playtest/observed_route.rs`, `playtest/history.rs`, `input/player.rs`, `telemetry.rs`, `gpui/review_flags.rs`, `gpui/settings.rs`, `gpui/editor/recent.rs`, `gpui/agent_activity.rs`, `scripts/game_audit_ledger.py`, its tests, `schemas/steelgum.playtest-route/`, `schemas/steelgum.playtest-run/`, the per-user `schemas/` folders, `schemas/steelgum.game-ledger/` | P1 | F1, F2, F3 |
@@ -812,6 +1066,38 @@ together in the fixture project. Two shared files need care:
 Documentation lands with each step: `architecture.md` for the formats,
 `input-actions.md` for input UUIDs and player bindings, and
 `agent-interface.md` for tool input and output.
+
+### Step F3
+
+Built: `identity/files.rs` with the `steelgum.file-identity` kind,
+`--adopt-files`, `steelgum.surface-materials` version 2 and
+`steelgum.animation-clip` version 2, each with snapshots, a step with
+fixtures and an example. Material and file records carry their UUIDs into
+the reference scanner and the project index.
+
+Left to other steps, with the reason:
+
+- **Asset looks version 2** (file paths become file UUIDs) and the clip's
+  `skeleton` and attachment `asset` as file UUIDs. An attachment asset may
+  be a preview model, which keeps its UUID inside the file from F2, so the
+  file lookup needs F2's preview identity first. Both land as their next
+  version after F2: looks version 2, clips version 3.
+- **Sound banks** stay at version 1, as the inventory says. Their event
+  IDs are names game code and scene events emit and match by pattern, not
+  records, so they carry no UUID. Their clip paths are file references like
+  a look's and become file UUIDs in the same later version as looks.
+- **Sidecars for migrated textures.** The materials step rewrites texture
+  paths to `files::derive(project, path)`. The identity migration (F6) must
+  write each referenced file's sidecar with that same UUID, or the upgraded
+  library fails to load with "names no project file".
+- **The project UUID.** Steps read it only through
+  `MigrationContext::project`; F6 fills the context from the manifest's
+  `uuid` (P1).
+- **Minting in `steelgum_edit_document`.** Until F5, a material added by a
+  document patch must bring its own `uuid`; `steelgum_edit_material` mints
+  one.
+- **The `adopt` MCP tool and an editor command**, recorded in
+  [Tool requests](agent-interface.md#tool-requests).
 
 ## Risks
 

@@ -291,7 +291,7 @@ mod tests {
     ]}"#;
 
     fn colliders() -> SceneColliders {
-        SceneColliders::solids(&Scene::from_json(SCENE).unwrap())
+        SceneColliders::solids(&steelgum::scene_fixture::load(SCENE).unwrap())
     }
 
     fn close(a: [f32; 3], b: [f32; 3]) -> bool {
@@ -300,7 +300,7 @@ mod tests {
 
     #[test]
     fn a_pitched_roof_collides_along_its_slope() {
-        let roof = Scene::from_json(
+        let roof = steelgum::scene_fixture::load(
             r#"{"version":4,"objects":[{"id":"roof","center":[0,2,0],"size":[4,0.2,4],
                 "color":[1,1,1],"solid":true,"rotation":[0,0,45]}]}"#,
         )
@@ -406,7 +406,7 @@ mod tests {
 
     #[test]
     fn colliders_follow_a_door_that_scene_logic_opens() {
-        let scene = Scene::from_json(
+        let scene = steelgum::scene_fixture::load(
             r#"{"version":6,"objects":[
               {"id":"door","center":[0,1,-5],"size":[4,2,1],"color":[1,1,1],"solid":true,
                "mover":{"kind":"door","axis":"y","distance":3,"speed":30,"easing":"linear"}},
@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn colliders_follow_an_object_the_game_places() {
-        let scene = Scene::from_json(
+        let scene = steelgum::scene_fixture::load(
             r#"{"version":6,"objects":[
               {"id":"rover","center":[0,1,-5],"size":[4,2,1],"color":[1,1,1],"solid":true},
               {"id":"far-wall","center":[0,1,-10],"size":[4,2,1],"color":[1,1,1],"solid":true}

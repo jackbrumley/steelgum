@@ -10,7 +10,7 @@ use crate::project::{ProjectError, validate_relative};
 use crate::scene_links::{LinkError, LinkedScenes, read_scene};
 use crate::{Scene, SceneObject};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameplayBinding {
     pub scene: PathBuf,
@@ -47,7 +47,9 @@ pub(crate) fn validate_declarations(
     Ok(())
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum ObjectRequirement {
     #[default]
@@ -158,10 +160,10 @@ mod tests {
         let parse = |text: &str| {
             crate::project::ProjectManifest::parse(Path::new("steelgum.json"), text.as_bytes())
         };
-        let legacy = parse(r#"{"version":1,"name":"Room","scene":"room.json"}"#).unwrap();
+        let legacy = parse(r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json"}"#).unwrap();
         assert!(legacy.gameplay_bindings.is_empty());
         let duplicate = parse(
-            r#"{"version":1,"name":"Room","scene":"room.json","gameplay_bindings":[
+            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json","gameplay_bindings":[
             {"scene":"room.json","role":"switch","object":"first"},
             {"scene":"room.json","role":"switch","object":"second"}]}"#,
         )
@@ -174,8 +176,9 @@ mod tests {
         let worktree = tempfile::tempdir().unwrap();
         let root = worktree.path();
         let scene = r#"{"version":1,"objects":[{"id":"switch","center":[0,0,0],"size":[1,1,1],"color":[7,7,7],"solid":false}]}"#;
-        std::fs::write(root.join("room.json"), scene).unwrap();
-        std::fs::write(root.join("other.json"), scene).unwrap();
+        for path in ["room.json", "other.json"] {
+            std::fs::write(root.join(path), crate::scene_fixture::upgrade(scene, path)).unwrap();
+        }
         let linked = LinkedScenes::load(root, Path::new("room.json")).unwrap();
         let mut binding = GameplayBinding {
             scene: "other.json".into(),

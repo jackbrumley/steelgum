@@ -80,7 +80,8 @@ fn apply(app: &mut App, path: &Path) -> Result<Vec<PlayerBindingIssue>, String> 
                 path.display()
             )
         })?;
-    let issues = input.map_mut().apply_player_bindings(&saved);
+    // An upgraded file was written back, and its notice already logged.
+    let issues = input.map_mut().apply_player_bindings(&saved.document);
     for issue in &issues {
         steelgum_platform::log::warn(format_args!(
             "{}: {}; that action keeps its default binding",
@@ -99,10 +100,10 @@ mod tests {
     use crate::input::InputActionsPlugin;
 
     const INPUT: &str = r#"{
-      "contexts": [{"id": "play", "label": "Play"}],
+      "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
       "actions": [
-        {"id": "jump", "label": "Jump", "context": "play", "bindings": ["Space"]},
-        {"id": "use", "label": "Use", "context": "play", "bindings": ["KeyE"]}
+        {"id": "jump", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Jump", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["Space"]},
+        {"id": "use", "uuid": "01900000-0000-7000-8000-0000000000a2", "label": "Use", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}
       ]
     }"#;
 

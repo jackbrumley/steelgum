@@ -66,10 +66,29 @@ fn validate_kind_declaration(document: &DataDocument, kind: &str) -> Result<(), 
             known.join(", ")
         )
     })?;
-    if let Location::Fixed(path) = registered.location() {
-        return Err(format!(
-            "data document {id:?}: kind {kind:?} lives at {path} and needs no entry"
-        ));
+    match registered.location() {
+        Location::Declared => {}
+        Location::Fixed(path) | Location::Folder(path) => {
+            return Err(format!(
+                "data document {id:?}: kind {kind:?} lives at {path} and needs no entry"
+            ));
+        }
+        Location::Scenes => {
+            return Err(format!(
+                "data document {id:?}: kind {kind:?} is a scene, which the project finds by its scene folders and needs no entry"
+            ));
+        }
+        Location::Patterns(patterns) => {
+            return Err(format!(
+                "data document {id:?}: files of kind {kind:?} are found by name ({}) and need no entry",
+                patterns.join(", ")
+            ));
+        }
+        Location::UserState(place) => {
+            return Err(format!(
+                "data document {id:?}: kind {kind:?} is per-user state in {place}, never project data"
+            ));
+        }
     }
     if document.schema.is_some() {
         return Err(format!(

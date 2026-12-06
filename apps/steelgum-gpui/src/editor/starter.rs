@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use serde_json::json;
 use steelgum::Scene;
 use steelgum::dependencies::{DependencyId, needs_setup};
 use steelgum::project::{BundledRunner, MANIFEST_FILE, ProjectManifest};
@@ -45,15 +44,12 @@ pub(super) fn create(parent: PathBuf, name: &str) -> Result<LoadedProject> {
     fs::write(root.join(SCENE), crate::DEMO)?;
     fs::write(root.join("assets/.gitkeep"), "")?;
     fs::write(root.join(".gitattributes"), "* text=auto eol=lf\n")?;
+    let mut manifest = ProjectManifest::new(name.to_owned(), SCENE.into());
+    manifest.assets = Some("assets".into());
+    manifest.bundled_runner = Some(BundledRunner::DoorGame);
     fs::write(
         root.join(MANIFEST_FILE),
-        format!(
-            "{}\n",
-            serde_json::to_string_pretty(&json!({
-                "version": 1, "name": name, "scene": SCENE, "assets": "assets",
-                "bundled_runner": BundledRunner::DoorGame,
-            }))?
-        ),
+        format!("{}\n", serde_json::to_string_pretty(&manifest)?),
     )?;
     ProjectManifest::discover(root)?;
     git(root, &["init", "--template="])?;

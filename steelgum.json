@@ -1,5 +1,7 @@
 {
-  "version": 1,
+  "kind": "steelgum.project",
+  "version": 2,
+  "uuid": "01a2421a-f69e-7bb3-8c0e-fffa05de1c49",
   "name": "Door Game",
   "scene": "examples/door-game/scenes/room.json",
   "runner": {
@@ -7,21 +9,174 @@
     "binary": "steelgum"
   },
   "screens": [
-    {"id": "play-hud", "title": "Play HUD", "kind": "hud",
-     "interaction_prompt": {"anchor": "bottom-left"}}
+    {
+      "id": "play-hud",
+      "uuid": "87035994-1318-5bb3-8c41-1edc30f18f5f",
+      "title": "Play HUD",
+      "kind": "hud",
+      "interaction_prompt": {
+        "anchor": "bottom-left"
+      }
+    }
   ],
+  "input": {
+    "contexts": [
+      {
+        "id": "play",
+        "uuid": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "label": "Play"
+      }
+    ],
+    "actions": [
+      {
+        "id": "move-forward",
+        "uuid": "6402585c-a65e-541e-8548-58c5fb0c6314",
+        "label": "Move forward",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyW",
+          "ArrowUp"
+        ]
+      },
+      {
+        "id": "move-back",
+        "uuid": "feca8ea9-ae73-5813-981a-fb46754e5576",
+        "label": "Move back",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyS",
+          "ArrowDown"
+        ]
+      },
+      {
+        "id": "move-left",
+        "uuid": "2441f1a6-423f-500e-a17a-0521d8f226dd",
+        "label": "Move left",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyA",
+          "ArrowLeft"
+        ]
+      },
+      {
+        "id": "move-right",
+        "uuid": "7874cc0d-76fa-556a-9a17-2fcf3904c11f",
+        "label": "Move right",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyD",
+          "ArrowRight"
+        ]
+      },
+      {
+        "id": "sprint",
+        "uuid": "01a248b4-4711-75e2-8275-58962db47aa1",
+        "label": "Sprint",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "ShiftLeft"
+        ],
+        "mode": "hold"
+      },
+      {
+        "id": "crouch",
+        "uuid": "01a2496c-6853-7d43-b47e-a14fab9bf50b",
+        "label": "Crouch",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyC"
+        ],
+        "mode": "hold"
+      },
+      {
+        "id": "aim",
+        "uuid": "01a248b4-4711-797e-b34b-7a448987ffe6",
+        "label": "Aim",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "MouseRight"
+        ],
+        "mode": "hold"
+      },
+      {
+        "id": "free-look",
+        "uuid": "01a248b4-4711-7faf-af62-cceaa5d6a225",
+        "label": "Free look",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "AltLeft"
+        ],
+        "mode": "hold"
+      },
+      {
+        "id": "interact",
+        "uuid": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b",
+        "label": "Interact",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyE"
+        ]
+      },
+      {
+        "id": "restart",
+        "uuid": "e4f6dccd-2ad0-5ade-8d19-c2fde70293a1",
+        "label": "Restart",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyR"
+        ]
+      },
+      {
+        "id": "quit",
+        "uuid": "be5183f9-181c-5016-a4b2-060fe19d1205",
+        "label": "Quit",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "Escape"
+        ]
+      }
+    ]
+  },
   "rendering": {
-    "environment": {"background": [14, 22, 30], "ambient_brightness": 120, "sun_illuminance": 9000,
-      "sun_from": [-4, 9, 5], "sun_shadows": true},
+    "environment": {
+      "background": [14, 22, 30],
+      "ambient_brightness": 120,
+      "sun_illuminance": 9000,
+      "sun_from": [-4, 9, 5],
+      "sun_shadows": true
+    },
     "scenes": [
-      {"scene": "examples/door-game/scenes/room.json", "preview_models": [
-        {"asset": "examples/door-game/models/lever.preview.json", "objects": ["lever"]}
-      ]}
+      {
+        "scene": "examples/door-game/scenes/room.json",
+        "preview_models": [
+          {
+            "asset": "examples/door-game/models/lever.preview.json",
+            "objects": [
+              "lever"
+            ]
+          }
+        ]
+      }
     ]
   },
   "data_documents": [
-    {"id": "door-sounds", "label": "Door game sounds", "path": "examples/door-game/sounds.json", "kind": "steelgum.sound-bank"},
-    {"id": "door-camera", "label": "Door game camera", "path": "examples/door-game/camera.json", "kind": "steelgum.camera-profile"},
-    {"id": "door-player", "label": "Door game player", "path": "examples/door-game/character.json", "kind": "steelgum.character-profile"}
+    {
+      "id": "door-sounds",
+      "label": "Door game sounds",
+      "path": "examples/door-game/sounds.json",
+      "kind": "steelgum.sound-bank"
+    },
+    {
+      "id": "door-camera",
+      "label": "Door game camera",
+      "path": "examples/door-game/camera.json",
+      "kind": "steelgum.camera-profile"
+    },
+    {
+      "id": "door-player",
+      "label": "Door game player",
+      "path": "examples/door-game/character.json",
+      "kind": "steelgum.character-profile"
+    }
   ]
 }

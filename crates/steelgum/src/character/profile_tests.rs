@@ -215,9 +215,7 @@ fn a_version_1_profile_is_refused_and_upgrades_to_unrestricted_tiers() {
     assert!(refused.contains("--upgrade-project"), "{refused}");
     let kind = engine_kind::<CharacterProfile>().expect("the kind is registered");
     let value: Value = serde_json::from_str(before).expect("the fixture parses");
-    let context = crate::kinds::MigrationContext {
-        document: Path::new("old.json"),
-    };
+    let context = crate::kinds::MigrationContext::without_project(Path::new("old.json"));
     let upgraded = kind.upgrade(value, &context).expect("version 1 upgrades");
     assert_eq!(upgraded.migrated_from, Some(1));
     let upgraded = parse_profile(&upgraded.value.to_string(), Path::new("old.json"))
@@ -237,9 +235,7 @@ fn a_version_2_profile_upgrades_with_free_look_off() {
         include_str!("../../../../schemas/steelgum.character-profile/v2-to-v3.before.json");
     assert!(parse_profile(before, Path::new("old.json")).is_err());
     let kind = engine_kind::<CharacterProfile>().expect("the kind is registered");
-    let context = crate::kinds::MigrationContext {
-        document: Path::new("old.json"),
-    };
+    let context = crate::kinds::MigrationContext::without_project(Path::new("old.json"));
     let value: Value = serde_json::from_str(before).expect("the fixture parses");
     let upgraded = kind.upgrade(value, &context).expect("version 2 upgrades");
     assert_eq!(upgraded.migrated_from, Some(2));

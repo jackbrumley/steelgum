@@ -103,7 +103,7 @@ impl Painter for StudioPainter {
             if new_subject {
                 // Frames of one subject share its materials and textures;
                 // a new subject starts afresh so the last one's are freed.
-                world.insert_resource(PreviewMaterials::new(&subject.root));
+                world.insert_resource(PreviewMaterials::new(&subject.root, subject.files.clone()));
             }
             let entity = spawn_static(
                 world,

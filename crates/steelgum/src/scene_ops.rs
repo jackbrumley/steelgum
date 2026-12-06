@@ -41,7 +41,9 @@ const DEFAULT_COLOR: [u8; 3] = [131, 162, 202];
 /// Typed property changes: a value sets a property and `None` removes it.
 pub type PropertyChanges = BTreeMap<String, Option<PropertyValue>>;
 
-/// One edit in a batch. IDs name objects or groups, which share one ID space.
+/// One edit in a batch. IDs name objects or groups, which share one ID
+/// space. A behavior names its target, and a scene exit its destination
+/// and arrival, by label or UUID ([`BehaviorInput`]).
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SceneOp {
@@ -54,10 +56,11 @@ pub enum SceneOp {
         /// Defaults to true.
         solid: Option<bool>,
         rotation: Option<[f32; 3]>,
-        behavior: Option<Behavior>,
+        behavior: Option<BehaviorInput>,
         #[serde(default)]
         properties: BTreeMap<String, PropertyValue>,
-        /// A surface material ID from `materials.json`.
+        /// A surface material in `materials.json`, by label or UUID. The
+        /// scene stores its UUID.
         material: Option<String>,
         mover: Option<crate::logic::Mover>,
         interactable: Option<crate::interaction::Interactable>,
@@ -86,7 +89,7 @@ pub enum SceneOp {
         #[serde(default, deserialize_with = "present")]
         rotation: Option<Option<[f32; 3]>>,
         #[serde(default, deserialize_with = "present")]
-        behavior: Option<Option<Behavior>>,
+        behavior: Option<Option<BehaviorInput>>,
         #[serde(default)]
         properties: PropertyChanges,
         #[serde(default, deserialize_with = "present")]
@@ -252,9 +255,9 @@ pub fn plan_scene_ops(
     source: &str,
     ops: &[SceneOp],
 ) -> Result<SceneOpsReceipt, SceneEditError> {
-    let applied = apply_ops(source, ops)?;
+    let applied = apply_ops(source, ops, &Lookups(Some(worktree)))?;
     let receipt = summarize(source, applied)?;
-    validate(worktree, scene_path, &receipt)?;
+    validate(worktree, &receipt)?;
     if receipt.deleted.is_empty() {
         return Ok(receipt);
     }
@@ -278,8 +281,9 @@ pub fn plan_scene_ops(
 pub(crate) fn apply_text(
     source: &str,
     ops: &[SceneOp],
+    lookups: &Lookups<'_>,
 ) -> Result<(String, Option<String>), SceneEditError> {
-    let applied = apply_ops(source, ops)?;
+    let applied = apply_ops(source, ops, lookups)?;
     Ok((applied.text, applied.select))
 }
 
@@ -291,7 +295,11 @@ struct Applied {
     emptied_groups: Vec<String>,
 }
 
-fn apply_ops(source: &str, ops: &[SceneOp]) -> Result<Applied, SceneEditError> {
+fn apply_ops(
+    source: &str,
+    ops: &[SceneOp],
+    lookups: &Lookups<'_>,
+) -> Result<Applied, SceneEditError> {
     if ops.is_empty() || ops.len() > MAX_SCENE_OPS {
         return Err(SceneEditError::Batch(format!(
             "send 1 to {MAX_SCENE_OPS} operations"
@@ -309,7 +317,7 @@ fn apply_ops(source: &str, ops: &[SceneOp]) -> Result<Applied, SceneEditError> {
                 ErrorChain(&error)
             ))
         };
-        let (changed, id) = apply_op(&text, op.clone()).map_err(failed)?;
+        let (changed, id) = apply_op(&text, op.clone(), lookups).map_err(failed)?;
         // Check IDs and groups after each step, so a collision names the
         // operation that caused it. The scene rules wait for the result.
         let after = Scene::draft(&changed)
@@ -410,14 +418,13 @@ fn summarize(before: &str, applied: Applied) -> Result<SceneOpsReceipt, SceneEdi
 /// Check the batch's result: triggers left without their target, the scene
 /// rules, then typed properties, materials, actions and scene exits on
 /// everything the batch touched.
-fn validate(
-    worktree: &Path,
-    scene_path: &Path,
-    receipt: &SceneOpsReceipt,
-) -> Result<(), SceneEditError> {
+fn validate(worktree: &Path, receipt: &SceneOpsReceipt) -> Result<(), SceneEditError> {
     let draft = Scene::draft(&receipt.after)?;
-    let deleted = receipt.deleted.iter().cloned().collect();
-    refuse_trigger_targets(&draft, &deleted)?;
+    let before = Scene::draft(&receipt.before)?;
+    let deleted = (receipt.deleted.iter())
+        .filter_map(|label| before.uuid_of(label))
+        .collect();
+    refuse_trigger_targets(&before, &draft, &deleted)?;
     let scene = final_scene(&receipt.after, &draft)?;
     let touched = || receipt.created.iter().chain(&receipt.changed);
     let has_properties = touched().any(|id| {
@@ -446,20 +453,15 @@ fn validate(
         touched().any(|touched| touched == id)
     })?;
     for object in touched().filter_map(|id| scene.object(id)) {
-        if let Some(material) = &object.material {
-            crate::materials::require(worktree, material)?;
+        if let Some(material) = object.material {
+            crate::materials::resolve(worktree, &material.to_string())?;
         }
         if let Some(Behavior::EnterScene {
             scene: destination,
             arrival,
-        }) = &object.behavior
+        }) = object.behavior
         {
-            if destination == scene_path {
-                crate::scene_links::arrival(&scene, arrival)?;
-            } else {
-                let target = crate::scene_links::read_scene(worktree, destination)?.scene;
-                crate::scene_links::arrival(&target, arrival)?;
-            }
+            crate::scene_links::check_exit(worktree, &scene, destination, arrival)?;
         }
     }
     Ok(())
@@ -491,7 +493,10 @@ fn pointer(scene: &Scene, id: &str) -> Option<String> {
 }
 
 mod apply;
+mod input;
 use apply::apply_op;
+pub use input::BehaviorInput;
+pub(crate) use input::Lookups;
 
 #[cfg(test)]
 #[path = "scene_ops_tests.rs"]

@@ -1,6 +1,7 @@
 use gpui::{
     AnyElement, Context, Div, FocusHandle, KeyDownEvent, SharedString, Window, div, prelude::*,
 };
+use steelgum::identity::Uuid;
 use steelgum::project::{
     HudAnchor, MAX_SCREEN_ELEMENTS, ScreenButtonDefinition, ScreenDefinition, ScreenKind,
     save_screen,
@@ -21,15 +22,16 @@ mod hud_binding;
 enum Binding {
     None,
     Action(String),
-    Screen(String),
+    /// The UUID of the menu screen the button opens.
+    Screen(Uuid),
 }
 
 impl Binding {
     fn from_button(button: &ScreenButtonDefinition) -> Self {
         if let Some(action) = &button.action {
             Self::Action(action.clone())
-        } else if let Some(target) = &button.target_screen {
-            Self::Screen(target.clone())
+        } else if let Some(target) = button.target_screen {
+            Self::Screen(target)
         } else {
             Self::None
         }
@@ -41,7 +43,7 @@ impl Binding {
             _ => None,
         };
         button.target_screen = match self {
-            Self::Screen(id) => Some(id.clone()),
+            Self::Screen(uuid) => Some(*uuid),
             _ => None,
         };
     }
@@ -189,7 +191,7 @@ impl ReviewWindow {
 
     fn screen_summary(&self, screen: &ScreenDefinition, cx: &mut Context<Self>) -> AnyElement {
         let screen_id = screen.clone();
-        let buttons = screen.menu_buttons();
+        let buttons = &screen.buttons;
         div()
             .flex()
             .flex_col()
@@ -208,11 +210,11 @@ impl ReviewWindow {
                                     manifest.screen_actions.iter().find(|item| item.id == id)
                                 })
                                 .map_or(id, |item| item.label.clone()),
-                            Binding::Screen(id) => self
+                            Binding::Screen(uuid) => self
                                 .screens()
                                 .iter()
-                                .find(|item| item.id == id)
-                                .map_or(id, |item| item.title.clone()),
+                                .find(|item| item.uuid == uuid)
+                                .map_or_else(|| uuid.to_string(), |item| item.title.clone()),
                             Binding::None => "Unbound".to_owned(),
                         };
                         note(format!("{}. {} · {}", index + 1, button.label, binding))
@@ -394,7 +396,7 @@ impl ReviewWindow {
                 (
                     format!("target-{}", target.id),
                     format!("Open {}", target.title),
-                    Binding::Screen(target.id.clone()),
+                    Binding::Screen(target.uuid),
                 )
             });
         div()

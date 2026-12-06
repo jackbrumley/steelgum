@@ -12,6 +12,7 @@ use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
@@ -25,11 +26,20 @@ use steelgum_platform::error_chain::ErrorChain;
 pub mod history;
 mod observed_route;
 pub mod report;
+mod route;
 pub mod scripted;
 pub mod trace;
 
 pub use observed_route::ObservedRoute;
 pub use report::Report;
+pub(crate) use route::RouteInfo;
+pub use route::route_body;
+
+/// Register the playtest kinds: routes and run history.
+pub(crate) fn register_kinds(registry: &mut crate::kinds::KindRegistry) -> Result<(), String> {
+    registry.register::<RouteInfo>()?;
+    registry.register::<history::Record>()
+}
 
 /// The project folder that holds playtest routes.
 pub const ROUTE_DIRECTORY: &str = "playtests";
@@ -66,6 +76,15 @@ pub enum PlaytestError {
     },
     #[error("{0}")]
     Invalid(String),
+    #[error("{path} is not a current playtest route")]
+    Format {
+        path: PathBuf,
+        source: crate::kinds::KindError,
+    },
+    #[error(transparent)]
+    Kinds(#[from] crate::kinds::EngineKindsError),
+    #[error(transparent)]
+    History(Box<crate::kinds::per_user::PerUserError>),
 }
 
 impl PlaytestError {
@@ -86,84 +105,6 @@ fn ensure(condition: bool, message: impl FnOnce() -> String) -> Result<(), Playt
     }
 }
 
-/// The fields of a playtest route Steelgum reads. The game's runner owns the rest.
-#[derive(Deserialize)]
-pub(crate) struct RouteInfo {
-    pub scene: Option<PathBuf>,
-    #[serde(default)]
-    pub expected_trigger: String,
-    #[serde(default)]
-    pub expected_door: String,
-    #[serde(default)]
-    pub expected_transitions: Vec<RouteTransition>,
-    /// A scripted route that asks for a state timeline gets the larger report limit.
-    #[serde(default)]
-    pub trace_state: bool,
-    /// A scripted route's steps, for the expectations they hold.
-    #[serde(default)]
-    pub steps: Vec<RouteStepInfo>,
-    /// A scripted route's own expectations.
-    #[serde(default)]
-    pub expect: Vec<RouteExpectation>,
-}
-
-/// A scripted route step. The runner owns its other fields.
-#[derive(Deserialize)]
-pub(crate) struct RouteStepInfo {
-    #[serde(default)]
-    pub expect: Vec<RouteExpectation>,
-}
-
-/// The object and scene a scripted route's expectation names. The runner
-/// owns its other fields.
-#[derive(Deserialize)]
-pub(crate) struct RouteExpectation {
-    #[serde(default)]
-    pub object: Option<String>,
-    #[serde(default)]
-    pub scene: Option<PathBuf>,
-}
-
-/// One declared transition: the exit crossed in `from` and the arrival
-/// marker it lands on in `to`. The runner owns its other fields.
-#[derive(Deserialize)]
-pub(crate) struct RouteTransition {
-    pub from: PathBuf,
-    pub to: PathBuf,
-    #[serde(default)]
-    pub exit: Option<String>,
-    #[serde(default)]
-    pub arrival: Option<String>,
-}
-
-impl RouteInfo {
-    /// The scenes a play of `route` starts from: its own scene and the
-    /// scenes its `expected_transitions` name. [`LinkedScenes::reachable`]
-    /// adds every scene their exits lead to.
-    ///
-    /// [`LinkedScenes::reachable`]: crate::scene_links::LinkedScenes::reachable
-    pub(crate) fn seeds(&self, route: &Path) -> Result<Vec<PathBuf>, PlaytestError> {
-        let mut seeds = vec![route_scene(route, self.scene.clone())?];
-        for transition in &self.expected_transitions {
-            seeds.extend([transition.from.clone(), transition.to.clone()]);
-        }
-        Ok(seeds)
-    }
-
-    /// Every expectation of a scripted route with its JSON Pointer: each
-    /// step's, then the route's own.
-    pub(crate) fn expectations(&self) -> impl Iterator<Item = (String, &RouteExpectation)> {
-        let steps = self.steps.iter().enumerate().flat_map(|(step, entry)| {
-            (entry.expect.iter().enumerate())
-                .map(move |(at, expectation)| (format!("/steps/{step}/expect/{at}"), expectation))
-        });
-        steps.chain(
-            (self.expect.iter().enumerate())
-                .map(|(at, expectation)| (format!("/expect/{at}"), expectation)),
-        )
-    }
-}
-
 /// A finished run and, when Git still holds the exact scene the runner
 /// tested, that scene's review for a viewport capture.
 pub struct Outcome {
@@ -172,7 +113,7 @@ pub struct Outcome {
 }
 
 /// The evaluated result of one route, as saved in playtest history.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
 pub struct RunResult {
     pub route: PathBuf,
     pub scene: PathBuf,
@@ -181,8 +122,12 @@ pub struct RunResult {
     pub expected_event: bool,
     pub expected_trigger: String,
     pub expected_door: String,
-    /// The object to frame when inspecting the result.
+    /// The label of the object to frame when inspecting the result.
     pub inspect: String,
+    /// The UUID of that object, beside its label, once scenes give their
+    /// objects UUIDs (step F1 of `docs/data-formats.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspect_uuid: Option<crate::identity::Uuid>,
     pub inspect_scene: PathBuf,
     /// The route file's fingerprint, present only when it did not change during the run.
     #[serde(default)]
@@ -237,30 +182,6 @@ pub fn project_runner(worktree: &Path) -> Result<Executable, PlaytestError> {
     }))
 }
 
-fn check_door_pair(route: &Path, info: &RouteInfo) -> Result<(), PlaytestError> {
-    ensure(
-        info.expected_trigger.is_empty() == info.expected_door.is_empty(),
-        || {
-            format!(
-                "{} must declare both expected_trigger and expected_door together",
-                route.display()
-            )
-        },
-    )
-}
-
-/// The scene a route plays: its `scene`, or `scenes/` and the route's file name.
-fn route_scene(route: &Path, scene: Option<PathBuf>) -> Result<PathBuf, PlaytestError> {
-    match scene {
-        Some(scene) => Ok(scene),
-        None => Ok(Path::new("scenes").join(
-            route
-                .file_name()
-                .ok_or_else(|| PlaytestError::Invalid("Playtest route has no filename".into()))?,
-        )),
-    }
-}
-
 /// Check a route before it is saved: its scene must load, and the objects a
 /// door route names must exist in a scene the route can reach. The game's
 /// runner owns the other fields.
@@ -269,11 +190,7 @@ fn route_scene(route: &Path, scene: Option<PathBuf>) -> Result<PathBuf, Playtest
 /// trigger can fire in any scene linked from the starting scene. The scenes
 /// named by `expected_transitions` are searched too, with their own links.
 pub fn validate_route(root: &Path, route: &Path, text: &str) -> Result<(), PlaytestError> {
-    let info: RouteInfo = serde_json::from_str(text).map_err(|source| PlaytestError::Parse {
-        path: route.to_owned(),
-        source,
-    })?;
-    check_door_pair(route, &info)?;
+    let info = RouteInfo::parse(route, text)?;
     let reachable = crate::scene_links::LinkedScenes::reachable(root, &info.seeds(route)?)?;
     for id in [&info.expected_trigger, &info.expected_door] {
         let found = reachable
@@ -334,18 +251,20 @@ pub fn run(
 ) -> Result<Option<Outcome>, PlaytestError> {
     let route_file = resolve_project_path(worktree, route)?;
     let route_bytes = read_file(&route_file)?;
-    let info: RouteInfo =
-        serde_json::from_slice(&route_bytes).map_err(|source| PlaytestError::Parse {
-            path: route.to_owned(),
-            source,
-        })?;
-    check_door_pair(route, &info)?;
+    let route_text = std::str::from_utf8(&route_bytes).map_err(|error| {
+        PlaytestError::Invalid(format!(
+            "{} is not UTF-8 text: {}",
+            route.display(),
+            ErrorChain(&error)
+        ))
+    })?;
+    let info = RouteInfo::parse(route, route_text)?;
     // A route that names its expected trigger and door is checked against
     // that door event, so it may report no assertions.
     let expects_door_event = !info.expected_trigger.is_empty();
     let original_route_sha256 = fingerprint(&route_bytes);
     drop(route_bytes);
-    let scene = route_scene(route, info.scene.clone())?;
+    let scene = info.start(route)?;
     let traced = trace_state || info.trace_state;
     let scene_file = resolve_project_path(worktree, &scene)?;
     let Some(executable) = runner.prepare(release, control)? else {
@@ -487,15 +406,14 @@ pub fn run(
             scene_fingerprint.is_some_and(|expected| fingerprint(text.as_bytes()) == expected)
         })
     });
-    let inspect = reviewed
-        .as_ref()
-        .and_then(|review| {
-            review
-                .after()
-                .object(desired)
-                .or_else(|| review.after().object(&info.expected_door))
-        })
-        .map_or_else(|| desired.to_owned(), |object| object.id.clone());
+    let inspected = reviewed.as_ref().and_then(|review| {
+        review
+            .after()
+            .object(desired)
+            .or_else(|| review.after().object(&info.expected_door))
+    });
+    let inspect = inspected.map_or_else(|| desired.to_owned(), |object| object.id.clone());
+    let inspect_uuid = inspected.map(|object| object.uuid);
     let route_sha256 = read_file(&route_file)
         .ok()
         .map(|bytes| fingerprint(&bytes))
@@ -511,6 +429,7 @@ pub fn run(
             expected_trigger: info.expected_trigger,
             expected_door: info.expected_door,
             inspect,
+            inspect_uuid,
             inspect_scene,
             route_sha256,
         },

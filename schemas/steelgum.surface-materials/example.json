@@ -1,26 +1,39 @@
 {
-  "version": 1,
+  "kind": "steelgum.surface-materials",
+  "version": 2,
   "materials": [
     {
       "id": "concrete",
+      "uuid": "500cb114-eca3-515c-b075-2b49d1f22750",
       "name": "Weathered concrete",
       "roughness": 1.0,
       "metallic": 0.0,
       "textures": {
-        "base_color": "assets/textures/concrete/color.png",
-        "normal": "assets/textures/concrete/normal.png",
-        "orm": "assets/textures/concrete/orm.png"
+        "base_color": "0313e5fa-a78e-5037-88dd-cac3ca2442ab",
+        "normal": "6222feb6-48b8-57d6-aaa3-010a3a9b57c2",
+        "orm": "86b98948-afa1-5c1a-ae60-cdf035893007"
       },
-      "uv": {"projection": "world_box", "tile_size": 2.0}
+      "uv": {
+        "projection": "world_box",
+        "tile_size": 2.0
+      }
     },
     {
       "id": "painted-steel",
+      "uuid": "e9d26f72-a0c7-595b-b007-a0e70cd32e99",
       "name": "Painted steel",
-      "base_color": [200, 60, 40],
+      "base_color": [
+        200,
+        60,
+        40
+      ],
       "object_tint": true,
       "roughness": 0.45,
       "metallic": 0.8,
-      "uv": {"projection": "object_box", "tile_size": 1.0}
+      "uv": {
+        "projection": "object_box",
+        "tile_size": 1.0
+      }
     }
   ]
 }

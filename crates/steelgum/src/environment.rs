@@ -46,7 +46,7 @@ pub const DEFAULT_LIGHTING: Lighting = Lighting {
 };
 
 /// The authored `environment` block of a scene.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Environment {
     pub sun: Sun,
@@ -57,7 +57,7 @@ pub struct Environment {
 }
 
 /// The scene's one directional light.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Sun {
     pub position: SunPosition,
@@ -70,7 +70,7 @@ pub struct Sun {
 }
 
 /// Where the sun is.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SunPosition {
     /// The sun at a local solar time, latitude and date. Below the horizon
@@ -104,7 +104,7 @@ pub enum SunPosition {
 }
 
 /// Light that reaches every surface equally.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Ambient {
     pub color: [u8; 3],
@@ -114,7 +114,7 @@ pub struct Ambient {
 }
 
 /// What the camera sees where no object is.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Sky {
     Color {
@@ -130,7 +130,7 @@ pub enum Sky {
 
 /// Distance fog: objects blend linearly into the fog colour from `start`
 /// metres to fully hidden at `end` metres.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Fog {
     pub color: [u8; 3],

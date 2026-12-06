@@ -142,10 +142,13 @@ mod tests {
         std::fs::create_dir_all(root.join("scenes"))?;
         std::fs::write(
             root.join("steelgum.json"),
-            r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
                 "gameplay_bindings":[{"scene":"scenes/room.json","role":"exit","object":"door"}]}"#,
         )?;
-        std::fs::write(root.join("scenes/room.json"), ROOM)?;
+        std::fs::write(
+            root.join("scenes/room.json"),
+            steelgum::scene_fixture::upgrade(ROOM, "scenes/room.json"),
+        )?;
         let root = root.canonicalize()?;
         let context = ProjectContext::at(&root, &folder.path().join("state"));
         Ok((folder, context))
@@ -217,7 +220,10 @@ mod tests {
         let written = run(&context, RENAME_ID_TOOL, apply.clone())?;
         assert_eq!(written["written"], true);
         let room = std::fs::read_to_string(context.root()?.join("scenes/room.json"))?;
-        assert_eq!(room.replace("\"gate\"", "\"door\""), ROOM);
+        assert_eq!(
+            room.replace("\"gate\"", "\"door\""),
+            steelgum::scene_fixture::upgrade(ROOM, "scenes/room.json")
+        );
 
         let stale = run(&context, RENAME_ID_TOOL, apply)
             .unwrap_err()

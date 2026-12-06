@@ -120,7 +120,11 @@ pub(super) fn studio_app(
 
     let [r, g, b] = background;
     app.insert_resource(ClearColor(Color::srgb_u8(r, g, b)));
-    app.insert_resource(PreviewMaterials::new(root));
+    let files = Context::context(
+        steelgum::identity::project_files::ProjectFiles::load(root),
+        "Reading the project's file UUIDs",
+    )?;
+    app.insert_resource(PreviewMaterials::new(root, files));
     let [width, height] = size;
     let mut target = Image::new_target_texture(width, height, TextureFormat::Rgba8UnormSrgb, None);
     target.texture_descriptor.usage |= TextureUsages::COPY_SRC;
@@ -216,7 +220,7 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<()> {
             Piece::Posed { path } => {
                 // Written by the MCP server for this job, so the preview size limit does not apply.
                 let bytes = Context::with_context(std::fs::read(path), || reading(path))?;
-                let model = serde_json::from_slice(&bytes)?;
+                let model = Context::with_context(StaticModel::parse(&bytes), || reading(path))?;
                 Context::with_context(spawn_static(world, model, Transform::IDENTITY), || {
                     drawing(path)
                 })?;
@@ -230,6 +234,7 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<()> {
             } => {
                 let object = steelgum::SceneObject {
                     id: "studio-box".into(),
+                    uuid: steelgum::Uuid::mint(),
                     name: None,
                     center: *center,
                     size: *size,
@@ -237,7 +242,7 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<()> {
                     solid: true,
                     behavior: None,
                     properties: Default::default(),
-                    material: material.clone(),
+                    material: *material,
                     light: None,
                     rotation: *rotation,
                     mover: None,

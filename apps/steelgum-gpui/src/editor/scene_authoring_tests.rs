@@ -25,8 +25,12 @@ fn inspector_saves_a_trigger_and_can_undo_and_redo() -> Result<()> {
     let root = directory.path();
     let scene = Path::new("scene.json");
     let alternate = Path::new("alternate.json");
-    std::fs::write(root.join(scene), SCENE)?;
-    std::fs::write(root.join(alternate), SCENE)?;
+    for path in [scene, alternate] {
+        std::fs::write(
+            root.join(path),
+            steelgum::scene_fixture::upgrade(SCENE, path),
+        )?;
+    }
     let git = |arguments: &[&str]| -> Result<()> {
         let status = Command::new("git")
             .current_dir(root)
@@ -88,7 +92,7 @@ fn inspector_saves_a_trigger_and_can_undo_and_redo() -> Result<()> {
     assert_eq!(
         trigger.behavior,
         Some(Behavior::OpenDoorOnEnter {
-            target: "door".into(),
+            target: parsed.object("door").unwrap().uuid,
             lift: 3.
         })
     );

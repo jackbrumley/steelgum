@@ -20,14 +20,18 @@ fn shack(structure: &str) -> String {
     )
 }
 
+/// A version 4 scene raised to the current version, then loaded.
+fn load(legacy: &str) -> Result<Scene, SceneError> {
+    Scene::from_json(&crate::scene_fixture::upgrade(legacy, "room.json"))
+}
+
 fn error(structure: &str) -> String {
-    steelgum_platform::error_chain::ErrorChain(&Scene::from_json(&shack(structure)).unwrap_err())
-        .to_string()
+    steelgum_platform::error_chain::ErrorChain(&load(&shack(structure)).unwrap_err()).to_string()
 }
 
 #[test]
 fn infers_glue_between_touching_pieces_and_anchors() {
-    let scene = Scene::from_json(&shack(
+    let scene = load(&shack(
         r#"{"density": 600, "glue": 5000, "densities": {"beam": 800}, "bonds": [{"between": ["floor", "post-a"], "glue": 9000}]}"#,
     ))
     .unwrap();
@@ -62,6 +66,7 @@ fn infers_glue_between_touching_pieces_and_anchors() {
 fn edges_and_gaps_do_not_glue() {
     let object = |center: [f32; 3]| SceneObject {
         id: "box".into(),
+        uuid: crate::identity::Uuid::mint(),
         name: None,
         center,
         size: [1.; 3],
@@ -109,11 +114,6 @@ fn rejects_invalid_structures_with_the_reason() {
         let error = error(structure);
         assert!(error.contains(fragment), "{structure}: {error}");
     }
-    let old = shack(r#"{"density": 1, "glue": 1}"#).replace("\"version\": 4", "\"version\": 3");
-    assert!(matches!(
-        Scene::from_json(&old),
-        Err(SceneError::StructuresNeedVersion)
-    ));
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn pieces_must_be_solid_and_structures_cannot_nest() {
         r#""size": [2.2, 0.2, 0.2], "color": [9, 9, 9], "solid": true"#,
         r#""size": [2.2, 0.2, 0.2], "color": [9, 9, 9], "solid": false"#,
     );
-    let error = Scene::from_json(&pass_through).unwrap_err().to_string();
+    let error = load(&pass_through).unwrap_err().to_string();
     assert!(error.contains("piece \"beam\" must be solid"), "{error}");
 
     let nested = source.replace(
@@ -131,7 +131,7 @@ fn pieces_must_be_solid_and_structures_cannot_nest() {
         r#"["posts", "beam"], "structure": {"density": 1, "glue": 1}},
     {"id": "posts", "name": "Posts", "members": ["post-a", "post-b"], "structure": {"density": 1, "glue": 1}}"#,
     );
-    let error = Scene::from_json(&nested).unwrap_err().to_string();
+    let error = load(&nested).unwrap_err().to_string();
     assert!(error.contains("structures cannot nest"), "{error}");
 }
 
@@ -147,7 +147,7 @@ fn pieces_of_another_structure_are_not_anchors() {
             r#"    {"id": "lintel", "name": "Lintel", "members": ["beam"], "structure": {"density": 1, "glue": 1}},
     {"id": "shack""#,
         );
-    let scene = Scene::from_json(&source).unwrap();
+    let scene = load(&source).unwrap();
     for layout in scene.structures() {
         assert!(
             layout
@@ -167,14 +167,14 @@ fn rotated_pieces_are_rejected_and_rotated_objects_do_not_anchor() {
         r#""size": [2.2, 0.2, 0.2], "color": [9, 9, 9], "solid": true"#,
         r#""size": [2.2, 0.2, 0.2], "color": [9, 9, 9], "solid": true, "rotation": [0, 10, 0]"#,
     );
-    let error = Scene::from_json(&turned_beam).unwrap_err().to_string();
+    let error = load(&turned_beam).unwrap_err().to_string();
     assert!(error.contains("piece \"beam\" is rotated"), "{error}");
 
     let turned_floor = source.replace(
         r#""size": [20, 1, 20], "color": [9, 9, 9], "solid": true"#,
         r#""size": [20, 1, 20], "color": [9, 9, 9], "solid": true, "rotation": [0, 45, 0]"#,
     );
-    let scene = Scene::from_json(&turned_floor).unwrap();
+    let scene = load(&turned_floor).unwrap();
     let [layout] = scene.structures().try_into().unwrap();
     assert!(
         layout
@@ -191,7 +191,7 @@ fn round_trips_the_authored_block() {
     let source = shack(
         r#"{"density": 600, "glue": 5000, "bonds": [{"between": ["beam", "post-b"], "glue": 7000}]}"#,
     );
-    let scene = Scene::from_json(&source).unwrap();
+    let scene = load(&source).unwrap();
     let reloaded = Scene::from_json(&scene.to_json().unwrap()).unwrap();
     assert_eq!(reloaded.groups(), scene.groups());
 }
@@ -201,8 +201,11 @@ fn deleting_a_piece_drops_its_glue_settings_and_duplicating_keeps_the_structure(
     use crate::scene_edit::{GroupEdit, SceneEdit, apply_scene_edit};
     let directory = tempfile::tempdir().unwrap();
     let path = std::path::Path::new("room.json");
-    let mut text = shack(
-        r#"{"density": 600, "glue": 5000, "densities": {"beam": 800}, "bonds": [{"between": ["beam", "post-b"], "glue": 7000}, {"between": ["floor", "post-a"], "glue": 9000}]}"#,
+    let mut text = crate::scene_fixture::upgrade(
+        &shack(
+            r#"{"density": 600, "glue": 5000, "densities": {"beam": 800}, "bonds": [{"between": ["beam", "post-b"], "glue": 7000}, {"between": ["floor", "post-a"], "glue": 9000}]}"#,
+        ),
+        path,
     );
     std::fs::write(directory.path().join(path), &text).unwrap();
     let mut apply = |edit| {
@@ -216,8 +219,16 @@ fn deleting_a_piece_drops_its_glue_settings_and_duplicating_keeps_the_structure(
         group: "shack".into(),
     }));
     let copy = scene.groups().last().unwrap().structure.clone().unwrap();
-    assert_eq!(copy.densities.keys().collect::<Vec<_>>(), ["beam-copy-1"]);
-    let kept: Vec<_> = copy.bonds.iter().map(|bond| bond.between.clone()).collect();
+    let label = |uuid: &crate::identity::Uuid| scene.label_of(*uuid).unwrap().to_owned();
+    assert_eq!(
+        copy.densities.keys().map(label).collect::<Vec<_>>(),
+        ["beam-copy-1"]
+    );
+    let kept: Vec<_> = copy
+        .bonds
+        .iter()
+        .map(|bond| bond.between.each_ref().map(label))
+        .collect();
     assert_eq!(
         kept,
         [["beam-copy-1".to_owned(), "post-b-copy-1".to_owned()]]

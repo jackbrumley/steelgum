@@ -12,7 +12,9 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 
+pub mod files;
 pub mod index;
+pub mod project_files;
 
 /// The length of the canonical text form, `8-4-4-4-12` hexadecimal digits.
 const CANONICAL_LENGTH: usize = 36;

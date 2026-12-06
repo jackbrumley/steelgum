@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{Kind, MigrationContext};
+use crate::identity::Uuid;
 use steelgum_platform::error_chain::ErrorChain;
 
 /// The folder, relative to the repository root, that holds every kind's history.
@@ -29,9 +30,24 @@ pub const SCHEMAS_FOLDER: &str = "schemas";
 pub const EXAMPLE_FILE: &str = "example.json";
 /// The document path migration steps see when they run on fixtures.
 pub const FIXTURE_DOCUMENT: &str = "fixture.json";
+/// The project UUID migration steps see when they run on fixtures.
+pub const FIXTURE_PROJECT: &str = "01900000-0000-7000-8000-000000000000";
 /// Set to `1` to let the history test write a missing snapshot of a
 /// kind's current version. It never overwrites a committed snapshot.
 pub const WRITE_SNAPSHOTS_VARIABLE: &str = "STEELGUM_WRITE_SCHEMAS";
+/// The editor's per-user kinds. The editor registers them, because their
+/// Rust types live in `apps/steelgum-gpui`, and its tests run [`check`] on
+/// each; its registry must list exactly these.
+pub const EDITOR_KINDS: &[&str] = &[
+    "steelgum.agent-activity",
+    "steelgum.editor-settings",
+    "steelgum.recent-projects",
+    "steelgum.review-flags",
+];
+/// Kinds a script owns, with no Rust type: `steelgum.game-ledger` belongs
+/// to `scripts/game_audit_ledger.py`, whose tests run its migration steps.
+/// [`check_files`] checks their snapshots, fixtures and example here.
+pub const SCRIPT_KINDS: &[&str] = &["steelgum.game-ledger"];
 
 /// The folder of one kind's history.
 pub fn kind_folder(schemas: &Path, kind: &str) -> PathBuf {
@@ -155,8 +171,9 @@ fn check_step(
             }
         }
     }
-    let context = MigrationContext {
-        document: Path::new(FIXTURE_DOCUMENT),
+    let context = match fixture_context() {
+        Ok(context) => context,
+        Err(problem) => return vec![problem],
     };
     match kind.step(before, from, &context) {
         Ok(stepped) if stepped == after => {}
@@ -189,8 +206,12 @@ fn check_example(kind: &Kind, schemas: &Path) -> Vec<String> {
             ));
         }
     }
-    let context = MigrationContext {
-        document: Path::new(FIXTURE_DOCUMENT),
+    let context = match fixture_context() {
+        Ok(context) => context,
+        Err(problem) => {
+            problems.push(problem);
+            return problems;
+        }
     };
     match kind.upgrade(example.clone(), &context) {
         Ok(upgraded) if upgraded.value == example && upgraded.migrated_from.is_none() => {}
@@ -200,6 +221,64 @@ fn check_example(kind: &Kind, schemas: &Path) -> Vec<String> {
             ErrorChain(&error)
         )),
     }
+    problems
+}
+
+/// The context of a migration step run on a fixture.
+fn fixture_context() -> Result<MigrationContext<'static>, String> {
+    let project = Uuid::parse(FIXTURE_PROJECT)
+        .map_err(|error| format!("the fixture project UUID: {}", ErrorChain(&error)))?;
+    Ok(MigrationContext::in_project(
+        Path::new(FIXTURE_DOCUMENT),
+        project,
+    ))
+}
+
+/// Check the history of a kind with no Rust type: the snapshots from
+/// `v1.json` up are schemas Steelgum checks, each step's fixtures match the
+/// snapshots on either side, and the example matches the newest one. The
+/// kind's owner tests that each step makes its after fixture.
+pub fn check_files(schemas: &Path, id: &str) -> Vec<String> {
+    let mut snapshots = Vec::new();
+    let mut problems = Vec::new();
+    while let Ok(snapshot) = read_json(&snapshot_path(schemas, id, snapshots.len() as u32 + 1)) {
+        if let Err(problem) = crate::json_schema::check_schema(&snapshot) {
+            problems.push(format!(
+                "{id} v{}.json is not a schema Steelgum checks: {problem}",
+                snapshots.len() + 1
+            ));
+        }
+        snapshots.push(snapshot);
+    }
+    let Some(current) = snapshots.last() else {
+        return vec![format!("{id} has no v1.json")];
+    };
+    let mut check = |what: String, value: Result<Value, String>, schema: &Value| match value {
+        Ok(value) => {
+            if let Err(found) = crate::json_schema::validate(schema, &value) {
+                for problem in found {
+                    problems.push(format!("{id} {what} does not match its schema: {problem}"));
+                }
+            }
+        }
+        Err(reason) => problems.push(format!("{id} needs {what}: {reason}")),
+    };
+    for (index, pair) in snapshots.windows(2).enumerate() {
+        let from = index as u32 + 1;
+        let (before, after) = step_paths(schemas, id, from);
+        check(
+            format!("the v{from} before fixture"),
+            read_json(&before),
+            &pair[0],
+        );
+        check(
+            format!("the v{from} after fixture"),
+            read_json(&after),
+            &pair[1],
+        );
+    }
+    let example = read_json(&kind_folder(schemas, id).join(EXAMPLE_FILE));
+    check(EXAMPLE_FILE.to_owned(), example, current);
     problems
 }
 

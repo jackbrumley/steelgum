@@ -2,33 +2,74 @@
 //!
 //! Each `.run` file holds a one-line JSON header and an optional PNG viewport
 //! capture, published together. The newest five runs per route are kept.
+//!
+//! The header line is the per-user kind `steelgum.playtest-run`. Version 1
+//! stored neither `kind` nor `version`; version 2 carries both. Reading an
+//! older run upgrades its header and writes the file back at once.
 
 use std::fs::{self, File};
 use std::io::{self, BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use super::{PlaytestError, RunResult, ensure};
+use crate::kinds::{
+    EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded, engine_kind, per_user,
+};
 
 const RUN_LIMIT: usize = 5;
 const METADATA_LIMIT: u64 = 2 * 1024 * 1024;
 const CAPTURE_LIMIT: u64 = 8 * 1024 * 1024;
 
-#[derive(Debug, Deserialize, Serialize)]
+/// The viewport capture saved after the header line, or why there is none.
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
 pub enum Capture {
     Saved { sha256: String },
     Unavailable(String),
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+/// The header line of a saved run.
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Record {
+    kind: String,
+    version: u32,
     /// Milliseconds since the Unix epoch.
     pub finished_at: i64,
     pub result: RunResult,
     pub capture: Capture,
+}
+
+impl EngineKind for Record {
+    const ID: &'static str = "steelgum.playtest-run";
+    const VERSION: u32 = 2;
+    const LABEL: &'static str = "Playtest run";
+    const DESCRIPTION: &'static str = "The first line of a saved playtest run in the editor's history: when it finished, its evaluated result and its viewport capture.";
+    const LOCATION: Location =
+        Location::UserState("Steelgum's state folder, playtest-runs-v1/<worktree>/<route>/*.run");
+    const SCOPE: Scope = Scope::PerUser;
+    const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+
+    fn migrations() -> Vec<Migration> {
+        // Version 2 adds the header and the optional `inspect_uuid`.
+        vec![Migration {
+            from: 1,
+            upgrade: |_, _| Ok(()),
+        }]
+    }
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// A run record is per-user state and names no project file.
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
 }
 
 #[derive(Debug)]
@@ -79,7 +120,9 @@ fn run_files(directory: &Path) -> Result<Vec<PathBuf>, PlaytestError> {
     Ok(paths)
 }
 
-fn open_record(path: &Path) -> Result<(Record, BufReader<File>), PlaytestError> {
+/// Read a run's header line, upgrading an older one and writing the file
+/// back. The reader returned holds what follows the header: the capture.
+fn open_record(path: &Path) -> Result<(Record, Box<dyn io::Read>), PlaytestError> {
     let read_error = |source| PlaytestError::Read {
         path: path.to_owned(),
         source,
@@ -94,11 +137,37 @@ fn open_record(path: &Path) -> Result<(Record, BufReader<File>), PlaytestError> 
         header.len() as u64 <= METADATA_LIMIT && header.last() == Some(&b'\n'),
         || format!("Invalid playtest history metadata in {}", path.display()),
     )?;
-    let record = serde_json::from_slice(&header).map_err(|source| PlaytestError::Parse {
-        path: path.to_owned(),
-        source,
-    })?;
-    Ok((record, reader))
+    let value: serde_json::Value =
+        serde_json::from_slice(&header).map_err(|source| PlaytestError::Parse {
+            path: path.to_owned(),
+            source,
+        })?;
+    let kind = engine_kind::<Record>()?;
+    let older = kind
+        .stored_version(&value)
+        .is_ok_and(|stored| stored < kind.version());
+    // An older run is read whole before it is replaced, so no handle stays
+    // open on the file while the upgraded run is written back.
+    let mut capture = Vec::new();
+    if older {
+        (&mut reader)
+            .take(CAPTURE_LIMIT + 1)
+            .read_to_end(&mut capture)
+            .map_err(read_error)?;
+    }
+    let loaded = per_user::load(kind, path, value, |record: &Record| {
+        let mut bytes = serde_json::to_vec(record)?;
+        bytes.push(b'\n');
+        bytes.extend_from_slice(&capture);
+        Ok(bytes)
+    })
+    .map_err(|source| PlaytestError::History(Box::new(source)))?;
+    let rest: Box<dyn io::Read> = if older {
+        Box::new(io::Cursor::new(capture))
+    } else {
+        Box::new(reader)
+    };
+    Ok((loaded.document, rest))
 }
 
 /// The newest saved runs first. A run removed while reading is skipped.
@@ -136,11 +205,15 @@ pub fn write_run(
     };
     #[derive(Serialize)]
     struct Header<'a> {
+        kind: &'static str,
+        version: u32,
         finished_at: i64,
         result: &'a RunResult,
         capture: Capture,
     }
     let header = serde_json::to_vec(&Header {
+        kind: Record::ID,
+        version: Record::VERSION,
         finished_at,
         result,
         capture,
@@ -259,6 +332,33 @@ mod tests {
         assert_ne!(first, second);
         assert_eq!(run_files(temp.path())?, [second.clone(), first]);
         assert_eq!(read_capture(&second)?, [9]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_version_one_run_is_upgraded_and_written_back_with_its_capture() -> Result<(), PlaytestError>
+    {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("0000000000000000004-0000.run");
+        let capture = [7_u8, 8, 9];
+        let header = format!(
+            r#"{{"finished_at":4,"result":{{"route":"playtests/test.json","scene":"scene.json","passed":true,"report":{{"scene_sha256":"sha","ticks":5,"goal_reached":true,"events":[]}},"expected_event":true,"expected_trigger":"plate","expected_door":"door","inspect":"plate","inspect_scene":"scene.json"}},"capture":{{"Saved":{{"sha256":"{:x}"}}}}}}"#,
+            Sha256::digest(capture)
+        );
+        let mut bytes = header.into_bytes();
+        bytes.push(b'\n');
+        bytes.extend_from_slice(&capture);
+        fs::write(&path, &bytes).unwrap();
+
+        assert_eq!(read_capture(&path)?, capture);
+        let saved = fs::read(&path).unwrap();
+        let line = saved.split(|byte| *byte == b'\n').next().unwrap();
+        let header: serde_json::Value = serde_json::from_slice(line).unwrap();
+        assert_eq!(header["kind"], Record::ID);
+        assert_eq!(header["version"], Record::VERSION);
+        assert!(saved.ends_with(&capture));
+        let runs = read_runs(temp.path())?;
+        assert_eq!(runs[0].record.finished_at, 4);
         Ok(())
     }
 }

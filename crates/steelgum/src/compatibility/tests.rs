@@ -3,7 +3,7 @@ use std::path::Path;
 use super::field_path::pointer_at;
 use super::*;
 
-const MANIFEST: &str = r#"{"version": 1, "name": "Test", "scene": "scenes/room.json"}"#;
+const MANIFEST: &str = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json"}"#;
 const FLOOR: &str =
     r#"{"id": "floor", "center": [0, 0, 0], "size": [4, 1, 4], "color": [1, 2, 3], "solid": true}"#;
 
@@ -17,8 +17,12 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     root
 }
 
-fn scene(version: u32, objects: &str) -> String {
-    format!(r#"{{"version": {version}, "objects": [{objects}]}}"#)
+/// A version 5 scene at `path`, raised to the current version.
+fn scene(path: &str, objects: &str) -> String {
+    crate::scene_fixture::upgrade(
+        &format!(r#"{{"version": 5, "objects": [{objects}]}}"#),
+        path,
+    )
 }
 
 fn errors(root: &Path) -> Vec<Problem> {
@@ -29,7 +33,7 @@ fn errors(root: &Path) -> Vec<Problem> {
 
 #[test]
 fn a_valid_project_has_no_errors_and_lists_what_it_read() {
-    let room = scene(5, FLOOR);
+    let room = scene("scenes/room.json", FLOOR);
     let root = project(&[(MANIFEST_FILE, MANIFEST), ("scenes/room.json", &room)]);
     let report = check_project(root.path());
     assert!(report.valid, "{:?}", report.errors);
@@ -45,10 +49,10 @@ fn a_valid_project_has_no_errors_and_lists_what_it_read() {
 
 #[test]
 fn names_every_unknown_field_with_its_pointer() {
-    let manifest = r#"{"version": 1, "name": "Test", "scene": "scenes/room.json",
+    let manifest = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json",
         "lighting": {"sun": 1}}"#;
     let room = scene(
-        5,
+        "scenes/room.json",
         r#"{"id": "floor", "center": [0, 0, 0], "size": [4, 1, 4], "color": [1, 2, 3],
             "solid": true, "glow": 2, "sound": "hum"}"#,
     );
@@ -82,7 +86,7 @@ fn names_every_unknown_field_with_its_pointer() {
 #[test]
 fn names_an_unknown_field_inside_a_tagged_behavior() {
     let room = scene(
-        5,
+        "scenes/room.json",
         &format!(
             r#"{FLOOR}, {{"id": "door", "center": [0, 0, 0], "size": [1, 2, 1],
             "color": [0, 0, 0], "solid": true,
@@ -99,7 +103,9 @@ fn names_an_unknown_field_inside_a_tagged_behavior() {
 #[test]
 fn reports_a_newer_scene_version_as_needing_a_newer_engine() {
     let newer = crate::SCENE_VERSION + 1;
-    let room = scene(newer, FLOOR);
+    let room = format!(
+        r#"{{"kind": "steelgum.scene", "version": {newer}, "uuid": "01900000-0000-7000-8000-000000000001", "objects": []}}"#
+    );
     let root = project(&[(MANIFEST_FILE, MANIFEST), ("scenes/room.json", &room)]);
     let problems = errors(root.path());
     assert_eq!(problems.len(), 1, "{problems:?}");
@@ -116,12 +122,12 @@ fn reports_a_newer_scene_version_as_needing_a_newer_engine() {
 
 #[test]
 fn reports_a_newer_project_version_and_still_checks_its_scenes() {
-    let manifest = r#"{"version": 2, "name": "Test", "scene": "scenes/room.json"}"#;
-    let room = scene(5, r#"{"id": "Bad ID"}"#);
+    let manifest = r#"{"kind": "steelgum.project", "version": 3, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json"}"#;
+    let room = scene("scenes/room.json", r#"{"id": "Bad ID"}"#);
     let root = project(&[(MANIFEST_FILE, manifest), ("scenes/room.json", &room)]);
     let problems = errors(root.path());
     assert_eq!(problems[0].kind, ProblemKind::NewerVersion);
-    assert!(problems[0].message.contains("project version 2"));
+    assert!(problems[0].message.contains("project version 3"));
     assert_eq!(problems[1].file, Path::new("scenes/room.json"));
     assert_eq!(problems[1].field, "/objects/0");
     assert!(problems[1].message.contains("missing field"));
@@ -129,9 +135,9 @@ fn reports_a_newer_project_version_and_still_checks_its_scenes() {
 
 #[test]
 fn reports_an_unknown_material_reference_at_the_object() {
-    let materials = r#"{"version": 1, "materials": []}"#;
+    let materials = r#"{"kind": "steelgum.surface-materials", "version": 2, "materials": []}"#;
     let room = scene(
-        5,
+        "scenes/room.json",
         &format!(
             r#"{FLOOR}, {{"id": "crate", "center": [0, 0, 0], "size": [1, 1, 1],
             "color": [0, 0, 0], "solid": true, "material": "oak"}}"#
@@ -146,20 +152,20 @@ fn reports_an_unknown_material_reference_at_the_object() {
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert_eq!(problems[0].kind, ProblemKind::Reference);
     assert_eq!(problems[0].field, "/objects/1/material");
-    assert!(problems[0].message.contains("oak"));
+    assert!(problems[0].message.contains("crate"), "{problems:?}");
 }
 
 #[test]
 fn reports_a_scene_link_to_a_missing_arrival() {
     let room = scene(
-        5,
+        "scenes/room.json",
         &format!(
             r#"{FLOOR}, {{"id": "exit", "center": [0, 0, 0], "size": [1, 1, 1],
             "color": [0, 0, 0], "solid": false,
             "behavior": {{"kind": "enter_scene", "scene": "scenes/hall.json", "arrival": "gone"}}}}"#
         ),
     );
-    let hall = scene(5, FLOOR);
+    let hall = scene("scenes/hall.json", FLOOR);
     let root = project(&[
         (MANIFEST_FILE, MANIFEST),
         ("scenes/room.json", &room),
@@ -169,7 +175,11 @@ fn reports_a_scene_link_to_a_missing_arrival() {
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert_eq!(problems[0].kind, ProblemKind::Reference);
     assert_eq!(problems[0].file, Path::new("scenes/room.json"));
-    assert!(problems[0].message.contains("gone"));
+    let gone = crate::scene_fixture::object("scenes/hall.json", "gone");
+    assert!(
+        problems[0].message.contains(&gone.to_string()),
+        "{problems:?}"
+    );
 }
 
 #[test]
@@ -202,13 +212,13 @@ fn reports_a_folder_without_a_manifest() {
 
 #[test]
 fn checks_registered_data_against_the_game_schema() {
-    let manifest = r#"{"version": 1, "name": "Test", "scene": "scenes/room.json",
+    let manifest = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json",
         "data_documents": [
             {"id": "weapons", "label": "Weapons", "path": "data/weapons.json", "schema": "data/schema.json"},
             {"id": "maps", "label": "Maps", "path": "data/maps.json"}
         ]}"#;
     let schema = r#"{"type": "object", "properties": {"count": {"type": "integer"}}}"#;
-    let room = scene(5, FLOOR);
+    let room = scene("scenes/room.json", FLOOR);
     let root = project(&[
         (MANIFEST_FILE, manifest),
         ("scenes/room.json", &room),
@@ -232,7 +242,7 @@ fn connected_rooms(trigger: &str) -> tempfile::TempDir {
         )
     };
     let room = scene(
-        5,
+        "scenes/room.json",
         &format!(
             r#"{FLOOR}, {{"id": "exit", "center": [3, 0, 0], "size": [1, 1, 1],
             "color": [0, 0, 0], "solid": false,
@@ -240,7 +250,7 @@ fn connected_rooms(trigger: &str) -> tempfile::TempDir {
         ),
     );
     let hall = scene(
-        5,
+        "scenes/hall.json",
         &format!(
             "{FLOOR}, {}, {}, {}",
             marker("start"),
@@ -249,7 +259,7 @@ fn connected_rooms(trigger: &str) -> tempfile::TempDir {
         ),
     );
     let route = format!(
-        r#"{{"scene": "scenes/room.json", "expected_trigger": "{trigger}", "expected_door": "door",
+        r#"{{"kind": "steelgum.playtest-route", "version": 2, "scene": "scenes/room.json", "expected_trigger": "{trigger}", "expected_door": "door",
         "expected_transitions": [{{"from": "scenes/room.json", "exit": "exit",
             "to": "scenes/hall.json", "arrival": "start"}}]}}"#
     );
@@ -290,4 +300,71 @@ fn finds_the_pointer_at_a_position() {
     assert_eq!(pointer_at(text, 2, 18), "/a/1/b");
     assert_eq!(pointer_at(text, 3, 5), "/c");
     assert_eq!(pointer_at("{\"x/y\": 1}", 1, 6), "/x~1y");
+}
+
+#[test]
+fn an_older_manifest_names_the_upgrade_command() {
+    let manifest = r#"{"version": 1, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json"}"#;
+    let root = project(&[
+        (MANIFEST_FILE, manifest),
+        ("scenes/room.json", &scene("scenes/room.json", "")),
+    ]);
+    let problems = errors(root.path());
+    assert_eq!(problems[0].kind, ProblemKind::OlderVersion);
+    assert_eq!(problems[0].field, "/version");
+    assert!(problems[0].message.contains(crate::kinds::UPGRADE_COMMAND));
+}
+
+#[test]
+fn warns_about_referenced_files_without_provenance() {
+    use crate::identity::files::{self, IsoDate, Licence, Provenance};
+    let materials = r#"{"kind": "steelgum.surface-materials", "version": 2, "materials": [
+        {"id": "brick", "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c21", "name": "Brick", "roughness": 1,
+         "textures": {"base_color": "01a2421a-2bcd-7f3c-b60b-49c1773f6c11"},
+         "uv": {"projection": "world_box", "tile_size": 2}}]}"#;
+    let sidecar = r#"{"kind": "steelgum.file-identity", "version": 1, "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c11"}"#;
+    let room = scene("scenes/room.json", FLOOR);
+    let folder = project(&[
+        (MANIFEST_FILE, MANIFEST),
+        ("scenes/room.json", &room),
+        (MATERIALS_FILE, materials),
+        ("textures/brick.png.uid", sidecar),
+        ("textures/unused.png", "png"),
+    ]);
+    let root = folder.path();
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend(64_u32.to_be_bytes());
+    png.extend(64_u32.to_be_bytes());
+    png.extend([8, 2, 0, 0, 0]);
+    std::fs::write(root.join("textures/brick.png"), png).expect("texture");
+    files::identify(root, Path::new("textures/unused.png")).expect("adopted file");
+
+    let report = check_project(root);
+    assert!(report.valid, "{:?}", report.errors);
+    let warned: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|problem| problem.kind == ProblemKind::NoProvenance)
+        .map(|problem| problem.file.clone())
+        .collect();
+    assert_eq!(warned, [PathBuf::from("textures/brick.png.uid")]);
+
+    let provenance = Provenance {
+        source: "made in house".into(),
+        author: "Test".into(),
+        licence: Licence::parse("CC0-1.0").expect("licence"),
+        purchase: None,
+        imported: IsoDate::parse("2026-12-05").expect("date"),
+    };
+    files::set_provenance(root, Path::new("textures/brick.png"), provenance).expect("provenance");
+    let report = check_project(root);
+    assert!(report.valid, "{:?}", report.errors);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .all(|problem| problem.kind != ProblemKind::NoProvenance),
+        "{:?}",
+        report.warnings
+    );
 }

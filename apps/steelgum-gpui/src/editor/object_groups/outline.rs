@@ -172,7 +172,11 @@ impl ReviewWindow {
             } else {
                 query
             };
-            for member in &group.members {
+            for member in group
+                .members
+                .iter()
+                .filter_map(|uuid| scene.label_of(*uuid))
+            {
                 self.push_entry(scene, key, member, depth + 1, query, entries);
             }
         }
@@ -256,6 +260,7 @@ fn matches_item(scene: &Scene, id: &str, query: &str) -> bool {
             || group
                 .members
                 .iter()
+                .filter_map(|uuid| scene.label_of(*uuid))
                 .any(|member| matches_item(scene, member, query))
     })
 }
@@ -276,7 +281,7 @@ mod tests {
 
     /// A yard group holds a shed group, which holds a crate.
     fn scene() -> Scene {
-        Scene::from_json(
+        steelgum::scene_fixture::load(
             r#"{"version":2,"objects":[
   {"id":"crate","center":[0,0.5,0],"size":[1,1,1],"color":[1,2,3],"solid":true},
   {"id":"post","center":[3,0.5,0],"size":[1,1,1],"color":[1,2,3],"solid":true},

@@ -2,40 +2,50 @@ use std::path::PathBuf;
 
 use gpui::{Context, Div, SharedString, div, prelude::*, px};
 use steelgum::{
-    Behavior,
-    scene_links::{is_arrival, read_scene},
+    Behavior, Uuid,
+    scene_links::{SceneDirectory, is_arrival, read_scene},
 };
 
 use super::{Draft, ReviewWindow, object_label};
 use crate::ui::{action, note, sidebar_row, tokens::SPACE_1};
 use steelgum_platform::error_chain::ErrorChain;
 
+/// A scene exit being edited. The exit stores the destination scene's UUID
+/// and the arrival object's UUID; the editor shows the path and labels.
 #[derive(Default)]
 pub(super) struct ExitDraft {
     scene: Option<PathBuf>,
-    arrival: Option<String>,
-    arrivals: Vec<(String, String)>,
+    scene_uuid: Option<Uuid>,
+    arrival: Option<Uuid>,
+    arrivals: Vec<(Uuid, String)>,
     issue: Option<String>,
     choosing_scene: bool,
     reading: bool,
 }
 
 impl ExitDraft {
-    pub(super) fn from_behavior(behavior: Option<&Behavior>) -> Option<Self> {
+    /// The draft of an exit, with its destination's path from `scenes`.
+    pub(super) fn from_behavior(
+        behavior: Option<&Behavior>,
+        scenes: Option<&SceneDirectory>,
+    ) -> Option<Self> {
         let Some(Behavior::EnterScene { scene, arrival }) = behavior else {
             return None;
         };
         Some(Self {
-            scene: Some(scene.clone()),
-            arrival: Some(arrival.clone()),
+            scene: scenes
+                .and_then(|scenes| scenes.path(*scene))
+                .map(Into::into),
+            scene_uuid: Some(*scene),
+            arrival: Some(*arrival),
             ..Default::default()
         })
     }
 
     pub(super) fn behavior(&self) -> Result<Behavior, &'static str> {
         Ok(Behavior::EnterScene {
-            scene: self.scene.clone().ok_or("Choose a destination scene.")?,
-            arrival: self.arrival.clone().ok_or("Choose an arrival object.")?,
+            scene: self.scene_uuid.ok_or("Choose a destination scene.")?,
+            arrival: self.arrival.ok_or("Choose an arrival object.")?,
         })
     }
 }
@@ -125,8 +135,11 @@ impl ReviewWindow {
                                 })),
                         )
                     })
-                    .when_some(exit.arrival.as_ref(), |panel, id| {
-                        panel.child(note(format!("Arrival · {id}")))
+                    .when_some(exit.arrival, |panel, uuid| {
+                        let label = (exit.arrivals.iter())
+                            .find(|(candidate, _)| *candidate == uuid)
+                            .map_or_else(|| uuid.to_string(), |(_, label)| label.clone());
+                        panel.child(note(format!("Arrival · {label}")))
                     })
                     .when_some(
                         exit.scene.as_ref().filter(|_| {
@@ -157,11 +170,11 @@ impl ReviewWindow {
                                 .flex()
                                 .flex_col()
                                 .children(exit.arrivals.iter().map(|(id, label)| {
-                                    let id = id.clone();
+                                    let id = *id;
                                     sidebar_row(
                                         SharedString::from(format!("arrival-{id}")),
                                         div().truncate().child(label.clone()),
-                                        exit.arrival.as_ref() == Some(&id),
+                                        exit.arrival == Some(id),
                                     )
                                     .on_click(cx.listener(
                                         move |view, _, _, cx| {
@@ -172,7 +185,7 @@ impl ReviewWindow {
                                                 .as_mut()
                                                 .and_then(|draft| draft.exit.as_mut())
                                             {
-                                                exit.arrival = Some(id.clone());
+                                                exit.arrival = Some(id);
                                                 cx.notify();
                                             }
                                         },
@@ -195,6 +208,7 @@ impl ReviewWindow {
         };
         if exit.scene.as_ref() != Some(&scene) {
             exit.arrival = None;
+            exit.scene_uuid = None;
         }
         exit.scene = Some(scene.clone());
         exit.choosing_scene = false;
@@ -209,17 +223,19 @@ impl ReviewWindow {
                 .background_executor()
                 .spawn(async move {
                     read_scene(&root, &path).map(|file| {
-                        file.scene
+                        let arrivals = file
+                            .scene
                             .objects()
                             .iter()
                             .filter(|object| is_arrival(object))
                             .map(|object| {
                                 (
-                                    object.id.clone(),
+                                    object.uuid,
                                     format!("{} · {}", object_label(object), object.id),
                                 )
                             })
-                            .collect::<Vec<_>>()
+                            .collect::<Vec<_>>();
+                        (file.scene.uuid(), arrivals)
                     })
                 })
                 .await;
@@ -237,13 +253,16 @@ impl ReviewWindow {
                 };
                 exit.reading = false;
                 match arrivals {
-                    Ok(arrivals) if arrivals.is_empty() => {
-                        exit.issue = Some(
-                            "Add a pass-through object without behavior to use as an arrival."
-                                .into(),
-                        );
+                    Ok((uuid, arrivals)) => {
+                        exit.scene_uuid = Some(uuid);
+                        if arrivals.is_empty() {
+                            exit.issue = Some(
+                                "Add a pass-through object without behavior to use as an arrival."
+                                    .into(),
+                            );
+                        }
+                        exit.arrivals = arrivals;
                     }
-                    Ok(arrivals) => exit.arrivals = arrivals,
                     Err(error) => exit.issue = Some(ErrorChain(&error).to_string()),
                 }
                 cx.notify();

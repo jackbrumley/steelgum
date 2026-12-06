@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use steelgum::Scene;
 use steelgum::character::{
     CharacterMotor, CharacterProfile, Intent, MotionPhase, MotorEvent, parse_profile,
 };
@@ -36,7 +35,7 @@ fn scene(objects: &[(&str, [f32; 3], [f32; 3])]) -> SceneColliders {
         ]}}"#,
         objects.concat()
     );
-    SceneColliders::solids(&Scene::from_json(&json).unwrap())
+    SceneColliders::solids(&steelgum::scene_fixture::load(&json).unwrap())
 }
 
 const COVER: (&str, [f32; 3], [f32; 3]) = ("cover", [0., 0.45, 0.], [2., 0.9, 0.5]);
@@ -193,7 +192,7 @@ fn a_crouch_fits_under_cover_and_cannot_stand_until_clear() {
 
 #[test]
 fn the_motor_stands_on_loose_debris() {
-    let scene = Scene::from_json(
+    let scene = steelgum::scene_fixture::load(
         r#"{"version": 4, "groups": [{"id": "heap", "name": "Heap", "members": ["plank"],
               "structure": {"density": 300, "glue": 1000}}],
             "objects": [

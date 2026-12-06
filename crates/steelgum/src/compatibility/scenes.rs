@@ -1,20 +1,21 @@
 //! Scene files: discovery, loading, per-scene references and the links
 //! and gameplay bindings that span scenes.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-
-use super::{CompatibilityReport, Problem, ProblemKind, check_version, field_problems, read_json};
+use super::{
+    CompatibilityReport, Problem, ProblemKind, check_header, check_version, field_problems,
+    read_json,
+};
 use crate::gameplay_bindings::validate_gameplay_bindings;
+use crate::identity::Uuid;
 use crate::materials::{MaterialError, MaterialLibrary, check_references};
-use crate::project::{MANIFEST_FILE, ProjectManifest, validate_relative};
-use crate::scene_links::LinkedScenes;
+use crate::project::{MANIFEST_FILE, ProjectManifest};
+use crate::scene_directory::SCENE_FOLDER;
+use crate::scene_links::{LinkedScenes, scene_paths};
 use crate::{SCENE_VERSION, Scene, SceneDocument, SceneError};
 use steelgum_platform::error_chain::ErrorChain;
-
-/// The folder every project keeps its scenes in.
-const SCENE_FOLDER: &str = "scenes";
 
 pub(super) fn check(
     root: &Path,
@@ -23,10 +24,15 @@ pub(super) fn check(
     materials: Option<&Option<MaterialLibrary>>,
     report: &mut CompatibilityReport,
 ) {
-    let paths = match scene_paths(root, start) {
+    let seeds: Vec<PathBuf> = start.into_iter().map(Path::to_owned).collect();
+    let paths = match scene_paths(root, &seeds) {
         Ok(paths) => paths,
-        Err(problem) => {
-            report.error(problem);
+        Err(error) => {
+            report.error(Problem::new(
+                SCENE_FOLDER,
+                ProblemKind::Unreadable,
+                ErrorChain(&error).to_string(),
+            ));
             return;
         }
     };
@@ -36,11 +42,13 @@ pub(super) fn check(
             .is_some_and(|rendering| rendering.editor_only(id))
     };
     let mut all_loaded = true;
+    let mut records = Records::default();
     for path in &paths {
         let Some(scene) = load(root, path, report) else {
             all_loaded = false;
             continue;
         };
+        records.add(path, &scene, report);
         if let Some(library) = materials {
             material_references(path, library.as_ref(), &scene, report);
         }
@@ -80,6 +88,11 @@ pub(super) fn check(
 fn load(root: &Path, path: &Path, report: &mut CompatibilityReport) -> Option<Scene> {
     let (text, value) = read_json(root, path, report)?;
     let version_ok = check_version(path, &value, "scene", SCENE_VERSION, report);
+    // An older scene is reported once, with the upgrade command; its fields
+    // are the older version's and would only repeat that.
+    if version_ok && !check_header::<SceneDocument>(path, &value, report) {
+        return None;
+    }
     let fields = field_problems(&text, |text| {
         serde_json::from_str::<SceneDocument>(text).map(drop)
     });
@@ -184,71 +197,45 @@ fn links_and_bindings(root: &Path, manifest: &ProjectManifest, report: &mut Comp
     }
 }
 
-/// The starting scene, every JSON file under `scenes/`, and scene files
-/// beside the starting scene when it lives elsewhere.
-///
-/// Files under `scenes/` are all checked, so a scene a newer engine wrote is
-/// reported rather than skipped. Elsewhere only files with an `objects` list
-/// count, because that folder may hold other JSON.
-fn scene_paths(root: &Path, start: Option<&Path>) -> Result<Vec<PathBuf>, Problem> {
-    let start = start.filter(|path| validate_relative(path).is_ok());
-    let mut paths: Vec<PathBuf> = start.into_iter().map(Path::to_owned).collect();
-    let mut folders = vec![(PathBuf::from(SCENE_FOLDER), true)];
-    if let Some(folder) = start
-        .and_then(Path::parent)
-        .filter(|folder| !folder.starts_with(SCENE_FOLDER))
-    {
-        folders.push((folder.to_owned(), false));
-    }
-    let unreadable = |folder: &Path, error: std::io::Error| {
-        Problem::new(
-            folder,
-            ProblemKind::Unreadable,
-            format!("could not list the folder: {}", ErrorChain(&error)),
-        )
-    };
-    let resolved_root = root
-        .canonicalize()
-        .map_err(|error| unreadable(Path::new(""), error))?;
-    while let Some((folder, all_json)) = folders.pop() {
-        let absolute = root.join(&folder);
-        if !absolute.is_dir() {
-            continue;
-        }
-        let inside = absolute
-            .canonicalize()
-            .map_err(|error| unreadable(&folder, error))?
-            .starts_with(&resolved_root);
-        if !inside {
-            continue;
-        }
-        let entries = absolute
-            .read_dir()
-            .map_err(|error| unreadable(&folder, error))?;
-        for entry in entries {
-            let entry = entry.map_err(|error| unreadable(&folder, error))?;
-            let kind = entry
-                .file_type()
-                .map_err(|error| unreadable(&folder, error))?;
-            let path = folder.join(entry.file_name());
-            if kind.is_dir() && all_json {
-                folders.push((path, true));
-            } else if kind.is_file()
-                && path.extension().is_some_and(|value| value == "json")
-                && (all_json || has_objects(&entry.path()))
-            {
-                paths.push(path);
+/// Scene and record UUIDs are unique in the whole project, so a copied
+/// scene file without new UUIDs is reported.
+#[derive(Default)]
+struct Records {
+    seen: HashMap<Uuid, (PathBuf, String)>,
+}
+
+impl Records {
+    fn add(&mut self, path: &Path, scene: &Scene, report: &mut CompatibilityReport) {
+        let own = std::iter::once((scene.uuid(), "/uuid".to_owned(), "the scene".to_owned()));
+        let objects = scene.objects().iter().enumerate().map(|(at, object)| {
+            (
+                object.uuid,
+                format!("/objects/{at}/uuid"),
+                object.id.clone(),
+            )
+        });
+        let groups = scene
+            .groups()
+            .iter()
+            .enumerate()
+            .map(|(at, group)| (group.uuid, format!("/groups/{at}/uuid"), group.id.clone()));
+        for (uuid, pointer, label) in own.chain(objects).chain(groups) {
+            match self.seen.get(&uuid) {
+                Some((first, first_label)) => report.error(
+                    Problem::new(
+                        path,
+                        ProblemKind::Invalid,
+                        format!(
+                            "UUID {uuid} of {label:?} is also {first_label:?} in {}; every record needs its own UUID",
+                            first.display()
+                        ),
+                    )
+                    .at(pointer),
+                ),
+                None => {
+                    self.seen.insert(uuid, (path.to_owned(), label));
+                }
             }
         }
     }
-    paths.sort();
-    paths.dedup();
-    Ok(paths)
-}
-
-fn has_objects(path: &Path) -> bool {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .is_some_and(|value| value.get("objects").is_some_and(Value::is_array))
 }

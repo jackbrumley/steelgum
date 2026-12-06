@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "RouteTransition": {
+      "description": "One declared transition: the exit crossed in `from` and the arrival\nmarker it lands on in `to`. The runner owns its other fields.",
+      "properties": {
+        "arrival": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A playtest route: the scene it starts in and what it expects. Every\nother field belongs to the game's runner, such as a scripted route's\n`steps` and `expect`.",
+  "properties": {
+    "expected_door": {
+      "description": "The door the expected trigger must open.",
+      "type": "string"
+    },
+    "expected_transitions": {
+      "items": {
+        "$ref": "#/$defs/RouteTransition"
+      },
+      "type": "array"
+    },
+    "expected_trigger": {
+      "description": "The trigger a door route must fire, named with `expected_door`.",
+      "type": "string"
+    },
+    "scene": {
+      "description": "The project-relative scene the route starts in. Without it, the\nroute plays `scenes/` and the route's file name.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "RouteInfo",
+  "type": "object"
+}

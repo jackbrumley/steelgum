@@ -92,7 +92,7 @@ fn the_camera_looks_with_the_motor_until_the_character_is_suspended() {
 #[test]
 fn the_camera_follows_a_free_look_glance_while_the_body_keeps_its_facing() {
     let profile = profile();
-    let scene = steelgum::Scene::from_json(
+    let scene = steelgum::scene_fixture::load(
         r#"{"version":1,"objects":[{"id":"floor","center":[0,-0.5,0],"size":[20,1,20],"color":[1,1,1],"solid":true}]}"#,
     )
     .expect("a floor");
@@ -136,7 +136,7 @@ fn room(ceiling: Option<f32>) -> steelgum_physics::SceneColliders {
             height + 0.5
         )
     });
-    let scene = steelgum::Scene::from_json(&format!(
+    let scene = steelgum::scene_fixture::load(&format!(
         r#"{{"version":1,"objects":[{{"id":"floor","center":[0,-0.5,0],"size":[20,1,20],"color":[1,1,1],"solid":true}}{roof}]}}"#
     ))
     .expect("a room");

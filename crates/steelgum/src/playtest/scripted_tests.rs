@@ -82,6 +82,7 @@ fn event_assertions_count_matching_scene_events() {
         kind: kind.into(),
         label: kind.into(),
         object: Some(object.into()),
+        object_uuid: None,
         position: None,
         scene_sha256: None,
     };

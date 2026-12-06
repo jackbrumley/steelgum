@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use super::*;
+use crate::project::test_manifest::{derived, upgrade};
 use crate::project::{ProjectError, ProjectManifest, save_input_bindings};
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -25,8 +26,21 @@ const INPUT: &str = r#"{
   ]
 }"#;
 
+/// An `input` section written with labels, with the UUIDs the format
+/// migration gives its records and references.
+fn upgraded(labels: &str) -> String {
+    let manifest = format!(r#"{{"version":1,"name":"Game","scene":"room.json","input":{labels}}}"#);
+    let manifest: serde_json::Value =
+        serde_json::from_str(&upgrade(&manifest)).expect("an upgraded manifest");
+    manifest["input"].to_string()
+}
+
+fn context_uuid(label: &str) -> crate::identity::Uuid {
+    derived("input_context", None, label)
+}
+
 fn config() -> InputConfig {
-    serde_json::from_str(INPUT).expect("valid input JSON")
+    serde_json::from_str(&upgraded(INPUT)).expect("valid input JSON")
 }
 
 fn map() -> InputMap {
@@ -112,6 +126,29 @@ fn rejects_unreadable_bindings_with_the_text() {
 
 #[test]
 fn reports_invalid_declarations_with_their_ids() {
+    let input = upgraded(INPUT);
+    let reference = |field: &str, label: &str| format!(r#""{field}":"{}""#, context_uuid(label));
+    let references = [
+        (
+            reference("context", "seated"),
+            reference("context", "boat"),
+            format!("names undeclared context {}", context_uuid("boat")),
+        ),
+        (
+            reference("parent", "gameplay"),
+            reference("parent", "menu"),
+            format!(
+                "parent {}, which is not declared before it",
+                context_uuid("menu")
+            ),
+        ),
+    ];
+    for (from, to, expected) in references {
+        let text = input.replacen(&from, &to, 1);
+        let config: InputConfig = serde_json::from_str(&text).expect("well-formed JSON");
+        let error = config.validate().expect_err(&expected).to_string();
+        assert!(error.contains(&expected), "{error}");
+    }
     let cases = [
         (
             r#""bindings": ["Space"]"#,
@@ -119,19 +156,9 @@ fn reports_invalid_declarations_with_their_ids() {
             "lists binding Space twice",
         ),
         (
-            r#""context": "seated""#,
-            r#""context": "boat""#,
-            r#"names undeclared context "boat""#,
-        ),
-        (
             r#""id": "crouch""#,
             r#""id": "jump""#,
             r#""jump" is declared twice"#,
-        ),
-        (
-            r#""parent": "gameplay"}"#,
-            r#""parent": "menu"}"#,
-            r#"parent "menu", which is not declared before it"#,
         ),
         (
             r#""bindings": ["KeyC"]}"#,
@@ -145,12 +172,12 @@ fn reports_invalid_declarations_with_their_ids() {
         ),
     ];
     for (from, to, expected) in cases {
-        let text = INPUT.replacen(from, to, 1);
+        let text = upgraded(&INPUT.replacen(from, to, 1));
         let config: InputConfig = serde_json::from_str(&text).expect("well-formed JSON");
         let error = config.validate().expect_err(expected).to_string();
         assert!(error.contains(expected), "{error}");
     }
-    let unknown_key = INPUT.replacen("\"KeyD\"", "\"KeyDD\"", 1);
+    let unknown_key = input.replacen("\"KeyD\"", "\"KeyDD\"", 1);
     let error = serde_json::from_str::<InputConfig>(&unknown_key).expect_err("unknown key");
     assert!(error.to_string().contains("KeyDD"), "{error}");
 }
@@ -172,13 +199,14 @@ fn shared_keys_are_allowed_in_contexts_that_are_never_live_together() {
 fn manifest_reports_input_errors_with_the_file() {
     let manifest = |input: &str| {
         format!(
-            r#"{{"version":1,"name":"Game","scene":"room.json","runner":null,"assets":null,"input":{input}}}"#
+            r#"{{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Game","scene":"room.json","runner":null,"assets":null,"input":{input}}}"#
         )
     };
-    let parsed = ProjectManifest::parse(Path::new("steelgum.json"), manifest(INPUT).as_bytes())
+    let input = upgraded(INPUT);
+    let parsed = ProjectManifest::parse(Path::new("steelgum.json"), manifest(&input).as_bytes())
         .expect("valid manifest");
     assert_eq!(parsed.input, Some(config()));
-    let conflicting = INPUT.replacen("\"MouseLeft\"", "\"Space\"", 1);
+    let conflicting = input.replacen("\"MouseLeft\"", "\"Space\"", 1);
     let error = ProjectManifest::parse(
         Path::new("steelgum.json"),
         manifest(&conflicting).as_bytes(),
@@ -231,12 +259,12 @@ fn a_tap_within_one_frame_still_counts() {
 
 #[test]
 fn each_wheel_step_triggers_its_action_once() {
-    let config: InputConfig = serde_json::from_str(
+    let config: InputConfig = serde_json::from_str(&upgraded(
         r#"{"contexts":[{"id":"play","label":"Play"}],
             "actions":[
               {"id":"next","label":"Next","context":"play","bindings":["WheelDown"]},
               {"id":"zoom","label":"Zoom","context":"play","bindings":["Ctrl+WheelUp"]}]}"#,
-    )
+    ))
     .expect("valid input JSON");
     let map = InputMap::new(config).expect("valid input map");
     let next = map.action("next").expect("next");
@@ -401,22 +429,47 @@ fn player_bindings_swap_keys_and_report_what_they_skip() {
 fn player_bindings_save_and_load_outside_the_project() {
     let folder = tempfile::tempdir().expect("temporary folder");
     let path = folder.path().join("settings/input-bindings.json");
-    assert_eq!(PlayerBindings::load(&path).expect("missing is fine"), None);
+    assert!(
+        PlayerBindings::load(&path)
+            .expect("missing is fine")
+            .is_none()
+    );
     let mut map = map();
     map.rebind(map.action("jump").unwrap(), Vec::new())
         .expect("unbind");
     let player = map.player_bindings();
     player.save(&path).expect("save");
     let loaded = PlayerBindings::load(&path).expect("load").expect("saved");
-    assert_eq!(loaded, player);
-    assert_eq!(loaded.actions["jump"], Vec::<String>::new());
+    assert_eq!(loaded.document, player);
+    assert!(loaded.notice.is_none());
+    assert_eq!(loaded.document.actions["jump"], Vec::<String>::new());
 
-    std::fs::write(&path, r#"{"version":2,"actions":{}}"#).expect("write");
+    let newer = r#"{"kind":"steelgum.player-bindings","version":3,"actions":{}}"#;
+    std::fs::write(&path, newer).expect("write");
     let error = PlayerBindings::load(&path).expect_err("future version");
+    let message = ErrorChain(&error).to_string();
+    assert!(message.contains("newer"), "{message}");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), newer);
+}
+
+#[test]
+fn version_one_player_bindings_are_upgraded_and_written_back() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let path = folder.path().join("input-bindings.json");
+    std::fs::write(&path, r#"{"version":1,"actions":{"jump":["KeyJ"]}}"#).expect("write");
+    let loaded = PlayerBindings::load(&path).expect("load").expect("saved");
+    assert_eq!(loaded.document.actions["jump"], ["KeyJ"]);
     assert!(
-        error.to_string().contains("unsupported version 2"),
-        "{error}"
+        loaded
+            .notice
+            .is_some_and(|notice| notice.contains("version 1 to version 2"))
     );
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+    assert_eq!(saved["kind"], "steelgum.player-bindings");
+    assert_eq!(saved["version"], 2);
+    let again = PlayerBindings::load(&path).expect("load").expect("saved");
+    assert!(again.notice.is_none());
 }
 
 #[test]
@@ -435,8 +488,9 @@ fn a_game_keeps_its_player_bindings_in_its_own_config_folder() {
 #[test]
 fn editing_default_bindings_checks_revision_and_conflicts() {
     let folder = tempfile::tempdir().expect("temporary folder");
+    let input = upgraded(INPUT);
     let manifest = format!(
-        r#"{{"version": 1, "name": "Game", "scene": "room.json", "runner": null, "assets": null, "input": {INPUT}}}"#
+        r#"{{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Game", "scene": "room.json", "runner": null, "assets": null, "input": {input}}}"#
     );
     std::fs::write(folder.path().join("steelgum.json"), manifest).expect("write");
     let root = folder.path();

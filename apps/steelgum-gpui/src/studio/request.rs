@@ -117,8 +117,9 @@ pub(crate) enum Piece {
         /// The object's authored rotation in degrees, as in the scene format.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rotation: Option<[f32; 3]>,
+        /// The UUID of a material in the project's `materials.json`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        material: Option<String>,
+        material: Option<steelgum::Uuid>,
     },
 }
 

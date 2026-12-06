@@ -293,7 +293,8 @@ mod tests {
         let created = Path::new("scenes/new.json");
         wait_for_scene(&mut app, window, created)?;
         let scene = steelgum::scene_links::read_scene(root, created)?.scene;
-        assert!(steelgum::scene_links::arrival(&scene, "player-start").is_ok());
+        let start = scene.object("player-start").unwrap().uuid;
+        assert!(steelgum::scene_links::arrival(&scene, start).is_ok());
         Ok(())
     }
 

@@ -118,25 +118,40 @@ fn validation_names_unknown_joints_and_out_of_order_keys() {
 }
 
 #[test]
-fn clip_files_check_their_format_and_version() {
+fn clip_files_check_their_header_and_paths() {
     let file = ClipFile::new("assets/column.glb".into(), bend_clip());
     let parsed = ClipFile::parse(file.to_json().unwrap().as_bytes()).unwrap();
     assert_eq!(parsed, file);
-    let mut newer: serde_json::Value = serde_json::from_str(&file.to_json().unwrap()).unwrap();
-    newer["version"] = json!(2);
+    let written: serde_json::Value = serde_json::from_str(&file.to_json().unwrap()).unwrap();
+    let error_for = |value: &serde_json::Value| {
+        ClipFile::parse(value.to_string().as_bytes())
+            .unwrap_err()
+            .to_string()
+    };
+
+    let mut newer = written.clone();
+    newer["version"] = json!(3);
     newer["frames"] = json!([]);
-    let error = ClipFile::parse(newer.to_string().as_bytes()).unwrap_err();
-    assert!(
-        error.to_string().contains("version 2 is not supported"),
-        "{error}"
-    );
-    let error = ClipFile::parse(br#"{"version": 1}"#)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("format must be"), "{error}");
-    let mut outside: serde_json::Value = serde_json::from_str(&file.to_json().unwrap()).unwrap();
+    let error = error_for(&newer);
+    assert!(error.contains("newer than this Steelgum"), "{error}");
+
+    let older = json!({"format": "steelgum-clip", "version": 1, "skeleton": "a.glb",
+        "clip": {"name": "Bend", "duration": 1.0}});
+    let error = error_for(&older);
+    assert!(error.contains("steelgum --upgrade-project"), "{error}");
+
+    let error = error_for(&json!({"version": 2}));
+    assert!(error.contains("\"kind\""), "{error}");
+
+    let mut outside = written.clone();
     outside["skeleton"] = json!("../column.glb");
-    assert!(ClipFile::parse(outside.to_string().as_bytes()).is_err());
+    let error = error_for(&outside);
+    assert!(error.contains("relative"), "{error}");
+
+    let mut outside = written;
+    outside["clip"]["attachments"] = json!([{"name": "cap", "asset": "/cap.glb", "transform": {}}]);
+    let error = error_for(&outside);
+    assert!(error.contains("relative"), "{error}");
 }
 
 #[test]

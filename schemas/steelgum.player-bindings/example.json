@@ -1,0 +1,12 @@
+{
+  "kind": "steelgum.player-bindings",
+  "version": 2,
+  "actions": {
+    "interact": [
+      "KeyF"
+    ],
+    "jump": [
+      "Space"
+    ]
+  }
+}

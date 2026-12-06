@@ -204,10 +204,15 @@ fn reports_a_bad_line_with_its_position() -> Result<()> {
     text.push_str("{\"seq\": 2}\n");
     fs::write(&path, &text)?;
     let error = format!("{:#}", read_log(state.path(), &game).unwrap_err());
-    assert!(error.contains("line 2"), "{error}");
+    assert!(error.contains("/entries/1"), "{error}");
+    text.push_str("not json\n");
+    fs::write(&path, &text)?;
+    let error = format!("{:#}", read_log(state.path(), &game).unwrap_err());
+    assert!(error.contains("line 4"), "{error}");
 
-    let first = text.lines().next().unwrap().to_owned();
-    fs::write(&path, format!("{first}\n{first}\n"))?;
+    let header = text.lines().next().unwrap().to_owned();
+    let first = text.lines().nth(1).unwrap().to_owned();
+    fs::write(&path, format!("{header}\n{first}\n{first}\n"))?;
     let error = format!("{:#}", read_log(state.path(), &game).unwrap_err());
     assert!(error.contains("must increase"), "{error}");
 
@@ -215,9 +220,14 @@ fn reports_a_bad_line_with_its_position() -> Result<()> {
         "\"tool\"",
         "\"images\":[{\"name\":\"x\",\"file\":\"../x.png\",\"bytes\":1}],\"tool\"",
     );
-    fs::write(&path, format!("{escaped}\n"))?;
+    fs::write(&path, format!("{header}\n{escaped}\n"))?;
     let error = format!("{:#}", read_log(state.path(), &game).unwrap_err());
     assert!(error.contains("not a log image name"), "{error}");
+
+    // A version 1 log has no header line; reading it writes one.
+    fs::write(&path, format!("{first}\n"))?;
+    assert_eq!(read_log(state.path(), &game)?.entries.len(), 1);
+    assert_eq!(fs::read_to_string(&path)?, format!("{header}\n{first}\n"));
     Ok(())
 }
 

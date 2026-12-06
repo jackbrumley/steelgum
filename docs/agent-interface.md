@@ -89,7 +89,7 @@ them: `tools/list` returns the current schema.
 |---|---|---|
 | `steelgum_project` | No | Manifest, scene files and playtest routes |
 | `steelgum_scene` | No | A saved scene's objects, groups and fingerprint |
-| `steelgum_validate` | No | Whether the project loads with this engine: each problem in `steelgum.json`, materials, scenes, routes and registered data with its file, field and reason; coplanar warnings |
+| `steelgum_validate` | No | Whether the project loads with this engine: each problem in `steelgum.json`, materials, scenes, routes and registered data with its file, field and reason; warnings for coplanar faces and for referenced files whose sidecar records no provenance (`no_provenance`) |
 | `steelgum_verify_game` | No | `cargo dev verify-game` through MCP: compatibility, the Steelgum path dependency, fmt, Clippy, tests and the declared sound events against the sound banks, with each step's result. `only` and `skip` select steps; a failed Cargo step returns its first error's `location` and its `errors`; `verbose` adds the last log lines |
 | `steelgum_edit_object` | No | Change an object's center, size, color, solid flag, behavior, mover, interactable or typed properties; a one-operation `steelgum_edit_scene` batch |
 | `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, applied in order and written once. Each operation checks its own targets and new IDs; the scene and project rules check only the result, so a batch may pass through an invalid scene. Goes through the open window's Undo history when it shows the scene. `dry_run` checks it and returns the changes without writing |
@@ -102,8 +102,8 @@ them: `tools/list` returns the current schema.
 | `steelgum_rebuild_skeleton` | No | Rebuild a skinned GLB's joint hierarchy from a reference skeleton by joint name and write a new GLB inside the project, keeping mesh, weights, materials and bind pose; `dry_run` reports the matches and bind-pose error. `steelgum --rebuild-skeleton` runs it from a shell |
 | `steelgum_animation_strip` | No | Any clip on skinned assets at chosen times from several views, as one labelled PNG grid or separate frames, with ground, skeleton, joint trail and contact overlays; returns root positions, contact states and each contact joint's slide in metres. `steelgum --animation-strip` runs the same operation |
 | `steelgum_run_recipe` | No | Run a `steelgum.recipe` document in headless Blender: a blockout, UV unwrap, bake, decimate, levels of detail, procedural texture, decal or preview render. Outputs are checked (models load, images have their size) and written as new files; inputs never change. Returns the written files, preview images inline, the step's notes and the run's log folder. `dry_run` validates and lists the planned outputs and whether Blender was found. `steelgum --run-recipe` and the editor's `recipe.run` run the same operation |
-| `steelgum_materials` | No | The surface material library, its fingerprint and which objects use each material |
-| `steelgum_edit_material` | No | Add or replace a surface material in `materials.json`, validating every texture |
+| `steelgum_materials` | No | The surface material library, its fingerprint, the file of each texture UUID and which objects use each material |
+| `steelgum_edit_material` | No | Add or replace a surface material in `materials.json`, validating every texture; textures are given as a path or file UUID, and a path gets a `.uid` sidecar |
 | `steelgum_assign_material` | No | Set or clear the material of objects and groups in a saved scene, in one edit |
 | `steelgum_find_references` | No | Every definition of and reference to an ID or project file path, each with its file, JSON Pointer and kind, and game code lines that spell it out. `steelgum --find-references` runs the same search from a shell |
 | `steelgum_rename_id` | No | Rename an object, group or material and every typed reference to it in one validated edit, with a `dry_run` plan. Game code string literals block the write unless allowed. `steelgum --rename-id` runs it from a shell |
@@ -441,6 +441,14 @@ rename in several scenes, and `--all-scenes` renames in every scene that
 defines the ID. `--json` prints the same JSON as the MCP tools, and
 `--project PATH` picks the project folder.
 
+`steelgum --adopt-files [--project PATH] [--dry-run] [--json] FOLDER` gives
+every file in a project folder, and the folders below it, a `.uid` sidecar
+with a new UUID, so authored data can refer to it (see
+[File identity](data-formats.md#files)). Files that already have one,
+hidden files and Steelgum's own formats are left alone. `.` adopts the
+whole project. A dry run lists provisional UUIDs and writes nothing. No MCP
+tool runs it yet (see **Tool requests**).
+
 In the editor, **Find References** in the properties of a selected object
 or group lists the same results and the game code to port; clicking one
 inside a scene opens that scene on the object or group that holds it.
@@ -718,13 +726,15 @@ clicking one runs `recipe.run`, and `recipe.cancel` stops a run.
 
 ### Animation clips
 
-Steelgum animation clips are `NAME.clip.json` files, format `steelgum-clip`,
-version 1. They store local joint transforms, relative to each parent joint,
+Steelgum animation clips are `NAME.clip.json` files of the registered kind
+`steelgum.animation-clip`, version 2. Each keeps its identity as a
+top-level `uuid` that tools mint; never type or copy one. They store local joint transforms, relative to each parent joint,
 as glTF animations do. `steelgum::animation` reads, checks, samples and
 writes them; see [Skeletal animation](architecture.md#skeletal-animation).
 
 ```json
-{"format": "steelgum-clip", "version": 1, "skeleton": "assets/character.glb",
+{"kind": "steelgum.animation-clip", "version": 2,
+ "uuid": "01938a4e-7c2f-7b31-9d4e-5a6b7c8d9e0f", "skeleton": "assets/character.glb",
  "clip": {"name": "wave", "duration": 1.0,
    "joints": {"forearm_r": {
      "rotation": {"times": [0, 0.5, 1], "values": [[0, 0, 0, 1], [0, 0, 0.38, 0.92], [0, 0, 0, 1]]}}},
@@ -1056,9 +1066,7 @@ shared typed parser for shot lists, with the timing of warm-ups, scripts and
 step screenshots. Games on the runner kit use it; they receive every field
 Steelgum does not time or place, such as `aim`, `orbit`, `pose` and their
 declared fields, in `ShotStage`. The runner reads `rig`, `rig_orbit` and
-`stance` itself. Steelgum asks a runner for `--describe`
-before `--capture-interface` (see
-[Game declaration and scripted playtests](#game-declaration-and-scripted-playtests)).
+`stance` itself.
 
 ## Tool naming
 
@@ -1197,6 +1205,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-05 | Building the recipe runner (porting item 15) | UV-placed decals land on whichever island sits at that UV, and nothing shows a model's UV layout, so placing one meant a test bake and a render | A `uv_layout` style for `render_preview`, or a UV view in the Asset Studio |
 | 2026-12-05 | Building the recipe runner (porting item 15) | Groundsector's `convert_weapon_pack.py` opens third-party `.blend` files, merges them, scales each to a real length, orients it and gives it one material; no recipe step does that | A `convert` recipe step: import a `.blend`, `.fbx` or `.obj`, merge, scale to a length along an axis, orient, assign a flat material |
 | 2026-12-05 | Swapping a Groundsector door's `open_door_on_enter` trigger for a `mover` and an `activate` trigger | `steelgum_edit_scene` checked the scene rules after every operation, so no order of the two changes could pass and the swap took three calls | Done: `steelgum_edit_scene` checks the scene rules once, on the batch's result |
+| 2026-12-05 | Giving referenced files `.uid` sidecars (data formats step F3) | Operation `files.adopt` (`steelgum::identity::files::adopt_files`) runs only from `steelgum --adopt-files`: `adopt` is not an approved tool verb, and the editor has no command for it | An MCP tool, proposed `steelgum_adopt_files` once the verb is approved, and an Assets panel command that adopts the selected folder, both calling `adopt_files` |
 | 2026-12-05 | Sweeping every editor menu as an agent (QA pass) | No command reaches the new-project starter, the Environment pane's day-cycle preview (Play, speed, scrub), Flag for Review without writing the clipboard, or a review flag's resolution from the window. Rename and the Properties form's fields run outside the command registry | `project.new {parent, name}`, `environment.preview {time?, playing?, speed?}`, a `review.save_flag` option that skips the clipboard, and `object.rename {object_id, name}` through the same operation as the Properties form |
 | 2026-12-05 | Checking the Asset Studio's clip list and Play button for a GLB without animations | The window state's `asset_studio` did not list the clips offered for the chosen asset, and no command scrolls the sidebar, so a window capture could not show the Clips rows below the model list | Done: `clips` and `wearables` in the `asset_studio` state. Still needed: a `workspace.scroll_sidebar` command or a `navigation` capture target that renders the whole sidebar |
 | 2026-12-04 | Building the Asset Studio | The live view cannot pick a joint by clicking the model or place an attachment with a gizmo; a look's joint names are only checked when the studio loads it | Joint picking in the live view, an attachment gizmo whose drag runs `studio.attach`, and a `steelgum_validate` check of look joint names. Textured live parts are done: CPU-posed parts keep their UVs, tangents and glTF material, and the live view, strips, `steelgum_render` and thumbnails draw them through one material builder |
@@ -1297,6 +1306,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-05 | Boarding and leaving Groundsector's rover after the character switch (porting item 8, until item 13) | The switch list removes `Character` while seated and adds it back on exit, which resets the motor: stamina refills and the look resets, and the game writes the remove and add glue | Done: `CharacterMotion::suspend` and `resume(feet)`, also the `character-suspend` and `character-resume` commands, keep the stance, look and stamina (which recovers as at rest) and leave the entity's `Transform` to the game while seated |
 | 2026-12-05 | Matching Groundsector's body to the floor after the character switch (porting item 8) | The motor rests the capsule about 1.4 cm above the floor (Rapier's contact offset), so a body posed from `feet()` floats 1.4 cm above the ground in captures | Done: `CharacterMotor::ground_point()` and `CharacterMotion::ground_point()` lower the feet by the gap the solver keeps, measured by `move_body` as `GroundContact::gap` |
 | 2026-12-05 | Wiring the character controller's eye height into the camera rig | The rig takes its look from the subject `Transform`, which the character runner turns by yaw only, so a character's pitch and a game's head look never reach a first-person view | Done: `CameraSubject` `look` (`SubjectLook::Degrees`), which the character runner fills from the motor's yaw and pitch each tick while the character is not suspended. A game's head look on top of it is still open |
+| 2026-12-05 | Scene version 7 (step F1): references inside scenes store UUIDs | Agents would have to copy UUIDs into `steelgum_edit_scene` behaviors, and could not create a door and its trigger in one batch | Done for scene operations: `BehaviorInput` takes a label or UUID for a target, exit scene and arrival, and `material` a label or UUID. Still missing (step F5): label resolution in `steelgum_edit_document` reference fields, `steelgum_find_references` and `steelgum_rename_id` taking a UUID, and every tool reporting `uuid` beside `id` |
 
 ## Editor work for agents
 

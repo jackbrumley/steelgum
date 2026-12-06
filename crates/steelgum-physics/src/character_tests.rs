@@ -1,5 +1,3 @@
-use steelgum::Scene;
-
 use super::*;
 
 const STANDING: BodyShape = BodyShape::Capsule {
@@ -22,7 +20,7 @@ const SCENE: &str = r#"{"version":1,"objects":[
 ]}"#;
 
 fn colliders() -> SceneColliders {
-    SceneColliders::solids(&Scene::from_json(SCENE).unwrap())
+    SceneColliders::solids(&steelgum::scene_fixture::load(SCENE).unwrap())
 }
 
 fn standing(feet: [f32; 3]) -> Body {
@@ -150,7 +148,7 @@ fn standing_room_is_checked_under_low_cover() {
 #[test]
 fn a_box_body_turns_with_its_facing() {
     // A prone body 1.6 m long between two walls 1 m apart.
-    let scene = Scene::from_json(
+    let scene = steelgum::scene_fixture::load(
         r#"{"version":1,"objects":[
           {"id":"left","center":[-0.75,0.5,0],"size":[0.5,1,6],"color":[1,1,1],"solid":true},
           {"id":"right","center":[0.75,0.5,0],"size":[0.5,1,6],"color":[1,1,1],"solid":true}
@@ -190,7 +188,7 @@ fn casts_find_the_distance_to_the_first_collider() {
 /// A floor and one structure piece that starts in the air, so it falls
 /// loose and settles: debris.
 fn debris(size: [f32; 3]) -> SceneColliders {
-    let scene = Scene::from_json(&format!(
+    let scene = steelgum::scene_fixture::load(&format!(
         r#"{{"version": 4, "groups": [{{"id": "heap", "name": "Heap", "members": ["plank"],
               "structure": {{"density": 300, "glue": 1000}}}}],
             "objects": [

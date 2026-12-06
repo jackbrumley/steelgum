@@ -97,7 +97,7 @@ fn engine_kinds_register_with_checkable_schemas() {
         .unwrap()
         .get(MaterialLibrary::ID)
         .expect("materials are registered");
-    assert_eq!(kind.version(), 1);
+    assert_eq!(kind.version(), 2);
     assert_eq!(kind.location(), Location::Fixed("materials.json"));
     assert_eq!(kind.scope(), Scope::Authored);
     assert_eq!(
@@ -109,7 +109,7 @@ fn engine_kinds_register_with_checkable_schemas() {
     );
     let schema = kind.schema();
     crate::json_schema::check_schema(schema).unwrap();
-    assert_eq!(schema["properties"]["version"]["const"], 1);
+    assert_eq!(schema["properties"]["version"]["const"], 2);
     let material = &schema["$defs"]["SurfaceMaterial"];
     assert_eq!(material["properties"]["roughness"]["maximum"], 1.0);
     assert_eq!(material["additionalProperties"], false);
@@ -364,8 +364,9 @@ fn checks_material_rules_with_pointers() {
         named_files: crate::kinds::NamedFiles::Check,
     };
     let kind = engine_kind::<MaterialLibrary>().unwrap();
-    let library = |materials| json!({"version": 1, "materials": materials});
-    let paint = json!({"id": "paint", "name": "Paint", "roughness": 0.5,
+    let library =
+        |materials| json!({"kind": MaterialLibrary::ID, "version": 2, "materials": materials});
+    let paint = json!({"id": "paint", "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c31", "name": "Paint", "roughness": 0.5,
                        "uv": {"projection": "world_box", "tile_size": 1}});
     let problem = |value| kind.load(value, &context).unwrap_err().problems[0].clone();
 
@@ -381,7 +382,7 @@ fn checks_material_rules_with_pointers() {
         "/materials/1/id"
     );
     let mut textured = paint.clone();
-    textured["textures"] = json!({"normal": "textures/missing.png"});
+    textured["textures"] = json!({"normal": "01a2421a-2bcd-7f3c-b60b-49c1773f6c32"});
     let missing = problem(library(json!([textured])));
     assert_eq!(missing.pointer, "/materials/0/textures/normal");
 

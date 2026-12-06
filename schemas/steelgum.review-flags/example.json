@@ -1,0 +1,31 @@
+{
+  "kind": "steelgum.review-flags",
+  "version": 2,
+  "next": 2,
+  "worktree": "/home/ana/games/rover",
+  "flags": [
+    {
+      "id": "flag-1",
+      "created": "2026-12-04T10:00:00+11:00",
+      "scene": "scenes/ground.json",
+      "object_id": "door",
+      "note": "Door is too low",
+      "revision": "after",
+      "request": "Review Door in Steelgum.",
+      "resolution": {
+        "resolved": "2026-12-04T11:00:00+11:00",
+        "note": "Raised the door by 0.5 m"
+      }
+    },
+    {
+      "id": "flag-2",
+      "created": "2026-12-04T10:00:00+11:00",
+      "scene": "scenes/ground.json",
+      "object_id": "west-wall",
+      "note": "Gap at the corner",
+      "revision": "after",
+      "request": "Review Door in Steelgum.",
+      "object_uuid": "0193a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b"
+    }
+  ]
+}

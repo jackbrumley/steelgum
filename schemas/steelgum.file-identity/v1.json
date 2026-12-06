@@ -1,0 +1,74 @@
+{
+  "$defs": {
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Where a project file came from.",
+      "properties": {
+        "author": {
+          "description": "Who made the file.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "imported": {
+          "description": "The day the file was imported into the project.",
+          "maxLength": 10,
+          "minLength": 10,
+          "type": "string"
+        },
+        "licence": {
+          "description": "The licence the project uses the file under.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "purchase": {
+          "description": "The order or receipt that bought the file, when it was bought.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the file came from: a store page, a URL, or the tool or\nperson that made it.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "author",
+        "licence",
+        "imported"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A `.uid` sidecar: the identity of the file beside it.",
+  "properties": {
+    "kind": {
+      "const": "steelgum.file-identity",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance",
+      "description": "Where the file came from and the licence it is used under. Tools\nwrite it. A file adopted without one still loads."
+    },
+    "uuid": {
+      "description": "The UUID of the file beside the sidecar. Tools mint it when the file\nfirst becomes referenceable, and it never changes.",
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 36,
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "uuid"
+  ],
+  "title": "FileIdentity",
+  "type": "object"
+}

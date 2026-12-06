@@ -1,0 +1,336 @@
+{
+  "type": "object",
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Entry"
+      }
+    }
+  },
+  "required": [
+    "entries"
+  ],
+  "description": "A worktree's whole log as one document: the header line's fields and\nthe entries on the lines after it.",
+  "title": "ActivityLog",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Increases by one per entry in this worktree's log."
+        },
+        "at": {
+          "type": "string",
+          "description": "Local time in RFC 3339, to the second."
+        },
+        "session": {
+          "$ref": "#/$defs/Session"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The tool's error, when the call failed."
+        },
+        "scene": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The project-relative scene the objects belong to, when the call names one."
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Stable IDs of objects the call changed, framed or read by ID."
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Image"
+          }
+        },
+        "studio": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StudioSubject"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The models and pose a render or strip showed, so the Asset Studio\ncan show them again from the image's camera."
+        },
+        "pruned_images": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Images removed later to keep the log under its size limit."
+        }
+      },
+      "required": [
+        "seq",
+        "at",
+        "session",
+        "tool",
+        "summary"
+      ],
+      "description": "One MCP tool call."
+    },
+    "Session": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "server_pid": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "server_started": {
+          "type": "string",
+          "description": "When the MCP server started, which tells apart servers that reuse a PID."
+        },
+        "parent_pid": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The process that started the server, normally the coding agent."
+        },
+        "client": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Client"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `clientInfo` the client sent with `initialize`."
+        },
+        "client_directory": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The folder the client works in, such as its project, which names the\nsession in the Agents panel when calls carry no agent label."
+        },
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The `agent` argument of the call, which a subagent uses to name itself."
+        }
+      },
+      "required": [
+        "server_pid",
+        "server_started"
+      ],
+      "description": "Which MCP server process, client and agent made a call."
+    },
+    "Client": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The view or shot name the tool gave the image."
+        },
+        "file": {
+          "type": "string",
+          "description": "File name inside the log's image folder."
+        },
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "camera": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Camera"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "file",
+        "bytes"
+      ],
+      "description": "A copy of one image a call produced, saved beside the log."
+    },
+    "Camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "eye": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "target": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "up": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "vertical_fov_degrees": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "orthographic_height": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float",
+          "description": "Visible height in metres of an orthographic view."
+        }
+      },
+      "required": [
+        "eye",
+        "target",
+        "up"
+      ],
+      "description": "A world-space camera pose. Exactly one of the two projections is set."
+    },
+    "StudioSubject": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StudioAsset"
+          },
+          "description": "The first asset's skin is the skeleton the others bind to."
+        },
+        "clip": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StudioClip"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time": {
+          "type": "number",
+          "format": "float",
+          "description": "Seconds into the clip."
+        },
+        "in_place": {
+          "type": "boolean",
+          "description": "The clip played on the spot, without root motion."
+        }
+      },
+      "required": [
+        "assets"
+      ],
+      "description": "Skinned or rigid models on one skeleton and the clip pose they showed,\nas `steelgum_render` and `steelgum_animation_strip` name them."
+    },
+    "StudioAsset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "hide_joints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "StudioClip": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "animation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "description": "A `.clip.json` file, or an animation in a GLB (the first asset's when no asset is named)."
+    }
+  }
+}

@@ -53,15 +53,15 @@ fn swatches(library: &MaterialLibrary, ids: &[String]) -> Result<Vec<Piece>> {
     ids.iter()
         .enumerate()
         .map(|(index, id)| {
-            library
-                .material(id)
+            let material = library
+                .lookup(id)
                 .with_context(|| format!("materials.json has no material {id:?}"))?;
             Ok(Piece::Box {
                 center: [-(start + index as f32 * spacing), SWATCH * 0.5, 0.],
                 size: [SWATCH; 3],
                 color: [255; 3],
                 rotation: None,
-                material: Some(id.clone()),
+                material: Some(material.uuid),
             })
         })
         .collect()
@@ -124,7 +124,7 @@ fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
                     size: object.size,
                     color: object.color,
                     rotation: object.rotation,
-                    material: object.material.clone(),
+                    material: object.material,
                 }),
             }
         })
@@ -160,7 +160,8 @@ mod tests {
     use serde_json::json;
     use std::path::PathBuf;
 
-    const MODEL: &str = r#"{"parts":[{"positions":[[0,0,0],[1,0,0],[0,1,0]],
+    const MODEL: &str = r#"{"kind":"steelgum.preview-model","version":2,"uuid":"01900000-0000-7000-8000-0000000000f1",
+        "parts":[{"positions":[[0,0,0],[1,0,0],[0,1,0]],
         "normals":[[0,0,1],[0,0,1],[0,0,1]],"colors":[[1,1,1,1],[1,1,1,1],[1,1,1,1]],
         "indices":[0,1,2],"roughness":0.5}]}"#;
 
@@ -173,7 +174,7 @@ mod tests {
         std::fs::write(root.join("models/rifle.glb"), b"glTF")?;
         std::fs::write(
             root.join("steelgum.json"),
-            r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
                 "rendering":{"environment":{"background":[1,2,3],"ambient_brightness":1,
                   "sun_illuminance":1,"sun_from":[0,1,0],"sun_shadows":false},
                   "scenes":[{"scene":"scenes/room.json","preview_models":[
@@ -181,10 +182,13 @@ mod tests {
         )?;
         std::fs::write(
             root.join("scenes/room.json"),
-            r#"{"version":2,"objects":[
+            steelgum::scene_fixture::upgrade(
+                r#"{"version":2,"objects":[
   {"id":"crate","center":[0,0.5,0],"size":[1,1,2],"color":[1,2,3],"solid":true},
   {"id":"wall","center":[0,1,-5],"size":[10,2,1],"color":[9,9,9],"solid":true}
 ],"groups":[{"id":"store","name":"Store","members":["crate","wall"]}]}"#,
+                "scenes/room.json",
+            ),
         )?;
         Ok(folder)
     }
@@ -217,7 +221,7 @@ mod tests {
         assert_eq!(
             pieces[1],
             Piece::Preview {
-                path: root.join("models/crate.json"),
+                path: root.join("models/crate.preview.json"),
                 origin: [0., 0., 0.],
                 rotation: None,
             }
@@ -231,10 +235,13 @@ mod tests {
         let root = folder.path().canonicalize()?;
         std::fs::write(
             root.join("scenes/room.json"),
-            r#"{"version":4,"objects":[
+            steelgum::scene_fixture::upgrade(
+                r#"{"version":4,"objects":[
   {"id":"crate","center":[0,0.5,0],"size":[1,1,2],"color":[1,2,3],"solid":true,
    "rotation":[0,0,90]}
 ]}"#,
+                "scenes/room.json",
+            ),
         )?;
         let pieces = resolve(&root, json!({"objects": ["crate"]}))?;
         let [
@@ -261,7 +268,8 @@ mod tests {
         let root = folder.path().canonicalize()?;
         std::fs::write(
             root.join("materials.json"),
-            r#"{"version":1,"materials":[{"id":"paint","name":"Paint","roughness":0.5,
+            r#"{"kind":"steelgum.surface-materials","version":2,"materials":[{"id":"paint",
+                "uuid":"01a2421a-2bcd-7f3c-b60b-49c1773f6c91","name":"Paint","roughness":0.5,
                 "uv":{"projection":"world_box","tile_size":1}}]}"#,
         )?;
         let request = |ids: serde_json::Value| -> Result<_> {
@@ -280,7 +288,8 @@ mod tests {
         else {
             panic!("swatches are boxes");
         };
-        assert_eq!((center[0], material.as_deref()), (0.75, Some("paint")));
+        let paint = steelgum::Uuid::parse("01a2421a-2bcd-7f3c-b60b-49c1773f6c91")?;
+        assert_eq!((center[0], *material), (0.75, Some(paint)));
         let unknown = request(json!(["marble"])).unwrap_err().to_string();
         assert!(unknown.contains("no material \"marble\""), "{unknown}");
         Ok(())

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
+use steelgum::identity::project_files::ProjectFiles;
 use steelgum::rendering::material::{ImageRef, Pixels};
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -36,30 +37,31 @@ impl Image {
 /// images so a model's textures are read from disk once.
 pub struct ImageReader {
     root: PathBuf,
+    files: ProjectFiles,
     last: Option<(PathBuf, Vec<Image>)>,
 }
 
 impl ImageReader {
-    /// Relative paths resolve against `root`, the project folder.
-    pub fn new(root: &Path) -> Self {
+    /// Relative paths resolve against `root`, the project folder, and file
+    /// UUIDs through `files`, the project's identified files.
+    pub fn new(root: &Path, files: ProjectFiles) -> Self {
         Self {
             root: root.to_owned(),
+            files,
             last: None,
         }
     }
 
     pub fn pixels(&mut self, image: &ImageRef) -> Result<Pixels> {
         match image {
-            ImageRef::File { path } => {
-                let path = self.root.join(path);
-                let bytes = std::fs::read(&path).map_err(|source| ModelError::Io {
-                    path: path.display().to_string(),
-                    source,
-                })?;
-                decode(&bytes).map_err(|reason| {
-                    ModelError::invalid(format!("image {}: {reason}", path.display()))
-                })
+            ImageRef::Asset { file } => {
+                let path = self
+                    .files
+                    .path(*file)
+                    .map_err(|error| ModelError::invalid(ErrorChain(&error).to_string()))?;
+                read_image_file(&self.root.join(path))
             }
+            ImageRef::File { path } => read_image_file(&self.root.join(path)),
             ImageRef::Gltf { model, image } => {
                 let path = self.root.join(model);
                 let images = match self.last.take() {
@@ -83,6 +85,16 @@ impl ImageReader {
             }
         }
     }
+}
+
+/// Read and decode a PNG or JPEG file.
+fn read_image_file(path: &Path) -> Result<Pixels> {
+    let bytes = std::fs::read(path).map_err(|source| ModelError::Io {
+        path: path.display().to_string(),
+        source,
+    })?;
+    decode(&bytes)
+        .map_err(|reason| ModelError::invalid(format!("image {}: {reason}", path.display())))
 }
 
 fn decode(bytes: &[u8]) -> std::result::Result<Pixels, String> {

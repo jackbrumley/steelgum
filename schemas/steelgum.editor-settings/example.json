@@ -1,0 +1,25 @@
+{
+  "kind": "steelgum.editor-settings",
+  "version": 2,
+  "viewport": {
+    "quality": {
+      "shadows": "high",
+      "render_scale": "full",
+      "flat_lighting": false,
+      "show_grid": true,
+      "hide_editor_overlays": false
+    },
+    "look": {
+      "sensitivity": "three_quarters",
+      "direction": "grab_scene"
+    },
+    "movement_speed": "normal",
+    "camera_collision": false,
+    "inspection_zoom": "two",
+    "show_fps": true
+  },
+  "agents": {
+    "mcp_enabled": true,
+    "open_projects": false
+  }
+}

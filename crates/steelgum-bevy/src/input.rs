@@ -414,8 +414,8 @@ mod tests {
     #[test]
     fn plugin_resolves_actions_from_bevy_input() {
         let config: InputConfig = serde_json::from_str(
-            r#"{"contexts":[{"id":"play","label":"Play"}],
-                "actions":[{"id":"jump","label":"Jump","context":"play","bindings":["Space","MouseRight"]}]}"#,
+            r#"{"contexts":[{"id":"play","uuid":"01900000-0000-7000-8000-0000000000c1","label":"Play"}],
+                "actions":[{"id":"jump","uuid":"01900000-0000-7000-8000-000000000102","label":"Jump","context":"01900000-0000-7000-8000-0000000000c1","bindings":["Space","MouseRight"]}]}"#,
         )
         .expect("valid input");
         let map = InputMap::new(config).expect("valid map");
@@ -444,9 +444,9 @@ mod tests {
     #[test]
     fn plugin_fires_one_step_per_wheel_notch() {
         let config: InputConfig = serde_json::from_str(
-            r#"{"contexts":[{"id":"play","label":"Play"}],
-                "actions":[{"id":"next","label":"Next","context":"play","bindings":["WheelDown"]},
-                           {"id":"previous","label":"Previous","context":"play","bindings":["WheelUp"]}]}"#,
+            r#"{"contexts":[{"id":"play","uuid":"01900000-0000-7000-8000-0000000000c1","label":"Play"}],
+                "actions":[{"id":"next","uuid":"01900000-0000-7000-8000-000000000104","label":"Next","context":"01900000-0000-7000-8000-0000000000c1","bindings":["WheelDown"]},
+                           {"id":"previous","uuid":"01900000-0000-7000-8000-000000000105","label":"Previous","context":"01900000-0000-7000-8000-0000000000c1","bindings":["WheelUp"]}]}"#,
         )
         .expect("valid input");
         let map = InputMap::new(config).expect("valid map");

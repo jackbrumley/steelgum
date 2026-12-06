@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::environment::{Lighting, SkyColors, SunLight};
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DayCycle {
     pub start_hour: f32,
@@ -11,7 +11,7 @@ pub struct DayCycle {
     pub keyframes: Vec<LightingKeyframe>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LightingKeyframe {
     pub hour: f32,

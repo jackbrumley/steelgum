@@ -1,13 +1,22 @@
+//! Desktop app settings, saved as `settings.json` in the config folder.
+//!
+//! The file is the per-user kind `steelgum.editor-settings`. Version 1
+//! stored neither `kind` nor `version`; version 2 carries both. Loading an
+//! older file upgrades it and writes it back.
+
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use steelgum::dependencies::{DependencyId, Overrides};
+use steelgum::kinds::per_user::{self, PerUserError};
+use steelgum::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
 use steelgum_platform::error_chain::ErrorChain;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Shadows {
     Off,
@@ -16,7 +25,7 @@ pub(crate) enum Shadows {
     High,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RenderScale {
     Half,
@@ -37,7 +46,7 @@ impl RenderScale {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub(crate) struct ViewportQuality {
     pub shadows: Shadows,
@@ -47,7 +56,7 @@ pub(crate) struct ViewportQuality {
     pub hide_editor_overlays: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum LookSensitivity {
     Half,
@@ -57,7 +66,7 @@ pub(crate) enum LookSensitivity {
     OneAndQuarter,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum LookDirection {
     #[default]
@@ -65,7 +74,7 @@ pub(crate) enum LookDirection {
     MouseLook,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub(crate) struct LookSettings {
     pub sensitivity: LookSensitivity,
@@ -88,7 +97,7 @@ impl LookSettings {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum MovementSpeed {
     Slow,
@@ -111,7 +120,7 @@ impl MovementSpeed {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum InspectionZoom {
     #[default]
@@ -133,7 +142,7 @@ impl InspectionZoom {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub(crate) struct ViewportSettings {
     pub quality: ViewportQuality,
@@ -158,7 +167,7 @@ impl Default for ViewportSettings {
 }
 
 /// What coding agents on this computer may do through `steelgum --mcp`.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub(crate) struct AgentSettings {
     pub mcp_enabled: bool,
@@ -168,7 +177,7 @@ pub(crate) struct AgentSettings {
 
 /// Settings → Setup: where to find dependencies installed outside the
 /// usual places, and which optional ones the launch check stays quiet about.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub(crate) struct SetupSettings {
     /// The path set with "Set path…" for each dependency.
@@ -178,12 +187,81 @@ pub(crate) struct SetupSettings {
     pub dismissed: BTreeSet<DependencyId>,
 }
 
-#[derive(Clone, Default, Deserialize, Serialize)]
-#[serde(default)]
+/// The settings the editor uses. [`SettingsFile`] is how they are saved.
+#[derive(Clone, Default)]
 pub(crate) struct Settings {
     pub viewport: ViewportSettings,
     pub agents: AgentSettings,
     pub setup: SetupSettings,
+}
+
+/// `settings.json`: the header and the saved settings. A missing section
+/// takes its defaults, so a person may write only what they change.
+#[derive(Deserialize, JsonSchema, Serialize)]
+pub(crate) struct SettingsFile {
+    kind: String,
+    version: u32,
+    #[serde(default)]
+    viewport: ViewportSettings,
+    #[serde(default)]
+    agents: AgentSettings,
+    #[serde(default)]
+    setup: SetupSettings,
+}
+
+impl EngineKind for SettingsFile {
+    const ID: &'static str = "steelgum.editor-settings";
+    const VERSION: u32 = 2;
+    const LABEL: &'static str = "Desktop settings";
+    const DESCRIPTION: &'static str = "The Steelgum desktop app's settings on this computer: viewport quality, camera controls and what coding agents may do.";
+    const LOCATION: Location = Location::UserState("Steelgum's config folder, settings.json");
+    const SCOPE: Scope = Scope::PerUser;
+    const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+
+    fn migrations() -> Vec<Migration> {
+        // Version 2 adds only the header the registry writes.
+        vec![Migration {
+            from: 1,
+            upgrade: |_, _| Ok(()),
+        }]
+    }
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// Per-user state names no project file.
+    fn named_files(&self) -> Vec<steelgum::kinds::NamedFile> {
+        Vec::new()
+    }
+}
+
+impl SettingsFile {
+    fn encode(&self) -> serde_json::Result<Vec<u8>> {
+        let mut text = serde_json::to_vec_pretty(self)?;
+        text.push(b'\n');
+        Ok(text)
+    }
+
+    fn settings(&self) -> Settings {
+        Settings {
+            viewport: self.viewport,
+            agents: self.agents,
+            setup: self.setup.clone(),
+        }
+    }
+}
+
+impl From<Settings> for SettingsFile {
+    fn from(settings: Settings) -> Self {
+        Self {
+            kind: Self::ID.to_owned(),
+            version: Self::VERSION,
+            viewport: settings.viewport,
+            agents: settings.agents,
+            setup: settings.setup,
+        }
+    }
 }
 
 impl Settings {
@@ -191,6 +269,9 @@ impl Settings {
         Ok(crate::user_dirs::config()?.join("settings.json"))
     }
 
+    /// Load the settings, with a notice when they were upgraded or reset.
+    /// A file that is not valid settings is moved aside and the defaults
+    /// apply; a file from a newer Steelgum is an error and stays as it is.
     pub(crate) fn load(path: &Path) -> Result<(Self, Option<String>)> {
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
@@ -201,63 +282,83 @@ impl Settings {
                 return Err(error).with_context(|| format!("Could not read {}", path.display()));
             }
         };
-        match serde_json::from_slice(&bytes) {
-            Ok(settings) => Ok((settings, None)),
-            Err(error) => {
-                let backup = path.with_extension(format!(
-                    "json.invalid-{}",
-                    chrono::Utc::now().format("%Y%m%d-%H%M%S%.9f")
-                ));
-                std::fs::rename(path, &backup).with_context(|| {
-                    format!("Could not back up invalid settings from {}", path.display())
-                })?;
-                let message = format!(
-                    "Steelgum restored default settings and backed up invalid settings to {}",
-                    backup.display()
-                );
-                steelgum_platform::log::warn(format_args!("{message}: {}", ErrorChain(&error)));
-                Ok((Self::default(), Some(message)))
+        let value = match serde_json::from_slice(&bytes) {
+            Ok(value) => value,
+            Err(error) => return Self::back_up(path, &error),
+        };
+        let kind = crate::local_kinds::kind::<SettingsFile>()?;
+        match per_user::load(kind, path, value, SettingsFile::encode) {
+            Ok(loaded) => Ok((loaded.document.settings(), loaded.notice)),
+            Err(error @ (PerUserError::Invalid { .. } | PerUserError::Decode { .. })) => {
+                Self::back_up(path, &error)
             }
+            Err(error) => Err(error.into()),
         }
     }
 
-    /// Read agent access without the editor's recovery, which renames invalid files.
+    fn back_up(
+        path: &Path,
+        error: &(dyn std::error::Error + 'static),
+    ) -> Result<(Self, Option<String>)> {
+        let backup = path.with_extension(format!(
+            "json.invalid-{}",
+            chrono::Utc::now().format("%Y%m%d-%H%M%S%.9f")
+        ));
+        std::fs::rename(path, &backup).with_context(|| {
+            format!("Could not back up invalid settings from {}", path.display())
+        })?;
+        let message = format!(
+            "Steelgum restored default settings and backed up invalid settings to {}",
+            backup.display()
+        );
+        steelgum_platform::log::warn(format_args!("{message}: {}", ErrorChain(error)));
+        Ok((Self::default(), Some(message)))
+    }
+
+    /// Read agent access without the editor's recovery, which renames
+    /// invalid files. An older file is still upgraded and written back.
     pub(crate) fn agent_access(path: &Path) -> Result<AgentSettings> {
-        match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice::<Self>(&bytes)
-                .map(|settings| settings.agents)
-                .with_context(|| {
-                    format!(
-                        "Could not read {}. Open Steelgum to repair it.",
-                        path.display()
-                    )
-                }),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(AgentSettings::default()),
-            Err(error) => Err(error).with_context(|| format!("Could not read {}", path.display())),
-        }
+        Ok(match Self::read_without_recovery(path)? {
+            Some(file) => file.agents,
+            None => AgentSettings::default(),
+        })
     }
 
     /// Read Settings → Setup without the editor's recovery, for the command
     /// line and the MCP server, which must not move an invalid file.
     pub(crate) fn setup(path: &Path) -> Result<SetupSettings> {
-        match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice::<Self>(&bytes)
-                .map(|settings| settings.setup)
-                .with_context(|| {
-                    format!(
-                        "Could not read {}. Open Steelgum to repair it.",
-                        path.display()
-                    )
-                }),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(SetupSettings::default()),
-            Err(error) => Err(error).with_context(|| format!("Could not read {}", path.display())),
-        }
+        Ok(match Self::read_without_recovery(path)? {
+            Some(file) => file.setup,
+            None => SetupSettings::default(),
+        })
+    }
+
+    /// The saved settings, or `None` when no file exists yet, which is the
+    /// first run and means the defaults. An invalid file is an error.
+    fn read_without_recovery(path: &Path) -> Result<Option<SettingsFile>> {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => {
+                return Err(error).with_context(|| format!("Could not read {}", path.display()));
+            }
+        };
+        let repair = || {
+            format!(
+                "Could not read {}. Open Steelgum to repair it.",
+                path.display()
+            )
+        };
+        let value = serde_json::from_slice(&bytes).with_context(repair)?;
+        let kind = crate::local_kinds::kind::<SettingsFile>()?;
+        let loaded =
+            per_user::load(kind, path, value, SettingsFile::encode).with_context(repair)?;
+        Ok(Some(loaded.document))
     }
 
     pub(crate) fn save(&self, path: &Path) -> Result<()> {
         let save = || -> Result<()> {
-            let mut text = serde_json::to_vec_pretty(self)?;
-            text.push(b'\n');
+            let text = SettingsFile::from(self.clone()).encode()?;
             steelgum::file_edit::replace_local_state(path, &text)?;
             Ok(())
         };
@@ -340,9 +441,25 @@ mod tests {
             r#"{"viewport":{"renderer":"godot","show_fps":false},"agents":{"mcp_enabled":true}}"#,
         )?;
         let (settings, notice) = Settings::load(&path)?;
-        assert!(notice.is_none());
+        assert!(notice.is_some_and(|notice| notice.contains("version 1 to version 2")));
         assert!(!settings.viewport.show_fps);
         assert!(settings.agents.mcp_enabled);
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        assert_eq!(saved["kind"], SettingsFile::ID);
+        assert_eq!(saved["version"], SettingsFile::VERSION);
+        assert!(Settings::load(&path)?.1.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn settings_from_a_newer_steelgum_are_an_error_and_kept() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("settings.json");
+        let newer = r#"{"kind":"steelgum.editor-settings","version":3}"#;
+        std::fs::write(&path, newer)?;
+        assert!(Settings::load(&path).is_err());
+        assert!(Settings::agent_access(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&path)?, newer);
         Ok(())
     }
 

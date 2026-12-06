@@ -23,7 +23,7 @@ use thiserror::Error;
 
 use crate::identity::Uuid;
 
-mod code;
+pub(crate) mod code;
 mod deleted;
 mod files;
 mod kinds;
@@ -37,7 +37,7 @@ pub use files::{CodeSearched, Searched};
 pub use kinds::{IdKind, RefKind};
 pub use rename::{Change, FileChange, RenamePlan, RenameRequest, RenameScenes, rename_id};
 
-use files::ProjectFiles;
+use files::SearchedFiles;
 
 /// One place a file names an ID, or defines it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -53,9 +53,12 @@ pub struct Reference {
     pub label: &'static str,
     /// What the ID names. `None` for an untyped match in game data.
     pub target: Option<IdKind>,
-    /// The UUID of the record this place names or defines, once its format
-    /// stores one. No project format stores record UUIDs yet, so this is
-    /// `None` until those formats change (see `docs/data-formats.md`).
+    /// The UUID of the record this place defines, or the UUID a reference
+    /// stores: input contexts and actions, screens, buttons, HUD labels,
+    /// surface materials, and files with a `.uid` sidecar. `None` for
+    /// records whose format stores no UUID yet and for references by label
+    /// (see `docs/data-formats.md`). A reference that stores a UUID reports
+    /// its target's label as `id`, and a rename leaves it unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uuid: Option<Uuid>,
     /// The scenes whose ID space holds a referenced object or group: one
@@ -175,18 +178,18 @@ pub fn find_references(root: &Path, query: &Query) -> Result<ReferenceReport, Re
 /// rename can ask several questions of the same text.
 struct Index {
     root: PathBuf,
-    files: ProjectFiles,
+    files: SearchedFiles,
     typed: Vec<Reference>,
     problems: Vec<Problem>,
 }
 
 impl Index {
     fn load(root: &Path) -> Result<Self, ReferenceError> {
-        Ok(Self::of(root, ProjectFiles::load(root)?))
+        Ok(Self::of(root, SearchedFiles::load(root)?))
     }
 
     /// The index of files already loaded, possibly with edited text.
-    fn of(root: &Path, files: ProjectFiles) -> Self {
+    fn of(root: &Path, files: SearchedFiles) -> Self {
         let (typed, scan_problems) = scan::scan(&files);
         let mut problems = files.problems.clone();
         problems.extend(scan_problems);
@@ -281,7 +284,7 @@ fn scan_index(index: Index) -> Result<ProjectScan, ReferenceError> {
         typed: mut found,
         problems,
     } = index;
-    let mut named: BTreeSet<String> = files.scenes.keys().map(|path| slash_path(path)).collect();
+    let mut named: BTreeSet<String> = BTreeSet::new();
     named.extend(
         found
             .iter()
@@ -300,16 +303,6 @@ fn scan_index(index: Index) -> Result<ProjectScan, ReferenceError> {
         references: found,
         problems,
     })
-}
-
-/// A project-relative path with `/` separators, as authored data writes it.
-/// Scenes found by listing a folder carry the platform separator.
-fn slash_path(path: &Path) -> String {
-    let parts: Vec<_> = path
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy())
-        .collect();
-    parts.join("/")
 }
 
 /// The result of [`scan_project`].

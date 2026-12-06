@@ -1,6 +1,5 @@
 //! Project discovery shared by desktop and command-line clients.
 
-use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -13,12 +12,14 @@ use crate::{gameplay_bindings::GameplayBinding, pause_menu::PauseMenuConfig, rev
 #[path = "project_screen.rs"]
 mod screen;
 
-use screen::validate_screen;
 pub use screen::{
     HudAnchor, HudBinding, HudLabelDefinition, HudValue, InteractionPrompt, MAX_PROMPT_OFFSET,
     MAX_SCREEN_ELEMENTS, PromptAnchor, ScreenButtonDefinition, ScreenDefinition, ScreenKind,
     prompt_text,
 };
+
+#[path = "project_kind.rs"]
+mod kind;
 
 #[path = "project_controls.rs"]
 mod controls;
@@ -32,13 +33,18 @@ mod closure;
 pub use closure::{ClosureError, copy_closure};
 
 pub const MANIFEST_FILE: &str = "steelgum.json";
-/// The newest `steelgum.json` version this engine reads.
-pub const PROJECT_VERSION: u32 = 1;
+/// The only `steelgum.json` version this engine reads.
+pub const PROJECT_VERSION: u32 = 2;
 
-#[derive(Debug, Deserialize, Serialize)]
+/// `steelgum.json`, the registered kind `steelgum.project`.
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectManifest {
+    kind: String,
     version: u32,
+    /// The project's identity, minted once as UUIDv7. The format migration
+    /// derived the UUIDs of records that existed before it from this one.
+    pub uuid: crate::identity::Uuid,
     pub name: String,
     pub scene: PathBuf,
     pub runner: Option<CargoRunner>,
@@ -67,13 +73,13 @@ pub struct ProjectManifest {
     pub data_documents: Vec<crate::documents::DataDocument>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum BundledRunner {
     DoorGame,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScreenActionDefinition {
     pub id: String,
@@ -86,7 +92,7 @@ pub enum AuthoredScreen {
     Custom(ScreenDefinition),
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CargoRunner {
     pub manifest: PathBuf,
@@ -124,6 +130,18 @@ pub enum ProjectError {
         path: PathBuf,
         source: std::io::Error,
     },
+    #[error("invalid {path}")]
+    Version {
+        path: PathBuf,
+        source: crate::kinds::KindError,
+    },
+    #[error("invalid {path}: UUID {uuid} names more than one record")]
+    DuplicateUuid {
+        path: PathBuf,
+        uuid: crate::identity::Uuid,
+    },
+    #[error(transparent)]
+    Kinds(#[from] crate::kinds::EngineKindsError),
     #[error("could not use the starting scene")]
     StartingScene(#[from] crate::review::ReviewError),
     #[error("steelgum.json changed on disk. Reload the project before editing or using history.")]
@@ -147,114 +165,47 @@ impl ProjectManifest {
         Self::parse(&path, content.as_bytes()).map(|manifest| Some((manifest, content)))
     }
 
+    /// Parse a manifest at the current version and check its rules. An
+    /// older manifest is refused with an error naming the upgrade command.
     pub fn parse(path: &Path, content: &[u8]) -> Result<Self, ProjectError> {
-        let invalid = |reason| ProjectError::Invalid {
+        let parse_error = |source| ProjectError::Parse {
             path: path.to_owned(),
-            reason,
+            source,
         };
-        let manifest: Self =
-            serde_json::from_slice(content).map_err(|source| ProjectError::Parse {
+        let value: serde_json::Value = serde_json::from_slice(content).map_err(parse_error)?;
+        crate::kinds::engine_kind::<Self>()?
+            .require_current(&value)
+            .map_err(|source| ProjectError::Version {
                 path: path.to_owned(),
                 source,
             })?;
-        if manifest.version != PROJECT_VERSION {
-            return Err(invalid("unsupported project version"));
-        }
-        if manifest.name.trim().is_empty() || manifest.name.chars().any(char::is_control) {
-            return Err(invalid("the project name must be a single nonempty line"));
-        }
-        validate_relative(&manifest.scene)?;
-        if manifest.runner.is_some() && manifest.bundled_runner.is_some() {
-            return Err(invalid("choose one project runner"));
-        }
-        if let Some(assets) = &manifest.assets {
-            validate_relative(assets)?;
-        }
-        if let Some(runner) = &manifest.runner {
-            validate_relative(&runner.manifest)?;
-            if runner.manifest.file_name().and_then(|value| value.to_str()) != Some("Cargo.toml")
-                || runner.binary.is_empty()
-                || !runner
-                    .binary
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-            {
-                return Err(invalid(
-                    "the runner requires a Cargo.toml path and a Cargo binary name",
-                ));
-            }
-        }
-        if let Some(menu) = &manifest.pause_menu {
-            menu.validate().map_err(invalid)?;
-        }
-        let mut actions = HashSet::new();
-        for action in &manifest.screen_actions {
-            if !crate::identity::valid_label(&action.id)
-                || !actions.insert(action.id.as_str())
-                || !crate::pause_menu::valid_label(&action.label)
-            {
-                return Err(invalid(
-                    "screen action IDs must be unique and labels need 1 to 24 printable ASCII characters",
-                ));
-            }
-        }
-        let menu_ids: HashSet<_> = manifest
-            .screens
-            .iter()
-            .filter(|screen| screen.kind == ScreenKind::Menu)
-            .map(|screen| screen.id.as_str())
-            .collect();
-        let mut ids = HashSet::new();
-        for screen in &manifest.screens {
-            if !crate::identity::valid_label(&screen.id)
-                || screen.id == "pause-menu"
-                || !ids.insert(&screen.id)
-            {
-                return Err(invalid(
-                    "screen IDs must be unique and pause-menu is reserved",
-                ));
-            }
-            validate_screen(screen, &menu_ids, &actions).map_err(invalid)?;
-        }
-        let prompts = manifest
-            .screens
-            .iter()
-            .filter(|screen| screen.interaction_prompt.is_some())
-            .count();
-        if prompts > 1 {
-            return Err(invalid(
-                "only one HUD screen may show the interaction prompt",
-            ));
-        }
-        crate::game_settings::validate(&manifest.game_settings).map_err(|reason| {
-            ProjectError::Invalid {
-                path: path.to_owned(),
-                reason,
-            }
-        })?;
-        crate::gameplay_bindings::validate_declarations(path, &manifest.gameplay_bindings)?;
-        if let Some(rendering) = &manifest.rendering {
-            rendering.validate(path)?;
-        }
-        if let Some(input) = &manifest.input {
-            input.validate().map_err(|source| ProjectError::Input {
-                path: path.to_owned(),
-                source,
-            })?;
-        }
-        crate::documents::validate_declarations(&manifest.data_documents).map_err(|reason| {
-            ProjectError::Declaration {
-                path: path.to_owned(),
-                reason,
-            }
-        })?;
-        crate::object_properties::validate_definitions(&manifest.object_properties).map_err(
-            |source| ProjectError::ObjectProperties {
-                path: path.to_owned(),
-                source,
-            },
-        )?;
+        // Deserialize the text, not the value, so errors keep their line.
+        let manifest: Self = serde_json::from_slice(content).map_err(parse_error)?;
+        manifest.validate(path)?;
         Ok(manifest)
+    }
+
+    /// A new manifest for a project a tool creates, with a minted UUID.
+    pub fn new(name: String, scene: PathBuf) -> Self {
+        Self {
+            kind: <Self as crate::kinds::EngineKind>::ID.to_owned(),
+            version: PROJECT_VERSION,
+            uuid: crate::identity::Uuid::mint(),
+            name,
+            scene,
+            runner: None,
+            bundled_runner: None,
+            assets: None,
+            pause_menu: None,
+            screens: Vec::new(),
+            screen_actions: Vec::new(),
+            gameplay_bindings: Vec::new(),
+            game_settings: Vec::new(),
+            object_properties: Vec::new(),
+            rendering: None,
+            input: None,
+            data_documents: Vec::new(),
+        }
     }
 }
 
@@ -423,11 +374,16 @@ pub fn create_screen(root: &Path) -> Result<(ScreenDefinition, ManifestEditRecei
         };
         let screen = ScreenDefinition {
             id,
+            uuid: crate::identity::Uuid::mint(),
             title: title.into(),
-            button_label: button_label.into(),
-            action: None,
             kind: ScreenKind::Menu,
-            buttons: None,
+            buttons: vec![ScreenButtonDefinition {
+                id: "primary".into(),
+                uuid: crate::identity::Uuid::mint(),
+                label: button_label.into(),
+                action: None,
+                target_screen: None,
+            }],
             hud_labels: Vec::new(),
             interaction_prompt: None,
         };
@@ -562,10 +518,10 @@ pub fn save_screen(
     updated: &ScreenDefinition,
 ) -> Result<ManifestEditReceipt, ProjectError> {
     edit_manifest(root, |path, original, manifest| {
-        if expected.id != updated.id {
+        if expected.id != updated.id || expected.uuid != updated.uuid {
             return Err(ProjectError::Invalid {
                 path: path.to_owned(),
-                reason: "a screen ID is immutable",
+                reason: "a screen's ID and UUID are immutable",
             });
         }
         let index = manifest
@@ -630,6 +586,10 @@ fn canonicalize(path: &Path) -> Result<PathBuf, ProjectError> {
         source,
     })
 }
+
+#[cfg(test)]
+#[path = "project_test_manifest.rs"]
+pub(crate) mod test_manifest;
 
 #[cfg(test)]
 #[path = "project_tests.rs"]

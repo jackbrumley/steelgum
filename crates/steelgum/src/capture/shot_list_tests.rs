@@ -147,7 +147,7 @@ fn rejects_bad_shots_by_name() {
         ),
         (
             r#"[{"name": "a", "position": [0, 0], "stance": true}]"#,
-            "expected a string",
+            "/shots/0/stance: expected string",
         ),
         (r#"[]"#, "no shots"),
     ] {

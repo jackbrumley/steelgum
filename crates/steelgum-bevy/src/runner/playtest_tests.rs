@@ -21,13 +21,13 @@ const EQUIPPED_AT: StateKey<Vec<u32>> = StateKey::new("probe.equipped-at", "Tick
 const EQUIP: CommandKey<String> = CommandKey::new("equip", "Equip the named item.");
 
 const INPUT: &str = r#"{
-  "contexts": [{"id": "play", "label": "Play"}],
+  "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
   "actions": [
-    {"id": "move-forward", "label": "Forward", "context": "play", "bindings": ["KeyW"]},
-    {"id": "move-back", "label": "Back", "context": "play", "bindings": ["KeyS"]},
-    {"id": "move-left", "label": "Left", "context": "play", "bindings": ["KeyA"]},
-    {"id": "move-right", "label": "Right", "context": "play", "bindings": ["KeyD"]},
-    {"id": "interact", "label": "Interact", "context": "play", "bindings": ["KeyE"]}
+    {"id": "move-forward", "uuid": "01900000-0000-7000-8000-000000000102", "label": "Forward", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyW"]},
+    {"id": "move-back", "uuid": "01900000-0000-7000-8000-000000000103", "label": "Back", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyS"]},
+    {"id": "move-left", "uuid": "01900000-0000-7000-8000-000000000104", "label": "Left", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyA"]},
+    {"id": "move-right", "uuid": "01900000-0000-7000-8000-000000000105", "label": "Right", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyD"]},
+    {"id": "interact", "uuid": "01900000-0000-7000-8000-000000000106", "label": "Interact", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}
   ]
 }"#;
 
@@ -122,6 +122,9 @@ fn play_tracing(
 ) -> Result<steelgum::playtest::Report, String> {
     let folder = tempfile::tempdir().expect("temporary folder");
     let path = folder.path().join("route.json");
+    let mut route = route.clone();
+    route["kind"] = json!("steelgum.playtest-route");
+    route["version"] = json!(2);
     std::fs::write(&path, route.to_string()).expect("write the route");
     Runner::new(env!("CARGO_MANIFEST_DIR"))
         .plugin(ProbeGame)

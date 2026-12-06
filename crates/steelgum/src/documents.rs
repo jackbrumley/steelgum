@@ -42,7 +42,7 @@ const MAX_DOCUMENT_BYTES: u64 = 8 * 1024 * 1024;
 
 /// A game data file or folder of files that tools may edit, declared in
 /// `steelgum.json` under `data_documents`.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DataDocument {
     pub id: String,
@@ -212,7 +212,10 @@ pub fn list(root: &Path) -> Result<Vec<Listing>, DocumentError> {
         "manifest",
     )];
     for kind in kinds::engine()?.iter() {
-        if let Location::Fixed(path) = kind.location() {
+        // The manifest is a registered kind too, listed first above.
+        if let Location::Fixed(path) = kind.location()
+            && path != MANIFEST_FILE
+        {
             documents.push(entry(path.into(), path.into(), kind.label(), kind.id()));
         }
     }

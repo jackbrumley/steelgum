@@ -43,18 +43,28 @@ pub enum GameError {
     MissingObject(&'static str),
     #[error("the scripted playthrough did not reach the goal")]
     GoalNotReached,
-    #[error("the door game's input actions are invalid")]
-    Input(#[source] serde_json::Error),
+    #[error("the door game's project manifest is invalid")]
+    Manifest(#[source] steelgum::project::ProjectError),
+    #[error("the door game's project manifest declares no input actions")]
+    NoInput,
     #[error("the door game's character profile is invalid: {0}")]
     Profile(String),
     #[error("the door's collider could not follow the scene logic")]
     Collision(#[source] MoveError),
 }
 
-/// The door game's input actions, for projects that declare none, such as
-/// starter projects that play the bundled door game.
+/// The door game's project manifest: the repository's own `steelgum.json`.
+const MANIFEST: &str = include_str!("../../../steelgum.json");
+
+/// The door game's input actions from its project manifest, for projects
+/// that declare none, such as starter projects that play the bundled door
+/// game.
 pub fn input() -> Result<InputConfig, GameError> {
-    serde_json::from_str(include_str!("../input.json")).map_err(GameError::Input)
+    let path = Path::new(steelgum::project::MANIFEST_FILE);
+    steelgum::project::ProjectManifest::parse(path, MANIFEST.as_bytes())
+        .map_err(GameError::Manifest)?
+        .input
+        .ok_or(GameError::NoInput)
 }
 
 /// The player's character profile, for projects that list none.

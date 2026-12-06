@@ -1,8 +1,12 @@
 use std::path::Path;
 
 use super::*;
+use crate::Behavior;
 use crate::scene_edit::{SceneEdit, SceneEditError, apply_scene_edit};
 
+const ROOM: &str = "room.json";
+
+/// Authored in version 1; [`fixture`] raises it to the current version.
 const VERSION_ONE: &str = r#"{
   "version": 1,
   "objects": [
@@ -12,6 +16,30 @@ const VERSION_ONE: &str = r#"{
   ]
 }
 "#;
+
+fn fixture() -> String {
+    crate::scene_fixture::upgrade(VERSION_ONE, ROOM)
+}
+
+fn uuid(label: &str) -> crate::identity::Uuid {
+    crate::scene_fixture::object(ROOM, label)
+}
+
+/// The scene with `groups` added, each `(id, name, members)` by label.
+fn with_groups(groups: &[(&str, &str, &[&str])]) -> Result<Scene, SceneError> {
+    let mut value: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    value["groups"] = groups
+        .iter()
+        .map(|(id, name, members)| {
+            let members: Vec<String> = members
+                .iter()
+                .map(|member| uuid(member).to_string())
+                .collect();
+            serde_json::json!({"id": id, "uuid": uuid(id), "name": name, "members": members})
+        })
+        .collect();
+    Scene::from_json(&value.to_string())
+}
 
 struct Fixture {
     _directory: tempfile::TempDir,
@@ -23,11 +51,12 @@ impl Fixture {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().to_owned();
-        std::fs::write(root.join("room.json"), VERSION_ONE).unwrap();
+        let text = fixture();
+        std::fs::write(root.join(ROOM), &text).unwrap();
         Self {
             _directory: directory,
             root,
-            text: VERSION_ONE.to_owned(),
+            text,
         }
     }
 
@@ -48,70 +77,53 @@ impl Fixture {
 }
 
 #[test]
-fn version_one_scenes_load_and_gain_version_two_with_their_first_group() {
-    let original = Scene::from_json(VERSION_ONE).expect("version 1 still loads");
-    assert!(original.groups().is_empty());
-
+fn a_first_group_keeps_every_object_line_and_mints_its_uuid() {
     let mut scene = Fixture::new();
+    let before = scene.text.clone();
     let group = scene.group(GroupEdit::Create {
         members: vec!["plate".into()],
     });
     assert_eq!(group, "group-1");
-    assert!(scene.text.contains("\"version\": 2"));
-    // Objects keep their exact authored text.
-    for line in VERSION_ONE.lines().filter(|line| line.contains("\"id\"")) {
+    // Objects keep their exact text.
+    for line in before.lines().filter(|line| line.contains("\"id\"")) {
         assert!(scene.text.contains(line), "lost {line}");
     }
     let loaded = scene.scene();
-    assert_eq!(loaded.group_of("plate").unwrap().name, "plate group");
+    let created = loaded.group_of("plate").unwrap();
+    assert_eq!(created.name, "plate group");
+    assert_eq!(created.members, [uuid("plate")]);
+    assert_eq!(created.uuid.to_string().as_bytes()[14], b'7');
     assert_eq!(
-        std::fs::read_to_string(scene.root.join("room.json")).unwrap(),
+        std::fs::read_to_string(scene.root.join(ROOM)).unwrap(),
         scene.text
     );
 }
 
 #[test]
-fn rejects_groups_in_version_one_and_unknown_versions() {
-    let grouped = VERSION_ONE.replace(
-        "\"objects\"",
-        "\"groups\": [{\"id\": \"target\", \"name\": \"Target\", \"members\": [\"plate\"]}],\n  \"objects\"",
-    );
-    assert!(matches!(
-        Scene::from_json(&grouped),
-        Err(SceneError::GroupsNeedVersion)
-    ));
-    assert!(Scene::from_json(&grouped.replace("\"version\": 1", "\"version\": 2")).is_ok());
-    assert!(matches!(
-        Scene::from_json(&VERSION_ONE.replace("\"version\": 1", "\"version\": 7")),
-        Err(SceneError::UnsupportedVersion(7))
-    ));
-}
-
-#[test]
 fn rejects_invalid_groups() {
-    let with = |groups: &str| {
-        Scene::from_json(
-            &VERSION_ONE
-                .replace("\"version\": 1", "\"version\": 2")
-                .replace(
-                    "\"objects\"",
-                    &format!("\"groups\": [{groups}],\n  \"objects\""),
-                ),
-        )
-    };
-    for groups in [
-        r#"{"id":"plate","name":"Clash","members":["stand"]}"#,
-        r#"{"id":"target","name":"Empty","members":[]}"#,
-        r#"{"id":"target","name":"Ghost","members":["ghost"]}"#,
-        r#"{"id":"target","name":" ","members":["plate"]}"#,
-        r#"{"id":"a","name":"A","members":["plate"]},{"id":"b","name":"B","members":["plate"]}"#,
-        r#"{"id":"a","name":"A","members":["plate"]},{"id":"a","name":"B","members":["stand"]}"#,
-    ] {
+    let cases: [&[(&str, &str, &[&str])]; 5] = [
+        &[("plate", "Clash", &["stand"])],
+        &[("target", "Empty", &[])],
+        &[("target", " ", &["plate"])],
+        &[("a", "A", &["plate"]), ("b", "B", &["plate"])],
+        &[("a", "A", &["plate"]), ("a", "B", &["stand"])],
+    ];
+    for groups in cases {
         assert!(
-            matches!(with(groups), Err(SceneError::InvalidGroup(_))),
-            "{groups}"
+            matches!(
+                with_groups(groups),
+                Err(SceneError::InvalidGroup(_) | SceneError::DuplicateUuid { .. })
+            ),
+            "{groups:?}"
         );
     }
+    assert!(matches!(
+        with_groups(&[("target", "Ghost", &["ghost"])]),
+        Err(SceneError::Dangling {
+            role: "group member",
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -125,7 +137,7 @@ fn assigns_moves_renames_and_ungroups() {
         group: Some(group.clone()),
     });
     let loaded = scene.scene();
-    assert_eq!(loaded.group(&group).unwrap().members, ["plate", "stand"]);
+    assert_eq!(loaded.member_labels(&group), ["plate", "stand"]);
     let (center, size) = loaded.group_bounds(&group).unwrap();
     assert_eq!(center, [0., 0.75, 0.]);
     assert_eq!(size, [1., 1.5, 0.2]);
@@ -149,7 +161,7 @@ fn assigns_moves_renames_and_ungroups() {
         members: vec!["plate".into()],
         group: None,
     });
-    assert_eq!(scene.scene().group(&group).unwrap().members, ["stand"]);
+    assert_eq!(scene.scene().member_labels(&group), ["stand"]);
     scene.group(GroupEdit::Ungroup { group });
     let loaded = scene.scene();
     assert!(loaded.groups().is_empty());
@@ -172,10 +184,12 @@ fn duplicates_a_group_beside_the_original_and_keeps_internal_door_targets() {
     let loaded = scene.scene();
     let copied = loaded.group(&copy).unwrap();
     assert_eq!(copied.name, "plate group copy");
+    assert_ne!(copied.uuid, loaded.group_of("plate").unwrap().uuid);
     assert_eq!(
-        copied.members,
+        loaded.member_labels(&copy),
         ["plate-copy-1", "stand-copy-1", "pad-copy-1"]
     );
+    assert_ne!(loaded.object("plate-copy-1").unwrap().uuid, uuid("plate"));
     // The original spans x -0.5..3.5, so the copy moves 4.25 to the right.
     assert_eq!(
         loaded.object("plate-copy-1").unwrap().center,
@@ -184,7 +198,7 @@ fn duplicates_a_group_beside_the_original_and_keeps_internal_door_targets() {
     assert_eq!(
         loaded.object("pad-copy-1").unwrap().behavior,
         Some(Behavior::OpenDoorOnEnter {
-            target: "plate-copy-1".into(),
+            target: loaded.object("plate-copy-1").unwrap().uuid,
             lift: 1.,
         })
     );
@@ -197,10 +211,7 @@ fn deleting_or_duplicating_a_member_keeps_groups_valid() {
         members: vec!["stand".into()],
     });
     let copy = scene.apply(SceneEdit::Duplicate { id: "stand".into() });
-    assert_eq!(
-        scene.scene().group(&group).unwrap().members,
-        ["stand", &copy]
-    );
+    assert_eq!(scene.scene().member_labels(&group), ["stand", &copy]);
     scene.apply(SceneEdit::Delete { id: "stand".into() });
     scene.apply(SceneEdit::Delete { id: copy });
     let loaded = scene.scene();
@@ -223,7 +234,7 @@ fn groups_several_objects_in_one_edit() {
         members: vec!["plate".into(), "stand".into(), "plate".into()],
     });
     let loaded = scene.scene();
-    assert_eq!(loaded.group(&group).unwrap().members, ["plate", "stand"]);
+    assert_eq!(loaded.member_labels(&group), ["plate", "stand"]);
 
     let other = scene.group(GroupEdit::Create {
         members: vec!["pad".into()],
@@ -235,10 +246,7 @@ fn groups_several_objects_in_one_edit() {
     });
     let loaded = scene.scene();
     assert!(loaded.group(&group).is_none());
-    assert_eq!(
-        loaded.group(&other).unwrap().members,
-        ["pad", "plate", "stand"]
-    );
+    assert_eq!(loaded.member_labels(&other), ["pad", "plate", "stand"]);
 
     let receipt = apply_scene_edit(
         &scene.root,
@@ -264,10 +272,7 @@ fn nests_groups_and_moves_them_as_one() {
         members: vec![target.clone(), pad.clone()],
     });
     let loaded = scene.scene();
-    assert_eq!(
-        loaded.group(&all).unwrap().members,
-        [target.clone(), pad.clone()]
-    );
+    assert_eq!(loaded.member_labels(&all), [target.clone(), pad.clone()]);
     assert_eq!(loaded.group_of(&target).unwrap().id, all);
     assert_eq!(loaded.group_objects(&all).len(), 3);
     assert!(loaded.is_within("plate", &all));
@@ -297,14 +302,14 @@ fn nests_groups_and_moves_them_as_one() {
         members: vec![target.clone(), pad.clone()],
     });
     assert_eq!(
-        scene.scene().group(&all).unwrap().members,
+        scene.scene().member_labels(&all),
         std::slice::from_ref(&inner)
     );
 
     // Ungrouping hands the members to the parent.
     scene.group(GroupEdit::Ungroup { group: inner });
     assert_eq!(
-        scene.scene().group(&all).unwrap().members,
+        scene.scene().member_labels(&all),
         [target.clone(), pad.clone()]
     );
 }
@@ -322,13 +327,16 @@ fn duplicates_nested_groups_and_removes_emptied_parents() {
     let loaded = scene.scene();
     let copied = loaded.group(&copy).unwrap();
     assert_eq!(copied.members.len(), 2);
-    let inner = loaded.group(&copied.members[0]).unwrap();
+    let inner = loaded.group_by_uuid(copied.members[0]).unwrap();
     assert_eq!(inner.name, loaded.group(&target).unwrap().name);
-    assert_eq!(inner.members, ["plate-copy-1", "stand-copy-1"]);
+    assert_eq!(
+        loaded.member_labels(&inner.id),
+        ["plate-copy-1", "stand-copy-1"]
+    );
     assert_eq!(
         loaded.object("pad-copy-1").unwrap().behavior,
         Some(Behavior::OpenDoorOnEnter {
-            target: "plate-copy-1".into(),
+            target: loaded.object("plate-copy-1").unwrap().uuid,
             lift: 1.,
         })
     );
@@ -344,19 +352,19 @@ fn duplicates_nested_groups_and_removes_emptied_parents() {
 
 #[test]
 fn rejects_group_cycles_and_shared_members() {
-    let base = VERSION_ONE.replace("\"version\": 1", "\"version\": 2");
-    for groups in [
-        r#"{"id":"a","name":"A","members":["b"]},{"id":"b","name":"B","members":["a"]}"#,
-        r#"{"id":"a","name":"A","members":["a"]}"#,
-        r#"{"id":"a","name":"A","members":["plate"]},{"id":"b","name":"B","members":["a"]},{"id":"c","name":"C","members":["a"]}"#,
-    ] {
-        let text = base.replace(
-            "\"objects\"",
-            &format!("\"groups\": [{groups}],\n  \"objects\""),
-        );
+    let cases: [&[(&str, &str, &[&str])]; 3] = [
+        &[("a", "A", &["b"]), ("b", "B", &["a"])],
+        &[("a", "A", &["a"])],
+        &[
+            ("a", "A", &["plate"]),
+            ("b", "B", &["a"]),
+            ("c", "C", &["a"]),
+        ],
+    ];
+    for groups in cases {
         assert!(
-            matches!(Scene::from_json(&text), Err(SceneError::InvalidGroup(_))),
-            "{groups}"
+            matches!(with_groups(groups), Err(SceneError::InvalidGroup(_))),
+            "{groups:?}"
         );
     }
 }

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::project::{HudBinding, HudValue};
@@ -11,13 +12,18 @@ pub const PREFIX: &str = "STEELGUM_TELEMETRY ";
 pub const MAX_LINE_BYTES: usize = 8192;
 pub const MAX_SCENE_EVENTS: usize = 256;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 pub struct SceneEvent {
     pub tick: u32,
     pub scene: PathBuf,
     pub kind: String,
     pub label: String,
+    /// The label of the object the event concerns.
     pub object: Option<String>,
+    /// The UUID of that object, beside its label, once the scene gives its
+    /// objects UUIDs (step F1 of `docs/data-formats.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_uuid: Option<crate::identity::Uuid>,
     pub position: Option<[f32; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene_sha256: Option<String>,

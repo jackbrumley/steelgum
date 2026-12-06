@@ -1,4 +1,5 @@
 use gpui::{Context, FocusHandle};
+use steelgum::identity::Uuid;
 use steelgum::project::{
     HudAnchor, HudBinding, HudLabelDefinition, HudValue, MAX_SCREEN_ELEMENTS,
     ScreenButtonDefinition, ScreenDefinition, ScreenKind,
@@ -23,6 +24,7 @@ pub(in crate::editor) struct ScreenDraft {
 
 pub(super) struct HudLabelDraft {
     id: String,
+    uuid: Uuid,
     pub(super) anchor: HudAnchor,
     pub(super) text: LineInput,
     pub(super) binding: Option<HudBindingDraft>,
@@ -97,7 +99,7 @@ impl HudBindingDraft {
 impl ScreenDraft {
     pub(super) fn new(screen: ScreenDefinition, cx: &mut Context<ReviewWindow>) -> Self {
         let buttons = screen
-            .menu_buttons()
+            .buttons
             .iter()
             .cloned()
             .map(|item| {
@@ -110,6 +112,7 @@ impl ScreenDraft {
             .iter()
             .map(|label| HudLabelDraft {
                 id: label.id.clone(),
+                uuid: label.uuid,
                 anchor: label.anchor,
                 text: LineInput::new(label.text.clone()),
                 binding: label.binding.as_ref().map(|binding| {
@@ -147,7 +150,7 @@ impl ScreenDraft {
         let mut screen = self.original.clone();
         screen.title = self.title.text().to_owned();
         screen.kind = self.kind;
-        let buttons: Vec<_> = self
+        screen.buttons = self
             .buttons
             .iter()
             .map(|(button, input)| ScreenButtonDefinition {
@@ -160,6 +163,7 @@ impl ScreenDraft {
             .iter()
             .map(|label| HudLabelDefinition {
                 id: label.id.clone(),
+                uuid: label.uuid,
                 text: label.text.text().to_owned(),
                 anchor: label.anchor,
                 binding: label
@@ -168,22 +172,6 @@ impl ScreenDraft {
                     .and_then(|binding| binding.value().ok()),
             })
             .collect();
-        if screen.buttons.is_some() {
-            screen.buttons = Some(buttons);
-            return screen;
-        }
-        match buttons.as_slice() {
-            [button] if button.id == "primary" && button.target_screen.is_none() => {
-                screen.button_label = button.label.clone();
-                screen.action = button.action.clone();
-            }
-            [] if screen.button_label.is_empty() => {}
-            _ => {
-                screen.button_label.clear();
-                screen.action = None;
-                screen.buttons = Some(buttons);
-            }
-        }
         screen
     }
 
@@ -221,6 +209,7 @@ impl ScreenDraft {
                 self.buttons.push((
                     ScreenButtonDefinition {
                         id,
+                        uuid: Uuid::mint(),
                         label: label.clone(),
                         action: None,
                         target_screen: None,
@@ -232,6 +221,7 @@ impl ScreenDraft {
                 let id = next_id("label", self.labels.iter().map(|item| item.id.as_str()));
                 self.labels.push(HudLabelDraft {
                     id,
+                    uuid: Uuid::mint(),
                     anchor: HudAnchor::TopLeft,
                     text: LineInput::new("New label".to_owned()),
                     binding: None,

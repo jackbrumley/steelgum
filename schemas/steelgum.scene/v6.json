@@ -1,0 +1,882 @@
+{
+  "$defs": {
+    "Activation": {
+      "description": "When a trigger activates its target.",
+      "oneOf": [
+        {
+          "const": "enter",
+          "description": "While the subject is inside this pass-through object.",
+          "type": "string"
+        },
+        {
+          "const": "interact",
+          "description": "Each time the subject uses this object's interactable.",
+          "type": "string"
+        }
+      ]
+    },
+    "Ambient": {
+      "additionalProperties": false,
+      "description": "Light that reaches every surface equally.",
+      "properties": {
+        "brightness": {
+          "description": "Brightness in candela per square metre.",
+          "format": "float",
+          "type": "number"
+        },
+        "color": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "color",
+        "brightness"
+      ],
+      "type": "object"
+    },
+    "Axis": {
+      "description": "An axis of the object's own frame.",
+      "enum": [
+        "x",
+        "y",
+        "z"
+      ],
+      "type": "string"
+    },
+    "Behavior": {
+      "description": "A renderer-independent behavior definition attached to an authored object.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Lifts a solid target straight up by `lift` metres at once, the first\ntime the subject enters this pass-through object, and keeps it there.",
+          "properties": {
+            "kind": {
+              "const": "open_door_on_enter",
+              "type": "string"
+            },
+            "lift": {
+              "format": "float",
+              "type": "number"
+            },
+            "target": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "target",
+            "lift"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "arrival": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "enter_scene",
+              "type": "string"
+            },
+            "scene": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "scene",
+            "arrival"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Activates the target object's mover. See [`logic`].",
+          "properties": {
+            "kind": {
+              "const": "activate",
+              "type": "string"
+            },
+            "on": {
+              "$ref": "#/$defs/Activation"
+            },
+            "target": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "target",
+            "on"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BondStrength": {
+      "additionalProperties": false,
+      "description": "A glue strength for one touching pair: two pieces, or a piece and an anchor.",
+      "properties": {
+        "between": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "glue": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "between",
+        "glue"
+      ],
+      "type": "object"
+    },
+    "Easing": {
+      "description": "The shape of a mover's travel between its ends.",
+      "oneOf": [
+        {
+          "const": "linear",
+          "description": "Constant speed.",
+          "type": "string"
+        },
+        {
+          "const": "smooth",
+          "description": "Eases in and out with a smoothstep curve.",
+          "type": "string"
+        }
+      ]
+    },
+    "Environment": {
+      "additionalProperties": false,
+      "description": "The authored `environment` block of a scene.",
+      "properties": {
+        "ambient": {
+          "$ref": "#/$defs/Ambient"
+        },
+        "fog": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fog"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sky": {
+          "$ref": "#/$defs/Sky"
+        },
+        "sun": {
+          "$ref": "#/$defs/Sun"
+        }
+      },
+      "required": [
+        "sun",
+        "ambient",
+        "sky"
+      ],
+      "type": "object"
+    },
+    "Fog": {
+      "additionalProperties": false,
+      "description": "Distance fog: objects blend linearly into the fog colour from `start`\nmetres to fully hidden at `end` metres.",
+      "properties": {
+        "color": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "end": {
+          "format": "float",
+          "type": "number"
+        },
+        "start": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "color",
+        "start",
+        "end"
+      ],
+      "type": "object"
+    },
+    "Interactable": {
+      "additionalProperties": false,
+      "description": "An object the subject can use. See the module documentation.",
+      "properties": {
+        "action": {
+          "description": "The input action that uses it, from the project's `input` section.",
+          "type": "string"
+        },
+        "cone_degrees": {
+          "description": "The widest angle, in degrees, between the subject's facing and the\ndirection to the object's centre. Absent: any direction.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hold_seconds": {
+          "description": "Seconds the action must be held to use it. Absent: a press uses it.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "prompt": {
+          "description": "What using it does, as the prompt shows it, such as \"Pull lever\".",
+          "type": "string"
+        },
+        "radius": {
+          "description": "The furthest the subject's centre may be from the object's box, in metres.",
+          "format": "float",
+          "type": "number"
+        },
+        "requires": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Requirement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A published state value that must hold for it to be available."
+        }
+      },
+      "required": [
+        "action",
+        "prompt",
+        "radius"
+      ],
+      "type": "object"
+    },
+    "Light": {
+      "description": "A point or spot light on a scene object.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Shines equally in every direction.",
+          "properties": {
+            "color": {
+              "description": "sRGB colour.",
+              "items": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "intensity": {
+              "description": "Luminous power in lumens.",
+              "format": "float",
+              "type": "number"
+            },
+            "kind": {
+              "const": "point",
+              "type": "string"
+            },
+            "range": {
+              "description": "Metres beyond which the light has no effect.",
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "color",
+            "intensity",
+            "range"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Shines in a cone along the object's local −Y axis.",
+          "properties": {
+            "color": {
+              "items": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "cone_degrees": {
+              "description": "The full width of the cone in degrees, above 0 and below 180.",
+              "format": "float",
+              "type": "number"
+            },
+            "intensity": {
+              "format": "float",
+              "type": "number"
+            },
+            "kind": {
+              "const": "spot",
+              "type": "string"
+            },
+            "range": {
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "color",
+            "intensity",
+            "range",
+            "cone_degrees"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Mover": {
+      "additionalProperties": false,
+      "description": "How an object moves when its triggers activate it.",
+      "properties": {
+        "axis": {
+          "$ref": "#/$defs/Axis",
+          "description": "The object's own axis it travels along, after its rotation."
+        },
+        "distance": {
+          "description": "Metres from rest to the far end. A negative distance travels the\nother way along the axis.",
+          "format": "float",
+          "type": "number"
+        },
+        "easing": {
+          "$ref": "#/$defs/Easing",
+          "description": "How the mover speeds up and slows down between its ends."
+        },
+        "kind": {
+          "$ref": "#/$defs/MoverKind",
+          "description": "How the mover answers its triggers."
+        },
+        "speed": {
+          "description": "Metres per second.",
+          "format": "float",
+          "type": "number"
+        },
+        "wait": {
+          "description": "Seconds. A door closes this long after its last trigger releases\nit, and stays open without it. A lift returns to rest this long\nafter reaching its far end, and stays there without it. A slider\npauses this long at each end.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "axis",
+        "distance",
+        "speed",
+        "easing"
+      ],
+      "type": "object"
+    },
+    "MoverKind": {
+      "description": "What activation does to a mover.",
+      "oneOf": [
+        {
+          "const": "door",
+          "description": "Opens while a trigger holds it or after an interaction, then closes\nafter `wait`. It never closes on the subject standing in its way.",
+          "type": "string"
+        },
+        {
+          "const": "lift",
+          "description": "Each activation sends it to the other end.",
+          "type": "string"
+        },
+        {
+          "const": "slider",
+          "description": "Shuttles between its ends while activated, and always when no\ntrigger targets it. It returns to rest when released.",
+          "type": "string"
+        }
+      ]
+    },
+    "PropertyValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A property value. Its kind must match the property's declaration."
+    },
+    "Requirement": {
+      "additionalProperties": false,
+      "description": "A declared state key and the value it must have.",
+      "properties": {
+        "equals": {
+          "description": "The value the key must equal. Numbers compare to a small tolerance."
+        },
+        "state": {
+          "description": "A state key the game declares, such as `power.on`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "equals"
+      ],
+      "type": "object"
+    },
+    "SceneGroup": {
+      "additionalProperties": false,
+      "description": "A named set of objects that the editor lists, selects, moves and duplicates\nas one item. Members keep their own world positions.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "properties": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PropertyValue"
+          },
+          "description": "Typed gameplay values for the group as a whole, such as a building's role.",
+          "type": "object"
+        },
+        "structure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Structure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Makes the group's objects glued, destructible pieces."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "members"
+      ],
+      "type": "object"
+    },
+    "SceneObject": {
+      "additionalProperties": false,
+      "properties": {
+        "behavior": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Behavior"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "center": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "color": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "interactable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Interactable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The subject can use the object with an input action. See [`interaction`]."
+        },
+        "light": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Light"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A point or spot light cast from the object's centre."
+        },
+        "material": {
+          "description": "A surface material from the project's `materials.json`, drawn instead of the flat colour.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mover": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mover"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the object moves when a trigger activates it. See [`logic`]."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "properties": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PropertyValue"
+          },
+          "description": "Typed gameplay values, declared in the project's `object_properties`.",
+          "type": "object"
+        },
+        "rotation": {
+          "description": "Rotation in degrees about X, Y and Z: yaw about Y, then pitch about X,\nthen roll about Z, so a yaw adds to any rotation already authored.\n`size` is measured along the rotated axes. None is unrotated.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "size": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "solid": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "center",
+        "size",
+        "color",
+        "solid"
+      ],
+      "type": "object"
+    },
+    "Sky": {
+      "description": "What the camera sees where no object is.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "color": {
+              "items": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "color",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "color"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Blends from the horizon colour to the zenith colour overhead. Below\nthe horizon the sky keeps the horizon colour.",
+          "properties": {
+            "horizon": {
+              "items": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "gradient",
+              "type": "string"
+            },
+            "zenith": {
+              "items": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "zenith",
+            "horizon"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Structure": {
+      "additionalProperties": false,
+      "description": "The authored `structure` block of a group.",
+      "properties": {
+        "bonds": {
+          "description": "Per-bond glue strengths for pairs that touch.",
+          "items": {
+            "$ref": "#/$defs/BondStrength"
+          },
+          "type": "array"
+        },
+        "densities": {
+          "additionalProperties": {
+            "format": "float",
+            "type": "number"
+          },
+          "description": "Per-piece densities in kg/m³, keyed by object ID.",
+          "type": "object"
+        },
+        "density": {
+          "description": "Density of every piece in kg/m³, unless `densities` overrides it.",
+          "format": "float",
+          "type": "number"
+        },
+        "glue": {
+          "description": "The force in newtons that breaks a bond, unless `bonds` overrides it.",
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "density",
+        "glue"
+      ],
+      "type": "object"
+    },
+    "Sun": {
+      "additionalProperties": false,
+      "description": "The scene's one directional light.",
+      "properties": {
+        "color": {
+          "description": "sRGB colour of the sunlight.",
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "illuminance": {
+          "description": "Illuminance in lux with the sun high in the sky.",
+          "format": "float",
+          "type": "number"
+        },
+        "position": {
+          "$ref": "#/$defs/SunPosition"
+        },
+        "shadows": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "position",
+        "color",
+        "illuminance",
+        "shadows"
+      ],
+      "type": "object"
+    },
+    "SunPosition": {
+      "description": "Where the sun is.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The sun at a local solar time, latitude and date. Below the horizon\nit gives no light.",
+          "properties": {
+            "day_length_seconds": {
+              "description": "When set, the clock runs and a whole day passes in this many seconds.",
+              "format": "float",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "day_of_year": {
+              "description": "1 to 366.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "hour": {
+              "description": "Local solar time in hours, 0 to below 24.",
+              "format": "float",
+              "type": "number"
+            },
+            "kind": {
+              "const": "time_of_day",
+              "type": "string"
+            },
+            "latitude_degrees": {
+              "description": "Degrees north of the equator, −90 to 90.",
+              "format": "float",
+              "type": "number"
+            },
+            "north_degrees": {
+              "description": "The compass direction of the scene's −Z axis, clockwise from north.",
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "hour",
+            "latitude_degrees",
+            "day_of_year",
+            "north_degrees"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A sun that shines from a fixed direction, whatever the time.",
+          "properties": {
+            "from": {
+              "description": "The direction from the scene toward the sun; any length.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "direction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "from"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "environment": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Environment"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Sun, ambient light, sky and fog. None uses the project's lighting."
+    },
+    "groups": {
+      "items": {
+        "$ref": "#/$defs/SceneGroup"
+      },
+      "type": "array"
+    },
+    "objects": {
+      "items": {
+        "$ref": "#/$defs/SceneObject"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 6,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "version",
+    "objects"
+  ],
+  "title": "SceneDocument",
+  "type": "object"
+}

@@ -37,6 +37,8 @@ pub struct GameEvents {
     /// Scenes entered through transitions whose file could be read.
     visited: Vec<VisitedScene>,
     fingerprints: HashMap<PathBuf, Option<String>>,
+    /// Each scene's object and group UUIDs by label, read once per scene.
+    uuids: HashMap<PathBuf, HashMap<String, steelgum::Uuid>>,
     /// Events not yet written as telemetry.
     unsent: usize,
     /// Every scene event reported so far, including any dropped from `events`.
@@ -52,6 +54,7 @@ impl GameEvents {
             transitions: Vec::new(),
             visited: Vec::new(),
             fingerprints: HashMap::new(),
+            uuids: HashMap::new(),
             unsent: 0,
             reported: 0,
         }
@@ -74,6 +77,7 @@ impl GameEvents {
             kind: kind.to_owned(),
             label: label.to_owned(),
             object: object.map(str::to_owned),
+            object_uuid: object.and_then(|label| self.object_uuid(scene, label)),
             position,
             scene_sha256: self.fingerprint(scene),
         };
@@ -129,6 +133,30 @@ impl GameEvents {
 
     pub fn visited(&self) -> &[VisitedScene] {
         &self.visited
+    }
+
+    /// The UUID of the object or group `label` in a scene file, read once
+    /// per scene, so the editor finds the object after a rename.
+    fn object_uuid(&mut self, scene: &Path, label: &str) -> Option<steelgum::Uuid> {
+        let root = self.root.as_ref()?;
+        self.uuids
+            .entry(scene.to_owned())
+            .or_insert_with(|| match steelgum::scene_links::read_scene(root, scene) {
+                Ok(file) => (file.scene.objects().iter())
+                    .map(|object| (object.id.clone(), object.uuid))
+                    .chain((file.scene.groups().iter()).map(|group| (group.id.clone(), group.uuid)))
+                    .collect(),
+                Err(error) => {
+                    steelgum_platform::log::warn(format_args!(
+                        "Steelgum runner: could not read {} for its object UUIDs: {}",
+                        scene.display(),
+                        ErrorChain(&error)
+                    ));
+                    HashMap::new()
+                }
+            })
+            .get(label)
+            .copied()
     }
 
     /// The scene file's fingerprint as it is now, read once per scene, so

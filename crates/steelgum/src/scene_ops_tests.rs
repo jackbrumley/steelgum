@@ -4,7 +4,8 @@ use serde_json::json;
 
 use super::*;
 
-const SCENE: &str = r#"{
+/// Authored in version 2; [`SCENE`] is the same scene at the current version.
+const SCENE_V2: &str = r#"{
   "version": 2,
   "groups": [
     {"id":"walls","name":"Walls","members":["north-wall","south-wall"]}
@@ -17,7 +18,25 @@ const SCENE: &str = r#"{
 }
 "#;
 
-const MANIFEST: &str = r#"{"version":1,"name":"Test","scene":"room.json","runner":null,"assets":null,
+static SCENE: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| crate::scene_fixture::upgrade(SCENE_V2, "room.json"));
+
+/// The scene with more objects, written in version 6 and raised.
+fn with_objects(extra: &str) -> String {
+    let legacy = SCENE_V2
+        .replacen("\n  ]\n}", extra, 1)
+        .replace("\"version\": 2", "\"version\": 6");
+    assert_ne!(legacy, SCENE_V2);
+    crate::scene_fixture::upgrade(&legacy, "room.json")
+}
+
+fn uuid(label: &str) -> String {
+    crate::scene_fixture::object("room.json", label).to_string()
+}
+
+const NO_MATERIALS: Lookups<'static> = Lookups(None);
+
+const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"room.json","runner":null,"assets":null,
   "rendering":{"environment":{"background":[0,0,0],"ambient_brightness":100,"sun_illuminance":1000,"sun_from":[0,1,0],"sun_shadows":false},"editor_only_objects":["north-wall"]},
   "object_properties":[{"id":"role","label":"Role","kind":"choice","choices":["shack","target"]}]}"#;
 
@@ -27,7 +46,7 @@ fn ops(value: serde_json::Value) -> Vec<SceneOp> {
 
 fn project() -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::write(folder.path().join("room.json"), SCENE).unwrap();
+    std::fs::write(folder.path().join("room.json"), &*SCENE).unwrap();
     std::fs::write(folder.path().join("steelgum.json"), MANIFEST).unwrap();
     folder
 }
@@ -47,15 +66,15 @@ fn plans_a_batch_without_writing() {
         {"op": "set_object", "id": "ground", "center": [0, -0.2, 0]},
         {"op": "set_object", "id": "north-wall", "properties": {"role": "wizard"}}
     ]);
-    let error = plan_scene_ops(folder.path(), Path::new("room.json"), SCENE, &ops(batch))
+    let error = plan_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &ops(batch))
         .unwrap_err()
         .to_string();
     assert!(error.contains("wizard"), "{error}");
 
     let batch = ops(json!([{"op": "delete_object", "id": "north-wall"}]));
-    let planned = plan_scene_ops(folder.path(), Path::new("room.json"), SCENE, &batch).unwrap();
+    let planned = plan_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &batch).unwrap();
     let on_disk = std::fs::read_to_string(folder.path().join("room.json")).unwrap();
-    assert_eq!(on_disk, SCENE, "a plan never writes");
+    assert_eq!(on_disk, *SCENE, "a plan never writes");
     assert_eq!(planned.deleted, ["north-wall"]);
     let left: Vec<_> = (planned.dangling.references.iter())
         .map(|reference| (reference.file.clone(), reference.pointer.as_str()))
@@ -68,7 +87,7 @@ fn plans_a_batch_without_writing() {
         )],
         "a dry run lists what a delete leaves"
     );
-    let refused = apply_scene_ops(folder.path(), Path::new("room.json"), SCENE, &batch)
+    let refused = apply_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &batch)
         .unwrap_err()
         .to_string();
     assert!(
@@ -78,13 +97,13 @@ fn plans_a_batch_without_writing() {
     );
     assert_eq!(
         std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
-        SCENE
+        *SCENE
     );
 
     forget_editor_only(&folder);
-    let planned = plan_scene_ops(folder.path(), Path::new("room.json"), SCENE, &batch).unwrap();
+    let planned = plan_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &batch).unwrap();
     assert!(planned.dangling.is_clear(), "{:?}", planned.dangling);
-    let applied = apply_scene_ops(folder.path(), Path::new("room.json"), SCENE, &batch).unwrap();
+    let applied = apply_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &batch).unwrap();
     assert_eq!(applied.after, planned.after);
 }
 
@@ -101,8 +120,7 @@ fn forget_editor_only(folder: &tempfile::TempDir) {
 #[test]
 fn a_delete_refuses_to_leave_an_activate_trigger_without_its_mover() {
     let folder = project();
-    let scene = SCENE.replace(
-        "\n  ]\n}",
+    let scene = with_objects(
         r#",
     {"id": "gate", "center": [0, 1, -2], "size": [2, 2, 0.2], "color": [9, 9, 9], "solid": true,
      "mover": {"kind": "door", "axis": "y", "distance": 2, "speed": 4, "easing": "linear"}},
@@ -110,8 +128,7 @@ fn a_delete_refuses_to_leave_an_activate_trigger_without_its_mover() {
      "behavior": {"kind": "activate", "target": "gate", "on": "enter"}}
   ]
 }"#,
-    )
-    .replace("\"version\": 2", "\"version\": 6");
+    );
     std::fs::write(folder.path().join("room.json"), &scene).unwrap();
     let error = apply(&folder, json!([{"op": "delete_object", "id": "gate"}]))
         .unwrap_err()
@@ -131,15 +148,13 @@ fn a_delete_refuses_to_leave_an_activate_trigger_without_its_mover() {
 fn a_refused_delete_names_what_still_needs_the_object() {
     let folder = project();
     let root = folder.path();
-    let scene = SCENE.replace(
-        "\n  ]\n}",
+    let scene = with_objects(
         r#",
     {"id": "switch-pad", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false,
      "behavior": {"kind": "open_door_on_enter", "target": "south-wall", "lift": 2}}
   ]
 }"#,
     );
-    assert_ne!(scene, SCENE);
     std::fs::write(root.join("room.json"), &scene).unwrap();
     let error = apply(
         &folder,
@@ -163,7 +178,7 @@ fn a_refused_delete_names_what_still_needs_the_object() {
     std::fs::create_dir_all(root.join("playtests")).unwrap();
     std::fs::write(
         root.join("playtests/open.json"),
-        r#"{"scene": "room.json", "expected_trigger": "switch-pad", "expected_door": "south-wall", "steps": [{"forward": 1, "ticks": 10}]}"#,
+        r#"{"kind": "steelgum.playtest-route", "version": 2, "scene": "room.json", "expected_trigger": "switch-pad", "expected_door": "south-wall", "steps": [{"forward": 1, "ticks": 10}]}"#,
     )
     .unwrap();
     let batch = json!([
@@ -223,15 +238,10 @@ fn builds_a_pitched_roof_and_groups_it_with_typed_properties() {
     assert_eq!(receipt.created, ["roof-east", "roof-west", "shack"]);
     assert!(receipt.changed.is_empty() && receipt.deleted.is_empty());
     assert_eq!(receipt.select.as_deref(), Some("shack"));
-    // Untouched objects keep their exact text, and the version rises to 4.
+    // Untouched objects keep their exact text.
     for line in SCENE.lines().filter(|line| line.contains("\"id\": ")) {
         assert!(receipt.after.contains(line), "{line} in {}", receipt.after);
     }
-    assert!(
-        receipt.after.starts_with("{\n  \"version\": 4,"),
-        "{}",
-        receipt.after
-    );
     let scene = Scene::from_json(&receipt.after).unwrap();
     let east = scene.object("roof-east").unwrap();
     assert_eq!(east.rotation, Some([0., 90., -30.]));
@@ -286,7 +296,7 @@ fn a_failing_operation_names_itself_and_writes_nothing() {
     assert!(undeclared.contains("one of shack, target"), "{undeclared}");
     assert_eq!(
         std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
-        SCENE
+        *SCENE
     );
 }
 
@@ -353,7 +363,7 @@ fn moves_ungroups_and_deletes_groups() {
 fn a_group_left_empty_is_reported_apart_from_named_deletes() {
     let folder = project();
     let plan =
-        |batch| plan_scene_ops(folder.path(), Path::new("room.json"), SCENE, &ops(batch)).unwrap();
+        |batch| plan_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &ops(batch)).unwrap();
     let emptied = plan(json!([
         {"op": "delete_object", "id": "north-wall"},
         {"op": "delete_object", "id": "south-wall"}
@@ -385,11 +395,12 @@ fn a_group_left_empty_is_reported_apart_from_named_deletes() {
 #[test]
 fn clears_rotation_and_behavior_only_when_asked() {
     let (text, _) = apply_text(
-        SCENE,
+        &SCENE,
         &ops(json!([
             {"op": "set_object", "id": "ground", "rotation": [0, 45, 0]},
             {"op": "set_object", "id": "ground", "color": [1, 2, 3]}
         ])),
+        &NO_MATERIALS,
     )
     .unwrap();
     assert_eq!(
@@ -403,6 +414,7 @@ fn clears_rotation_and_behavior_only_when_asked() {
     let (text, _) = apply_text(
         &text,
         &ops(json!([{"op": "set_object", "id": "ground", "rotation": null}])),
+        &NO_MATERIALS,
     )
     .unwrap();
     assert_eq!(
@@ -413,39 +425,50 @@ fn clears_rotation_and_behavior_only_when_asked() {
             .rotation,
         None
     );
-    assert!(apply_text(SCENE, &[]).is_err());
+    assert!(apply_text(&SCENE, &[], &NO_MATERIALS).is_err());
 }
 
 #[test]
 fn deletes_leave_no_blank_lines_and_offsets_are_exact() {
     let (text, copy) = apply_text(
-        SCENE,
+        &SCENE,
         &ops(json!([
             {"op": "delete_object", "id": "north-wall"},
             {"op": "duplicate_object", "id": "ground", "new_id": "ground-2", "offset": [1.95, 0, 0]},
             {"op": "move", "ids": ["ground-2"], "offset": [-48.975, 0, 0]}
         ])),
+        &NO_MATERIALS,
     )
     .unwrap();
     assert_eq!(copy.as_deref(), Some("ground-2"));
     assert!(text.contains(r#""center": [-47.025, -0.15, 0]"#), "{text}");
     assert!(!text.contains("\n    \n"), "{text}");
-    assert!(text.contains(
-        "{\"id\": \"ground\", \"name\": \"Ground\", \"center\": [0, -0.15, 0], \"size\": [12, 0.3, 12], \"color\": [82, 91, 88], \"solid\": false},\n    {\"id\": \"south-wall\""
-    ), "{text}");
+    let ground = SCENE
+        .lines()
+        .find(|line| line.contains("\"id\": \"ground\""))
+        .unwrap();
+    let south = SCENE
+        .lines()
+        .find(|line| line.contains("\"id\": \"south-wall\""))
+        .unwrap();
+    assert!(text.contains(&format!("{ground}\n{south}")), "{text}");
+    let scene = Scene::from_json(&text).unwrap();
+    assert_ne!(
+        scene.object("ground-2").unwrap().uuid,
+        scene.object("ground").unwrap().uuid,
+        "a duplicate is a new record"
+    );
 }
 
 /// The test scene with a pad that lifts `south-wall` as a door, written to disk.
 fn door_scene(folder: &tempfile::TempDir) -> String {
-    let scene = SCENE.replace(
-        "\n  ]\n}",
+    let scene = with_objects(
         r#",
     {"id": "switch-pad", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false,
      "behavior": {"kind": "open_door_on_enter", "target": "south-wall", "lift": 2}}
   ]
 }"#,
     );
-    assert_ne!(scene, SCENE);
     std::fs::write(folder.path().join("room.json"), &scene).unwrap();
     scene
 }
@@ -457,7 +480,7 @@ fn give_the_door_a_mover() -> serde_json::Value {
 
 fn activate_the_door() -> serde_json::Value {
     json!({"op": "set_object", "id": "switch-pad",
-           "behavior": {"kind": "activate", "target": "south-wall", "on": "enter"}})
+           "behavior": {"kind": "activate", "target": uuid("south-wall"), "on": "enter"}})
 }
 
 fn assert_swapped(receipt: &SceneOpsReceipt) {

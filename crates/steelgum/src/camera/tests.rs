@@ -183,9 +183,7 @@ fn a_version_1_profile_upgrades_to_its_old_behaviour() {
     let upgraded = kind
         .upgrade(
             value,
-            &kinds::MigrationContext {
-                document: Path::new("camera.json"),
-            },
+            &kinds::MigrationContext::without_project(Path::new("camera.json")),
         )
         .expect("an upgrade");
     assert_eq!(upgraded.migrated_from, Some(1));
@@ -270,11 +268,11 @@ fn a_reticle_image_is_a_file_in_the_assets_folder() {
     });
     assert_eq!(
         check(value).expect("valid").named_files(),
-        [kinds::NamedFile {
-            pointer: "/lenses/0/display/eyepiece/reticle/path".into(),
-            path: "textures/reticle.png".into(),
-            base: kinds::FileBase::Assets,
-        }]
+        [kinds::NamedFile::path(
+            "/lenses/0/display/eyepiece/reticle/path".into(),
+            "textures/reticle.png".into(),
+            kinds::FileBase::Assets,
+        )]
     );
 }
 

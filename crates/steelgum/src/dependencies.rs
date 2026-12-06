@@ -50,7 +50,19 @@ pub const SETUP_HINT: &str = "Open Settings → Setup in the Steelgum editor, or
 
 /// A stable ID for each dependency. Settings and reports use the
 /// snake-case form, such as `gpu_driver`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum DependencyId {
     Git,

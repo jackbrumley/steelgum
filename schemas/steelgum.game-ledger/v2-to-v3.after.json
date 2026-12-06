@@ -1,0 +1,43 @@
+{
+  "kind": "steelgum.game-ledger",
+  "version": 3,
+  "baseline": {
+    "lines": 1840,
+    "test_lines": 210,
+    "flags": {
+      "engine-domain": 12,
+      "tuning-constant": 30,
+      "embedded-data": 2,
+      "raw-input": 4,
+      "external-tooling": 1,
+      "style": 0
+    }
+  },
+  "files": {
+    "src/main.rs": {
+      "port_item": 1,
+      "note": "Matched `main.rs` in the porting plan."
+    },
+    "src/campaign.rs": {
+      "port_item": "game-rule",
+      "note": "Mission order."
+    },
+    "tools/bake.py": {
+      "port_item": "unmapped",
+      "note": ""
+    }
+  },
+  "approved_growth": [
+    {
+      "date": "2026-11-20",
+      "files": [
+        "src/campaign.rs"
+      ],
+      "lines": 40,
+      "approved_by": "Jack Brumley",
+      "tool_request": "docs/agent-interface.md: missions"
+    }
+  ],
+  "rules_version": 1,
+  "rebaselines": []
+}

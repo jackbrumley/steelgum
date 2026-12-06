@@ -10,19 +10,24 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::identity::Uuid;
+
 /// How a surface looks: colour, metalness, roughness, normal, occlusion and
 /// emission, each a factor optionally multiplied by a texture.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PbrMaterial {
     /// Shown in errors, such as the glTF material name.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     /// Linear RGBA, multiplied by the base colour texture and vertex colours.
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub base_color: [f32; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_color_texture: Option<TextureSlot>,
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub metallic: f32,
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub roughness: f32,
     /// Roughness in green and metalness in blue, multiplying the factors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34,7 +39,11 @@ pub struct PbrMaterial {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occlusion_texture: Option<TextureSlot>,
     /// Linear RGB light the surface emits, multiplied by the emissive texture.
-    #[serde(default, skip_serializing_if = "is_black")]
+    #[serde(
+        default,
+        skip_serializing_if = "is_black",
+        serialize_with = "crate::json_text::stored_f32::array"
+    )]
     pub emissive: [f32; 3],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emissive_texture: Option<TextureSlot>,
@@ -49,14 +58,17 @@ pub struct PbrMaterial {
 }
 
 /// How a surface's alpha is used, as glTF defines it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AlphaMode {
     /// Alpha is ignored.
     #[default]
     Opaque,
     /// Fragments below `cutoff` are discarded and the rest are opaque.
-    Mask { cutoff: f32 },
+    Mask {
+        #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+        cutoff: f32,
+    },
     /// Blended over what is behind.
     Blend,
 }
@@ -77,7 +89,7 @@ impl AlphaMode {
 }
 
 /// One texture of a material, and how it is sampled.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TextureSlot {
     pub image: ImageRef,
@@ -92,24 +104,43 @@ pub struct TextureSlot {
 
 /// Where a texture's pixels come from.
 ///
-/// Relative paths resolve against the project root. Files Steelgum writes
-/// for one render, such as posed geometry, use absolute paths.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+/// A preview model file in a project names each image by its file UUID
+/// (`asset`), so the reference survives a move. Paths are for materials a
+/// program builds in memory and files Steelgum writes for one render, such
+/// as posed geometry: relative paths resolve against the project root, and
+/// render files use absolute paths.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ImageRef {
-    /// An image file, such as a surface material's PNG.
+    /// A PNG or JPEG project file, by the UUID in its `.uid` sidecar.
+    Asset {
+        #[schemars(extend("x-steelgum-ref" = "asset"))]
+        file: Uuid,
+    },
+    /// An image file by path, such as a surface material's PNG.
     File { path: PathBuf },
-    /// An image of a glTF model, by its index in the file's `images`.
+    /// An image of a glTF model by path, by its index in the file's `images`.
     Gltf { model: PathBuf, image: usize },
+}
+
+impl ImageRef {
+    /// Whether the reference names a file by path, which a preview model
+    /// in a project may not.
+    pub fn is_path(&self) -> bool {
+        matches!(self, Self::File { .. } | Self::Gltf { .. })
+    }
 }
 
 /// `KHR_texture_transform`: UVs are scaled, then rotated counter-clockwise
 /// by `rotation` radians, then offset.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UvTransform {
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub offset: [f32; 2],
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub rotation: f32,
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub scale: [f32; 2],
 }
 
@@ -132,7 +163,9 @@ impl UvTransform {
 }
 
 /// How a texture repeats and filters, from the glTF sampler.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct Sampler {
     /// Along U, then V.
@@ -142,7 +175,9 @@ pub struct Sampler {
     pub nearest: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Wrap {
     #[default]

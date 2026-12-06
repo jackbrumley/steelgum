@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "next": 1,
+  "worktree": "/home/ana/games/rover",
+  "flags": [
+    {
+      "id": "flag-1",
+      "created": "2026-12-04T10:00:00+11:00",
+      "scene": "scenes/ground.json",
+      "object_id": "door",
+      "note": "Door is too low",
+      "revision": "after",
+      "request": "Review Door in Steelgum."
+    }
+  ]
+}

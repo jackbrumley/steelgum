@@ -9,8 +9,7 @@ use bevy::ecs::message::Messages;
 use super::*;
 use crate::live_reload::LiveReloadPlugin;
 
-const MANIFEST: &str =
-    r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null}"#;
+const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null}"#;
 
 const ROOM: &str = r#"{"version":5,"objects":[
   {"id":"wall","center":[0,1,0],"size":[4,2,0.2],"color":[200,0,0],"solid":true},
@@ -18,9 +17,19 @@ const ROOM: &str = r#"{"version":5,"objects":[
   {"id":"marker","center":[0,0,5],"size":[1,1,1],"color":[0,0,255],"solid":false}
 ]}"#;
 
-const MATERIALS: &str = r#"{"version":1,"materials":[
-  {"id":"paint","name":"Paint","roughness":0.5,"uv":{"projection":"world_box","tile_size":1}}
+/// `paint` has the UUID the scene migration derives from its label.
+const MATERIALS: &str = r#"{"kind":"steelgum.surface-materials","version":2,"materials":[
+  {"id":"paint","uuid":"79cf1ecc-9df0-54a6-9178-7516345ac41d","name":"Paint","roughness":0.5,"uv":{"projection":"world_box","tile_size":1}}
 ]}"#;
+
+/// The room, authored in version 5, at the current version.
+fn room() -> String {
+    upgrade(ROOM)
+}
+
+fn upgrade(legacy: &str) -> String {
+    steelgum::scene_fixture::upgrade(legacy, "scenes/room.json")
+}
 
 struct Game {
     folder: tempfile::TempDir,
@@ -33,9 +42,9 @@ impl Game {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path();
         for (path, text) in [
-            ("steelgum.json", MANIFEST),
-            ("scenes/room.json", ROOM),
-            ("materials.json", MATERIALS),
+            ("steelgum.json", MANIFEST.to_owned()),
+            ("scenes/room.json", room()),
+            ("materials.json", MATERIALS.to_owned()),
         ] {
             std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
             std::fs::write(root.join(path), text).unwrap();
@@ -53,7 +62,7 @@ impl Game {
             .add_plugins(SceneReloadPlugin);
 
         let library = Arc::new(MaterialLibrary::load(root).unwrap().unwrap());
-        let scene = Arc::new(Scene::from_json(ROOM).unwrap());
+        let scene = Arc::new(Scene::from_json(&room()).unwrap());
         let world = app.world_mut();
         let surfaces = world.resource_scope(|_, mut images: Mut<Assets<Image>>| {
             SurfaceMaterials::load(root, library, &mut images).unwrap()
@@ -133,7 +142,7 @@ fn applies_scene_edits_to_the_drawn_meshes() {
         )
         .replace(r#"  {"id":"crate","center":[3,0.5,0],"size":[1,1,1],"color":[9,9,9],"solid":true,"material":"paint"},
 "#, "");
-    game.write("scenes/room.json", &edited);
+    game.write("scenes/room.json", &upgrade(&edited));
     let after = game.drawn();
     let (wall, wall_material) = &after["wall"];
     assert_eq!(*wall, Vec3::new(0., 1., -2.));
@@ -161,13 +170,17 @@ fn keeps_the_last_valid_scene_when_an_edit_is_rejected() {
     let before = game.drawn()["wall"].0;
     game.write(
         "scenes/room.json",
-        &ROOM
-            .replace("[0,1,0]", "[9,9,9]")
-            .replace("\"paint\"", "\"marble\""),
+        &upgrade(
+            &ROOM
+                .replace("[0,1,0]", "[9,9,9]")
+                .replace("\"paint\"", "\"marble\""),
+        ),
     );
     let rejections = game.rejections();
     assert!(
-        rejections.iter().any(|reason| reason.contains("marble")),
+        rejections
+            .iter()
+            .any(|reason| reason.contains("\"crate\" uses material")),
         "{rejections:?}"
     );
     assert_eq!(game.drawn()["wall"].0, before);

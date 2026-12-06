@@ -73,6 +73,17 @@ const MOVER_FORM: usize = 0;
 const INTERACTABLE_FORM: usize = 1;
 
 impl Draft {
+    /// The UUID of the target the draft names by label, in the scene the
+    /// draft edits.
+    fn target_uuid(&self, missing: &str) -> Result<steelgum::Uuid, String> {
+        let label = self.target.as_deref().ok_or(missing)?;
+        let scene = steelgum::Scene::from_json(&self.expected)
+            .map_err(|error| steelgum_platform::error_chain::ErrorChain(&error).to_string())?;
+        scene
+            .uuid_of(label)
+            .ok_or_else(|| format!("{label:?} is no longer in the scene."))
+    }
+
     fn properties(&self) -> Result<ObjectProperties, String> {
         let center = parse_vector(self.fields[0].text())?;
         let size = parse_vector(self.fields[1].text())?;
@@ -90,16 +101,10 @@ impl Draft {
         } else if self.trigger
             && let Some(on) = self.activation
         {
-            let target = self
-                .target
-                .clone()
-                .ok_or("Choose the mover this trigger activates.")?;
+            let target = self.target_uuid("Choose the mover this trigger activates.")?;
             Some(Behavior::Activate { target, on })
         } else if self.trigger {
-            let target = self
-                .target
-                .clone()
-                .ok_or("Choose the door this trigger opens.")?;
+            let target = self.target_uuid("Choose the door this trigger opens.")?;
             let lift = self.fields[3]
                 .text()
                 .trim()
@@ -171,18 +176,30 @@ impl ReviewWindow {
                 .when_some(object.light.as_ref(), |pane, light| {
                     pane.child(note(light_fields::light_summary(light)))
                 })
-                .when_some(object.behavior.as_ref(), |pane, behavior| match behavior {
-                    Behavior::OpenDoorOnEnter { target, lift } => {
-                        pane.child(note(format!("On player enter · Open {target} by {lift}")))
+                .when_some(object.behavior.as_ref(), |pane, behavior| {
+                    let named = |uuid: &steelgum::Uuid| {
+                        let scene = self.project.review.after();
+                        scene
+                            .label_of(*uuid)
+                            .map_or_else(|| uuid.to_string(), str::to_owned)
+                    };
+                    match behavior {
+                        Behavior::OpenDoorOnEnter { target, lift } => pane.child(note(format!(
+                            "On player enter · Open {} by {lift}",
+                            named(target)
+                        ))),
+                        Behavior::EnterScene { scene, arrival } => pane.child(note(format!(
+                            "On player enter · scene {scene} · arrival {arrival}"
+                        ))),
+                        Behavior::Activate { target, on } => pane.child(note(match on {
+                            Activation::Enter => {
+                                format!("On player enter · Activate {}", named(target))
+                            }
+                            Activation::Interact => {
+                                format!("On interact · Activate {}", named(target))
+                            }
+                        })),
                     }
-                    Behavior::EnterScene { scene, arrival } => pane.child(note(format!(
-                        "On player enter · {} · {arrival}",
-                        scene.display()
-                    ))),
-                    Behavior::Activate { target, on } => pane.child(note(match on {
-                        Activation::Enter => format!("On player enter · Activate {target}"),
-                        Activation::Interact => format!("On interact · Activate {target}"),
-                    })),
                 })
                 .when_some(object.mover.as_ref(), |pane, mover| {
                     pane.child(note(format!(
@@ -322,11 +339,19 @@ impl ReviewWindow {
         let [x, y, z] = object.center;
         let [w, h, d] = object.size;
         let [r, g, b] = object.color;
+        // The draft names the target by label; the scene stores its UUID.
+        let scene = self.project.review.after();
+        let label = |uuid: &steelgum::Uuid| scene.label_of(*uuid).map(str::to_owned);
         let (target, lift, activation) = match &object.behavior {
-            Some(Behavior::OpenDoorOnEnter { target, lift }) => (Some(target.clone()), *lift, None),
-            Some(Behavior::Activate { target, on }) => (Some(target.clone()), 3., Some(*on)),
+            Some(Behavior::OpenDoorOnEnter { target, lift }) => (label(target), *lift, None),
+            Some(Behavior::Activate { target, on }) => (label(target), 3., Some(*on)),
             Some(Behavior::EnterScene { .. }) | None => (None, 3., None),
         };
+        let scenes = self
+            .project
+            .source
+            .as_ref()
+            .and_then(|(root, _)| steelgum::scene_links::SceneDirectory::load(root, &[]).ok());
         let forms = [
             schema_form::SchemaForm::new(
                 "Mover",
@@ -364,7 +389,7 @@ impl ReviewWindow {
             solid: object.solid,
             trigger: target.is_some(),
             activation,
-            exit: exit_edit::ExitDraft::from_behavior(object.behavior.as_ref()),
+            exit: exit_edit::ExitDraft::from_behavior(object.behavior.as_ref(), scenes.as_ref()),
             target,
             picking_target: false,
             typed: property_fields::TypedFields::new(

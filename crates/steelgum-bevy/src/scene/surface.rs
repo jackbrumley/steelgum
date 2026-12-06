@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use steelgum::SceneObject;
-use steelgum::materials::{MaterialLibrary, SurfaceMaterial, UvMapping};
+use steelgum::identity::Uuid;
+use steelgum::materials::{
+    MaterialError, MaterialLibrary, SurfaceMaterial, TextureFiles, UvMapping,
+};
 use steelgum::rendering::material::{ImageRef, PbrMaterial, Sampler, TextureSlot, UvTransform};
 
 use super::pbr::{SlotImages, standard_material};
@@ -20,7 +23,8 @@ const MISSING: Color = Color::srgb(1., 0., 1.);
 #[derive(Default, Resource)]
 pub struct SurfaceMaterials {
     library: Option<Arc<MaterialLibrary>>,
-    surfaces: HashMap<String, Surface>,
+    /// Each material's surface by its UUID, which scene objects store.
+    surfaces: HashMap<Uuid, Surface>,
 }
 
 struct Surface {
@@ -30,39 +34,59 @@ struct Surface {
     object_tint: bool,
 }
 
-/// A texture that could not be decoded.
+/// Why a library's textures could not be loaded.
 #[derive(Debug)]
-pub struct SurfaceError {
-    pub material: String,
-    pub path: PathBuf,
-    pub reason: String,
+pub enum SurfaceError {
+    /// A texture UUID names no file, or a file is not a PNG Steelgum draws.
+    Library(MaterialError),
+    /// A texture file could not be decoded.
+    Decode {
+        material: String,
+        path: PathBuf,
+        reason: String,
+    },
 }
 
 impl fmt::Display for SurfaceError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "material {:?} texture {}: {}",
-            self.material,
-            self.path.display(),
-            self.reason
-        )
+        match self {
+            Self::Library(_) => write!(formatter, "the material library's textures"),
+            Self::Decode {
+                material,
+                path,
+                reason,
+            } => write!(
+                formatter,
+                "material {material:?} texture {}: {reason}",
+                path.display()
+            ),
+        }
     }
 }
 
-impl std::error::Error for SurfaceError {}
+impl std::error::Error for SurfaceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Library(error) => Some(error),
+            Self::Decode { .. } => None,
+        }
+    }
+}
 
 impl SurfaceMaterials {
-    /// Decode every texture of a validated library, in parallel, into `images`.
+    /// Resolve every texture of a validated library to its file and decode
+    /// it, in parallel, into `images`.
     pub fn load(
         root: &Path,
         library: Arc<MaterialLibrary>,
         images: &mut Assets<Image>,
     ) -> Result<Self, SurfaceError> {
+        let files = library.texture_files(root).map_err(SurfaceError::Library)?;
         let mut wanted: Vec<(&str, &Path, bool)> = Vec::new();
         for material in &library.materials {
-            for (role, path) in material.textures.paths() {
+            for (role, uuid) in material.textures.files() {
                 let srgb = role == "base_color";
+                let path = files[&uuid].as_path();
                 if !wanted
                     .iter()
                     .any(|(_, seen, linear)| *seen == path && *linear == srgb)
@@ -80,16 +104,20 @@ impl SurfaceMaterials {
             .materials
             .iter()
             .map(|material| {
-                let description = description(material);
+                let description = description(material, &files);
                 let images = SlotImages::resolve(&description, |slot, srgb| match &slot.image {
                     ImageRef::File { path } => {
                         handles.get(&(path.clone(), srgb)).cloned().ok_or_else(|| {
                             format!("{} was not decoded as this kind of map", path.display())
                         })
                     }
-                    ImageRef::Gltf { .. } => Err("surface materials read image files".into()),
+                    // `description` names each texture by the path the
+                    // library's texture files resolved.
+                    ImageRef::Asset { .. } | ImageRef::Gltf { .. } => {
+                        Err("surface materials read image files by path".into())
+                    }
                 })
-                .map_err(|reason| SurfaceError {
+                .map_err(|reason| SurfaceError::Decode {
                     material: material.id.clone(),
                     path: root.to_owned(),
                     reason,
@@ -100,7 +128,7 @@ impl SurfaceMaterials {
                     uv: material.uv,
                     object_tint: material.object_tint,
                 };
-                Ok((material.id.clone(), surface))
+                Ok((material.uuid, surface))
             })
             .collect::<Result<_, SurfaceError>>()?;
         Ok(Self {
@@ -114,8 +142,8 @@ impl SurfaceMaterials {
         self.library.as_ref()
     }
 
-    pub fn definition(&self, id: &str) -> Option<&SurfaceMaterial> {
-        self.library.as_ref()?.material(id)
+    pub fn definition(&self, uuid: Uuid) -> Option<&SurfaceMaterial> {
+        self.library.as_ref()?.material_by_uuid(uuid)
     }
 
     /// The object's material and, for a textured surface, how its UVs are laid out.
@@ -137,10 +165,10 @@ impl SurfaceMaterials {
         object: &SceneObject,
         unlit: bool,
     ) -> (StandardMaterial, Option<UvMapping>) {
-        let Some(id) = &object.material else {
+        let Some(uuid) = object.material else {
             return (flat(object.color, unlit), None);
         };
-        let Some(surface) = self.surfaces.get(id) else {
+        let Some(surface) = self.surfaces.get(&uuid) else {
             return (plain(MISSING, unlit), None);
         };
         let mut material = surface.template.clone();
@@ -173,10 +201,12 @@ fn plain(color: Color, unlit: bool) -> StandardMaterial {
 ///
 /// The ORM texture packs occlusion, roughness and metalness as glTF does,
 /// so it fills both the occlusion and the metallic-roughness slot.
-fn description(material: &SurfaceMaterial) -> PbrMaterial {
-    let file = |path: &Option<PathBuf>| {
-        path.as_ref().map(|path| TextureSlot {
-            image: ImageRef::File { path: path.clone() },
+fn description(material: &SurfaceMaterial, files: &TextureFiles) -> PbrMaterial {
+    let file = |uuid: &Option<Uuid>| {
+        uuid.map(|uuid| TextureSlot {
+            image: ImageRef::File {
+                path: files[&uuid].clone(),
+            },
             uv_set: 0,
             transform: UvTransform::IDENTITY,
             sampler: Sampler::default(),
@@ -224,10 +254,12 @@ fn decode_all(root: &Path, wanted: &[(&str, &Path, bool)]) -> Result<Vec<Image>,
                     batch
                         .iter()
                         .map(|(material, path, srgb)| {
-                            load_texture(&root.join(path), *srgb).map_err(|reason| SurfaceError {
-                                material: (*material).to_owned(),
-                                path: path.to_path_buf(),
-                                reason,
+                            load_texture(&root.join(path), *srgb).map_err(|reason| {
+                                SurfaceError::Decode {
+                                    material: (*material).to_owned(),
+                                    path: path.to_path_buf(),
+                                    reason,
+                                }
                             })
                         })
                         .collect::<Result<Vec<_>, _>>()
@@ -236,7 +268,7 @@ fn decode_all(root: &Path, wanted: &[(&str, &Path, bool)]) -> Result<Vec<Image>,
             .collect();
         let mut images = Vec::with_capacity(wanted.len());
         for worker in workers {
-            images.extend(worker.join().map_err(|_| SurfaceError {
+            images.extend(worker.join().map_err(|_| SurfaceError::Decode {
                 material: String::new(),
                 path: root.to_owned(),
                 reason: "a texture decoding thread panicked".into(),

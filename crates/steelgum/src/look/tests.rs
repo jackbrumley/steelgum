@@ -7,7 +7,9 @@ use super::*;
 use crate::kinds::{EngineKind, engine};
 
 const MANIFEST: &str = r#"{
-  "version": 1,
+  "kind": "steelgum.project",
+  "version": 2,
+  "uuid": "01900000-0000-7000-8000-000000000000",
   "name": "Test",
   "scene": "scenes/room.json",
   "runner": null,

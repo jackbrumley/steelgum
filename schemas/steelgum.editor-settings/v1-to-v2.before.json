@@ -1,0 +1,11 @@
+{
+  "viewport": {
+    "show_fps": false,
+    "quality": {
+      "shadows": "low"
+    }
+  },
+  "agents": {
+    "mcp_enabled": true
+  }
+}

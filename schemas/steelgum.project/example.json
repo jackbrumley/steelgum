@@ -1,0 +1,100 @@
+{
+  "kind": "steelgum.project",
+  "version": 2,
+  "uuid": "01a2421a-f69e-7bb3-8c0e-fffa05de1c49",
+  "name": "Door Game",
+  "scene": "examples/door-game/scenes/room.json",
+  "runner": {
+    "manifest": "apps/door-game-bevy/Cargo.toml",
+    "binary": "steelgum"
+  },
+  "screens": [
+    {
+      "id": "play-hud",
+      "uuid": "87035994-1318-5bb3-8c41-1edc30f18f5f",
+      "title": "Play HUD",
+      "kind": "hud",
+      "interaction_prompt": {
+        "anchor": "bottom-left"
+      }
+    }
+  ],
+  "input": {
+    "contexts": [
+      {
+        "id": "play",
+        "uuid": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "label": "Play"
+      }
+    ],
+    "actions": [
+      {
+        "id": "move-forward",
+        "uuid": "6402585c-a65e-541e-8548-58c5fb0c6314",
+        "label": "Move forward",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyW",
+          "ArrowUp"
+        ]
+      },
+      {
+        "id": "move-back",
+        "uuid": "feca8ea9-ae73-5813-981a-fb46754e5576",
+        "label": "Move back",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyS",
+          "ArrowDown"
+        ]
+      },
+      {
+        "id": "move-left",
+        "uuid": "2441f1a6-423f-500e-a17a-0521d8f226dd",
+        "label": "Move left",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyA",
+          "ArrowLeft"
+        ]
+      },
+      {
+        "id": "move-right",
+        "uuid": "7874cc0d-76fa-556a-9a17-2fcf3904c11f",
+        "label": "Move right",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyD",
+          "ArrowRight"
+        ]
+      },
+      {
+        "id": "interact",
+        "uuid": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b",
+        "label": "Interact",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyE"
+        ]
+      },
+      {
+        "id": "restart",
+        "uuid": "e4f6dccd-2ad0-5ade-8d19-c2fde70293a1",
+        "label": "Restart",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "KeyR"
+        ]
+      },
+      {
+        "id": "quit",
+        "uuid": "be5183f9-181c-5016-a4b2-060fe19d1205",
+        "label": "Quit",
+        "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
+        "bindings": [
+          "Escape"
+        ]
+      }
+    ]
+  }
+}

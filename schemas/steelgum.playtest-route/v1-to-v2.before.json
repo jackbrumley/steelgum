@@ -1,0 +1,13 @@
+{
+  "scene": "scenes/room.json",
+  "expected_trigger": "plate",
+  "expected_door": "door",
+  "steps": [
+    {
+      "ticks": 45,
+      "actions": [
+        "move-forward"
+      ]
+    }
+  ]
+}

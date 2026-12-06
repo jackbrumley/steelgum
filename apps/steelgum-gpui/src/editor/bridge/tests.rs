@@ -39,7 +39,11 @@ fn live_edit_writes_the_shown_scene_and_rejects_a_stale_revision() -> Result<()>
     assert_eq!(elsewhere["applied"], false);
     let moved = call_live(&mut app, directory.path(), edit_plate(&scene))?;
     assert_eq!(moved["applied"], true);
-    assert_eq!(moved["changed"], json!(["plate"]));
+    assert_eq!(moved["changed"][0]["id"], "plate");
+    assert_eq!(
+        moved["changed"][0]["uuid"], moved["objects"][0]["uuid"],
+        "each change gives the record's UUID"
+    );
     assert_eq!(moved["objects"][0]["center"], json!([2., 0., 1.]));
     let text = std::fs::read_to_string(worktree.join(&scene))?;
     assert_eq!(moved["working_sha256"], scene_sha256(&text));

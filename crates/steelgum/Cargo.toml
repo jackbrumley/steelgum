@@ -19,13 +19,17 @@ thiserror.workspace = true
 # `identity.rs` may use it (see docs/data-formats.md).
 uuid = { version = "1.29", default-features = false, features = ["std", "v5", "v7"] }
 
-[features]
-# Test fixtures for games and other crates, such as `project::copy_closure`.
-test-support = []
-
 [dev-dependencies]
 # `steelgum_platform::test_support::write_executable` for tests that run programs.
 steelgum-platform = { path = "../steelgum-platform", features = ["test-support"] }
+
+[features]
+# Test fixtures for games and other crates: `project::copy_closure`, and
+# `scene_fixture`, which raises a scene written in an older version to the
+# current one through the registered migrations. Other crates enable it in
+# their dev-dependencies only. It is steelgum's own feature, apart from
+# steelgum-platform's `test-support`.
+test-support = []
 
 [lints]
 workspace = true

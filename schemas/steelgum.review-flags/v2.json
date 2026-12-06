@@ -1,0 +1,120 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "steelgum.review-flags",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "version": {
+      "const": 2,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    },
+    "next": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0,
+      "description": "The number of the last flag created, for the next flag's ID."
+    },
+    "worktree": {
+      "type": "string"
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Flag"
+      }
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "next",
+    "worktree",
+    "flags"
+  ],
+  "description": "One worktree's flags.",
+  "title": "Store",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Flag": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "created": {
+          "type": "string"
+        },
+        "scene": {
+          "type": "string"
+        },
+        "object_id": {
+          "type": "string",
+          "description": "The flagged object's label."
+        },
+        "object_uuid": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The flagged object's UUID, beside its label, once scenes give their\nobjects UUIDs (step F1 of `docs/data-formats.md`)."
+        },
+        "note": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "request": {
+          "type": "string"
+        },
+        "screenshot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Resolution"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "created",
+        "scene",
+        "object_id",
+        "note",
+        "revision",
+        "request"
+      ]
+    },
+    "Resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "resolved": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "resolved",
+        "note"
+      ]
+    }
+  }
+}

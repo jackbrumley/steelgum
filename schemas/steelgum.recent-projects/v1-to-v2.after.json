@@ -1,0 +1,16 @@
+{
+  "kind": "steelgum.recent-projects",
+  "version": 2,
+  "active": {
+    "worktree": "/home/ana/games/rover",
+    "scene": null,
+    "name": "Rover"
+  },
+  "recent": [
+    {
+      "worktree": "/home/ana/games/rover",
+      "scene": null,
+      "name": "Rover"
+    }
+  ]
+}

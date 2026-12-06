@@ -59,11 +59,16 @@ impl ObservedRoute {
             let exit = rooms
                 .get(room)
                 .and_then(|file| file.scene.object(&transition.exit));
+            // The exit stores UUIDs; the observation names the scene by
+            // path and the arrival by label.
+            let destination = rooms.get(&transition.to).map(|file| &file.scene);
+            let expected = destination
+                .and_then(|scene| Some((scene.uuid(), scene.uuid_of(&transition.arrival)?)));
             ensure(
                 matches!(
                     exit.and_then(|object| object.behavior.as_ref()),
                     Some(Behavior::EnterScene { scene, arrival })
-                        if *scene == transition.to && *arrival == transition.arrival
+                        if expected == Some((*scene, *arrival))
                 ),
                 || {
                     format!(
@@ -172,9 +177,13 @@ mod tests {
         let fixture = tempfile::tempdir().unwrap();
         let root = fixture.path();
         let write = |path: &str, bytes: &[u8]| std::fs::write(root.join(path), bytes).unwrap();
+        let scene = |path: &str, legacy: &[u8]| {
+            let legacy = std::str::from_utf8(legacy).unwrap();
+            write(path, crate::scene_fixture::upgrade(legacy, path).as_bytes());
+        };
         std::fs::create_dir(root.join(ROUTE_DIRECTORY)).unwrap();
         std::fs::create_dir(root.join("scenes")).unwrap();
-        write(
+        scene(
             "scenes/start.json",
             br#"{
             "version":1,"objects":[{
@@ -183,7 +192,7 @@ mod tests {
             }]
         }"#,
         );
-        write(
+        scene(
             "scenes/room-copy.json",
             br#"{
             "version":1,"objects":[{
@@ -193,6 +202,8 @@ mod tests {
         );
         let source = PathBuf::from("playtests/route.json");
         let original = json!({
+            "kind": "steelgum.playtest-route",
+            "version": 2,
             "steps": [{"forward":1,"strafe":0,"ticks":8}],
             "expected_door": "door",
             "expected_trigger": "plate",
@@ -220,6 +231,8 @@ mod tests {
         let saved: serde_json::Value =
             serde_json::from_slice(&std::fs::read(root.join(first)).unwrap()).unwrap();
         assert_eq!(saved["scene"], "scenes/start.json");
+        assert_eq!(saved["kind"], original["kind"]);
+        assert_eq!(saved["version"], original["version"]);
         assert_eq!(saved["steps"], original["steps"]);
         assert_eq!(saved["expected_door"], original["expected_door"]);
         assert_eq!(saved["expected_trigger"], original["expected_trigger"]);

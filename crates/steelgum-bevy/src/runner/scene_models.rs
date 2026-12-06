@@ -133,7 +133,9 @@ pub(crate) fn load(
             return Err("The runner loads bound models after the asset plugins".into());
         }
         if !world.contains_resource::<PreviewMaterials>() {
-            world.insert_resource(PreviewMaterials::new(root));
+            let files = steelgum::identity::project_files::ProjectFiles::load(root)
+                .map_err(|error| in_scene(ErrorChain(&error).to_string()))?;
+            world.insert_resource(PreviewMaterials::new(root, files));
         }
         let (scene_models, errors) = SceneModels::load(world, root, profile, false);
         if let Some(error) = errors.first() {

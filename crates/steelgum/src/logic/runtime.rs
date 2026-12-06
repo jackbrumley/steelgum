@@ -1,5 +1,6 @@
 //! Running a scene's triggers and movers, one fixed step at a time.
 
+use crate::identity::Uuid;
 use std::collections::BTreeMap;
 
 use glam::Vec3;
@@ -121,19 +122,21 @@ impl Logic {
         let mut triggers = Vec::new();
         for object in scene.objects() {
             let (target, on, once) = match &object.behavior {
-                Some(Behavior::Activate { target, on }) => (target, *on, false),
+                Some(Behavior::Activate { target, on }) => (*target, *on, false),
                 Some(Behavior::OpenDoorOnEnter { target, lift }) => {
-                    lifted_door(scene, &mut movers, object, target, *lift)?;
-                    (target, Activation::Enter, true)
+                    lifted_door(scene, &mut movers, object, *target, *lift)?;
+                    (*target, Activation::Enter, true)
                 }
                 Some(Behavior::EnterScene { .. }) | None => continue,
             };
             let mover = movers
                 .iter()
-                .position(|mover| &mover.object.id == target)
+                .position(|mover| mover.object.uuid == target)
                 .ok_or_else(|| LogicError {
                     trigger: object.id.clone(),
-                    target: target.clone(),
+                    target: scene
+                        .label_of(target)
+                        .map_or_else(|| target.to_string(), str::to_owned),
                 })?;
             movers[mover].targeted = true;
             triggers.push(TriggerState {
@@ -295,15 +298,15 @@ fn lifted_door(
     scene: &Scene,
     movers: &mut Vec<MoverState>,
     trigger: &SceneObject,
-    target: &str,
+    target: Uuid,
     lift: f32,
 ) -> Result<(), LogicError> {
-    if movers.iter().any(|mover| mover.object.id == target) {
+    if movers.iter().any(|mover| mover.object.uuid == target) {
         return Ok(());
     }
-    let door = scene.object(target).ok_or_else(|| LogicError {
+    let door = scene.object_by_uuid(target).ok_or_else(|| LogicError {
         trigger: trigger.id.clone(),
-        target: target.to_owned(),
+        target: target.to_string(),
     })?;
     movers.push(MoverState::new(
         door,

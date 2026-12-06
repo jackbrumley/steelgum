@@ -12,8 +12,8 @@ use crate::runner::{GamePlugin, GameSetup, Runner, Session, Subject};
 use crate::scene::{authored_rotation, rotation_degrees};
 
 const INPUT: &str = r#"{
-  "contexts": [{"id": "play", "label": "Play"}],
-  "actions": [{"id": "interact", "label": "Interact", "context": "play", "bindings": ["KeyE"]}]
+  "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
+  "actions": [{"id": "interact", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Interact", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}]
 }"#;
 
 struct CarryGame;
@@ -55,6 +55,8 @@ fn interactions_and_triggers_follow_objects_the_game_moves() {
     let folder = tempfile::tempdir().expect("temporary folder");
     let path = folder.path().join("route.json");
     let route = json!({
+        "kind": "steelgum.playtest-route",
+        "version": 2,
         "scene": "examples/door-game/scenes/room.json",
         "steps": [{"ticks": 2, "expect": [
             {"state": "interaction.available",

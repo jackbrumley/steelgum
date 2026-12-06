@@ -34,7 +34,7 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
     std::fs::create_dir(root.join("playtests")).unwrap();
     write(
         "playtests/route.json",
-        br#"{"scene":"test.json","expected_trigger":"plate","expected_door":"door"}"#,
+        br#"{"kind":"steelgum.playtest-route","version":2,"scene":"test.json","expected_trigger":"plate","expected_door":"door"}"#,
     );
     write("test.json", DEMO.as_bytes());
     let executable = root.join("runner");
@@ -57,11 +57,17 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
         assert!(!outcome.result.passed);
         assert_eq!(outcome.result.inspect, "plate");
         assert_eq!(outcome.reviewed.is_some(), expects_review);
+        // The UUID is known only for the reviewed scene revision.
+        let plate = outcome
+            .reviewed
+            .as_ref()
+            .map(|review| review.after().object("plate").unwrap().uuid);
+        assert_eq!(outcome.result.inspect_uuid, plate);
         assert!(outcome.result.route_sha256.is_some());
     }
     write(
         "playtests/route.json",
-        br#"{"scene":"test.json","training":{}}"#,
+        br#"{"kind":"steelgum.playtest-route","version":2,"scene":"test.json","training":{}}"#,
     );
     let report = serde_json::json!({
         "scene_sha256": scene_sha256, "ticks": 5, "goal_reached": false, "events": [],
@@ -140,4 +146,22 @@ fn recorded_runs_serialize_in_the_agent_result_shape() {
     assert_eq!(value["passed"], false);
     assert_eq!(value["result"]["route"], "playtests/test.json");
     assert_eq!(value["history"]["saved"], "runs/1.run");
+}
+
+#[test]
+fn routes_need_the_current_header_and_name_the_upgrade_command() {
+    let route = Path::new("playtests/walk.json");
+    let headerless = r#"{"scene": "scenes/room.json", "steps": []}"#;
+    let error = RouteInfo::parse(route, headerless)
+        .err()
+        .expect("version 1 is refused");
+    let message = ErrorChain(&error).to_string();
+    assert!(message.contains(crate::kinds::UPGRADE_COMMAND), "{message}");
+    let newer = r#"{"kind": "steelgum.playtest-route", "version": 3, "steps": []}"#;
+    let error = RouteInfo::parse(route, newer).err().expect("newer");
+    let message = ErrorChain(&error).to_string();
+    assert!(message.contains("Update Steelgum"), "{message}");
+    let current = r#"{"kind": "steelgum.playtest-route", "version": 2, "steps": []}"#;
+    let body = route_body(route, current).expect("a current route");
+    assert_eq!(body, serde_json::json!({"steps": []}));
 }

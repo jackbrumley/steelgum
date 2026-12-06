@@ -60,6 +60,8 @@ ignored = ["blake3"]
 
 [dev-dependencies]
 serde_json = "1"
+# Raises the tests' older scene fixtures to the current version.
+steelgum = { path = "../steelgum", features = ["test-support"] }
 tempfile = "3"
 
 [workspace.lints.rust]

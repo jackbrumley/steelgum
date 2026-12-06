@@ -48,7 +48,7 @@ mod tests {
         let folder = tempfile::tempdir()?;
         std::fs::write(
             folder.path().join("steelgum.json"),
-            r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null}"#,
+            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"2b07fb6b-87fe-5113-a764-17fb82174732"}"#,
         )?;
         let dotted = folder.path().join(".");
         assert_eq!(resolve(&dotted)?, folder.path().canonicalize()?);

@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "seq": 1,
+      "at": "2026-12-04T10:15:30+11:00",
+      "session": {
+        "server_pid": 4120,
+        "server_started": "2026-12-04T10:00:00+11:00"
+      },
+      "tool": "steelgum_scene",
+      "summary": "Read scenes/room.json"
+    }
+  ]
+}

@@ -281,24 +281,24 @@ impl EngineKind for AssetLook {
     }
 
     fn named_files(&self) -> Vec<NamedFile> {
-        let mut files = vec![NamedFile {
-            pointer: "/base".into(),
-            path: self.base.clone(),
-            base: FileBase::Project,
-        }];
+        let mut files = vec![NamedFile::path(
+            "/base".into(),
+            self.base.clone(),
+            FileBase::Project,
+        )];
         for (index, layer) in self.layers.iter().enumerate() {
-            files.push(NamedFile {
-                pointer: format!("/layers/{index}/path"),
-                path: layer.path.clone(),
-                base: FileBase::Project,
-            });
+            files.push(NamedFile::path(
+                format!("/layers/{index}/path"),
+                layer.path.clone(),
+                FileBase::Project,
+            ));
         }
         for (index, attachment) in self.attachments.iter().enumerate() {
-            files.push(NamedFile {
-                pointer: format!("/attachments/{index}/asset"),
-                path: attachment.asset.clone(),
-                base: FileBase::Project,
-            });
+            files.push(NamedFile::path(
+                format!("/attachments/{index}/asset"),
+                attachment.asset.clone(),
+                FileBase::Project,
+            ));
         }
         files
     }

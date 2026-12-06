@@ -1,0 +1,998 @@
+{
+  "$defs": {
+    "BundledRunner": {
+      "enum": [
+        "door-game"
+      ],
+      "type": "string"
+    },
+    "CargoRunner": {
+      "additionalProperties": false,
+      "properties": {
+        "binary": {
+          "type": "string"
+        },
+        "manifest": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "manifest",
+        "binary"
+      ],
+      "type": "object"
+    },
+    "DataDocument": {
+      "additionalProperties": false,
+      "description": "A game data file or folder of files that tools may edit, declared in\n`steelgum.json` under `data_documents`.",
+      "properties": {
+        "check": {
+          "description": "A command run from the project folder before every write, with\n`{file}` replaced by the candidate file's path. A non-zero exit\nrejects the edit and returns its output.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "folder": {
+          "description": "A folder whose `.json` files are each a document of this kind.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "description": "A registered document kind, such as an engine profile. The kind\nsupplies the schema, migrations and rules, so `schema` stays unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "path": {
+          "description": "One JSON file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "description": "A JSON Schema file the game ships, checked before every write.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "DayCycle": {
+      "additionalProperties": false,
+      "properties": {
+        "day_seconds": {
+          "format": "float",
+          "type": "number"
+        },
+        "keyframes": {
+          "items": {
+            "$ref": "#/$defs/LightingKeyframe"
+          },
+          "type": "array"
+        },
+        "start_hour": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_hour",
+        "day_seconds",
+        "keyframes"
+      ],
+      "type": "object"
+    },
+    "EditorCameraStart": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "type": "string"
+        },
+        "offset": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "pitch_degrees": {
+          "format": "float",
+          "type": "number"
+        },
+        "yaw_degrees": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "anchor",
+        "offset",
+        "yaw_degrees",
+        "pitch_degrees"
+      ],
+      "type": "object"
+    },
+    "EnclosureGrid": {
+      "additionalProperties": false,
+      "properties": {
+        "ceiling": {
+          "type": "string"
+        },
+        "distance_label_prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "east": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "north": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "south": {
+          "type": "string"
+        },
+        "spacing": {
+          "format": "float",
+          "type": "number"
+        },
+        "west": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "spacing",
+        "west",
+        "east",
+        "north",
+        "south",
+        "floor",
+        "ceiling",
+        "origin"
+      ],
+      "type": "object"
+    },
+    "GameSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "format": "float",
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "max": {
+          "format": "float",
+          "type": "number"
+        },
+        "min": {
+          "format": "float",
+          "type": "number"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "value": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "unit",
+        "min",
+        "max",
+        "default"
+      ],
+      "type": "object"
+    },
+    "GameplayBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "object": {
+          "type": "string"
+        },
+        "requirement": {
+          "$ref": "#/$defs/ObjectRequirement"
+        },
+        "role": {
+          "type": "string"
+        },
+        "scene": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scene",
+        "role",
+        "object"
+      ],
+      "type": "object"
+    },
+    "HudAnchor": {
+      "enum": [
+        "top-left",
+        "top-right",
+        "bottom-left",
+        "bottom-right"
+      ],
+      "type": "string"
+    },
+    "HudBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "sample": {
+          "$ref": "#/$defs/HudValue"
+        }
+      },
+      "required": [
+        "key",
+        "sample"
+      ],
+      "type": "object"
+    },
+    "HudLabelDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/HudAnchor",
+          "default": "top-left"
+        },
+        "binding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HudBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "HudValue": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A named scalar published by a running game or supplied as an editor sample."
+    },
+    "InputAction": {
+      "additionalProperties": false,
+      "properties": {
+        "bindings": {
+          "items": {
+            "description": "A physical input with optional modifiers, such as `KeyW`, `MouseLeft`, `WheelDown` or `Shift+Tab`. Key names are W3C UI Events `code` values.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "context": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "context",
+        "bindings"
+      ],
+      "type": "object"
+    },
+    "InputConfig": {
+      "additionalProperties": false,
+      "description": "The `input` section of `steelgum.json`.",
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/InputAction"
+          },
+          "type": "array"
+        },
+        "contexts": {
+          "items": {
+            "$ref": "#/$defs/InputContext"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "contexts",
+        "actions"
+      ],
+      "type": "object"
+    },
+    "InputContext": {
+      "additionalProperties": false,
+      "description": "A situation in which a set of actions is live, such as on foot or in a\nmenu. An action in a parent context is also live in each child context.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "InteractionPrompt": {
+      "additionalProperties": false,
+      "description": "Where a HUD screen shows the interaction prompt. See [`crate::interaction`].",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/HudAnchor"
+        }
+      },
+      "required": [
+        "anchor"
+      ],
+      "type": "object"
+    },
+    "LightingKeyframe": {
+      "additionalProperties": false,
+      "properties": {
+        "ambient_brightness": {
+          "format": "float",
+          "type": "number"
+        },
+        "azimuth_degrees": {
+          "format": "float",
+          "type": "number"
+        },
+        "background": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "elevation_degrees": {
+          "format": "float",
+          "type": "number"
+        },
+        "hour": {
+          "format": "float",
+          "type": "number"
+        },
+        "sun_color": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "sun_illuminance": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "hour",
+        "azimuth_degrees",
+        "elevation_degrees",
+        "background",
+        "sun_color",
+        "ambient_brightness",
+        "sun_illuminance"
+      ],
+      "type": "object"
+    },
+    "ModelBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "default": [
+            0.0,
+            -0.5,
+            0.0
+          ],
+          "description": "Origin relative to the object's center, in fractions of its size.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "asset": {
+          "type": "string"
+        },
+        "objects": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "asset",
+        "objects"
+      ],
+      "type": "object"
+    },
+    "ObjectRequirement": {
+      "enum": [
+        "any",
+        "solid",
+        "non-solid"
+      ],
+      "type": "string"
+    },
+    "PauseMenuConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "resume_label": {
+          "type": "string"
+        },
+        "sensitivity_default": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sensitivity_label": {
+          "type": "string"
+        },
+        "sensitivity_max": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sensitivity_min": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sensitivity_step": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "sensitivity_label",
+        "resume_label",
+        "sensitivity_default",
+        "sensitivity_min",
+        "sensitivity_max",
+        "sensitivity_step"
+      ],
+      "type": "object"
+    },
+    "ProjectRendering": {
+      "additionalProperties": false,
+      "properties": {
+        "editor_only_objects": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "environment": {
+          "$ref": "#/$defs/RenderEnvironment"
+        },
+        "scenes": {
+          "items": {
+            "$ref": "#/$defs/SceneRendering"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "environment"
+      ],
+      "type": "object"
+    },
+    "PropertyDefinition": {
+      "description": "One entry of `object_properties` in `steelgum.json`.\n\nUnknown fields are rejected by `PropertyKind`, which receives every field\nthis struct does not name; serde cannot combine that with\n`deny_unknown_fields` here.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "number",
+              "type": "string"
+            },
+            "max": {
+              "format": "double",
+              "type": "number"
+            },
+            "min": {
+              "format": "double",
+              "type": "number"
+            },
+            "unit": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "min",
+            "max"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "choices": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "choice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "choices"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "flag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "description": {
+          "description": "What the property means to the game, for the editor and agents.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "RenderEnvironment": {
+      "additionalProperties": false,
+      "properties": {
+        "ambient_brightness": {
+          "format": "float",
+          "type": "number"
+        },
+        "background": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "sun_color": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "sun_from": {
+          "description": "Direction from the scene toward the light.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "sun_illuminance": {
+          "format": "float",
+          "type": "number"
+        },
+        "sun_shadows": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "background",
+        "ambient_brightness",
+        "sun_illuminance",
+        "sun_from",
+        "sun_shadows"
+      ],
+      "type": "object"
+    },
+    "SceneRendering": {
+      "additionalProperties": false,
+      "properties": {
+        "day_cycle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DayCycle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "editor_camera_start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EditorCameraStart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enclosure_grid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnclosureGrid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "far_clip": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "preview_models": {
+          "items": {
+            "$ref": "#/$defs/ModelBinding"
+          },
+          "type": "array"
+        },
+        "scene": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scene"
+      ],
+      "type": "object"
+    },
+    "ScreenActionDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "ScreenButtonDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "target_screen": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "ScreenDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "button_label": {
+          "type": "string"
+        },
+        "buttons": {
+          "items": {
+            "$ref": "#/$defs/ScreenButtonDefinition"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "hud_labels": {
+          "items": {
+            "$ref": "#/$defs/HudLabelDefinition"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "interaction_prompt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InteractionPrompt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A HUD widget that shows the available interaction's prompt with the\nkey bound to its action, such as `[E]  Pull lever`."
+        },
+        "kind": {
+          "$ref": "#/$defs/ScreenKind"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "ScreenKind": {
+      "enum": [
+        "menu",
+        "hud"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assets": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "bundled_runner": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BundledRunner"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "data_documents": {
+      "description": "Game data files that tools may edit through validated patches.",
+      "items": {
+        "$ref": "#/$defs/DataDocument"
+      },
+      "type": "array"
+    },
+    "game_settings": {
+      "items": {
+        "$ref": "#/$defs/GameSetting"
+      },
+      "type": "array"
+    },
+    "gameplay_bindings": {
+      "items": {
+        "$ref": "#/$defs/GameplayBinding"
+      },
+      "type": "array"
+    },
+    "input": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InputConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "object_properties": {
+      "description": "Typed properties the game reads from scene objects.",
+      "items": {
+        "$ref": "#/$defs/PropertyDefinition"
+      },
+      "type": "array"
+    },
+    "pause_menu": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PauseMenuConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "rendering": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectRendering"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "runner": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CargoRunner"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "scene": {
+      "type": "string"
+    },
+    "screen_actions": {
+      "items": {
+        "$ref": "#/$defs/ScreenActionDefinition"
+      },
+      "type": "array"
+    },
+    "screens": {
+      "items": {
+        "$ref": "#/$defs/ScreenDefinition"
+      },
+      "type": "array"
+    },
+    "uuid": {
+      "description": "The project's identity, minted once as UUIDv7. The format migration\nderives every existing record's UUID from it, so it must be the same\non every branch before records migrate (`docs/data-formats.md`, P1).",
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 36,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "version",
+    "name",
+    "scene"
+  ],
+  "title": "ProjectManifest",
+  "type": "object"
+}

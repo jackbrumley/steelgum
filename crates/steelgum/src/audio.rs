@@ -152,11 +152,11 @@ impl EngineKind for SoundBank {
         let mut files = Vec::new();
         for (index, event) in self.events.iter().enumerate() {
             for (clip, path) in event.clips.iter().enumerate() {
-                files.push(NamedFile {
-                    pointer: format!("/events/{index}/clips/{clip}"),
-                    path: path.clone(),
-                    base: FileBase::Project,
-                });
+                files.push(NamedFile::path(
+                    format!("/events/{index}/clips/{clip}"),
+                    path.clone(),
+                    FileBase::Project,
+                ));
             }
         }
         files

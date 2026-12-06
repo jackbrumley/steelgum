@@ -39,15 +39,22 @@ pub mod reload;
 pub mod rendering;
 pub mod review;
 pub mod scene_create;
+mod scene_directory;
 pub mod scene_edit;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "tests/scene_fixture.rs"]
+pub mod scene_fixture;
 mod scene_groups;
+mod scene_identity;
+#[cfg(test)]
+mod scene_identity_tests;
+mod scene_kind;
 pub mod scene_lights;
 pub mod scene_links;
+mod scene_migration;
 pub mod scene_ops;
 mod scene_rotation;
 pub mod scene_structures;
-#[cfg(test)]
-mod scene_version_tests;
 mod scene_warnings;
 pub mod subject;
 pub mod telemetry;
@@ -59,25 +66,24 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// Version 2 added object groups, version 3 typed object properties and
-/// version 4 destructible structures, object rotation and group properties,
-/// version 5 surface materials, and version 6 movers, interactables,
-/// `activate` triggers, the scene environment and object lights. Older
-/// scenes load unchanged and gain the version an edit first needs.
-const SCENE_VERSION: u32 = 6;
-const FIRST_GROUP_VERSION: u32 = 2;
-pub(crate) const FIRST_PROPERTIES_VERSION: u32 = 3;
-/// Structures, rotation and group properties arrived together in one version.
-pub(crate) const FIRST_STRUCTURE_ROTATION_VERSION: u32 = 4;
-pub(crate) const FIRST_MATERIAL_VERSION: u32 = 5;
-/// Scene logic, the environment and object lights arrived together in one version.
-pub(crate) const FIRST_LOGIC_VERSION: u32 = 6;
+pub use identity::Uuid;
+
+/// The only scene version this engine reads, the registered kind
+/// `steelgum.scene`. Version 7 added the file header, the scene's `uuid`,
+/// object and group `uuid`s, and stores every reference as a UUID. Older
+/// scenes are refused with an error naming `steelgum --upgrade-project`.
+pub const SCENE_VERSION: u32 = 7;
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 128;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-steelgum-record" = "object"))]
 pub struct SceneObject {
+    /// The object's label, unique among the scene's objects and groups.
+    /// Renameable; `uuid` is its identity.
     pub id: String,
+    /// The object's identity. Tools mint it; it never changes.
+    pub uuid: Uuid,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(serialize_with = "crate::json_text::stored_f32::array")]
@@ -100,9 +106,11 @@ pub struct SceneObject {
     /// Typed gameplay values, declared in the project's `object_properties`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub properties: std::collections::BTreeMap<String, object_properties::PropertyValue>,
-    /// A surface material from the project's `materials.json`, drawn instead of the flat colour.
+    /// The UUID of a surface material in the project's `materials.json`,
+    /// drawn instead of the flat colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub material: Option<String>,
+    #[schemars(extend("x-steelgum-ref" = "material"))]
+    pub material: Option<Uuid>,
     /// How the object moves when a trigger activates it. See [`logic`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mover: Option<logic::Mover>,
@@ -115,23 +123,32 @@ pub struct SceneObject {
 }
 
 /// A renderer-independent behavior definition attached to an authored object.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Behavior {
     /// Lifts a solid target straight up by `lift` metres at once, the first
     /// time the subject enters this pass-through object, and keeps it there.
     OpenDoorOnEnter {
-        target: String,
+        /// The UUID of the door object in this scene.
+        #[schemars(extend("x-steelgum-ref" = "object"))]
+        target: Uuid,
         #[serde(serialize_with = "crate::json_text::stored_f32::value")]
         lift: f32,
     },
+    /// Moves the subject to another scene, or elsewhere in this one.
     EnterScene {
-        scene: std::path::PathBuf,
-        arrival: String,
+        /// The UUID of the destination scene file.
+        #[schemars(extend("x-steelgum-ref" = "scene"))]
+        scene: Uuid,
+        /// The UUID of the object in the destination scene to arrive at.
+        #[schemars(extend("x-steelgum-ref" = "object"))]
+        arrival: Uuid,
     },
     /// Activates the target object's mover. See [`logic`].
     Activate {
-        target: String,
+        /// The UUID of the object in this scene whose mover activates.
+        #[schemars(extend("x-steelgum-ref" = "object"))]
+        target: Uuid,
         on: logic::Activation,
     },
 }
@@ -139,14 +156,14 @@ pub enum Behavior {
 impl Behavior {
     /// The object a trigger acts on. Every reader of trigger links, such as
     /// references, renames and copies, goes through this and [`Self::target_mut`].
-    pub fn target(&self) -> Option<&str> {
+    pub fn target(&self) -> Option<Uuid> {
         match self {
-            Self::OpenDoorOnEnter { target, .. } | Self::Activate { target, .. } => Some(target),
+            Self::OpenDoorOnEnter { target, .. } | Self::Activate { target, .. } => Some(*target),
             Self::EnterScene { .. } => None,
         }
     }
 
-    pub fn target_mut(&mut self) -> Option<&mut String> {
+    pub fn target_mut(&mut self) -> Option<&mut Uuid> {
         match self {
             Self::OpenDoorOnEnter { target, .. } | Self::Activate { target, .. } => Some(target),
             Self::EnterScene { .. } => None,
@@ -156,12 +173,18 @@ impl Behavior {
 
 /// A named set of objects that the editor lists, selects, moves and duplicates
 /// as one item. Members keep their own world positions.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-steelgum-record" = "object"))]
 pub struct SceneGroup {
+    /// The group's label, unique among the scene's objects and groups.
     pub id: String,
+    /// The group's identity. Tools mint it; it never changes.
+    pub uuid: Uuid,
     pub name: String,
-    pub members: Vec<String>,
+    /// The UUIDs of the objects and groups in the group.
+    #[schemars(extend("items" = {"type": "string", "format": "uuid", "minLength": 36, "maxLength": 36, "x-steelgum-ref": "object"}))]
+    pub members: Vec<Uuid>,
     /// Typed gameplay values for the group as a whole, such as a building's role.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub properties: std::collections::BTreeMap<String, object_properties::PropertyValue>,
@@ -190,10 +213,13 @@ pub struct Scene {
     coplanar_overlaps: OnceLock<Vec<[usize; 2]>>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SceneDocument {
+    kind: String,
     version: u32,
+    /// The scene file's identity, which stays when the file moves.
+    uuid: Uuid,
     /// Sun, ambient light, sky and fog. None uses the project's lighting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     environment: Option<environment::Environment>,
@@ -206,14 +232,36 @@ struct SceneDocument {
 pub enum SceneError {
     #[error("could not parse scene JSON")]
     Json(#[from] serde_json::Error),
-    #[error("unsupported scene version {0}, expected 1 to {SCENE_VERSION}")]
-    UnsupportedVersion(u32),
+    /// The file is not a current `steelgum.scene` document: an older
+    /// version, which names the upgrade command, a newer one, or no header.
+    #[error(transparent)]
+    Header(#[from] kinds::KindError),
+    #[error(transparent)]
+    EngineKinds(#[from] kinds::EngineKindsError),
     #[error(
         "object ID {0:?} must contain only lowercase ASCII letters, digits, hyphens, or underscores, and must not be shaped like a UUID"
     )]
     InvalidId(String),
     #[error("duplicate scene object ID {0:?}")]
     DuplicateId(String),
+    #[error("UUID {uuid} names both {first:?} and {second:?}; every record needs its own UUID")]
+    DuplicateUuid {
+        uuid: Uuid,
+        first: String,
+        second: String,
+    },
+    #[error(
+        "{holder:?} names {uuid} as its {role}, but no object or group in the scene has that UUID"
+    )]
+    Dangling {
+        holder: String,
+        role: &'static str,
+        uuid: Uuid,
+    },
+    #[error(
+        "the edit changes the UUID of {0}. A UUID never changes: delete and create the record instead"
+    )]
+    UuidChanged(String),
     #[error(
         "object {0:?} needs a non-empty display name of up to {MAX_DISPLAY_NAME_LENGTH} characters without control characters"
     )]
@@ -223,29 +271,15 @@ pub enum SceneError {
     #[error("object {0:?} needs a rotation of finite degrees")]
     InvalidRotation(String),
     #[error(
-        "object rotation and group properties need scene version {FIRST_STRUCTURE_ROTATION_VERSION} or later"
-    )]
-    RotationNeedsVersion,
-    #[error(
         "trigger {0:?} needs a different, solid target without a mover and a finite positive lift"
     )]
     InvalidDoorTrigger(String),
-    #[error(
-        "scene exit {0:?} must be pass-through and name a project-relative scene and a valid arrival ID"
-    )]
+    #[error("scene exit {0:?} must be pass-through")]
     InvalidSceneExit(String),
-    #[error("groups need scene version {FIRST_GROUP_VERSION} or later")]
-    GroupsNeedVersion,
-    #[error("object properties need scene version {FIRST_PROPERTIES_VERSION} or later")]
-    PropertiesNeedVersion,
     #[error(
         "{0:?} has invalid properties: keys must be stable IDs and values finite numbers, true or false, or short text"
     )]
     InvalidProperties(String),
-    #[error("surface materials need scene version {FIRST_MATERIAL_VERSION} or later")]
-    MaterialNeedsVersion,
-    #[error("object {0:?} names a material that is not a valid stable ID")]
-    InvalidMaterialId(String),
     #[error("invalid scene environment: {0}")]
     InvalidEnvironment(String),
     #[error("object {object:?} has an invalid light: {reason}")]
@@ -254,16 +288,8 @@ pub enum SceneError {
         "group {0:?} needs a unique ID, a valid name and at least one existing object that no other group lists"
     )]
     InvalidGroup(String),
-    #[error(
-        "destructible structures need scene version {FIRST_STRUCTURE_ROTATION_VERSION} or later"
-    )]
-    StructuresNeedVersion,
     #[error("structure group {group:?} is invalid: {reason}")]
     InvalidStructure { group: String, reason: String },
-    #[error(
-        "movers, interactables, activate triggers, the scene environment and object lights need scene version {FIRST_LOGIC_VERSION} or later"
-    )]
-    LogicNeedsVersion,
     /// Rules broken inside objects, each at a JSON Pointer into the scene file.
     #[error("{}", describe_problems(.0))]
     Problems(Vec<json_schema::Problem>),
@@ -275,24 +301,21 @@ impl SceneError {
         match self {
             Self::InvalidId(id)
             | Self::DuplicateId(id)
+            | Self::DuplicateUuid { second: id, .. }
+            | Self::Dangling { holder: id, .. }
             | Self::InvalidName(id)
             | Self::InvalidBounds(id)
             | Self::InvalidRotation(id)
             | Self::InvalidDoorTrigger(id)
             | Self::InvalidSceneExit(id)
             | Self::InvalidProperties(id)
-            | Self::InvalidMaterialId(id)
             | Self::InvalidGroup(id)
             | Self::InvalidStructure { group: id, .. }
             | Self::InvalidLight { object: id, .. } => Some(id),
             Self::Json(_)
-            | Self::UnsupportedVersion(_)
-            | Self::RotationNeedsVersion
-            | Self::GroupsNeedVersion
-            | Self::PropertiesNeedVersion
-            | Self::MaterialNeedsVersion
-            | Self::StructuresNeedVersion
-            | Self::LogicNeedsVersion
+            | Self::Header(_)
+            | Self::EngineKinds(_)
+            | Self::UuidChanged(_)
             | Self::InvalidEnvironment(_)
             | Self::Problems(_) => None,
         }
@@ -312,9 +335,12 @@ impl Scene {
         }
     }
 
+    /// A new empty scene with a minted UUID.
     fn empty() -> Self {
         Self::new(SceneDocument {
+            kind: <SceneDocument as kinds::EngineKind>::ID.to_owned(),
             version: SCENE_VERSION,
+            uuid: Uuid::mint(),
             environment: None,
             groups: Vec::new(),
             objects: Vec::new(),
@@ -327,16 +353,25 @@ impl Scene {
         Ok(scene)
     }
 
-    /// Parse a scene whose shape, IDs and group membership are sound but
-    /// whose content may still break the scene rules, as between the
-    /// operations of an edit batch. Edits address objects and groups through
-    /// these checks. Anything loaded, played or written goes through
-    /// [`Scene::from_json`] instead.
+    /// Every scene rule on a parsed document.
+    fn checked(document: SceneDocument) -> Result<Self, SceneError> {
+        let scene = Self::draft_document(document)?;
+        scene.check_content()?;
+        Ok(scene)
+    }
+
+    /// Parse a scene whose header, labels, UUIDs and group membership are
+    /// sound but whose content may still break the scene rules, as between
+    /// the operations of an edit batch. Edits address objects and groups
+    /// through these checks. Anything loaded, played or written goes
+    /// through [`Scene::from_json`] instead.
     pub(crate) fn draft(source: &str) -> Result<Self, SceneError> {
-        let scene: SceneDocument = serde_json::from_str(source)?;
-        if !(1..=SCENE_VERSION).contains(&scene.version) {
-            return Err(SceneError::UnsupportedVersion(scene.version));
-        }
+        scene_identity::require_current(source)?;
+        Self::draft_document(serde_json::from_str(source)?)
+    }
+
+    /// [`Scene::draft`] on a parsed document.
+    fn draft_document(scene: SceneDocument) -> Result<Self, SceneError> {
         let mut ids = HashSet::new();
         for object in &scene.objects {
             if !identity::valid_label(&object.id) {
@@ -346,25 +381,15 @@ impl Scene {
                 return Err(SceneError::DuplicateId(object.id.clone()));
             }
         }
-        scene_groups::validate(&scene.groups, &ids)?;
+        scene_identity::check_unique(&scene)?;
+        scene_groups::validate(&scene.groups, &scene.objects)?;
         Ok(Self::new(scene))
     }
 
     /// Every scene rule beyond the ones [`Scene::draft`] checks.
     fn check_content(&self) -> Result<(), SceneError> {
         let scene = &self.document;
-        if !scene.groups.is_empty() && scene.version < FIRST_GROUP_VERSION {
-            return Err(SceneError::GroupsNeedVersion);
-        }
-        if scene.version < FIRST_STRUCTURE_ROTATION_VERSION
-            && scene.groups.iter().any(|group| group.structure.is_some())
-        {
-            return Err(SceneError::StructuresNeedVersion);
-        }
         if let Some(environment) = &scene.environment {
-            if scene.version < FIRST_LOGIC_VERSION {
-                return Err(SceneError::LogicNeedsVersion);
-            }
             environment
                 .validate()
                 .map_err(SceneError::InvalidEnvironment)?;
@@ -381,40 +406,15 @@ impl Scene {
             {
                 return Err(SceneError::InvalidBounds(object.id.clone()));
             }
-            if let Some(rotation) = object.rotation {
-                if scene.version < FIRST_STRUCTURE_ROTATION_VERSION {
-                    return Err(SceneError::RotationNeedsVersion);
-                }
-                if !rotation.iter().all(|degrees| degrees.is_finite()) {
-                    return Err(SceneError::InvalidRotation(object.id.clone()));
-                }
+            if let Some(rotation) = object.rotation
+                && !rotation.iter().all(|degrees| degrees.is_finite())
+            {
+                return Err(SceneError::InvalidRotation(object.id.clone()));
             }
-            if !object.properties.is_empty() {
-                if scene.version < FIRST_PROPERTIES_VERSION {
-                    return Err(SceneError::PropertiesNeedVersion);
-                }
-                if !object_properties::well_formed(&object.properties) {
-                    return Err(SceneError::InvalidProperties(object.id.clone()));
-                }
-            }
-            let logic = object.mover.is_some()
-                || object.interactable.is_some()
-                || matches!(object.behavior, Some(Behavior::Activate { .. }));
-            if logic && scene.version < FIRST_LOGIC_VERSION {
-                return Err(SceneError::LogicNeedsVersion);
-            }
-            if let Some(material) = &object.material {
-                if scene.version < FIRST_MATERIAL_VERSION {
-                    return Err(SceneError::MaterialNeedsVersion);
-                }
-                if !identity::valid_label(material) {
-                    return Err(SceneError::InvalidMaterialId(object.id.clone()));
-                }
+            if !object_properties::well_formed(&object.properties) {
+                return Err(SceneError::InvalidProperties(object.id.clone()));
             }
             if let Some(light) = &object.light {
-                if scene.version < FIRST_LOGIC_VERSION {
-                    return Err(SceneError::LogicNeedsVersion);
-                }
                 light
                     .validate()
                     .map_err(|reason| SceneError::InvalidLight {
@@ -424,33 +424,25 @@ impl Scene {
             }
         }
         for group in &scene.groups {
-            if !group.properties.is_empty() {
-                if scene.version < FIRST_STRUCTURE_ROTATION_VERSION {
-                    return Err(SceneError::RotationNeedsVersion);
-                }
-                if !object_properties::well_formed(&group.properties) {
-                    return Err(SceneError::InvalidProperties(group.id.clone()));
-                }
+            if !object_properties::well_formed(&group.properties) {
+                return Err(SceneError::InvalidProperties(group.id.clone()));
             }
         }
+        scene_identity::check_targets(self)?;
         for object in self.objects() {
             match &object.behavior {
                 Some(Behavior::OpenDoorOnEnter { target, lift })
                     if object.solid
-                        || target == &object.id
+                        || *target == object.uuid
                         || self
-                            .object(target)
+                            .object_by_uuid(*target)
                             .is_none_or(|door| !door.solid || door.mover.is_some())
                         || !lift.is_finite()
                         || *lift <= 0. =>
                 {
                     return Err(SceneError::InvalidDoorTrigger(object.id.clone()));
                 }
-                Some(Behavior::EnterScene { scene, arrival })
-                    if object.solid
-                        || project::validate_relative(scene).is_err()
-                        || !identity::valid_label(arrival) =>
-                {
+                Some(Behavior::EnterScene { .. }) if object.solid => {
                     return Err(SceneError::InvalidSceneExit(object.id.clone()));
                 }
                 _ => {}
@@ -465,6 +457,11 @@ impl Scene {
         Ok(())
     }
 
+    /// The scene file's identity.
+    pub fn uuid(&self) -> Uuid {
+        self.document.uuid
+    }
+
     pub fn objects(&self) -> &[SceneObject] {
         &self.document.objects
     }
@@ -474,6 +471,7 @@ impl Scene {
         &mut self.document.objects
     }
 
+    /// The object with this label.
     pub fn object(&self, id: &str) -> Option<&SceneObject> {
         self.objects().iter().find(|object| object.id == id)
     }
@@ -488,15 +486,17 @@ impl Scene {
         &self.document.groups
     }
 
+    /// The group with this label.
     pub fn group(&self, id: &str) -> Option<&SceneGroup> {
         self.groups().iter().find(|group| group.id == id)
     }
 
-    /// The group that directly lists an object or group, if any.
-    pub fn group_of(&self, object: &str) -> Option<&SceneGroup> {
+    /// The group that directly lists an object or group, by label, if any.
+    pub fn group_of(&self, item: &str) -> Option<&SceneGroup> {
+        let uuid = self.uuid_of(item)?;
         self.groups()
             .iter()
-            .find(|group| group.members.iter().any(|member| member == object))
+            .find(|group| group.members.contains(&uuid))
     }
 
     pub fn to_json(&self) -> Result<String, SceneError> {
@@ -514,24 +514,33 @@ fn valid_name(name: &str) -> bool {
 mod tests {
     use super::*;
 
-    const OBJECT: &str =
-        r#"{"id":"wall","center":[0,0,1],"size":[2,3,4],"color":[123,111,22],"solid":true}"#;
+    const UUID: &str = "01900000-0000-7000-8000-000000000001";
+    const WALL: &str = "01900000-0000-7000-8000-000000000002";
+
+    fn object() -> String {
+        format!(
+            r#"{{"id":"wall","uuid":"{WALL}","center":[0,0,1],"size":[2,3,4],"color":[123,111,22],"solid":true}}"#
+        )
+    }
+
+    fn scene(objects: &str) -> String {
+        format!(r#"{{"kind":"steelgum.scene","version":7,"uuid":"{UUID}","objects":[{objects}]}}"#)
+    }
 
     #[test]
     fn round_trip_preserves_authored_identity() {
-        let scene = Scene::from_json(&format!(r#"{{"version":1,"objects":[{OBJECT}]}}"#))
-            .expect("valid scene");
+        let scene = Scene::from_json(&scene(&object())).expect("valid scene");
         let reloaded =
             Scene::from_json(&scene.to_json().expect("serializable scene")).expect("reload scene");
-        assert_eq!(
-            reloaded.object("wall").expect("stable ID").center,
-            [0.0, 0.0, 1.0]
-        );
+        let wall = reloaded.object("wall").expect("stable ID");
+        assert_eq!(wall.center, [0.0, 0.0, 1.0]);
+        assert_eq!(wall.uuid.to_string(), WALL);
+        assert_eq!(reloaded.uuid().to_string(), UUID);
     }
 
     #[test]
     fn rejects_duplicate_identity() {
-        let error = Scene::from_json(&format!(r#"{{"version":1,"objects":[{OBJECT},{OBJECT}]}}"#))
+        let error = Scene::from_json(&scene(&format!("{},{}", object(), object())))
             .expect_err("duplicate IDs are ambiguous");
         assert!(matches!(error, SceneError::DuplicateId(id) if id == "wall"));
     }

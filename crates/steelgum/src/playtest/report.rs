@@ -6,10 +6,11 @@ use super::scripted::PlaytestMode;
 use super::trace::TraceEntry;
 use crate::frame_times::FrameTimes;
 use crate::telemetry::{MAX_SCENE_EVENTS, SceneEvent};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
 pub struct Report {
     pub scene_sha256: String,
     pub ticks: u32,
@@ -56,7 +57,7 @@ fn read_scene_events<'de, D: serde::Deserializer<'de>>(
     Ok(events)
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
 pub struct Assertion {
     pub id: String,
     pub label: String,
@@ -75,7 +76,7 @@ pub struct Assertion {
     pub tick: Option<u32>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
 pub struct TriggerEvent {
     pub tick: u32,
     pub trigger: String,
@@ -83,13 +84,13 @@ pub struct TriggerEvent {
     pub scene: Option<PathBuf>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
 pub struct VisitedScene {
     pub scene: PathBuf,
     pub sha256: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct SceneTransition {
     pub tick: u32,
     pub from: PathBuf,

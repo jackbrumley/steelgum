@@ -1,17 +1,21 @@
 use super::*;
 
-const ORIGINAL: &str = "{\"version\":1,\"objects\":[\n  {\"id\":\"plate\",\"center\":[0,0,1],\"size\":[2,3,4],\"color\":[3,2,1],\"solid\":false}\n]}\n";
+static ORIGINAL: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| crate::scene_fixture::upgrade(ORIGINAL_V1, "room.json"));
+
+/// Authored in version 1; [`ORIGINAL`] is it at the current version.
+const ORIGINAL_V1: &str = "{\"version\":1,\"objects\":[\n  {\"id\":\"plate\",\"center\":[0,0,1],\"size\":[2,3,4],\"color\":[3,2,1],\"solid\":false}\n]}\n";
 
 #[test]
 fn edits_duplicates_and_restores_objects_without_overwriting_external_changes() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let path = Path::new("room.json");
-    std::fs::write(root.join(path), ORIGINAL).unwrap();
+    std::fs::write(root.join(path), &*ORIGINAL).unwrap();
     let door = apply_scene_edit(
         root,
         path,
-        ORIGINAL,
+        &ORIGINAL,
         SceneEdit::AddBox {
             target: [3., 0., 0.],
         },
@@ -22,7 +26,7 @@ fn edits_duplicates_and_restores_objects_without_overwriting_external_changes() 
     properties.color = [20, 170, 64];
     properties.size = [2., 0.2, 2.];
     properties.behavior = Some(Behavior::OpenDoorOnEnter {
-        target: door.object_id.clone(),
+        target: source.object(&door.object_id).unwrap().uuid,
         lift: 2.,
     });
     let edited = apply_scene_edit(
@@ -48,6 +52,11 @@ fn edits_duplicates_and_restores_objects_without_overwriting_external_changes() 
         scene.object("plate-copy-1").unwrap().behavior,
         scene.object("plate").unwrap().behavior
     );
+    assert_ne!(
+        scene.object("plate-copy-1").unwrap().uuid,
+        scene.object("plate").unwrap().uuid,
+        "a duplicate gets its own UUID"
+    );
     assert!(delete_object(root, path, &duplicated.after, &door.object_id).is_err());
     restore_scene(root, path, &duplicated.after, &duplicated.before).unwrap();
     assert_eq!(
@@ -65,18 +74,18 @@ fn edits_duplicates_and_restores_objects_without_overwriting_external_changes() 
 }
 
 #[test]
-fn typed_properties_raise_the_scene_version_and_must_match_the_declarations() {
+fn typed_properties_must_match_the_declarations() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let path = Path::new("room.json");
-    std::fs::write(root.join(path), ORIGINAL).unwrap();
+    std::fs::write(root.join(path), &*ORIGINAL).unwrap();
     std::fs::write(
         root.join("steelgum.json"),
-        r#"{"version":1,"name":"Test","scene":"room.json","runner":null,"assets":null,
+        r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"room.json","runner":null,"assets":null,
             "object_properties":[{"id":"cover","label":"Cover","kind":"choice","choices":["screen","shield"]}]}"#,
     )
     .unwrap();
-    let plate = Scene::from_json(ORIGINAL).unwrap();
+    let plate = Scene::from_json(&ORIGINAL).unwrap();
     let mut properties = ObjectProperties::from(plate.object("plate").unwrap());
     properties
         .properties
@@ -85,7 +94,7 @@ fn typed_properties_raise_the_scene_version_and_must_match_the_declarations() {
         apply_scene_edit(
             root,
             path,
-            ORIGINAL,
+            &ORIGINAL,
             SceneEdit::Properties {
                 id: "plate".into(),
                 properties: Box::new(properties),
@@ -94,17 +103,12 @@ fn typed_properties_raise_the_scene_version_and_must_match_the_declarations() {
     };
     let error = edit(properties.clone()).err().unwrap().to_string();
     assert!(error.contains("one of screen, shield"), "{error}");
-    assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), ORIGINAL);
+    assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), *ORIGINAL);
 
     properties
         .properties
         .insert("cover".into(), PropertyValue::Text("shield".into()));
     let receipt = edit(properties).unwrap();
-    assert!(
-        receipt.after.starts_with("{\"version\":3,"),
-        "{}",
-        receipt.after
-    );
     let saved = Scene::from_json(&receipt.after).unwrap();
     assert_eq!(
         saved.object("plate").unwrap().properties["cover"],
@@ -117,14 +121,14 @@ fn adds_a_box_near_the_target_and_rejects_stale_scene_text() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let path = Path::new("scene.json");
-    std::fs::write(root.join(path), ORIGINAL).unwrap();
-    let first = add_box(root, path, ORIGINAL, [6., 0., 2.]).unwrap();
+    std::fs::write(root.join(path), &*ORIGINAL).unwrap();
+    let first = add_box(root, path, &ORIGINAL, [6., 0., 2.]).unwrap();
     let edited = std::fs::read_to_string(root.join(path)).unwrap();
     let scene = Scene::from_json(&edited).unwrap();
     assert_eq!(scene.object(&first).unwrap().center, [6., 0.5, 2.]);
     assert!(edited.starts_with(ORIGINAL.trim_end_matches("\n]}\n")));
     assert!(matches!(
-        add_box(root, path, ORIGINAL, [6., 0., 2.]),
+        add_box(root, path, &ORIGINAL, [6., 0., 2.]),
         Err(SceneEditError::Stale)
     ));
     let second = add_box(root, path, &edited, [6., 0., 2.]).unwrap();
@@ -133,7 +137,7 @@ fn adds_a_box_near_the_target_and_rejects_stale_scene_text() {
     assert_ne!(scene.object(&second).unwrap().center, [6., 0.5, 2.]);
     let current = std::fs::read_to_string(root.join(path)).unwrap();
     assert!(matches!(
-        delete_object(root, path, ORIGINAL, &first),
+        delete_object(root, path, &ORIGINAL, &first),
         Err(SceneEditError::Stale)
     ));
     delete_object(root, path, &current, &first).unwrap();
@@ -149,9 +153,9 @@ fn changes_only_the_name_and_keeps_the_stable_id() {
     let directory = tempfile::tempdir().unwrap();
     let path = Path::new("scene.json");
     let disk_path = directory.path().join(path);
-    fs::write(&disk_path, ORIGINAL).unwrap();
+    fs::write(&disk_path, &*ORIGINAL).unwrap();
 
-    rename_object(directory.path(), path, ORIGINAL, "plate", "Lever α").unwrap();
+    rename_object(directory.path(), path, &ORIGINAL, "plate", "Lever α").unwrap();
     let text = fs::read_to_string(disk_path).unwrap();
     assert_eq!(
         text,
@@ -169,7 +173,7 @@ fn refuses_to_overwrite_an_external_edit() {
     let edited = ORIGINAL.replace("[3,2,1]", "[0,2,1]");
     fs::write(&disk_path, &edited).unwrap();
 
-    let result = rename_object(directory.path(), path, ORIGINAL, "plate", "New name");
+    let result = rename_object(directory.path(), path, &ORIGINAL, "plate", "New name");
     assert!(matches!(result, Err(RenameError::Stale)));
     assert_eq!(fs::read_to_string(disk_path).unwrap(), edited);
 }

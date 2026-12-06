@@ -10,7 +10,7 @@
 //! upgrade command can name the version of such a file. That record
 //! describes shipped formats; it is never a default for a current file.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Problem;
 
@@ -244,4 +244,60 @@ pub(super) fn stored_version(
         }
         (_, Some(_)) => Err(HeaderError::MissingKind),
     }
+}
+
+/// Check that a kind's record of unheaded versions fits its version.
+pub(super) fn check_unheaded(id: &str, version: u32, unheaded: Unheaded) -> Result<(), String> {
+    match unheaded.through() {
+        Some(through) if through == 0 || through > version => Err(format!(
+            "kind {id:?} lists unheaded versions through {through}, outside 1 to {version}"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Replace the derived schemas of the header fields with constants, and
+/// require both. A kind whose current version is unheaded has no `kind`.
+pub(super) fn header_schema(
+    id: &str,
+    version: u32,
+    unheaded: Unheaded,
+    mut schema: Value,
+) -> Result<Value, String> {
+    let headed = unheaded.is_headed(version);
+    let fields: &[&str] = if headed {
+        &[KIND_FIELD, VERSION_FIELD]
+    } else {
+        &[VERSION_FIELD]
+    };
+    let required = schema.get("required").and_then(Value::as_array);
+    for field in fields {
+        let listed = required.is_some_and(|names| names.iter().any(|name| name == field));
+        if !listed {
+            return Err(format!(
+                "kind {id:?} needs a required top-level {field} field"
+            ));
+        }
+    }
+    if !headed && schema.pointer("/properties/kind").is_some() {
+        return Err(format!(
+            "kind {id:?} version {version} is listed as unheaded but declares a kind field"
+        ));
+    }
+    let property = |field: &str| format!("/properties/{field}");
+    *schema
+        .pointer_mut(&property(VERSION_FIELD))
+        .ok_or_else(|| format!("kind {id:?} needs a top-level version field"))? = json!({
+        "const": version,
+        "description": format!("The document version. Steelgum reads only this version; `{UPGRADE_COMMAND}` raises older files."),
+    });
+    if headed {
+        *schema
+            .pointer_mut(&property(KIND_FIELD))
+            .ok_or_else(|| format!("kind {id:?} needs a top-level kind field"))? = json!({
+            "const": id,
+            "description": "The document kind. Every Steelgum file names its kind.",
+        });
+    }
+    Ok(schema)
 }

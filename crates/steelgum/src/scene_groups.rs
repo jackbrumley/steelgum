@@ -8,10 +8,9 @@ use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
+use crate::identity::Uuid;
 use crate::scene_edit::{SceneEditError, unique_id};
-use crate::{
-    Behavior, FIRST_GROUP_VERSION, Scene, SceneError, SceneGroup, SceneObject, identity, valid_name,
-};
+use crate::{Scene, SceneError, SceneGroup, SceneObject, identity, valid_name};
 
 /// An edit to the groups in one scene. Members are object or group IDs.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,37 +31,45 @@ pub enum GroupEdit {
     Ungroup { group: String },
 }
 
-pub(crate) fn validate(
-    groups: &[SceneGroup],
-    objects: &HashSet<&String>,
-) -> Result<(), SceneError> {
+/// Check labels, membership and nesting. Members are UUIDs of the scene's
+/// objects and groups.
+pub(crate) fn validate(groups: &[SceneGroup], objects: &[SceneObject]) -> Result<(), SceneError> {
     let invalid = |id: &str| Err(SceneError::InvalidGroup(id.to_owned()));
+    let labels: HashSet<&str> = objects.iter().map(|object| object.id.as_str()).collect();
+    let mut known: HashSet<Uuid> = objects.iter().map(|object| object.uuid).collect();
     let mut ids = HashSet::new();
     for group in groups {
         if !identity::valid_label(&group.id)
-            || objects.contains(&group.id)
+            || labels.contains(group.id.as_str())
             || !ids.insert(group.id.as_str())
             || !valid_name(&group.name)
             || group.members.is_empty()
         {
             return invalid(&group.id);
         }
+        known.insert(group.uuid);
     }
-    let mut parents = HashMap::new();
+    let mut parents: HashMap<Uuid, Uuid> = HashMap::new();
     for group in groups {
         for member in &group.members {
-            let known = objects.contains(member) || ids.contains(member.as_str());
-            if !known || parents.insert(member.as_str(), group.id.as_str()).is_some() {
+            if !known.contains(member) {
+                return Err(SceneError::Dangling {
+                    holder: group.id.clone(),
+                    role: "group member",
+                    uuid: *member,
+                });
+            }
+            if parents.insert(*member, group.uuid).is_some() {
                 return invalid(&group.id);
             }
         }
     }
     // Following parents from any group must end before returning to it.
     for group in groups {
-        let mut current = group.id.as_str();
+        let mut current = group.uuid;
         for _ in 0..groups.len() {
-            match parents.get(current) {
-                Some(&parent) if parent == group.id => return invalid(&group.id),
+            match parents.get(&current) {
+                Some(&parent) if parent == group.uuid => return invalid(&group.id),
                 Some(&parent) => current = parent,
                 None => break,
             }
@@ -74,16 +81,31 @@ pub(crate) fn validate(
 impl Scene {
     /// Every object inside a group, including objects in nested groups.
     pub fn group_objects(&self, id: &str) -> Vec<&SceneObject> {
+        self.uuid_of(id)
+            .map_or_else(Vec::new, |uuid| self.group_objects_by_uuid(uuid))
+    }
+
+    /// [`Scene::group_objects`] by UUID.
+    pub fn group_objects_by_uuid(&self, uuid: Uuid) -> Vec<&SceneObject> {
         let mut objects = Vec::new();
-        let mut pending = vec![id];
+        let mut pending = vec![uuid];
         while let Some(current) = pending.pop() {
-            if let Some(object) = self.object(current) {
+            if let Some(object) = self.object_by_uuid(current) {
                 objects.push(object);
-            } else if let Some(group) = self.group(current) {
-                pending.extend(group.members.iter().rev().map(String::as_str));
+            } else if let Some(group) = self.group_by_uuid(current) {
+                pending.extend(group.members.iter().rev());
             }
         }
         objects
+    }
+
+    /// The labels of a group's direct members, in order.
+    pub fn member_labels(&self, group: &str) -> Vec<&str> {
+        self.group(group).map_or_else(Vec::new, |group| {
+            (group.members.iter())
+                .filter_map(|member| self.label_of(*member))
+                .collect()
+        })
     }
 
     /// True when `id` is `group` or sits anywhere inside it.
@@ -138,14 +160,16 @@ pub(crate) fn edit(
             let shared_parent = (parents.len() == 1)
                 .then(|| parents.into_iter().next().flatten())
                 .flatten();
+            let uuids = uuids(scene, &members);
             let group = SceneGroup {
                 id: unique_id(scene, "group")?,
+                uuid: Uuid::mint(),
                 name: if valid_name(&name) {
                     name
                 } else {
                     "Group".into()
                 },
-                members: members.clone(),
+                members: uuids.clone(),
                 properties: Default::default(),
                 structure: None,
             };
@@ -154,10 +178,10 @@ pub(crate) fn edit(
             if let Some(parent) = &shared_parent
                 && let Some(parent) = groups.iter_mut().find(|candidate| &candidate.id == parent)
             {
-                parent.members.push(id.clone());
+                parent.members.push(group.uuid);
             }
-            for member in &members {
-                remove_member(&mut groups, member);
+            for member in &uuids {
+                remove_member(&mut groups, *member);
             }
             groups.push(group);
             Ok((write_groups(source, &groups)?, id))
@@ -183,8 +207,9 @@ pub(crate) fn edit(
             if moving.is_empty() {
                 return Ok((source.to_owned(), selected));
             }
+            let moving = uuids(scene, &moving);
             for member in &moving {
-                remove_member(&mut groups, member);
+                remove_member(&mut groups, *member);
             }
             if let Some(group) = &group {
                 groups
@@ -232,7 +257,7 @@ pub(crate) fn edit(
                 let at = candidate
                     .members
                     .iter()
-                    .position(|member| *member == group)?;
+                    .position(|member| *member == removed.uuid)?;
                 Some((candidate, at))
             });
             if let Some((parent, at)) = parent {
@@ -249,6 +274,14 @@ fn name_of<'a>(scene: &'a Scene, id: &'a str) -> &'a str {
         .map(SceneObject::display_name)
         .or_else(|| scene.group(id).map(|group| group.name.as_str()))
         .unwrap_or(id)
+}
+
+/// The UUIDs of objects and groups [`existing`] checked.
+fn uuids(scene: &Scene, members: &[String]) -> Vec<Uuid> {
+    members
+        .iter()
+        .filter_map(|member| scene.uuid_of(member))
+        .collect()
 }
 
 /// The requested objects and groups without repeats, each checked to exist.
@@ -270,8 +303,10 @@ fn existing(scene: &Scene, members: Vec<String>) -> Result<Vec<String>, SceneEdi
     Ok(members)
 }
 
-/// Copy a group and everything inside it beside the original. Door triggers
-/// that point inside the group point at the copied doors.
+/// Copy a group and everything inside it beside the original. Every copy
+/// gets a new UUID, and references inside the copied set (members, trigger
+/// targets, structure pieces) follow the copies; references to records
+/// outside it keep theirs.
 fn duplicate(
     source: &str,
     scene: &Scene,
@@ -286,46 +321,44 @@ fn duplicate(
         taken.insert(id.clone());
         Ok(id)
     };
+    let root = scene
+        .group(group)
+        .ok_or_else(|| SceneEditError::MissingGroup(group.to_owned()))?;
     let mut nested = Vec::new();
-    let mut pending = vec![group];
+    let mut pending = vec![root];
     while let Some(current) = pending.pop() {
-        let current = scene
-            .group(current)
-            .ok_or_else(|| SceneEditError::MissingGroup(current.to_owned()))?;
-        pending.extend(
-            current
-                .members
-                .iter()
-                .map(String::as_str)
-                .filter(|member| scene.group(member).is_some()),
-        );
+        pending.extend((current.members.iter()).filter_map(|member| scene.group_by_uuid(*member)));
         nested.push(current);
     }
     let objects = scene.group_objects(group);
-    let mut renamed: HashMap<&str, String> = HashMap::new();
+    let mut copies: HashMap<Uuid, (String, Uuid)> = HashMap::new();
     for object in &objects {
-        renamed.insert(object.id.as_str(), fresh(format!("{}-copy", object.id))?);
+        let label = fresh(format!("{}-copy", object.id))?;
+        copies.insert(object.uuid, (label, Uuid::mint()));
     }
     for original in &nested {
-        renamed.insert(original.id.as_str(), fresh("group".into())?);
+        copies.insert(original.uuid, (fresh("group".into())?, Uuid::mint()));
     }
+    let remap = |uuid: Uuid| copies.get(&uuid).map(|(_, copy)| *copy);
     let mut changed = source.to_owned();
     for object in objects {
         let mut copy = object.clone();
-        copy.id = renamed[object.id.as_str()].clone();
+        (copy.id, copy.uuid) = copies[&object.uuid].clone();
         copy.center[0] += shift;
-        if let Some(target) = copy.behavior.as_mut().and_then(Behavior::target_mut)
-            && let Some(copied) = renamed.get(target.as_str())
+        if let Some(target) = copy.behavior.as_mut().and_then(crate::Behavior::target_mut)
+            && let Some(copied) = remap(*target)
         {
-            target.clone_from(copied);
+            *target = copied;
         }
         changed = crate::scene_edit::append_object(&changed, &copy)?;
     }
     let mut groups = scene.groups().to_vec();
     for original in nested {
+        let (id, uuid) = copies[&original.uuid].clone();
         groups.push(SceneGroup {
-            id: renamed[original.id.as_str()].clone(),
-            name: if original.id == group {
+            id,
+            uuid,
+            name: if original.uuid == root.uuid {
                 copy_name(&original.name)
             } else {
                 original.name.clone()
@@ -333,25 +366,24 @@ fn duplicate(
             members: original
                 .members
                 .iter()
-                .map(|member| renamed[member.as_str()].clone())
+                .map(|member| remap(*member).unwrap_or(*member))
                 .collect(),
             properties: original.properties.clone(),
             structure: match &original.structure {
                 Some(structure) => Some(
-                    crate::scene_structures::rename_pieces(structure, |id| {
-                        renamed.get(id).cloned()
-                    })
-                    .ok_or_else(|| crate::SceneError::InvalidStructure {
-                        group: original.id.clone(),
-                        reason: "a piece with its own density was not copied".into(),
+                    crate::scene_structures::rename_pieces(structure, remap).ok_or_else(|| {
+                        crate::SceneError::InvalidStructure {
+                            group: original.id.clone(),
+                            reason: "a piece with its own density was not copied".into(),
+                        }
                     })?,
                 ),
                 None => None,
             },
         });
     }
-    let id = renamed[group].clone();
-    add_beside(&mut groups, group, &id);
+    let (id, uuid) = copies[&root.uuid].clone();
+    add_beside(&mut groups, root.uuid, uuid);
     Ok((write_groups(&changed, &groups)?, id))
 }
 
@@ -366,8 +398,8 @@ fn copy_name(name: &str) -> String {
 
 /// Take an item out of its group. A group left empty is removed from its own
 /// parent in turn.
-pub(crate) fn remove_member(groups: &mut Vec<SceneGroup>, item: &str) {
-    let mut removing = vec![item.to_owned()];
+pub(crate) fn remove_member(groups: &mut Vec<SceneGroup>, item: Uuid) {
+    let mut removing = vec![item];
     while let Some(item) = removing.pop() {
         for group in groups.iter_mut() {
             group.members.retain(|member| *member != item);
@@ -376,19 +408,19 @@ pub(crate) fn remove_member(groups: &mut Vec<SceneGroup>, item: &str) {
             .into_iter()
             .partition(|group| group.members.is_empty());
         *groups = kept;
-        removing.extend(empty.into_iter().map(|group| group.id));
+        removing.extend(empty.into_iter().map(|group| group.uuid));
     }
 }
 
 /// Put a copied object or group in the same group as its source.
-pub(crate) fn add_beside(groups: &mut [SceneGroup], source: &str, copy: &str) -> bool {
+pub(crate) fn add_beside(groups: &mut [SceneGroup], source: Uuid, copy: Uuid) -> bool {
     let Some(group) = groups
         .iter_mut()
-        .find(|group| group.members.iter().any(|member| member == source))
+        .find(|group| group.members.contains(&source))
     else {
         return false;
     };
-    group.members.push(copy.to_owned());
+    group.members.push(copy);
     true
 }
 
@@ -412,8 +444,6 @@ pub(crate) fn rename(
 
 #[derive(Deserialize)]
 struct Layout<'a> {
-    #[serde(borrow)]
-    version: &'a RawValue,
     #[serde(borrow, default)]
     groups: Option<&'a RawValue>,
     #[serde(borrow)]
@@ -434,7 +464,6 @@ fn offset(source: &str, value: &RawValue) -> std::ops::Range<usize> {
 /// Replace the scene's group list, adding it before `objects` when absent.
 ///
 /// The list is rewritten one group per line. Objects keep their exact text.
-/// Writing groups into a version 1 scene raises it to the first group version.
 pub(crate) fn write_groups(source: &str, groups: &[SceneGroup]) -> Result<String, SceneEditError> {
     let layout: Layout<'_> = serde_json::from_str(source).map_err(SceneError::from)?;
     let objects = offset(source, layout.objects);
@@ -457,20 +486,13 @@ pub(crate) fn write_groups(source: &str, groups: &[SceneGroup]) -> Result<String
             entries.join(&format!(",\n{indent}  "))
         )
     };
-    let mut edits = vec![match layout.groups {
+    let edits = vec![match layout.groups {
         Some(existing) => (offset(source, existing), list),
         None => {
             let separator = if indent.is_empty() { " " } else { "\n" };
             (key..key, format!("\"groups\": {list},{separator}{indent}"))
         }
     }];
-    let current: u32 = serde_json::from_str(layout.version.get()).map_err(SceneError::from)?;
-    if !groups.is_empty() && current < FIRST_GROUP_VERSION {
-        edits.push((
-            offset(source, layout.version),
-            FIRST_GROUP_VERSION.to_string(),
-        ));
-    }
     Ok(apply(source, edits))
 }
 

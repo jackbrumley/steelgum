@@ -8,21 +8,31 @@
 //!
 //! Several MCP server processes append at once, so every write holds a file
 //! lock, rereads the log and replaces it atomically.
+//!
+//! The log is the per-user kind `steelgum.agent-activity`: a header line
+//! with `kind` and `version`, then one entry per line. Version 1 is the log
+//! without a header line; version 2 adds it. Reading an older log upgrades
+//! it and writes it back, under the lock.
 
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
+use steelgum::kinds::per_user;
+use steelgum::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
 
 mod images;
 pub(crate) mod sessions;
 #[cfg(test)]
 mod tests;
 
-/// Version 3 added `studio`; older logs are left behind, as local tool state.
+/// The folder keeps the name of the third log layout, which added `studio`;
+/// logs of earlier layouts are left behind, as local tool state. The header
+/// line now carries the version.
 const DIRECTORY: &str = "agent-activity-v3";
 /// Entries kept per worktree. Older entries and their images are removed.
 const KEEP: usize = 500;
@@ -35,7 +45,7 @@ const MAX_OBJECTS: usize = 64;
 const MAX_ERROR_CHARS: usize = 600;
 
 /// One MCP tool call.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Entry {
     /// Increases by one per entry in this worktree's log.
@@ -66,7 +76,7 @@ pub(crate) struct Entry {
 }
 
 /// Which MCP server process, client and agent made a call.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Session {
     pub(crate) server_pid: u32,
@@ -99,7 +109,7 @@ impl Session {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Client {
     pub(crate) name: String,
@@ -108,7 +118,7 @@ pub(crate) struct Client {
 }
 
 /// A copy of one image a call produced, saved beside the log.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Image {
     /// The view or shot name the tool gave the image.
@@ -122,7 +132,7 @@ pub(crate) struct Image {
 
 /// Skinned or rigid models on one skeleton and the clip pose they showed,
 /// as `steelgum_render` and `steelgum_animation_strip` name them.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StudioSubject {
     /// The first asset's skin is the skeleton the others bind to.
@@ -137,7 +147,7 @@ pub(crate) struct StudioSubject {
     pub(crate) in_place: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StudioAsset {
     pub(crate) path: PathBuf,
@@ -146,7 +156,7 @@ pub(crate) struct StudioAsset {
 }
 
 /// A `.clip.json` file, or an animation in a GLB (the first asset's when no asset is named).
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StudioClip {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,7 +172,7 @@ fn is_zero_time(time: &f32) -> bool {
 }
 
 /// A world-space camera pose. Exactly one of the two projections is set.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Camera {
     pub(crate) eye: [f32; 3],
@@ -191,6 +201,75 @@ impl Camera {
             "a camera needs exactly one of vertical_fov_degrees and orthographic_height"
         );
         Ok(())
+    }
+}
+
+/// A worktree's whole log as one document: the header line's fields and
+/// the entries on the lines after it.
+#[derive(Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ActivityLog {
+    kind: String,
+    version: u32,
+    entries: Vec<Entry>,
+}
+
+impl EngineKind for ActivityLog {
+    const ID: &'static str = "steelgum.agent-activity";
+    const VERSION: u32 = 2;
+    const LABEL: &'static str = "Agent activity log";
+    const DESCRIPTION: &'static str = "What agents did through Steelgum's MCP tools in one worktree: a header line, then one JSON entry per tool call.";
+    const LOCATION: Location =
+        Location::UserState("Steelgum's state folder, agent-activity-v3/<worktree>.jsonl");
+    const SCOPE: Scope = Scope::PerUser;
+    const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+
+    fn migrations() -> Vec<Migration> {
+        // Version 2 adds only the header line the registry's fields become.
+        vec![Migration {
+            from: 1,
+            upgrade: |_, _| Ok(()),
+        }]
+    }
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            let previous = index.checked_sub(1).map(|previous| &self.entries[previous]);
+            if let Err(error) = validate(entry, previous) {
+                problems.push(Problem {
+                    pointer: format!("/entries/{index}"),
+                    message: format!("{error:#}"),
+                });
+            }
+        }
+        problems
+    }
+
+    /// Per-user state names no project file.
+    fn named_files(&self) -> Vec<steelgum::kinds::NamedFile> {
+        Vec::new()
+    }
+}
+
+impl ActivityLog {
+    fn new(entries: Vec<Entry>) -> Self {
+        Self {
+            kind: Self::ID.to_owned(),
+            version: Self::VERSION,
+            entries,
+        }
+    }
+
+    /// The header line, then one line per entry.
+    fn encode(&self) -> serde_json::Result<Vec<u8>> {
+        let mut text = serde_json::to_vec(&json!({"kind": self.kind, "version": self.version}))?;
+        text.push(b'\n');
+        for entry in &self.entries {
+            serde_json::to_writer(&mut text, entry)?;
+            text.push(b'\n');
+        }
+        Ok(text)
     }
 }
 
@@ -261,14 +340,7 @@ fn record_with(
     let image_directory = images_directory(&path);
     fs::create_dir_all(&image_directory)
         .with_context(|| format!("Could not create {}", image_directory.display()))?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path.with_extension("lock"))
-        .context("Could not open the agent activity lock")?;
-    lock.lock()
-        .context("Could not lock the agent activity log")?;
+    let _lock = lock(&path)?;
     let mut entries = read_entries(&path)?;
     let seq = entries.last().map_or(1, |entry| entry.seq + 1);
     let (images, image_errors) = images::copy(&image_directory, seq, new.images);
@@ -296,26 +368,42 @@ fn record_with(
     let start = entries.len().saturating_sub(limits.keep);
     entries.drain(..start);
     images::cap(&mut entries, limits.image_bytes);
-    let mut text = Vec::new();
-    for entry in &entries {
-        serde_json::to_writer(&mut text, entry)?;
-        text.push(b'\n');
-    }
-    steelgum::file_edit::replace_local_state(&path, &text)
+    let log = ActivityLog::new(entries);
+    steelgum::file_edit::replace_local_state(&path, &log.encode()?)
         .with_context(|| format!("Could not save {}", path.display()))?;
-    images::remove_unreferenced(&image_directory, &entries)?;
+    images::remove_unreferenced(&image_directory, &log.entries)?;
     Ok(image_errors)
+}
+
+/// Hold the log's lock. Readers take it too, because reading an older log
+/// writes it back upgraded.
+fn lock(path: &Path) -> Result<fs::File> {
+    if let Some(directory) = path.parent() {
+        fs::create_dir_all(directory)
+            .with_context(|| format!("Could not create {}", directory.display()))?;
+    }
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("lock"))
+        .context("Could not open the agent activity lock")?;
+    lock.lock()
+        .context("Could not lock the agent activity log")?;
+    Ok(lock)
 }
 
 /// Read a worktree's log. A missing log is empty.
 pub(crate) fn read_log(state: &Path, worktree: &Path) -> Result<Log> {
     let path = log_path(state, worktree)?;
+    let _lock = lock(&path)?;
     Ok(Log {
         entries: read_entries(&path)?,
         images: images_directory(&path),
     })
 }
 
+/// The entries of a log, upgrading an older log and writing it back.
 fn read_entries(path: &Path) -> Result<Vec<Entry>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
@@ -329,18 +417,22 @@ fn read_entries(path: &Path) -> Result<Vec<Entry>> {
         "{} exceeds the agent activity size limit",
         path.display()
     );
-    let mut entries: Vec<Entry> = Vec::new();
+    let mut lines = Vec::new();
     for (index, line) in text.lines().enumerate() {
-        let entry = serde_json::from_str(line)
-            .map_err(anyhow::Error::from)
-            .and_then(|entry: Entry| {
-                validate(&entry, entries.last())?;
-                Ok(entry)
-            })
+        let value: Value = serde_json::from_str(line)
             .with_context(|| format!("{} line {}", path.display(), index + 1))?;
-        entries.push(entry);
+        lines.push(value);
     }
-    Ok(entries)
+    // Version 1 has no header line; entries never have a `kind` field.
+    let mut document = match lines.first() {
+        Some(Value::Object(header)) if header.contains_key("kind") => header.clone(),
+        _ => Map::new(),
+    };
+    let entries = lines.split_off(usize::from(!document.is_empty()));
+    document.insert("entries".into(), Value::Array(entries));
+    let kind = crate::local_kinds::kind::<ActivityLog>()?;
+    let log = per_user::load(kind, path, Value::Object(document), ActivityLog::encode)?;
+    Ok(log.document.entries)
 }
 
 fn validate(entry: &Entry, previous: Option<&Entry>) -> Result<()> {

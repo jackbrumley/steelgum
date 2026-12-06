@@ -1,0 +1,258 @@
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "const": "steelgum.editor-settings",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "version": {
+      "const": 2,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    },
+    "viewport": {
+      "$ref": "#/$defs/ViewportSettings",
+      "default": {
+        "quality": {
+          "shadows": "high",
+          "render_scale": "full",
+          "flat_lighting": false,
+          "show_grid": false,
+          "hide_editor_overlays": false
+        },
+        "look": {
+          "sensitivity": "three_quarters",
+          "direction": "grab_scene"
+        },
+        "movement_speed": "normal",
+        "camera_collision": false,
+        "inspection_zoom": "two",
+        "show_fps": true
+      }
+    },
+    "agents": {
+      "$ref": "#/$defs/AgentSettings",
+      "default": {
+        "mcp_enabled": false,
+        "open_projects": false
+      }
+    },
+    "setup": {
+      "$ref": "#/$defs/SetupSettings",
+      "default": {
+        "paths": {},
+        "dismissed": []
+      }
+    }
+  },
+  "required": [
+    "kind",
+    "version"
+  ],
+  "description": "`settings.json`: the header and the saved settings. A missing section\ntakes its defaults, so a person may write only what they change.",
+  "title": "SettingsFile",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ViewportSettings": {
+      "type": "object",
+      "properties": {
+        "quality": {
+          "$ref": "#/$defs/ViewportQuality",
+          "default": {
+            "shadows": "high",
+            "render_scale": "full",
+            "flat_lighting": false,
+            "show_grid": false,
+            "hide_editor_overlays": false
+          }
+        },
+        "look": {
+          "$ref": "#/$defs/LookSettings",
+          "default": {
+            "sensitivity": "three_quarters",
+            "direction": "grab_scene"
+          }
+        },
+        "movement_speed": {
+          "$ref": "#/$defs/MovementSpeed",
+          "default": "normal"
+        },
+        "camera_collision": {
+          "type": "boolean",
+          "default": false
+        },
+        "inspection_zoom": {
+          "$ref": "#/$defs/InspectionZoom",
+          "default": "two"
+        },
+        "show_fps": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "ViewportQuality": {
+      "type": "object",
+      "properties": {
+        "shadows": {
+          "$ref": "#/$defs/Shadows",
+          "default": "high"
+        },
+        "render_scale": {
+          "$ref": "#/$defs/RenderScale",
+          "default": "full"
+        },
+        "flat_lighting": {
+          "type": "boolean",
+          "default": false
+        },
+        "show_grid": {
+          "type": "boolean",
+          "default": false
+        },
+        "hide_editor_overlays": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "Shadows": {
+      "type": "string",
+      "enum": [
+        "off",
+        "low",
+        "high"
+      ]
+    },
+    "RenderScale": {
+      "type": "string",
+      "enum": [
+        "half",
+        "three_quarters",
+        "full"
+      ]
+    },
+    "LookSettings": {
+      "type": "object",
+      "properties": {
+        "sensitivity": {
+          "$ref": "#/$defs/LookSensitivity",
+          "default": "three_quarters"
+        },
+        "direction": {
+          "$ref": "#/$defs/LookDirection",
+          "default": "grab_scene"
+        }
+      }
+    },
+    "LookSensitivity": {
+      "type": "string",
+      "enum": [
+        "half",
+        "three_quarters",
+        "full",
+        "one_and_quarter"
+      ]
+    },
+    "LookDirection": {
+      "type": "string",
+      "enum": [
+        "grab_scene",
+        "mouse_look"
+      ]
+    },
+    "MovementSpeed": {
+      "type": "string",
+      "enum": [
+        "slow",
+        "normal",
+        "fast",
+        "very_fast"
+      ]
+    },
+    "InspectionZoom": {
+      "type": "string",
+      "enum": [
+        "two",
+        "four",
+        "six",
+        "eight"
+      ]
+    },
+    "AgentSettings": {
+      "type": "object",
+      "properties": {
+        "mcp_enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "open_projects": {
+          "type": "boolean",
+          "description": "Whether agents may open and switch the window's project.",
+          "default": false
+        }
+      },
+      "description": "What coding agents on this computer may do through `steelgum --mcp`."
+    },
+    "SetupSettings": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "alsa": {
+              "type": "string"
+            },
+            "blender": {
+              "type": "string"
+            },
+            "cargo": {
+              "type": "string"
+            },
+            "git": {
+              "type": "string"
+            },
+            "gpu_driver": {
+              "type": "string"
+            },
+            "python": {
+              "type": "string"
+            },
+            "rustup": {
+              "type": "string"
+            },
+            "sccache": {
+              "type": "string"
+            }
+          },
+          "description": "The path set with \"Set path…\" for each dependency.",
+          "default": {}
+        },
+        "dismissed": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/DependencyId"
+          },
+          "description": "Optional dependencies the person chose not to hear about at launch.\nThe features that need one still name it when they cannot run.",
+          "default": []
+        }
+      },
+      "description": "Settings → Setup: where to find dependencies installed outside the\nusual places, and which optional ones the launch check stays quiet about."
+    },
+    "DependencyId": {
+      "type": "string",
+      "enum": [
+        "git",
+        "gpu_driver",
+        "rustup",
+        "cargo",
+        "alsa",
+        "blender",
+        "sccache",
+        "python"
+      ],
+      "description": "A stable ID for each dependency. Settings and reports use the\nsnake-case form, such as `gpu_driver`."
+    }
+  }
+}

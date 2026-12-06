@@ -4,13 +4,14 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use glam::{Quat, Vec3};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{AnimationError, Pose, PosedAttachment, Skeleton, Transform, invalid};
 use steelgum_platform::error_chain::ErrorChain;
 
 /// How a curve moves between keyframes.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Interpolation {
     /// Translations and scales blend linearly; rotations by spherical
@@ -28,7 +29,7 @@ impl Interpolation {
 }
 
 /// Keyframes of one value over time. Times are seconds in increasing order.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Curve<T> {
     pub times: Vec<f32>,
@@ -130,15 +131,20 @@ impl<T: Keyframe> Curve<T> {
 }
 
 /// Curves for a transform's parts. A missing curve leaves that part at its base value.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TransformTrack {
+    /// Vectors `[x, y, z]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Curve<[f32; 3]>>")]
     pub translation: Option<Curve<Vec3>>,
     /// Quaternions `[x, y, z, w]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Curve<[f32; 4]>>")]
     pub rotation: Option<Curve<Quat>>,
+    /// Vectors `[x, y, z]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Curve<[f32; 3]>>")]
     pub scale: Option<Curve<Vec3>>,
 }
 
@@ -191,7 +197,7 @@ impl TransformTrack {
 }
 
 /// A model carried along with the skeleton, such as a held weapon.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttachmentTrack {
     pub name: String,
@@ -205,7 +211,7 @@ pub struct AttachmentTrack {
 }
 
 /// Keyframed local joint transforms, root motion and attachments.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Clip {
     pub name: String,

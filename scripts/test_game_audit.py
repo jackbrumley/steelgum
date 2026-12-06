@@ -333,7 +333,7 @@ class GameAuditTest(GameFixture, unittest.TestCase):
     def test_malformed_ledgers_fail(self):
         ledger = self.init()
         broken = [
-            dict(ledger, version=3),
+            dict(ledger, version=4),
             dict(ledger, rules_version=0),
             dict(ledger, extra=True),
             dict(ledger, baseline=dict(ledger["baseline"], lines=-1)),

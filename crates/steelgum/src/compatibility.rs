@@ -4,7 +4,8 @@
 //! playtest route and every registered data document, and reports each
 //! problem with its file, the JSON Pointer of the field and the reason. A file
 //! written for a newer engine is reported as such, with each field this
-//! engine does not know named on its own. The same report backs
+//! engine does not know named on its own. A referenced file whose `.uid`
+//! sidecar records no provenance is a warning. The same report backs
 //! `steelgum_validate` and `cargo dev verify-game`.
 //!
 //! Data documents are checked against the game's schemas. Their check
@@ -23,6 +24,7 @@ use steelgum_platform::error_chain::ErrorChain;
 
 mod field_path;
 mod files;
+mod provenance;
 mod scenes;
 #[cfg(test)]
 mod tests;
@@ -45,6 +47,9 @@ pub enum ProblemKind {
     NewerVersion,
     /// The file's version was never valid.
     UnsupportedVersion,
+    /// The file's version, or its missing header, is older than this
+    /// engine reads. The upgrade command raises it.
+    OlderVersion,
     /// A value breaks one of Steelgum's rules.
     Invalid,
     /// A reference to another object, scene or material does not resolve.
@@ -55,6 +60,8 @@ pub enum ProblemKind {
     Missing,
     /// Two rendered boxes share a face on one plane and can flicker.
     CoplanarFaces,
+    /// A referenced file's sidecar records no provenance. A warning.
+    NoProvenance,
 }
 
 /// One problem in one file.
@@ -166,6 +173,7 @@ pub fn check_project(root: &Path) -> CompatibilityReport {
     );
     if let Some(manifest) = &manifest {
         files::check_documents(root, manifest, &mut report);
+        provenance::check(root, &mut report);
     }
     report.valid = report.errors.is_empty();
     report
@@ -248,6 +256,35 @@ fn check_version(
     false
 }
 
+/// Report a file of an engine kind that is older than its current version,
+/// or lacks the header. Newer versions are reported by [`check_version`].
+fn check_header<T: crate::kinds::EngineKind>(
+    file: &Path,
+    value: &Value,
+    report: &mut CompatibilityReport,
+) -> bool {
+    let kind = match crate::kinds::engine_kind::<T>() {
+        Ok(kind) => kind,
+        Err(error) => {
+            report.error(Problem::new(
+                file,
+                ProblemKind::Invalid,
+                ErrorChain(&error).to_string(),
+            ));
+            return false;
+        }
+    };
+    let Err(error) = kind.require_current(value) else {
+        return true;
+    };
+    for problem in error.problems {
+        report.error(
+            Problem::new(file, ProblemKind::OlderVersion, problem.message).at(problem.pointer),
+        );
+    }
+    false
+}
+
 /// Check `steelgum.json`. Returns the manifest when it loads, and the
 /// starting scene path when one can be read even from an invalid manifest.
 fn check_manifest(
@@ -270,7 +307,8 @@ fn check_manifest(
         .get("scene")
         .and_then(Value::as_str)
         .map(PathBuf::from);
-    let version_ok = check_version(file, &value, "project", PROJECT_VERSION, report);
+    let version_ok = check_version(file, &value, "project", PROJECT_VERSION, report)
+        && check_header::<ProjectManifest>(file, &value, report);
     let fields = field_problems(&text, |text| {
         serde_json::from_str::<ProjectManifest>(text).map(drop)
     });

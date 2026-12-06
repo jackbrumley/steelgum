@@ -30,7 +30,7 @@ pub(super) fn demo_view(top_down: bool) -> View {
 fn frames_a_long_offset_scene_in_both_view_modes() {
     let mut view = demo_view(false);
     let scene = || {
-        steelgum::Scene::from_json(
+        steelgum::scene_fixture::load(
             r#"{"version":1,"objects":[{"id":"floor","center":[200,0,-500],
                 "size":[160,1,1030],"color":[29,44,56],"solid":false}]}"#,
         )
@@ -280,7 +280,7 @@ fn camera_collision_stops_fast_descent_and_allows_sliding_and_free_flight() {
 
     let mut view = demo_view(false);
     let scene = || {
-        steelgum::Scene::from_json(
+        steelgum::scene_fixture::load(
             r#"{"version":1,"objects":[{"id":"floor","center":[0,-0.05,0],
                 "size":[20,0.1,20],"color":[29,44,56],"solid":false}]}"#,
         )
@@ -351,7 +351,7 @@ fn reports_the_world_pose_of_orbit_and_map_views() {
 #[test]
 fn focus_frames_a_small_object_or_a_group_by_its_bounds() {
     let scene = || {
-        steelgum::Scene::from_json(
+        steelgum::scene_fixture::load(
             r#"{"version":2,
             "groups":[{"id":"shack","name":"Shack","members":["wall-a","wall-b"]}],
             "objects":[
@@ -394,7 +394,7 @@ fn focus_frames_a_small_object_or_a_group_by_its_bounds() {
 #[test]
 fn focus_frames_within_the_part_the_properties_pane_leaves_visible() {
     let scene = || {
-        steelgum::Scene::from_json(
+        steelgum::scene_fixture::load(
             r#"{"version":2,
             "groups":[{"id":"yard","name":"Yard","members":["fence-a","fence-b"]}],
             "objects":[

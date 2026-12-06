@@ -399,7 +399,9 @@ mod tests {
         std::fs::write(
             root.join(MANIFEST_FILE),
             serde_json::to_string_pretty(&json!({
-                "version": 1,
+                "kind": "steelgum.project",
+                "version": 2,
+                "uuid": "01900000-0000-7000-8000-000000000000",
                 "name": "Pause menu test",
                 "scene": scene,
                 "pause_menu": PauseMenuConfig::default(),

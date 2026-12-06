@@ -16,7 +16,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 gpui = { package = "bite-gpui", version = "=1.25.203", default-features = false, features = ["platform"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 open = "5"
-serde = { version = "1", features = ["derive"] }
+schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
+serde ={ version = "1", features = ["derive"] }
 # preserve_order keeps an agent's key order in JSON it sends, so new
 # entries written to project files read in the order the agent gave.
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -47,8 +48,10 @@ sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 x11rb = "0.13"
 xkeysym = "0.2"
 
-# Shared test helpers, such as writing a script a test then runs.
+# Shared test helpers, such as writing a script a test then runs, and
+# raising the tests' older scene fixtures to the current version.
 [dev-dependencies]
+steelgum = { path = "../../crates/steelgum", features = ["test-support"] }
 steelgum-platform = { path = "../../crates/steelgum-platform", features = ["test-support"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

@@ -1,4 +1,6 @@
 {
+  "kind": "steelgum.playtest-route",
+  "version": 2,
   "scene": "examples/door-game/scenes/room.json",
   "steps": [
     {

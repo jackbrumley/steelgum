@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::{CodeReference, IdKind, Problem, RefKind, Reference, ReferenceError, code};
+use crate::Scene;
+use crate::identity::project_files::ProjectFiles;
 use crate::playtest::RouteInfo;
 use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path, validate_relative};
 use crate::scene_links::{LinkError, SceneFile};
-use crate::{Behavior, Scene};
 use steelgum_platform::error_chain::ErrorChain;
 
 /// The folder scenes live in by convention, besides the starting scene's own.
@@ -18,10 +19,14 @@ const SCENE_FOLDER: &str = "scenes";
 
 /// The text of every file a search covers, keyed by project-relative path.
 #[derive(Clone, Debug)]
-pub(super) struct ProjectFiles {
+pub(super) struct SearchedFiles {
     pub manifest: String,
     pub scenes: BTreeMap<PathBuf, String>,
     pub materials: Option<String>,
+    /// The UUID of every identified file, in a `.uid` sidecar or inside
+    /// the file as a preview model keeps it, which turns file UUIDs into
+    /// paths. `None` when they could not be read; the problem is listed.
+    pub identified: Option<ProjectFiles>,
     pub playtests: BTreeMap<PathBuf, String>,
     pub data: BTreeMap<PathBuf, String>,
     /// The game's code files, searched for string literals only.
@@ -51,7 +56,7 @@ pub struct CodeSearched {
     pub files: Option<Vec<PathBuf>>,
 }
 
-impl ProjectFiles {
+impl SearchedFiles {
     pub fn load(root: &Path) -> Result<Self, ReferenceError> {
         let (manifest, text) =
             ProjectManifest::discover_with_text(root)?.ok_or(ReferenceError::NoManifest)?;
@@ -59,11 +64,13 @@ impl ProjectFiles {
             manifest: text,
             scenes: BTreeMap::new(),
             materials: None,
+            identified: None,
             playtests: BTreeMap::new(),
             data: BTreeMap::new(),
             code: BTreeMap::new(),
             problems: Vec::new(),
         };
+        files.load_identified(root);
         files.load_materials(root);
         files.load_playtests(root);
         files.load_data(root, &manifest);
@@ -92,6 +99,13 @@ impl ProjectFiles {
             file: file.into(),
             message: message.into(),
         });
+    }
+
+    fn load_identified(&mut self, root: &Path) {
+        match ProjectFiles::load(root) {
+            Ok(identified) => self.identified = Some(identified),
+            Err(error) => self.problem(".", ErrorChain(&error).to_string()),
+        }
     }
 
     fn load_materials(&mut self, root: &Path) {
@@ -163,7 +177,7 @@ impl ProjectFiles {
         // The typed scan reports, once, a route that fails to parse or
         // whose scenes cannot be named, so those are passed over here.
         for (route, text) in &self.playtests {
-            let Ok(info) = serde_json::from_str::<RouteInfo>(text) else {
+            let Ok(info) = RouteInfo::parse(route, text) else {
                 continue;
             };
             let Ok(seeds) = info.seeds(route) else {
@@ -190,17 +204,16 @@ impl ProjectFiles {
             };
             for path in found {
                 if !self.known(&path) && seen.insert(path.clone()) {
-                    self.add_scene(root, path, false, &mut named);
+                    self.add_scene(root, path, false);
                 }
             }
         }
-        self.add_named(root, &mut named, &mut seen);
     }
 
     fn add_named(&mut self, root: &Path, named: &mut Vec<PathBuf>, seen: &mut BTreeSet<PathBuf>) {
         while let Some(path) = named.pop() {
             if seen.insert(path.clone()) {
-                self.add_scene(root, path, true, named);
+                self.add_scene(root, path, true);
             }
         }
     }
@@ -213,22 +226,17 @@ impl ProjectFiles {
             || self.data.contains_key(path)
     }
 
-    /// Read a scene and queue the scenes its exits lead to. A file found by
+    /// Read a scene. Exits name scenes by UUID, and every scene lives in the
+    /// scene folders or is named by path, so none is found through one. A file found by
     /// listing a folder that is JSON without `objects` is not a scene and is
     /// passed over; a named scene that fails to load is always a problem.
-    fn add_scene(&mut self, root: &Path, path: PathBuf, named: bool, pending: &mut Vec<PathBuf>) {
+    fn add_scene(&mut self, root: &Path, path: PathBuf, named: bool) {
         let text = match read(root, &path) {
             Ok(text) => text,
             Err(message) => return self.problem(path, message),
         };
         match Scene::from_json(&text) {
-            Ok(scene) => {
-                pending.extend(scene.objects().iter().filter_map(
-                    |object| match &object.behavior {
-                        Some(Behavior::EnterScene { scene, .. }) => Some(scene.clone()),
-                        _ => None,
-                    },
-                ));
+            Ok(_) => {
                 self.scenes.insert(path, text);
             }
             Err(error) => {
@@ -248,20 +256,21 @@ impl ProjectFiles {
         if !root.join(&path).is_file() {
             return None;
         }
-        let scene = self.scenes.contains_key(&path);
-        let kind = if scene {
-            RefKind::SceneFile
-        } else {
-            RefKind::AssetFile
-        };
+        // A scene file defines itself, with the UUID inside it, in the
+        // typed scan.
+        if self.scenes.contains_key(&path) {
+            return None;
+        }
+        let kind = RefKind::AssetFile;
+        let uuid = (self.identified.as_ref()).and_then(|identified| identified.uuid(&path));
         Some(Reference {
             id: id.to_owned(),
             file: path,
             pointer: String::new(),
             kind,
             label: kind.label(),
-            target: Some(if scene { IdKind::Scene } else { IdKind::Asset }),
-            uuid: None,
+            target: Some(IdKind::Asset),
+            uuid,
             scenes: Vec::new(),
             key: false,
             holder: None,
@@ -304,6 +313,15 @@ impl ProjectFiles {
     }
 
     /// A loaded scene, for following scene links without reading the disk again.
+    /// The UUID of every loaded scene, for following exits.
+    pub fn scene_directory(&self) -> Result<crate::scene_links::SceneDirectory, LinkError> {
+        crate::scene_links::SceneDirectory::from_texts(
+            self.scenes
+                .iter()
+                .map(|(path, text)| (path.as_path(), text.as_str())),
+        )
+    }
+
     pub fn linked_scene(&self, path: &Path) -> Result<SceneFile, LinkError> {
         let text = self.scenes.get(path).ok_or_else(|| LinkError::Read {
             path: path.to_owned(),

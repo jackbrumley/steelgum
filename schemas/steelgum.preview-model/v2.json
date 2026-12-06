@@ -1,0 +1,477 @@
+{
+  "$defs": {
+    "AlphaMode": {
+      "description": "How a surface's alpha is used, as glTF defines it.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Alpha is ignored.",
+          "properties": {
+            "mode": {
+              "const": "opaque",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fragments below `cutoff` are discarded and the rest are opaque.",
+          "properties": {
+            "cutoff": {
+              "format": "float",
+              "type": "number"
+            },
+            "mode": {
+              "const": "mask",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "cutoff"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Blended over what is behind.",
+          "properties": {
+            "mode": {
+              "const": "blend",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ImageRef": {
+      "description": "Where a texture's pixels come from.\n\nA preview model file in a project names each image by its file UUID\n(`asset`), so the reference survives a move. Paths are for materials a\nprogram builds in memory and files Steelgum writes for one render, such\nas posed geometry: relative paths resolve against the project root, and\nrender files use absolute paths.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A PNG or JPEG project file, by the UUID in its `.uid` sidecar.",
+          "properties": {
+            "file": {
+              "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string",
+              "x-steelgum-ref": "asset"
+            },
+            "kind": {
+              "const": "asset",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "file"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An image file by path, such as a surface material's PNG.",
+          "properties": {
+            "kind": {
+              "const": "file",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An image of a glTF model by path, by its index in the file's `images`.",
+          "properties": {
+            "image": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "gltf",
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "model",
+            "image"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MeshPart": {
+      "additionalProperties": false,
+      "properties": {
+        "colors": {
+          "description": "Linear RGBA vertex colours.",
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "indices": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "material": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PbrMaterial"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The full surface, for textured parts. Its `roughness` and `metallic`\nequal the part's own; vertex colours multiply its base colour."
+        },
+        "metallic": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "normals": {
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "positions": {
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "roughness": {
+          "format": "float",
+          "type": "number"
+        },
+        "tangents": {
+          "description": "Unit tangents with the bitangent sign in `w`, required with a normal map.",
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "uvs": {
+          "description": "Texture coordinates, one list per UV set with a pair per vertex.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "positions",
+        "normals",
+        "colors",
+        "indices",
+        "roughness"
+      ],
+      "type": "object"
+    },
+    "PbrMaterial": {
+      "additionalProperties": false,
+      "description": "How a surface looks: colour, metalness, roughness, normal, occlusion and\nemission, each a factor optionally multiplied by a texture.",
+      "properties": {
+        "alpha": {
+          "$ref": "#/$defs/AlphaMode"
+        },
+        "base_color": {
+          "description": "Linear RGBA, multiplied by the base colour texture and vertex colours.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "base_color_texture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextureSlot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "double_sided": {
+          "description": "Draw back faces too, lit as front faces.",
+          "type": "boolean"
+        },
+        "emissive": {
+          "description": "Linear RGB light the surface emits, multiplied by the emissive texture.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "emissive_texture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextureSlot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metallic": {
+          "format": "float",
+          "type": "number"
+        },
+        "metallic_roughness_texture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextureSlot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Roughness in green and metalness in blue, multiplying the factors."
+        },
+        "name": {
+          "description": "Shown in errors, such as the glTF material name.",
+          "type": "string"
+        },
+        "normal_texture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextureSlot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A tangent-space normal map, green up. Parts with one carry tangents."
+        },
+        "occlusion_texture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextureSlot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Ambient occlusion in red."
+        },
+        "roughness": {
+          "format": "float",
+          "type": "number"
+        },
+        "unlit": {
+          "description": "Drawn in its colour without lighting, as `KHR_materials_unlit` asks.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "base_color",
+        "metallic",
+        "roughness"
+      ],
+      "type": "object"
+    },
+    "Sampler": {
+      "additionalProperties": false,
+      "description": "How a texture repeats and filters, from the glTF sampler.",
+      "properties": {
+        "nearest": {
+          "default": false,
+          "description": "Magnify with the nearest texel instead of blending.",
+          "type": "boolean"
+        },
+        "wrap": {
+          "description": "Along U, then V.",
+          "items": {
+            "$ref": "#/$defs/Wrap"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "wrap"
+      ],
+      "type": "object"
+    },
+    "TextureSlot": {
+      "additionalProperties": false,
+      "description": "One texture of a material, and how it is sampled.",
+      "properties": {
+        "image": {
+          "$ref": "#/$defs/ImageRef"
+        },
+        "sampler": {
+          "$ref": "#/$defs/Sampler",
+          "default": {
+            "nearest": false,
+            "wrap": [
+              "repeat",
+              "repeat"
+            ]
+          }
+        },
+        "transform": {
+          "$ref": "#/$defs/UvTransform"
+        },
+        "uv_set": {
+          "default": 0,
+          "description": "The UV set the texture reads: 0 for `TEXCOORD_0`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "image"
+      ],
+      "type": "object"
+    },
+    "UvTransform": {
+      "additionalProperties": false,
+      "description": "`KHR_texture_transform`: UVs are scaled, then rotated counter-clockwise\nby `rotation` radians, then offset.",
+      "properties": {
+        "offset": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "rotation": {
+          "format": "float",
+          "type": "number"
+        },
+        "scale": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "offset",
+        "rotation",
+        "scale"
+      ],
+      "type": "object"
+    },
+    "Wrap": {
+      "enum": [
+        "repeat",
+        "mirrored_repeat",
+        "clamp_to_edge"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A preview model file.",
+  "properties": {
+    "kind": {
+      "const": "steelgum.preview-model",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "parts": {
+      "items": {
+        "$ref": "#/$defs/MeshPart"
+      },
+      "type": "array"
+    },
+    "uuid": {
+      "description": "The file's identity, which stays when the file moves.",
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 36,
+      "type": "string"
+    },
+    "version": {
+      "const": 2,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "uuid",
+    "parts"
+  ],
+  "title": "PreviewModel",
+  "type": "object"
+}

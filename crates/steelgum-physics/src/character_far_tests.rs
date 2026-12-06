@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use steelgum::Scene;
 use steelgum::character::{
     CharacterMotor, CharacterProfile, Intent, MotionPhase, MotorEvent, POSITION_QUANTUM,
     parse_profile,
@@ -41,7 +40,7 @@ fn course(offset: f32) -> SceneColliders {
         object("roof", [-10., 2.3, 0.], [2., 0.2, 2.]),
     ];
     let json = format!(r#"{{"version":1,"objects":[{}]}}"#, objects.join(","));
-    SceneColliders::solids(&Scene::from_json(&json).expect("a valid course"))
+    SceneColliders::solids(&steelgum::scene_fixture::load(&json).expect("a valid course"))
 }
 
 /// What happened on the course, relative to the offset.

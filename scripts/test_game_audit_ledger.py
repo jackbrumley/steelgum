@@ -1,11 +1,14 @@
 """Tests for the game audit ledger: migration, mixed files and rule changes."""
 
 import json
+from pathlib import Path
 import unittest
 from unittest import mock
 
 import game_audit_ledger as ledgers
 from test_game_audit import GameFixture
+
+SCHEMAS = Path(__file__).resolve().parent.parent / "schemas"
 
 
 def newer_rules():
@@ -14,41 +17,80 @@ def newer_rules():
 
 
 class LedgerVersionTest(GameFixture, unittest.TestCase):
-    def version_1(self):
+    def test_older_ledgers_are_refused_and_name_the_upgrade_command(self):
         ledger = self.init()
-        del ledger["rules_version"], ledger["rebaselines"]
-        ledger["baseline"]["flags"].pop("style", None)
-        ledger["version"] = 1
-        self.save(ledger)
-        return ledger
-
-    def test_version_1_ledger_migrates_in_memory(self):
-        original = self.version_1()
-        items = ledgers.porting_items(self.plan)
-        migrated = ledgers.load(self.ledger, items)
-        self.assertEqual(migrated["version"], ledgers.LEDGER_VERSION)
-        self.assertEqual(migrated["rules_version"], 1)
-        self.assertEqual(migrated["rebaselines"], [])
-        self.assertEqual(migrated["files"], original["files"])
-        self.assertEqual(set(migrated["baseline"]["flags"]),
-                         set(ledgers.CATEGORIES))
-        self.audit()
-        self.assertEqual(json.loads(self.ledger.read_text(encoding="utf-8")), original)
-
-    def test_unknown_versions_fail(self):
-        ledger = self.init()
-        for version in (0, 3, "2"):
-            with self.subTest(version=version):
-                self.save(dict(ledger, version=version))
+        version_2 = {key: value for key, value in ledger.items() if key != "kind"}
+        version_2["version"] = 2
+        version_1 = {key: value for key, value in version_2.items()
+                     if key not in ("rules_version", "rebaselines")}
+        version_1["version"] = 1
+        for older in (version_1, version_2):
+            with self.subTest(version=older["version"]):
+                self.save(older)
                 code, report = self.report()
                 self.assertEqual(code, 1)
-                self.assertIn("Ledger version must be 1 or 2", report["ledger"]["errors"][0])
+                self.assertIn(ledgers.UPGRADE_COMMAND, report["ledger"]["errors"][0])
+                # Loading never rewrites the file.
+                self.assertEqual(json.loads(self.ledger.read_text(encoding="utf-8")), older)
 
-    def test_init_records_the_rules_version(self):
+    def test_malformed_and_newer_headers_fail(self):
         ledger = self.init()
-        self.assertEqual(ledger["version"], 2)
+        cases = (
+            (dict(ledger, version=4), "Update Steelgum"),
+            (dict(ledger, version="3"), 'whole-number "version"'),
+            (dict(ledger, kind="steelgum.scene"), "kind must be"),
+            (dict(ledger, version=2), 'no "kind" field'),
+            ({key: value for key, value in ledger.items() if key != "kind"}, '"kind"'),
+        )
+        for broken, message in cases:
+            with self.subTest(message=message):
+                self.save(broken)
+                code, report = self.report()
+                self.assertEqual(code, 1)
+                self.assertIn(message, report["ledger"]["errors"][0])
+
+    def test_init_writes_the_header_first(self):
+        ledger = self.init()
+        self.assertEqual(list(ledger)[:2], ["kind", "version"])
+        self.assertEqual(ledger["kind"], ledgers.LEDGER_KIND)
+        self.assertEqual(ledger["version"], ledgers.LEDGER_VERSION)
         self.assertEqual(ledger["rules_version"], ledgers.RULES_VERSION)
         self.assertEqual(ledger["rebaselines"], [])
+
+
+class LedgerHistoryTest(unittest.TestCase):
+    """The migration steps against their fixtures in schemas/steelgum.game-ledger/.
+
+    The Rust test `every_script_kind_has_a_consistent_history` checks the same
+    files against the schema snapshots.
+    """
+
+    folder = SCHEMAS / ledgers.LEDGER_KIND
+
+    def read(self, name):
+        return json.loads((self.folder / name).read_text(encoding="utf-8"))
+
+    def test_each_step_makes_exactly_its_after_fixture(self):
+        for start in range(1, ledgers.LEDGER_VERSION):
+            with self.subTest(step=start):
+                before = self.read(f"v{start}-to-v{start + 1}.before.json")
+                after = self.read(f"v{start}-to-v{start + 1}.after.json")
+                self.assertEqual(ledgers.stored_version(before), start)
+                stepped = ledgers.step(before, start)
+                self.assertEqual(stepped, after)
+                self.assertEqual(list(stepped), list(after), "the header comes first")
+
+    def test_the_example_is_current_and_upgrading_it_changes_nothing(self):
+        example = self.read("example.json")
+        ledgers.require_current(example)
+        self.assertEqual(ledgers.upgrade(example), example)
+        self.assertEqual(ledgers.upgrade(self.read("v1-to-v2.before.json")),
+                         self.read("v2-to-v3.after.json"))
+
+    def test_every_version_has_a_snapshot(self):
+        for version in range(1, ledgers.LEDGER_VERSION + 1):
+            self.assertTrue((self.folder / f"v{version}.json").is_file(), version)
+        self.assertFalse((self.folder / f"v{ledgers.LEDGER_VERSION + 1}.json").exists())
 
 
 class MixedFileTest(GameFixture, unittest.TestCase):

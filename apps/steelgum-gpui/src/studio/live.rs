@@ -111,6 +111,8 @@ pub(crate) struct LiveSubject {
     body: Body,
     /// The project the look's files are in, where textures are read from.
     pub(crate) root: PathBuf,
+    /// The project's file UUIDs, which name preview model textures.
+    pub(crate) files: steelgum::identity::project_files::ProjectFiles,
     /// Height of the lowest rest-pose vertex, where the ground is drawn.
     pub(crate) ground: f32,
     /// Bounds of the whole motion with root motion, and on the spot.
@@ -226,6 +228,8 @@ impl LiveSubject {
             travelling: body.motion_bounds(&times, Travel::RootMotion)?,
             in_place: body.motion_bounds(&times, Travel::InPlace)?,
             body,
+            files: steelgum::identity::project_files::ProjectFiles::load(root)
+                .context("Reading the project's file UUIDs")?,
             root: root.to_owned(),
             ground,
             joints,

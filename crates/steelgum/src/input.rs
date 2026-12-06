@@ -18,13 +18,15 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::identity::Uuid;
+
 pub const MAX_INPUT_ACTIONS: usize = 256;
 pub const MAX_INPUT_CONTEXTS: usize = 32;
 pub const MAX_BINDINGS_PER_ACTION: usize = 4;
 const MAX_LABEL_LENGTH: usize = 48;
 
 /// The `input` section of `steelgum.json`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InputConfig {
     pub contexts: Vec<InputContext>,
@@ -33,21 +35,33 @@ pub struct InputConfig {
 
 /// A situation in which a set of actions is live, such as on foot or in a
 /// menu. An action in a parent context is also live in each child context.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-steelgum-record" = "input_context"))]
 pub struct InputContext {
+    /// The context's label, unique in the project. Game code looks a
+    /// context up by it.
     pub id: String,
+    pub uuid: Uuid,
     pub label: String,
+    /// The UUID of the parent context, declared before this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent: Option<String>,
+    #[schemars(extend("x-steelgum-ref" = "input_context"))]
+    pub parent: Option<Uuid>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-steelgum-record" = "input_action"))]
 pub struct InputAction {
+    /// The action's label, unique in the project. Game code looks an
+    /// action up by it.
     pub id: String,
+    pub uuid: Uuid,
     pub label: String,
-    pub context: String,
+    /// The UUID of the context the action belongs to.
+    #[schemars(extend("x-steelgum-ref" = "input_context"))]
+    pub context: Uuid,
     pub bindings: Vec<Binding>,
 }
 
@@ -63,16 +77,16 @@ pub enum InputMapError {
     InvalidContext(String),
     #[error("input context {0:?} is declared twice")]
     DuplicateContext(String),
-    #[error("input context {context:?} names parent {parent:?}, which is not declared before it")]
-    UnknownParent { context: String, parent: String },
+    #[error("input context {context:?} names parent {parent}, which is not declared before it")]
+    UnknownParent { context: String, parent: Uuid },
     #[error(
         "input action {0:?} needs a stable ID and a label of 1 to {MAX_LABEL_LENGTH} characters"
     )]
     InvalidAction(String),
     #[error("input action {0:?} is declared twice")]
     DuplicateAction(String),
-    #[error("input action {action:?} names undeclared context {context:?}")]
-    UnknownContext { action: String, context: String },
+    #[error("input action {action:?} names undeclared context {context}")]
+    UnknownContext { action: String, context: Uuid },
     #[error("input action {0:?} has more than {MAX_BINDINGS_PER_ACTION} bindings")]
     TooManyBindings(String),
     #[error("input action {action:?} lists binding {binding} twice")]
@@ -138,10 +152,10 @@ impl InputMap {
                 .map(|parent| {
                     earlier
                         .iter()
-                        .position(|other| other.id == *parent)
+                        .position(|other| other.uuid == *parent)
                         .ok_or_else(|| InputMapError::UnknownParent {
                             context: context.id.clone(),
-                            parent: parent.clone(),
+                            parent: *parent,
                         })
                 })
                 .transpose()?;
@@ -159,10 +173,10 @@ impl InputMap {
             let context = authored
                 .contexts
                 .iter()
-                .position(|context| context.id == action.context)
+                .position(|context| context.uuid == action.context)
                 .ok_or_else(|| InputMapError::UnknownContext {
                     action: action.id.clone(),
-                    context: action.context.clone(),
+                    context: action.context,
                 })?;
             action_contexts.push(context);
         }

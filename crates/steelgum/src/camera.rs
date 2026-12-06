@@ -240,11 +240,11 @@ impl EngineKind for CameraProfile {
                 ..
             } = &lens.display
             {
-                files.push(NamedFile {
-                    pointer: format!("/lenses/{index}/display/eyepiece/reticle/path"),
-                    path: PathBuf::from(path),
-                    base: FileBase::Assets,
-                });
+                files.push(NamedFile::path(
+                    format!("/lenses/{index}/display/eyepiece/reticle/path"),
+                    PathBuf::from(path),
+                    FileBase::Assets,
+                ));
             }
         }
         files

@@ -13,8 +13,8 @@ use super::*;
 
 /// Kinds whose current version still predates the file header. Each one
 /// leaves this list in the format step that gives it the header, and the
-/// list only shrinks.
-const NOT_YET_HEADED: &[&str] = &["steelgum.surface-materials"];
+/// list only shrinks. Surface materials left it at version 2 (step F3).
+const NOT_YET_HEADED: &[&str] = &[];
 
 fn repository_schemas() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -47,11 +47,24 @@ fn every_schemas_folder_is_a_registered_kind() {
     for entry in entries {
         let name = entry.expect("a folder entry").file_name();
         let name = name.to_string_lossy();
+        let outside = history::EDITOR_KINDS
+            .iter()
+            .chain(history::SCRIPT_KINDS)
+            .any(|kind| *kind == name);
         assert!(
-            engine().unwrap().get(&name).is_some(),
+            engine().unwrap().get(&name).is_some() || outside,
             "schemas/{name} is not a registered kind"
         );
     }
+}
+
+#[test]
+fn every_script_kind_has_a_consistent_history() {
+    let problems: Vec<String> = history::SCRIPT_KINDS
+        .iter()
+        .flat_map(|kind| history::check_files(&repository_schemas(), kind))
+        .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 #[test]

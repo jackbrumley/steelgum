@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::files::ProjectFiles;
+use super::files::SearchedFiles;
 use super::{Problem, RefKind, Reference, token};
 use crate::json_text::Node;
 use steelgum_platform::error_chain::ErrorChain;
@@ -13,7 +13,7 @@ use steelgum_platform::error_chain::ErrorChain;
 /// are not valid JSON. In playtest routes, the values the typed scan read
 /// (`typed`) are skipped. Playtest parse errors are reported by the typed scan.
 pub(super) fn matches(
-    files: &ProjectFiles,
+    files: &SearchedFiles,
     typed: &[Reference],
     id: &str,
 ) -> (Vec<Reference>, Vec<Problem>) {

@@ -11,13 +11,14 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::identity::Uuid;
 use crate::{Scene, SceneError, SceneGroup, SceneObject};
 
 /// Boxes closer than this, in metres, count as touching.
 pub const TOUCH_GAP: f32 = 0.005;
 
 /// The authored `structure` block of a group.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Structure {
     /// Density of every piece in kg/m³, unless `densities` overrides it.
@@ -26,23 +27,26 @@ pub struct Structure {
     /// The force in newtons that breaks a bond, unless `bonds` overrides it.
     #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub glue: f32,
-    /// Per-piece densities in kg/m³, keyed by object ID.
+    /// Per-piece densities in kg/m³, keyed by the piece's object UUID.
+    #[schemars(extend("propertyNames" = {"type": "string", "format": "uuid", "minLength": 36, "maxLength": 36, "x-steelgum-ref": "object"}))]
     #[serde(
         default,
         skip_serializing_if = "BTreeMap::is_empty",
         serialize_with = "crate::json_text::stored_f32::map"
     )]
-    pub densities: BTreeMap<String, f32>,
+    pub densities: BTreeMap<Uuid, f32>,
     /// Per-bond glue strengths for pairs that touch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bonds: Vec<BondStrength>,
 }
 
 /// A glue strength for one touching pair: two pieces, or a piece and an anchor.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BondStrength {
-    pub between: [String; 2],
+    /// The object UUIDs of the two ends: two pieces, or a piece and an anchor.
+    #[schemars(extend("items" = {"type": "string", "format": "uuid", "minLength": 36, "maxLength": 36, "x-steelgum-ref": "object"}))]
+    pub between: [Uuid; 2],
     #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub glue: f32,
 }
@@ -136,8 +140,11 @@ fn layout<'a>(
     }
     let objects = in_order(scene, group);
     let ids: HashSet<&str> = objects.iter().map(|object| object.id.as_str()).collect();
-    for (id, density) in &structure.densities {
-        if !ids.contains(id.as_str()) {
+    for (uuid, density) in &structure.densities {
+        let id = scene
+            .label_of(*uuid)
+            .ok_or_else(|| format!("densities names {uuid}, which is no object in the scene"))?;
+        if !ids.contains(id) {
             return Err(format!(
                 "densities names {id:?}, which is not one of its pieces"
             ));
@@ -164,7 +171,7 @@ fn layout<'a>(
         }
         let density = structure
             .densities
-            .get(&object.id)
+            .get(&object.uuid)
             .copied()
             .unwrap_or(structure.density);
         pieces.push(StructurePiece { object, density });
@@ -247,14 +254,19 @@ fn bonds(
     }
     let mut overridden = HashSet::new();
     for strength in &structure.bonds {
-        let [first, second] = &strength.between;
+        let label = |end: Uuid| {
+            scene
+                .label_of(end)
+                .ok_or_else(|| format!("a bond names {end}, which is no object in the scene"))
+        };
+        let [first, second] = [label(strength.between[0])?, label(strength.between[1])?];
         let pair = format!("{first:?} and {second:?}");
         if !positive(strength.glue) {
             return Err(format!(
                 "the bond between {pair} needs a finite glue above zero"
             ));
         }
-        if !ids.contains(first.as_str()) && !ids.contains(second.as_str()) {
+        if !ids.contains(first) && !ids.contains(second) {
             return Err(format!(
                 "the bond between {pair} must name at least one of its pieces"
             ));
@@ -271,7 +283,7 @@ fn bonds(
             .iter_mut()
             .find(|bond| {
                 let other = bond.other.id();
-                (bond.piece == *first && other == second) || (bond.piece == *second && other == first)
+                (bond.piece == first && other == second) || (bond.piece == second && other == first)
             })
             .ok_or_else(|| {
                 format!(
@@ -283,25 +295,25 @@ fn bonds(
     Ok(bonds)
 }
 
-/// The structure with piece IDs renamed, for a duplicated group. Glue set
-/// on an anchor is left out, because the copy sits beside the original and
-/// may no longer touch that anchor. `None` when a piece with its own
-/// density has no new ID.
+/// The structure with piece UUIDs remapped, for a duplicated group. Glue
+/// set on an anchor is left out, because the copy sits beside the original
+/// and may no longer touch that anchor. `None` when a piece with its own
+/// density has no new UUID.
 pub(crate) fn rename_pieces(
     structure: &Structure,
-    rename: impl Fn(&str) -> Option<String>,
+    rename: impl Fn(Uuid) -> Option<Uuid>,
 ) -> Option<Structure> {
     let densities = structure
         .densities
         .iter()
-        .map(|(id, density)| Some((rename(id)?, *density)))
+        .map(|(uuid, density)| Some((rename(*uuid)?, *density)))
         .collect::<Option<_>>()?;
     // A bond to an object outside the group is glue on an anchor.
     let bonds = structure
         .bonds
         .iter()
         .filter_map(|bond| {
-            let [a, b] = &bond.between;
+            let [a, b] = bond.between;
             Some(BondStrength {
                 between: [rename(a)?, rename(b)?],
                 glue: bond.glue,
@@ -316,15 +328,13 @@ pub(crate) fn rename_pieces(
 }
 
 /// Drop the glue settings that name a deleted object.
-pub(crate) fn forget_object(groups: &mut [SceneGroup], id: &str) {
+pub(crate) fn forget_object(groups: &mut [SceneGroup], uuid: Uuid) {
     for structure in groups
         .iter_mut()
         .filter_map(|group| group.structure.as_mut())
     {
-        structure.densities.remove(id);
-        structure
-            .bonds
-            .retain(|bond| !bond.between.iter().any(|end| end == id));
+        structure.densities.remove(&uuid);
+        structure.bonds.retain(|bond| !bond.between.contains(&uuid));
     }
 }
 

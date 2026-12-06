@@ -1,0 +1,226 @@
+{
+  "$defs": {
+    "AttachmentTrack": {
+      "additionalProperties": false,
+      "description": "A model carried along with the skeleton, such as a held weapon.",
+      "properties": {
+        "asset": {
+          "description": "Project-relative model: `.glb`, `.gltf` or a preview model `.json`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "description": "The joint it follows. Without one, `transform` is relative to the root.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transform": {
+          "$ref": "#/$defs/TransformTrack",
+          "description": "The attachment's transform relative to its parent, over time."
+        }
+      },
+      "required": [
+        "name",
+        "asset",
+        "transform"
+      ],
+      "type": "object"
+    },
+    "Clip": {
+      "additionalProperties": false,
+      "description": "Keyframed local joint transforms, root motion and attachments.",
+      "properties": {
+        "attachments": {
+          "items": {
+            "$ref": "#/$defs/AttachmentTrack"
+          },
+          "type": "array"
+        },
+        "duration": {
+          "description": "Seconds. Sampling holds the last keyframes after it.",
+          "format": "float",
+          "type": "number"
+        },
+        "joints": {
+          "additionalProperties": {
+            "$ref": "#/$defs/TransformTrack"
+          },
+          "description": "Local transform curves by joint name. Joints without one stay at rest.",
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "root_motion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TransformTrack"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The body's travel: the root's translation, and rotation such as yaw.\nKept apart from the joints, so a clip can also play on the spot."
+        }
+      },
+      "required": [
+        "name",
+        "duration"
+      ],
+      "type": "object"
+    },
+    "Curve": {
+      "additionalProperties": false,
+      "description": "Keyframes of one value over time. Times are seconds in increasing order.",
+      "properties": {
+        "interpolation": {
+          "$ref": "#/$defs/Interpolation"
+        },
+        "times": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "values": {
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "times",
+        "values"
+      ],
+      "type": "object"
+    },
+    "Curve2": {
+      "additionalProperties": false,
+      "description": "Keyframes of one value over time. Times are seconds in increasing order.",
+      "properties": {
+        "interpolation": {
+          "$ref": "#/$defs/Interpolation"
+        },
+        "times": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "values": {
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "times",
+        "values"
+      ],
+      "type": "object"
+    },
+    "Interpolation": {
+      "description": "How a curve moves between keyframes.",
+      "oneOf": [
+        {
+          "const": "linear",
+          "description": "Translations and scales blend linearly; rotations by spherical\nlinear interpolation along the shorter arc.",
+          "type": "string"
+        },
+        {
+          "const": "step",
+          "description": "Hold each keyframe until the next.",
+          "type": "string"
+        }
+      ]
+    },
+    "TransformTrack": {
+      "additionalProperties": false,
+      "description": "Curves for a transform's parts. A missing curve leaves that part at its base value.",
+      "properties": {
+        "rotation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Curve2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Quaternions `[x, y, z, w]`."
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Curve"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Vectors `[x, y, z]`."
+        },
+        "translation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Curve"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Vectors `[x, y, z]`."
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A keyframed clip for the skeleton of one model.",
+  "properties": {
+    "format": {
+      "type": "string",
+      "description": "Always \"steelgum-clip\". Version 2 replaced it with the kind header."
+    },
+    "clip": {
+      "$ref": "#/$defs/Clip"
+    },
+    "skeleton": {
+      "description": "Project-relative GLB whose skin the clip's joints belong to.",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "skeleton",
+    "clip"
+  ],
+  "title": "ClipFile",
+  "type": "object"
+}

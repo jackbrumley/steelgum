@@ -290,7 +290,7 @@ mod tests {
 
     fn scene(objects: &[&str]) -> Scene {
         let source = format!(r#"{{"version":1,"objects":[{}]}}"#, objects.join(","));
-        Scene::from_json(&source).unwrap()
+        crate::scene_fixture::load(&source).unwrap()
     }
 
     #[test]

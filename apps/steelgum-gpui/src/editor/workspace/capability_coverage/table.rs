@@ -154,6 +154,13 @@ pub(super) const OPERATIONS: &[Operation] = &[
         &["steelgum --rename-id"],
     ),
     op(
+        "files.adopt",
+        "steelgum::identity::files::adopt_files",
+        &[],
+        &[],
+        &["steelgum --adopt-files"],
+    ),
+    op(
         "asset.inspect",
         "steelgum_model::inspect",
         &["steelgum_inspect_asset"],
@@ -262,7 +269,7 @@ pub(super) const OPERATIONS: &[Operation] = &[
     ),
     op(
         "server.build",
-        "mcp_supervisor: the build and project folder serving the tools, and switching them",
+        "mcp_supervisor: the build serving the tools, and switching it",
         &["steelgum_server"],
         &[],
         &["steelgum --version", "steelgum --mcp"],
@@ -330,6 +337,10 @@ pub(super) const MISSING_SURFACES: &[Exemption] = &[
     exempt(
         "asset.import",
         "Gap: no MCP tool imports an asset file; only the Assets panel copies one in",
+    ),
+    exempt(
+        "files.adopt",
+        "Gap: no MCP tool mints .uid sidecars for a folder, because `adopt` is not an approved tool verb; only steelgum --adopt-files runs it",
     ),
     exempt(
         "flags.resolve",
@@ -459,5 +470,5 @@ pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
 /// Tools allowed to break the naming rule.
 pub(super) const NAMING_EXEMPTIONS: &[Exemption] = &[exempt(
     "steelgum_server",
-    "Answered by the MCP supervisor, not the project: it reports the serving build and project folder, and can switch them to another engine worktree or project folder",
+    "Answered by the MCP supervisor, not the project: it reports the serving build and can switch it to another engine worktree",
 )];

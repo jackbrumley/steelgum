@@ -6,6 +6,13 @@ only falls. Growth needs an `approved_growth` entry that names who approved it
 and the tool request in Steelgum that would have avoided it. When the audit
 rules themselves change, `rebaselined` measures the baseline again once and
 records why in `rebaselines`.
+
+The ledger is the authored kind `steelgum.game-ledger` (docs/data-formats.md).
+Versions 1 and 2 stored `version` without `kind`; version 3 starts with the
+full header. `load` refuses any other version: an older ledger names
+`steelgum --upgrade-project`, which alone runs `upgrade`. Each migration step
+has a before and an after fixture in `schemas/steelgum.game-ledger/`, which
+the tests check.
 """
 
 from dataclasses import dataclass, field
@@ -19,12 +26,16 @@ from game_audit_scan import CATEGORIES, RULES_VERSION, reclassify_engine_input
 
 
 LEDGER_NAME = "steelgum-game-ledger.json"
-LEDGER_VERSION = 2
+LEDGER_KIND = "steelgum.game-ledger"
+LEDGER_VERSION = 3
+# The last version that stored `version` without `kind`.
+UNHEADED_THROUGH = 2
+UPGRADE_COMMAND = "steelgum --upgrade-project"
 GAME_RULE = "game-rule"
 UNMAPPED = "unmapped"
 PORTING_PLAN = Path(__file__).resolve().parent.parent / "docs/engine-porting.md"
 PLAN_ROW = re.compile(r"^\|\s*(\d+)\s*\|([^|]*)\|([^|]*)\|")
-LEDGER_FIELDS = ("version", "rules_version", "baseline", "files", "approved_growth",
+LEDGER_FIELDS = ("kind", "version", "rules_version", "baseline", "files", "approved_growth",
                  "rebaselines")
 GROWTH_FIELDS = {"date", "files", "lines", "approved_by", "tool_request"}
 REBASELINE_FIELDS = ("date", "rules_version", "previous_rules_version", "reason",
@@ -192,31 +203,82 @@ def apply_hints(inventory, files):
     reclassify_engine_input(inventory, input_owners(files))
 
 
-def migrate(ledger):
-    """Return the ledger upgraded to the current version, without writing it.
-
-    Version 1 had no rules version or rebaseline history; its counts were
-    measured with audit rules version 1. Version 2 adds both, the `style`
-    category and files mapped to several port items.
-    """
+def stored_version(ledger):
+    """Return the version a ledger stores, read from its header."""
     _expect(isinstance(ledger, dict), "The ledger must be an object.")
     version = ledger.get("version")
-    if version == 1:
-        ledger = dict(ledger, version=2, rules_version=1, rebaselines=[])
-        baseline = ledger.get("baseline")
-        if isinstance(baseline, dict) and isinstance(baseline.get("flags"), dict):
-            # Rules version 1 counted colours as tuning-constant.
-            ledger["baseline"] = dict(baseline, flags=dict(baseline["flags"], style=0))
-        version = 2
+    _expect(type(version) is int and version >= 1,
+            'The ledger needs a top-level whole-number "version" from 1. '
+            "Steelgum never assumes one.")
+    if "kind" in ledger:
+        _expect(ledger["kind"] == LEDGER_KIND,
+                f"The ledger's kind must be {LEDGER_KIND!r}, not {ledger['kind']!r}.")
+        _expect(version > UNHEADED_THROUGH,
+                f'Version {version} ledgers have no "kind" field; remove it or raise the '
+                f"version.")
+    else:
+        _expect(version <= UNHEADED_THROUGH,
+                f'The ledger needs a top-level "kind": "{LEDGER_KIND}". If an older '
+                f"Steelgum wrote it, run `{UPGRADE_COMMAND}`.")
+    return version
+
+
+def _newer(version):
+    return (f"The ledger is {LEDGER_KIND} version {version}, newer than this Steelgum "
+            f"reads ({LEDGER_VERSION}). Update Steelgum.")
+
+
+def require_current(ledger):
+    """Raise LedgerError unless the ledger is at the current version."""
+    version = stored_version(ledger)
+    _expect(version <= LEDGER_VERSION, _newer(version))
     _expect(version == LEDGER_VERSION,
-            f"Ledger version must be 1 or {LEDGER_VERSION}, not {version!r}.")
+            f"The ledger is {LEDGER_KIND} version {version}, and this Steelgum reads only "
+            f"version {LEDGER_VERSION}. Run `{UPGRADE_COMMAND}` to upgrade the project.")
+
+
+def _version_1_to_2(ledger):
+    """Version 1 had no rules version or rebaseline history; its counts were
+    measured with audit rules version 1. Version 2 adds both, the `style`
+    category and files mapped to several port items."""
+    ledger = dict(ledger, version=2, rules_version=1, rebaselines=[])
+    baseline = ledger.get("baseline")
+    if isinstance(baseline, dict) and isinstance(baseline.get("flags"), dict):
+        # Rules version 1 counted colours as tuning-constant.
+        ledger["baseline"] = dict(baseline, flags=dict(baseline["flags"], style=0))
+    return ledger
+
+
+def _version_2_to_3(ledger):
+    """Version 3 adds the `kind` header field, written first."""
+    return dict({"kind": LEDGER_KIND, **ledger}, version=3)
+
+
+STEPS = {1: _version_1_to_2, 2: _version_2_to_3}
+
+
+def step(ledger, start):
+    """Return a ledger of version `start` raised to the next version."""
+    _expect(stored_version(ledger) == start, f"The ledger is not version {start}.")
+    return STEPS[start](ledger)
+
+
+def upgrade(ledger):
+    """Return the ledger raised to the current version, unchecked and unwritten.
+
+    Only the project upgrade calls this; loading never upgrades.
+    """
+    version = stored_version(ledger)
+    _expect(version <= LEDGER_VERSION, _newer(version))
+    for start in range(version, LEDGER_VERSION):
+        ledger = step(ledger, start)
     return ledger
 
 
 def validate(ledger, items):
     """Raise LedgerError unless the ledger matches the schema exactly."""
+    require_current(ledger)
     _exact_keys(ledger, LEDGER_FIELDS, (), "The ledger")
-    _expect(ledger["version"] == LEDGER_VERSION, f"Ledger version must be {LEDGER_VERSION}.")
     _rules_version(ledger["rules_version"], "rules_version")
     _baseline(ledger["baseline"], "baseline")
 
@@ -257,12 +319,11 @@ def validate(ledger, items):
 
 
 def load(path, items):
-    """Read, migrate and validate a ledger. Migration happens in memory only."""
+    """Read and validate a ledger at the current version. Never upgrades it."""
     try:
         ledger = json.loads(Path(path).read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
         raise LedgerError(f"{path} is not valid JSON: {error}") from None
-    ledger = migrate(ledger)
     validate(ledger, items)
     return ledger
 
@@ -453,6 +514,7 @@ def initial(inventory, items):
             files[path] = {"port_item": number, "note": f"Matched `{pattern}` in the porting plan."}
     apply_hints(inventory, files)
     return {
+        "kind": LEDGER_KIND,
         "version": LEDGER_VERSION,
         "rules_version": RULES_VERSION,
         "baseline": measured(inventory),

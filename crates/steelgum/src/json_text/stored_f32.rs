@@ -58,8 +58,8 @@ pub fn optional_array<S: Serializer>(
         .serialize(serializer)
 }
 
-pub fn map<S: Serializer>(
-    values: &BTreeMap<String, f32>,
+pub fn map<S: Serializer, K: Serialize>(
+    values: &BTreeMap<K, f32>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     serializer.collect_map(values.iter().map(|(key, value)| (key, Stored(*value))))
@@ -69,7 +69,7 @@ pub fn map<S: Serializer>(
 mod tests {
     use serde_json::json;
 
-    use crate::{Scene, SceneObject};
+    use crate::SceneObject;
 
     const SCENE: &str = r#"{"version": 5, "objects": [
   {"id": "plate", "center": [0.05, 0.1, -47.025], "size": [1, 0.3, 1e-7], "color": [9, 9, 9], "solid": false,
@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn values_keep_the_stored_decimal() {
-        let scene = Scene::from_json(SCENE).unwrap();
+        let scene = crate::scene_fixture::load(SCENE).unwrap();
         let plate: &SceneObject = scene.object("plate").unwrap();
         let value = serde_json::to_value(plate).unwrap();
         assert_eq!(value["center"], json!([0.05, 0.1, -47.025]));

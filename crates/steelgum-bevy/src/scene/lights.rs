@@ -103,7 +103,7 @@ mod tests {
 
     fn lamp(light: &str, rotation: &str) -> SceneObject {
         serde_json::from_str(&format!(
-            r#"{{"id":"lamp","center":[1,3,2],"size":[0.4,0.1,0.4],"color":[9,9,9],"solid":false,
+            r#"{{"id":"lamp","uuid":"01900000-0000-7000-8000-000000000001","center":[1,3,2],"size":[0.4,0.1,0.4],"color":[9,9,9],"solid":false,
                 "light":{light}{rotation}}}"#
         ))
         .expect("a lamp object")
@@ -138,7 +138,7 @@ mod tests {
             parts.transform.forward()
         );
         let plain: SceneObject = serde_json::from_str(
-            r#"{"id":"box","center":[0,0,0],"size":[1,1,1],"color":[1,1,1],"solid":true}"#,
+            r#"{"id":"box","uuid":"01900000-0000-7000-8000-000000000002","center":[0,0,0],"size":[1,1,1],"color":[1,1,1],"solid":true}"#,
         )
         .expect("a box");
         assert!(scene_light(&plain).is_none());

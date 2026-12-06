@@ -9,7 +9,7 @@ use anyhow::{Context as _, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use steelgum::materials::{
-    MATERIALS_FILE, MaterialLibrary, SurfaceMaterial, check_references, save_material,
+    MATERIALS_FILE, MaterialInput, MaterialLibrary, TextureFiles, check_references, save_material,
 };
 use steelgum::scene_edit::{SceneEdit, apply_scene_edit};
 use steelgum::scene_links::read_scene;
@@ -78,20 +78,29 @@ fn list(root: &Path, args: ListArgs) -> Result<Value> {
         None => manifest(root)?.scene,
     };
     let file = read_scene(root, &scene_path)?;
-    let mut users: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let (library, text) = loaded.unzip();
+    // Objects store a material's UUID; the report names it by label.
+    let mut users: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for object in file.scene.objects() {
-        if let Some(material) = &object.material {
-            users.entry(material).or_default().push(&object.id);
+        if let Some(material) = object.material {
+            let label = (library.as_ref())
+                .and_then(|library| library.material_by_uuid(material))
+                .map_or_else(|| material.to_string(), |found| found.id.clone());
+            users.entry(label).or_default().push(&object.id);
         }
     }
-    let (library, text) = loaded.unzip();
     let missing = check_references(library.as_ref(), &file.scene)
         .err()
         .map(|error| ErrorChain(&error).to_string());
+    let texture_files = match &library {
+        Some(library) => library.texture_files(root)?,
+        None => TextureFiles::new(),
+    };
     Ok(json!({
         "file": MATERIALS_FILE,
         "working_sha256": library_sha256(text.as_deref()),
         "materials": library.as_ref().map(|library| &library.materials),
+        "texture_files": texture_files,
         "scene": scene_path,
         "scene_sha256": scene_sha256(&file.text),
         "objects_by_material": users,
@@ -104,7 +113,7 @@ fn list(root: &Path, args: ListArgs) -> Result<Value> {
 struct EditArgs {
     /// The library's `working_sha256`, or `None` when the project has no library yet.
     expected_sha256: Option<String>,
-    material: SurfaceMaterial,
+    material: MaterialInput,
 }
 
 fn edit(root: &Path, args: EditArgs) -> Result<Value> {
@@ -120,15 +129,14 @@ fn edit(root: &Path, args: EditArgs) -> Result<Value> {
         library_sha256(current.as_deref()) == args.expected_sha256,
         "{MATERIALS_FILE} changed since it was read. Call steelgum_materials again and retry with its working_sha256."
     );
-    let id = args.material.id.clone();
     let receipt = save_material(root, current.as_deref(), args.material)?;
-    let library = MaterialLibrary::parse(&receipt.after)?;
     Ok(json!({
         "applied": true,
         "created": receipt.created,
         "file": MATERIALS_FILE,
         "working_sha256": scene_sha256(&receipt.after),
-        "material": library.material(&id),
+        "material": receipt.material,
+        "texture_files": receipt.texture_files,
         "undo": "The file was written directly. Use Git to revert it.",
     }))
 }
@@ -193,11 +201,11 @@ fn assign(root: &Path, args: AssignArgs) -> Result<Value> {
 pub(super) fn definitions() -> Vec<Value> {
     let sha = json!({"type": "string", "pattern": "^[a-f0-9]{64}$"});
     let rgb = json!({"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3});
-    let texture = json!({"type": "string", "minLength": 1, "pattern": "\\.png$"});
+    let texture = json!({"type": "string", "minLength": 1});
     vec![
         json!({
             "name": MATERIALS_TOOL,
-            "description": "List the project's surface materials from materials.json, with its working_sha256, and which objects in a scene use each one. Defaults to the starting scene.",
+            "description": "List the project's surface materials from materials.json, with its working_sha256, the project file of each texture UUID (texture_files), and which objects in a scene use each one. Defaults to the starting scene.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "properties": {"scene": {"type": "string", "minLength": 1, "description": "Project-relative scene path."}}
@@ -206,7 +214,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": EDIT_MATERIAL_TOOL,
-            "description": "Add a surface material to materials.json, or replace the one with the same id. The whole library, including every texture file, is validated before writing. Pass working_sha256 from steelgum_materials as expected_sha256, or null when the project has no materials.json yet. Check the result with steelgum_render's materials swatches.",
+            "description": "Add a surface material to materials.json, or replace the one with the same id. Never send a uuid: a replaced material keeps its own and a new one gets a minted one. The whole library, including every texture file, is validated before writing. Pass working_sha256 from steelgum_materials as expected_sha256, or null when the project has no materials.json yet. Check the result with steelgum_render's materials swatches.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["expected_sha256", "material"],
@@ -224,7 +232,7 @@ pub(super) fn definitions() -> Vec<Value> {
                             "metallic": {"type": "number", "minimum": 0, "maximum": 1, "description": "Multiplied with the ORM texture's blue channel."},
                             "textures": {
                                 "type": "object", "additionalProperties": false,
-                                "description": "Project-relative 8-bit PNG files.",
+                                "description": "8-bit PNG files, each as a project-relative .png path or the file UUID steelgum_materials lists in texture_files. A path without a .uid sidecar gets one.",
                                 "properties": {
                                     "base_color": {"description": "sRGB albedo.", "allOf": [texture]},
                                     "normal": {"description": "Tangent-space normal map, OpenGL convention (green up).", "allOf": [texture]},

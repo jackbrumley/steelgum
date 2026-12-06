@@ -1,20 +1,27 @@
 //! Typed traversal of the authored model, listing every ID each file defines
 //! or names with its JSON Pointer.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::files::ProjectFiles;
-use super::{IdKind, Problem, RefKind, Reference, token};
+use super::files::SearchedFiles;
+use super::{IdKind, Problem, RefKind, Reference};
+use crate::Scene;
+use crate::identity::Uuid;
+use crate::identity::project_files::ProjectFiles;
 use crate::materials::{MATERIALS_FILE, MaterialLibrary};
 use crate::playtest::RouteInfo;
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 use crate::scene_links::LinkedScenes;
-use crate::{Behavior, Scene};
 use steelgum_platform::error_chain::ErrorChain;
+
+#[path = "scan_scenes.rs"]
+mod scenes;
+use scenes::{SceneLabels, scene_references};
 
 /// Every typed definition and reference in the loaded files, and the files
 /// whose text no longer parses.
-pub(super) fn scan(files: &ProjectFiles) -> (Vec<Reference>, Vec<Problem>) {
+pub(super) fn scan(files: &SearchedFiles) -> (Vec<Reference>, Vec<Problem>) {
     let mut found = Vec::new();
     let mut problems = Vec::new();
     let manifest_path = Path::new(MANIFEST_FILE);
@@ -24,9 +31,20 @@ pub(super) fn scan(files: &ProjectFiles) -> (Vec<Reference>, Vec<Problem>) {
         }
         Err(error) => problems.push(problem(manifest_path, error)),
     }
+    let loaded: BTreeMap<&Path, Scene> = (files.scenes.iter())
+        .filter_map(|(path, text)| Some((path.as_path(), Scene::from_json(text).ok()?)))
+        .collect();
+    let materials = files
+        .materials
+        .as_deref()
+        .and_then(|text| MaterialLibrary::parse(text).ok());
+    let others = SceneLabels {
+        scenes: &loaded,
+        materials: materials.as_ref(),
+    };
     for (path, text) in &files.scenes {
         match Scene::from_json(text) {
-            Ok(scene) => scene_references(&scene, &mut Collector::new(path, &mut found)),
+            Ok(scene) => scene_references(&scene, &others, &mut Collector::new(path, &mut found)),
             Err(error) => problems.push(problem(
                 path,
                 format!("invalid scene: {}", ErrorChain(&error)),
@@ -36,12 +54,16 @@ pub(super) fn scan(files: &ProjectFiles) -> (Vec<Reference>, Vec<Problem>) {
     if let Some(text) = &files.materials {
         let path = Path::new(MATERIALS_FILE);
         match MaterialLibrary::parse(text) {
-            Ok(library) => material_references(&library, &mut Collector::new(path, &mut found)),
+            Ok(library) => material_references(
+                &library,
+                files.identified.as_ref(),
+                &mut Collector::new(path, &mut found),
+            ),
             Err(error) => problems.push(problem(path, error)),
         }
     }
     for (path, text) in &files.playtests {
-        let route = match serde_json::from_str::<RouteInfo>(text) {
+        let route = match RouteInfo::parse(path, text) {
             Ok(route) => route,
             Err(error) => {
                 problems.push(problem(
@@ -69,15 +91,15 @@ fn problem(file: &Path, message: impl ToString) -> Problem {
 }
 
 /// Adds references found in one file.
-struct Collector<'a> {
-    file: &'a Path,
+pub(super) struct Collector<'a> {
+    pub(super) file: &'a Path,
     found: &'a mut Vec<Reference>,
     /// The scene object or group whose entry is being read.
-    holder: Option<String>,
+    pub(super) holder: Option<String>,
 }
 
 impl<'a> Collector<'a> {
-    fn new(file: &'a Path, found: &'a mut Vec<Reference>) -> Self {
+    pub(super) fn new(file: &'a Path, found: &'a mut Vec<Reference>) -> Self {
         Self {
             file,
             found,
@@ -85,7 +107,14 @@ impl<'a> Collector<'a> {
         }
     }
 
-    fn push(&mut self, id: &str, pointer: String, kind: RefKind, target: IdKind, key: bool) {
+    pub(super) fn push(
+        &mut self,
+        id: &str,
+        pointer: String,
+        kind: RefKind,
+        target: IdKind,
+        key: bool,
+    ) {
         self.found.push(Reference {
             id: id.to_owned(),
             file: self.file.to_owned(),
@@ -100,8 +129,24 @@ impl<'a> Collector<'a> {
         });
     }
 
-    fn value(&mut self, id: &str, pointer: String, kind: RefKind, target: IdKind) {
+    pub(super) fn value(&mut self, id: &str, pointer: String, kind: RefKind, target: IdKind) {
         self.push(id, pointer, kind, target, false);
+    }
+
+    /// A record whose entry stores its UUID beside its label, or a
+    /// reference that stores the UUID of the record labelled `id`.
+    pub(super) fn identified(
+        &mut self,
+        id: &str,
+        uuid: Uuid,
+        pointer: String,
+        kind: RefKind,
+        target: IdKind,
+    ) {
+        self.push(id, pointer, kind, target, false);
+        if let Some(last) = self.found.last_mut() {
+            last.uuid = Some(uuid);
+        }
     }
 
     fn path(&mut self, path: &Path, pointer: String, kind: RefKind, target: IdKind) {
@@ -109,7 +154,13 @@ impl<'a> Collector<'a> {
     }
 
     /// An object or group in `scene`'s ID space, or every scene's when `None`.
-    fn object(&mut self, id: &str, pointer: String, kind: RefKind, scene: Option<&Path>) {
+    pub(super) fn object(
+        &mut self,
+        id: &str,
+        pointer: String,
+        kind: RefKind,
+        scene: Option<&Path>,
+    ) {
         let scenes: Vec<PathBuf> = scene.into_iter().map(Path::to_owned).collect();
         self.object_in(id, pointer, kind, &scenes);
     }
@@ -120,119 +171,21 @@ impl<'a> Collector<'a> {
         self.scoped(scenes);
     }
 
-    fn object_key(&mut self, id: &str, pointer: String, kind: RefKind, scene: &Path) {
+    pub(super) fn object_key(&mut self, id: &str, pointer: String, kind: RefKind, scene: &Path) {
         self.push(id, pointer, kind, IdKind::Object, true);
         self.scoped(&[scene.to_owned()]);
+    }
+
+    /// The UUID of the record the last definition or reference names.
+    pub(super) fn identify(&mut self, uuid: crate::identity::Uuid) {
+        if let Some(last) = self.found.last_mut() {
+            last.uuid = Some(uuid);
+        }
     }
 
     fn scoped(&mut self, scenes: &[PathBuf]) {
         if let Some(last) = self.found.last_mut() {
             last.scenes = scenes.to_vec();
-        }
-    }
-}
-
-fn scene_references(scene: &Scene, out: &mut Collector) {
-    let here = out.file.to_owned();
-    for (at, object) in scene.objects().iter().enumerate() {
-        let base = format!("/objects/{at}");
-        out.holder = Some(object.id.clone());
-        out.object(
-            &object.id,
-            format!("{base}/id"),
-            RefKind::ObjectDefinition,
-            Some(&here),
-        );
-        if let Some(target) = object.behavior.as_ref().and_then(Behavior::target) {
-            out.object(
-                target,
-                format!("{base}/behavior/target"),
-                RefKind::TriggerTarget,
-                Some(&here),
-            );
-        }
-        if let Some(interactable) = &object.interactable {
-            out.value(
-                &interactable.action,
-                format!("{base}/interactable/action"),
-                RefKind::InteractableAction,
-                IdKind::InputAction,
-            );
-        }
-        match &object.behavior {
-            Some(Behavior::EnterScene {
-                scene: destination,
-                arrival,
-            }) => {
-                out.path(
-                    destination,
-                    format!("{base}/behavior/scene"),
-                    RefKind::ExitScene,
-                    IdKind::Scene,
-                );
-                out.object(
-                    arrival,
-                    format!("{base}/behavior/arrival"),
-                    RefKind::ExitArrival,
-                    Some(destination),
-                );
-            }
-            Some(Behavior::OpenDoorOnEnter { .. } | Behavior::Activate { .. }) | None => {}
-        }
-        if let Some(material) = &object.material {
-            out.value(
-                material,
-                format!("{base}/material"),
-                RefKind::MaterialAssignment,
-                IdKind::Material,
-            );
-        }
-        for key in object.properties.keys() {
-            let pointer = format!("{base}/properties/{}", token(key));
-            out.push(
-                key,
-                pointer,
-                RefKind::PropertyValue,
-                IdKind::ObjectProperty,
-                true,
-            );
-        }
-    }
-    for (at, group) in scene.groups().iter().enumerate() {
-        let base = format!("/groups/{at}");
-        out.holder = Some(group.id.clone());
-        out.object(
-            &group.id,
-            format!("{base}/id"),
-            RefKind::GroupDefinition,
-            Some(&here),
-        );
-        for (index, member) in group.members.iter().enumerate() {
-            let pointer = format!("{base}/members/{index}");
-            out.object(member, pointer, RefKind::GroupMember, Some(&here));
-        }
-        for key in group.properties.keys() {
-            let pointer = format!("{base}/properties/{}", token(key));
-            out.push(
-                key,
-                pointer,
-                RefKind::PropertyValue,
-                IdKind::ObjectProperty,
-                true,
-            );
-        }
-        let Some(structure) = &group.structure else {
-            continue;
-        };
-        for piece in structure.densities.keys() {
-            let pointer = format!("{base}/structure/densities/{}", token(piece));
-            out.object_key(piece, pointer, RefKind::StructureDensity, &here);
-        }
-        for (index, bond) in structure.bonds.iter().enumerate() {
-            for (end, id) in bond.between.iter().enumerate() {
-                let pointer = format!("{base}/structure/bonds/{index}/between/{end}");
-                out.object(id, pointer, RefKind::StructureBond, Some(&here));
-            }
         }
     }
 }
@@ -288,32 +241,7 @@ fn manifest_references(manifest: &ProjectManifest, out: &mut Collector) {
     }
     screen_references(manifest, out);
     if let Some(input) = &manifest.input {
-        for (at, context) in input.contexts.iter().enumerate() {
-            let base = format!("/input/contexts/{at}");
-            let kind = RefKind::InputContextDefinition;
-            out.value(
-                &context.id,
-                format!("{base}/id"),
-                kind,
-                IdKind::InputContext,
-            );
-            if let Some(parent) = &context.parent {
-                let kind = RefKind::InputContextParent;
-                out.value(parent, format!("{base}/parent"), kind, IdKind::InputContext);
-            }
-        }
-        for (at, action) in input.actions.iter().enumerate() {
-            let base = format!("/input/actions/{at}");
-            let kind = RefKind::InputActionDefinition;
-            out.value(&action.id, format!("{base}/id"), kind, IdKind::InputAction);
-            let kind = RefKind::InputActionContext;
-            out.value(
-                &action.context,
-                format!("{base}/context"),
-                kind,
-                IdKind::InputContext,
-            );
-        }
+        input_references(input, out);
     }
     if let Some(rendering) = &manifest.rendering {
         rendering_references(rendering, out);
@@ -341,20 +269,69 @@ fn manifest_references(manifest: &ProjectManifest, out: &mut Collector) {
     }
 }
 
+/// The label of the record a stored UUID names. The manifest loader has
+/// checked that every reference resolves, so a miss reports the UUID itself.
+fn label_of<'a>(records: impl IntoIterator<Item = (&'a str, Uuid)>, uuid: Uuid) -> String {
+    records
+        .into_iter()
+        .find(|(_, record)| *record == uuid)
+        .map_or_else(|| uuid.to_string(), |(label, _)| label.to_owned())
+}
+
+fn input_references(input: &crate::input::InputConfig, out: &mut Collector) {
+    let contexts = || {
+        input
+            .contexts
+            .iter()
+            .map(|context| (context.id.as_str(), context.uuid))
+    };
+    for (at, context) in input.contexts.iter().enumerate() {
+        let base = format!("/input/contexts/{at}");
+        let kind = RefKind::InputContextDefinition;
+        let pointer = format!("{base}/id");
+        out.identified(
+            &context.id,
+            context.uuid,
+            pointer,
+            kind,
+            IdKind::InputContext,
+        );
+        if let Some(parent) = context.parent {
+            let kind = RefKind::InputContextParent;
+            let label = label_of(contexts(), parent);
+            let pointer = format!("{base}/parent");
+            out.identified(&label, parent, pointer, kind, IdKind::InputContext);
+        }
+    }
+    for (at, action) in input.actions.iter().enumerate() {
+        let base = format!("/input/actions/{at}");
+        let kind = RefKind::InputActionDefinition;
+        let pointer = format!("{base}/id");
+        out.identified(&action.id, action.uuid, pointer, kind, IdKind::InputAction);
+        let kind = RefKind::InputActionContext;
+        let label = label_of(contexts(), action.context);
+        let pointer = format!("{base}/context");
+        out.identified(&label, action.context, pointer, kind, IdKind::InputContext);
+    }
+}
+
 fn screen_references(manifest: &ProjectManifest, out: &mut Collector) {
+    let screens = || {
+        manifest
+            .screens
+            .iter()
+            .map(|screen| (screen.id.as_str(), screen.uuid))
+    };
     for (at, screen) in manifest.screens.iter().enumerate() {
         let base = format!("/screens/{at}");
-        out.value(
+        out.identified(
             &screen.id,
+            screen.uuid,
             format!("{base}/id"),
             RefKind::ScreenDefinition,
             IdKind::Screen,
         );
-        if let Some(action) = &screen.action {
-            let kind = RefKind::ScreenAction;
-            out.value(action, format!("{base}/action"), kind, IdKind::ScreenAction);
-        }
-        for (index, button) in screen.buttons.iter().flatten().enumerate() {
+        for (index, button) in screen.buttons.iter().enumerate() {
             let button_base = format!("{base}/buttons/{index}");
             if let Some(action) = &button.action {
                 let pointer = format!("{button_base}/action");
@@ -365,9 +342,11 @@ fn screen_references(manifest: &ProjectManifest, out: &mut Collector) {
                     IdKind::ScreenAction,
                 );
             }
-            if let Some(target) = &button.target_screen {
+            if let Some(target) = button.target_screen {
                 let pointer = format!("{button_base}/target_screen");
-                out.value(target, pointer, RefKind::ScreenButtonTarget, IdKind::Screen);
+                let label = label_of(screens(), target);
+                let kind = RefKind::ScreenButtonTarget;
+                out.identified(&label, target, pointer, kind, IdKind::Screen);
             }
         }
         for (index, label) in screen.hud_labels.iter().enumerate() {
@@ -429,14 +408,27 @@ fn rendering_references(rendering: &crate::rendering::ProjectRendering, out: &mu
     }
 }
 
-fn material_references(library: &MaterialLibrary, out: &mut Collector) {
+/// Materials and their textures. A texture names a file by UUID; the
+/// reference carries the file's path when a sidecar holds the UUID, and the
+/// UUID itself when none does.
+fn material_references(
+    library: &MaterialLibrary,
+    identified: Option<&ProjectFiles>,
+    out: &mut Collector,
+) {
     for (at, material) in library.materials.iter().enumerate() {
         let base = format!("/materials/{at}");
         let kind = RefKind::MaterialDefinition;
         out.value(&material.id, format!("{base}/id"), kind, IdKind::Material);
-        for (role, path) in material.textures.paths() {
+        out.identify(material.uuid);
+        for (role, uuid) in material.textures.files() {
             let pointer = format!("{base}/textures/{role}");
-            out.path(path, pointer, RefKind::MaterialTexture, IdKind::Asset);
+            let kind = RefKind::MaterialTexture;
+            match identified.and_then(|identified| identified.path(uuid).ok()) {
+                Some(path) => out.path(path, pointer, kind, IdKind::Asset),
+                None => out.value(&uuid.to_string(), pointer, kind, IdKind::Asset),
+            }
+            out.identify(uuid);
         }
     }
 }
@@ -445,20 +437,27 @@ fn material_references(library: &MaterialLibrary, out: &mut Collector) {
 /// uses: [`LinkedScenes::reachable`] from the route's seeds, over the scenes
 /// already loaded.
 fn route_scenes(
-    files: &ProjectFiles,
+    files: &SearchedFiles,
     path: &Path,
     route: &RouteInfo,
 ) -> Result<Vec<PathBuf>, String> {
     let seeds = route
         .seeds(path)
         .map_err(|error| ErrorChain(&error).to_string())?;
-    let reachable = LinkedScenes::reachable_with(&seeds, |scene| files.linked_scene(scene))
-        .map_err(|error| {
-            format!(
-                "could not follow the scenes it reaches: {}",
-                ErrorChain(&error)
-            )
-        })?;
+    let directory = files.scene_directory().map_err(|error| {
+        format!(
+            "could not follow the scenes it reaches: {}",
+            ErrorChain(&error)
+        )
+    })?;
+    let reachable =
+        LinkedScenes::reachable_with(&seeds, &directory, |scene| files.linked_scene(scene))
+            .map_err(|error| {
+                format!(
+                    "could not follow the scenes it reaches: {}",
+                    ErrorChain(&error)
+                )
+            })?;
     Ok(reachable
         .iter()
         .map(|(scene, _)| scene.to_owned())

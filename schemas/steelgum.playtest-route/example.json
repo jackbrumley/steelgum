@@ -1,0 +1,37 @@
+{
+  "kind": "steelgum.playtest-route",
+  "version": 2,
+  "scene": "scenes/room.json",
+  "steps": [
+    {
+      "ticks": 45,
+      "actions": [
+        "move-forward"
+      ],
+      "expect": [
+        {
+          "state": "logic.triggers",
+          "equals": [
+            "plate"
+          ],
+          "object": "plate"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "state": "goal.reached",
+      "equals": true,
+      "object": "goal"
+    }
+  ],
+  "expected_transitions": [
+    {
+      "from": "scenes/room.json",
+      "exit": "exit",
+      "to": "scenes/yard.json",
+      "arrival": "arrival"
+    }
+  ]
+}

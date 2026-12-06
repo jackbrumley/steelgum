@@ -1,6 +1,7 @@
 {
-  "format": "steelgum-clip",
-  "version": 1,
+  "kind": "steelgum.animation-clip",
+  "version": 2,
+  "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c04",
   "skeleton": "column.glb",
   "clip": {
     "name": "Bend",

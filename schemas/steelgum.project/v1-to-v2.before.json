@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "uuid": "01900000-0000-7000-8000-000000000000",
+  "name": "Fixture",
+  "scene": "scenes/ground.json",
+  "runner": null,
+  "assets": "assets",
+  "screen_actions": [
+    {"id": "play", "label": "Play"},
+    {"id": "quit", "label": "Quit"}
+  ],
+  "screens": [
+    {"id": "main-menu", "title": "Main Menu", "button_label": "Play", "action": "play"},
+    {"id": "options", "title": "Options", "buttons": [
+      {"id": "back", "label": "Back", "target_screen": "main-menu"},
+      {"id": "leave", "label": "Leave", "action": "quit"}
+    ]},
+    {"id": "play-hud", "title": "Play HUD", "kind": "hud",
+     "hud_labels": [{"id": "doors", "text": "Doors", "binding": {"key": "doors-opened", "sample": 0}}],
+     "interaction_prompt": {"anchor": "bottom-left"}}
+  ],
+  "input": {
+    "contexts": [
+      {"id": "gameplay", "label": "Gameplay"},
+      {"id": "on-foot", "label": "On foot", "parent": "gameplay"}
+    ],
+    "actions": [
+      {"id": "fire", "label": "Fire", "context": "gameplay", "bindings": ["MouseLeft"]},
+      {"id": "jump", "label": "Jump", "context": "on-foot", "bindings": ["Space"]}
+    ]
+  },
+  "gameplay_bindings": [
+    {"scene": "scenes/ground.json", "role": "spawn", "object": "start"}
+  ]
+}

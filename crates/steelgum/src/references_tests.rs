@@ -4,7 +4,9 @@ use std::path::Path;
 use super::*;
 
 const MANIFEST: &str = r#"{
-  "version": 1,
+  "kind": "steelgum.project",
+  "version": 2,
+  "uuid": "01900000-0000-7000-8000-000000000000",
   "name": "Fixture",
   "scene": "scenes/room.json",
   "runner": null,
@@ -16,18 +18,21 @@ const MANIFEST: &str = r#"{
   ],
   "screen_actions": [{"id": "play", "label": "Play"}],
   "screens": [
-    {"id": "main-menu", "title": "Main Menu", "buttons": [
-      {"id": "start", "label": "Start", "action": "play"},
-      {"id": "more", "label": "More", "target_screen": "options"}
+    {"id": "main-menu", "uuid": "01900000-0000-7000-8000-000000000051", "title": "Main Menu", "buttons": [
+      {"id": "start", "uuid": "01900000-0000-7000-8000-0000000000b1", "label": "Start", "action": "play"},
+      {"id": "more", "uuid": "01900000-0000-7000-8000-0000000000b2", "label": "More", "target_screen": "01900000-0000-7000-8000-000000000052"}
     ]},
-    {"id": "options", "title": "Options", "button_label": "Go", "action": "play"},
-    {"id": "hud", "title": "HUD", "kind": "hud", "hud_labels": [
-      {"id": "ammo", "text": "Ammo", "binding": {"key": "ammo-count", "sample": 30}}
+    {"id": "options", "uuid": "01900000-0000-7000-8000-000000000052", "title": "Options", "buttons": [
+      {"id": "primary", "uuid": "01900000-0000-7000-8000-0000000000b3", "label": "Go", "action": "play"}
+    ]},
+    {"id": "hud", "uuid": "01900000-0000-7000-8000-000000000053", "title": "HUD", "kind": "hud", "hud_labels": [
+      {"id": "ammo", "uuid": "01900000-0000-7000-8000-0000000000a9", "text": "Ammo", "binding": {"key": "ammo-count", "sample": 30}}
     ]}
   ],
   "input": {
-    "contexts": [{"id": "menu", "label": "Menu"}, {"id": "on-foot", "label": "On foot", "parent": "menu"}],
-    "actions": [{"id": "fire", "label": "Fire", "context": "on-foot", "bindings": ["MouseLeft"]}]
+    "contexts": [{"id": "menu", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Menu"},
+      {"id": "on-foot", "uuid": "01900000-0000-7000-8000-0000000000c2", "label": "On foot", "parent": "01900000-0000-7000-8000-0000000000c1"}],
+    "actions": [{"id": "fire", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Fire", "context": "01900000-0000-7000-8000-0000000000c2", "bindings": ["MouseLeft"]}]
   },
   "rendering": {
     "environment": {"background": [1, 2, 3], "ambient_brightness": 100, "sun_illuminance": 1000, "sun_from": [1, 2, 3], "sun_shadows": false},
@@ -82,13 +87,37 @@ const SHED: &str = r#"{"version": 1, "objects": [
 ]}
 "#;
 
-const MATERIALS: &str = r#"{"version": 1, "materials": [
-  {"id": "brick", "name": "Brick", "roughness": 0.5, "textures": {"base_color": "textures/brick.png"},
-   "uv": {"projection": "world_box", "tile_size": 1}}
-]}
+/// The library, with the material UUID the scene migration derives from
+/// the label `brick`, as the project upgrade gives both.
+fn materials() -> String {
+    let brick =
+        crate::identity::Uuid::derive(crate::scene_fixture::project(), "material", None, "brick");
+    format!(
+        r#"{{"kind": "steelgum.surface-materials", "version": 2, "materials": [
+  {{"id": "brick", "uuid": "{brick}", "name": "Brick", "roughness": 0.5,
+   "textures": {{"base_color": "01a2421a-2bcd-7f3c-b60b-49c1773f6c72"}},
+   "uv": {{"projection": "world_box", "tile_size": 1}}}}
+]}}
+"#
+    )
+}
+
+/// A scene fixture written in an older version, raised to the current one.
+fn scene(path: &str) -> String {
+    let legacy = match path {
+        "scenes/room.json" => ROOM,
+        "scenes/yard.json" => YARD,
+        "scenes/shed.json" => SHED,
+        _ => panic!("no fixture scene {path}"),
+    };
+    crate::scene_fixture::upgrade(legacy, path)
+}
+
+const BRICK_SIDECAR: &str = r#"{"kind": "steelgum.file-identity", "version": 1,
+  "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c72"}
 "#;
 
-const ROUTE: &str = r#"{"scene": "scenes/room.json", "expected_trigger": "plate", "expected_door": "door",
+const ROUTE: &str = r#"{"kind": "steelgum.playtest-route", "version": 2, "scene": "scenes/room.json", "expected_trigger": "plate", "expected_door": "door",
   "steps": [{"action": "fire", "target": "door"}]}
 "#;
 
@@ -99,15 +128,20 @@ fn fixture() -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
     for (path, text) in [
-        ("steelgum.json", MANIFEST),
-        ("scenes/room.json", ROOM),
-        ("scenes/yard.json", YARD),
-        ("scenes/shed.json", SHED),
-        ("materials.json", MATERIALS),
-        ("playtests/door.json", ROUTE),
-        ("data/loot.json", LOOT),
-        ("assets/door.json", "{}"),
-        ("scenes/notes/readme.json", r#"{"note": "not a scene"}"#),
+        ("steelgum.json", MANIFEST.to_owned()),
+        ("scenes/room.json", scene("scenes/room.json")),
+        ("scenes/yard.json", scene("scenes/yard.json")),
+        ("scenes/shed.json", scene("scenes/shed.json")),
+        ("materials.json", materials()),
+        ("textures/brick.png", "not really a PNG".to_owned()),
+        ("textures/brick.png.uid", BRICK_SIDECAR.to_owned()),
+        ("playtests/door.json", ROUTE.to_owned()),
+        ("data/loot.json", LOOT.to_owned()),
+        ("assets/door.json", "{}".to_owned()),
+        (
+            "scenes/notes/readme.json",
+            r#"{"note": "not a scene"}"#.to_owned(),
+        ),
     ] {
         let path = root.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -328,7 +362,7 @@ fn finds_each_manifest_and_library_reference_kind() {
     );
     assert_eq!(
         kinds("play"),
-        [ScreenActionDefinition, ScreenButtonAction, ScreenAction].into()
+        [ScreenActionDefinition, ScreenButtonAction].into()
     );
     assert_eq!(
         kinds("options"),
@@ -351,7 +385,10 @@ fn finds_each_manifest_and_library_reference_kind() {
         kinds("data/loot.json"),
         [AssetFile, DataDocumentFile].into()
     );
-    assert_eq!(kinds("textures/brick.png"), [MaterialTexture].into());
+    assert_eq!(
+        kinds("textures/brick.png"),
+        [AssetFile, MaterialTexture].into()
+    );
 
     let spawn = find(root, "spawn");
     let editor_only = spawn
@@ -380,7 +417,7 @@ fn reports_files_that_fail_to_load() {
     std::fs::write(root.join("data/loot.json"), "{").unwrap();
     std::fs::write(
         root.join("scenes/yard.json"),
-        r#"{"version": 99, "objects": []}"#,
+        r#"{"kind": "steelgum.scene", "version": 99, "uuid": "01900000-0000-7000-8000-000000000001", "objects": []}"#,
     )
     .unwrap();
     let query = Query {
@@ -421,7 +458,7 @@ fn reports_files_that_fail_to_load() {
 fn scripted_route_expectations_name_typed_objects_and_scenes() {
     let folder = fixture();
     let root = folder.path();
-    let route = r#"{"scene": "scenes/room.json",
+    let route = r#"{"kind": "steelgum.playtest-route", "version": 2, "scene": "scenes/room.json",
       "steps": [{"ticks": 1, "expect": [
         {"event": "interacted", "object": "door", "scene": "scenes/shed.json"}]}],
       "expect": [{"state": "logic.movers", "equals": {"door": "open"}, "object": "door"}]}"#;

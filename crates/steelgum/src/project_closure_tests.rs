@@ -27,8 +27,9 @@ fn the_door_game_closure_is_its_authored_data_and_the_files_it_names() {
         files,
         paths(&[
             "steelgum.json",
-            "examples/door-game/scenes/room.json",
-            "examples/door-game/scenes/camera-walls.json",
+            "scenes/room.json",
+            "scenes/camera-walls.json",
+            "scenes/curtain-room.json",
             "examples/door-game/models/lever.preview.json",
             "examples/door-game/sounds.json",
             "examples/door-game/sounds/door-open.wav",
@@ -36,14 +37,16 @@ fn the_door_game_closure_is_its_authored_data_and_the_files_it_names() {
             "examples/door-game/sounds/plate-press.wav",
             "examples/door-game/camera.json",
             "examples/door-game/character.json",
+            "playtests/curtain-room.json",
             "playtests/door-character.json",
             "playtests/door-character-look.json",
             "playtests/door-character-rules.json",
             "playtests/door-lever.json",
             "playtests/door-room-analog.json",
+            "playtests/door-room-toggle.json",
             "playtests/door-room.json",
         ]),
-        "game code, build output and unused files such as input.json stay behind"
+        "game code, build output and unused files such as the capture shots stay behind"
     );
     for file in &files {
         assert!(
@@ -100,12 +103,82 @@ fn a_missing_bound_model_is_an_error_naming_the_manifest() {
     .expect("remove the model");
     let destination = tempfile::tempdir().expect("temporary folder");
     let error = copy_closure(project.path(), destination.path()).expect_err("a model is missing");
+    // The manifest names the model by the UUID it stored, which no file has now.
     assert!(
         matches!(
             &error,
-            ClosureError::Missing { referrer, pointer, .. }
+            ClosureError::Unknown { referrer, pointer, .. }
                 if referrer == Path::new("steelgum.json")
                     && pointer == "/rendering/scenes/0/preview_models/0/asset"
+        ),
+        "{error:?}"
+    );
+}
+
+/// The door game with a texture image on the lever's preview model, named
+/// by the UUID in the image's sidecar.
+fn textured_lever() -> (tempfile::TempDir, crate::identity::Uuid) {
+    let project = copied(&door_game());
+    let root = project.path();
+    let image = Path::new("examples/door-game/models/lever.png");
+    std::fs::write(root.join(image), b"\x89PNG").expect("write the image");
+    let uuid = crate::identity::files::identify(root, image)
+        .expect("identify the image")
+        .uuid;
+    let lever = root.join("examples/door-game/models/lever.preview.json");
+    let mut model: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&lever).expect("read")).expect("JSON");
+    let part = &mut model["parts"][0];
+    part["uvs"] = serde_json::json!([vec![
+        [0.0, 0.0];
+        part["positions"].as_array().unwrap().len()
+    ]]);
+    let (roughness, metallic) = (part["roughness"].clone(), part["metallic"].clone());
+    part["material"] = serde_json::json!({
+        "base_color": [1, 1, 1, 1],
+        "metallic": metallic,
+        "roughness": roughness,
+        "base_color_texture": {
+            "image": {"kind": "asset", "file": uuid},
+            "sampler": {"wrap": ["repeat", "repeat"]}
+        }
+    });
+    std::fs::write(&lever, model.to_string()).expect("write the model");
+    (project, uuid)
+}
+
+#[test]
+fn a_texture_named_by_uuid_is_copied_with_its_sidecar() {
+    let (project, _) = textured_lever();
+    let destination = tempfile::tempdir().expect("temporary folder");
+    let files = copy_closure(project.path(), destination.path()).expect("copy");
+    for file in [
+        "examples/door-game/models/lever.png",
+        "examples/door-game/models/lever.png.uid",
+    ] {
+        assert!(files.contains(&PathBuf::from(file)), "{file} in {files:?}");
+        assert!(destination.path().join(file).is_file(), "{file} copied");
+    }
+}
+
+#[test]
+fn a_texture_uuid_no_file_has_is_an_error_naming_the_model() {
+    let (project, uuid) = textured_lever();
+    std::fs::remove_file(
+        project
+            .path()
+            .join("examples/door-game/models/lever.png.uid"),
+    )
+    .expect("remove the sidecar");
+    let destination = tempfile::tempdir().expect("temporary folder");
+    let error = copy_closure(project.path(), destination.path()).expect_err("unknown UUID");
+    assert!(
+        matches!(
+            &error,
+            ClosureError::Unknown { uuid: found, referrer, pointer }
+                if *found == uuid
+                    && referrer == Path::new("examples/door-game/models/lever.preview.json")
+                    && pointer == "/parts/0/material/base_color_texture/image/file"
         ),
         "{error:?}"
     );

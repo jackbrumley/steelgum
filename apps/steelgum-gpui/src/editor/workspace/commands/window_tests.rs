@@ -5,7 +5,6 @@ use std::sync::Arc;
 use gpui::{AppContext, Entity, HeadlessAppContext};
 use gpui_wgpu::CosmicTextSystem;
 use serde_json::{Value, json};
-use steelgum::Scene;
 use steelgum::review::SceneReview;
 
 use crate::editor::{Project, ReviewWindow};
@@ -19,7 +18,7 @@ const SCENE: &str = r#"{"version":2,
 
 fn window() -> (HeadlessAppContext, Entity<ReviewWindow>) {
     let mut app = HeadlessAppContext::new(Arc::new(CosmicTextSystem::new("sans-serif")));
-    let scene = || Scene::from_json(SCENE).unwrap();
+    let scene = || steelgum::scene_fixture::load(SCENE).unwrap();
     let project = Project::demo(SceneReview::new(scene(), scene()));
     let view = app.new(|cx| ReviewWindow::new(project, cx));
     (app, view)

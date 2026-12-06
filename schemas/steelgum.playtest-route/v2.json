@@ -1,0 +1,119 @@
+{
+  "$defs": {
+    "RouteExpectation": {
+      "description": "The object and scene a scripted route's expectation names. The runner\nowns its other fields.",
+      "properties": {
+        "object": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scene": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RouteStepInfo": {
+      "description": "A scripted route step. The runner owns its other fields.",
+      "properties": {
+        "expect": {
+          "items": {
+            "$ref": "#/$defs/RouteExpectation"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "RouteTransition": {
+      "description": "One declared transition: the exit crossed in `from` and the arrival\nmarker it lands on in `to`. The runner owns its other fields.",
+      "properties": {
+        "arrival": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A playtest route: the scene it starts in and what it expects. Every\nother field belongs to the game's runner, such as a scripted route's\n`steps` and `expect`.",
+  "properties": {
+    "expect": {
+      "description": "A scripted route's own expectations.",
+      "items": {
+        "$ref": "#/$defs/RouteExpectation"
+      },
+      "type": "array"
+    },
+    "expected_door": {
+      "description": "The door the expected trigger must open.",
+      "type": "string"
+    },
+    "expected_transitions": {
+      "items": {
+        "$ref": "#/$defs/RouteTransition"
+      },
+      "type": "array"
+    },
+    "expected_trigger": {
+      "description": "The trigger a door route must fire, named with `expected_door`.",
+      "type": "string"
+    },
+    "kind": {
+      "const": "steelgum.playtest-route",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "scene": {
+      "description": "The project-relative scene the route starts in. Without it, the\nroute plays `scenes/` and the route's file name.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "steps": {
+      "description": "A scripted route's steps, for the expectations they hold.",
+      "items": {
+        "$ref": "#/$defs/RouteStepInfo"
+      },
+      "type": "array"
+    },
+    "trace_state": {
+      "description": "A scripted route that asks for a state timeline gets the larger report limit.",
+      "type": "boolean"
+    },
+    "version": {
+      "const": 2,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version"
+  ],
+  "title": "RouteInfo",
+  "type": "object"
+}

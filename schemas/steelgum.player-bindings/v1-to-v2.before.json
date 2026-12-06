@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "actions": {
+    "crouch": [],
+    "jump": [
+      "KeyJ",
+      "Ctrl+Space"
+    ]
+  }
+}

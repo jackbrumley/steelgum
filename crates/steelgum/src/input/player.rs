@@ -1,33 +1,70 @@
 //! The player's binding changes, stored in a settings file outside the project.
+//!
+//! The file is the per-user kind `steelgum.player-bindings`. Version 1
+//! stored `version` without `kind`; version 2 carries the full header.
+//! [`PlayerBindings::load`] upgrades an older file and writes it back.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::{ActionId, Binding, BindingError, InputMap, InputMapError};
-
-const PLAYER_BINDINGS_VERSION: u32 = 1;
+use crate::kinds::per_user::{self, PerUserError};
+use crate::kinds::{
+    EngineKind, EngineKindsError, KindContext, Location, Migration, Problem, Scope, Unheaded,
+};
 
 /// Bindings the player changed, keyed by action ID. Actions not listed use
 /// the project's defaults. An empty list unbinds the action.
 ///
 /// Bindings stay as text here so one unreadable entry, for example after a
 /// game update removed an action, does not discard the rest of the file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlayerBindings {
+    kind: String,
     version: u32,
+    /// Binding texts such as `"Ctrl+Space"`, keyed by the action's `id`.
     pub actions: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for PlayerBindings {
     fn default() -> Self {
         Self {
-            version: PLAYER_BINDINGS_VERSION,
+            kind: Self::ID.to_owned(),
+            version: Self::VERSION,
             actions: BTreeMap::new(),
         }
+    }
+}
+
+impl EngineKind for PlayerBindings {
+    const ID: &'static str = "steelgum.player-bindings";
+    const VERSION: u32 = 2;
+    const LABEL: &'static str = "Player bindings";
+    const DESCRIPTION: &'static str = "The keys and buttons a player rebound in a game, saved outside the project. Actions it does not list keep the project's defaults.";
+    const LOCATION: Location = Location::UserState("the game's per-user settings folder");
+    const SCOPE: Scope = Scope::PerUser;
+    const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
+
+    fn migrations() -> Vec<Migration> {
+        // Version 2 adds only the `kind` the registry writes.
+        vec![Migration {
+            from: 1,
+            upgrade: |_, _| Ok(()),
+        }]
+    }
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// Player bindings are per-user state and name no project file.
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
     }
 }
 
@@ -44,10 +81,6 @@ pub enum PlayerBindingsError {
         source: serde_json::Error,
     },
     #[error(
-        "player bindings {path} have unsupported version {version}, expected {PLAYER_BINDINGS_VERSION}"
-    )]
-    UnsupportedVersion { path: PathBuf, version: u32 },
-    #[error(
         "game ID {0:?} cannot name a bindings folder; use lower-case letters, digits and hyphens"
     )]
     GameId(String),
@@ -56,6 +89,10 @@ pub enum PlayerBindingsError {
         game: String,
         source: steelgum_platform::user_folders::FolderError,
     },
+    #[error(transparent)]
+    Kinds(#[from] EngineKindsError),
+    #[error(transparent)]
+    File(#[from] PerUserError),
     #[error("could not save player bindings {path}")]
     Write {
         path: PathBuf,
@@ -98,7 +135,8 @@ impl PlayerBindings {
     }
 
     /// Read saved bindings, or `None` if the player has not changed any yet.
-    pub fn load(path: &Path) -> Result<Option<Self>, PlayerBindingsError> {
+    /// An older file is upgraded and written back, and the notice says so.
+    pub fn load(path: &Path) -> Result<Option<per_user::Loaded<Self>>, PlayerBindingsError> {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -112,34 +150,35 @@ impl PlayerBindings {
         Self::parse(path, &text).map(Some)
     }
 
-    pub fn parse(path: &Path, text: &str) -> Result<Self, PlayerBindingsError> {
-        let bindings: Self =
-            serde_json::from_str(text).map_err(|source| PlayerBindingsError::Parse {
-                path: path.to_owned(),
-                source,
-            })?;
-        if bindings.version != PLAYER_BINDINGS_VERSION {
-            return Err(PlayerBindingsError::UnsupportedVersion {
-                path: path.to_owned(),
-                version: bindings.version,
-            });
-        }
-        Ok(bindings)
+    /// Read the bindings `text` stored at `path`, upgrading an older version
+    /// and writing it back.
+    pub fn parse(path: &Path, text: &str) -> Result<per_user::Loaded<Self>, PlayerBindingsError> {
+        let value = serde_json::from_str(text).map_err(|source| PlayerBindingsError::Parse {
+            path: path.to_owned(),
+            source,
+        })?;
+        let kind = crate::kinds::engine_kind::<Self>()?;
+        Ok(per_user::load(kind, path, value, Self::encode)?)
+    }
+
+    fn encode(&self) -> serde_json::Result<Vec<u8>> {
+        let mut text = serde_json::to_vec_pretty(self)?;
+        text.push(b'\n');
+        Ok(text)
     }
 
     /// Write the file atomically, creating its folder if needed.
     pub fn save(&self, path: &Path) -> Result<(), PlayerBindingsError> {
-        let write_error = |source| PlayerBindingsError::Write {
+        let text = self.encode().map_err(|source| PlayerBindingsError::Parse {
             path: path.to_owned(),
             source,
-        };
-        let mut text =
-            serde_json::to_vec_pretty(self).map_err(|source| PlayerBindingsError::Parse {
+        })?;
+        crate::file_edit::replace_local_state(path, &text).map_err(|source| {
+            PlayerBindingsError::Write {
                 path: path.to_owned(),
                 source,
-            })?;
-        text.push(b'\n');
-        crate::file_edit::replace_local_state(path, &text).map_err(write_error)
+            }
+        })
     }
 }
 
@@ -202,8 +241,8 @@ impl InputMap {
             })
             .collect();
         PlayerBindings {
-            version: PLAYER_BINDINGS_VERSION,
             actions,
+            ..PlayerBindings::default()
         }
     }
 }

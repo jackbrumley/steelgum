@@ -10,7 +10,6 @@
 use std::path::Path;
 use std::time::Instant;
 
-use steelgum::Scene;
 use steelgum::character::{CharacterMotor, CharacterProfile, Intent, parse_profile};
 
 use super::*;
@@ -34,7 +33,7 @@ fn colliders() -> SceneColliders {
       {"id":"step","center":[3,0.1,-2],"size":[2,0.2,2],"color":[1,1,1],"solid":true},
       {"id":"wall","center":[0,1,-6],"size":[10,2,0.5],"color":[1,1,1],"solid":true}
     ]}"#;
-    SceneColliders::solids(&Scene::from_json(json).expect("the cost scene"))
+    SceneColliders::solids(&steelgum::scene_fixture::load(json).expect("the cost scene"))
 }
 
 /// A script that walks, sprints in every direction, turns and jumps.

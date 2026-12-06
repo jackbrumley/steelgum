@@ -1,8 +1,10 @@
 mod agent_activity;
 mod cli;
 mod editor;
+mod files_cli;
 mod game_capture;
 mod live_bridge;
+mod local_kinds;
 mod mcp_supervisor;
 mod recipes;
 mod references_cli;

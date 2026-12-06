@@ -31,7 +31,6 @@
 //! registry for one project, under the game's own ID namespace.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -40,11 +39,15 @@ use serde_json::{Value, json};
 
 pub mod header;
 pub mod history;
+mod migration;
+pub mod per_user;
+mod registry;
 
 pub use crate::json_schema::Problem;
 pub use crate::json_schema::identity::{IdentitySite, SiteRole};
 pub use header::{FileHeader, HeaderError, Scope, UPGRADE_COMMAND, Unheaded};
-use steelgum_platform::error_chain::ErrorChain;
+pub use migration::{Migration, MigrationContext};
+pub use registry::{EngineKindsError, KindRegistry, engine, engine_kind, load};
 
 /// The ID namespace of kinds the engine defines, as in `steelgum.surface-materials`.
 pub const ENGINE_NAMESPACE: &str = "steelgum";
@@ -82,7 +85,9 @@ pub trait EngineKind: Serialize + DeserializeOwned + JsonSchema {
     /// Every project file the document reads, such as a sound bank's clips,
     /// with the JSON Pointer that names it. Files a document writes, such as
     /// a recipe's outputs, are not listed. Every kind answers, so a copy of
-    /// a project's playable files cannot miss a kind's files.
+    /// a project's playable files cannot miss a kind's files. A reference
+    /// is reported as the document stores it, a path or a file UUID;
+    /// [`crate::identity::project_files::ProjectFiles`] resolves UUIDs.
     fn named_files(&self) -> Vec<NamedFile>;
 }
 
@@ -90,8 +95,35 @@ pub trait EngineKind: Serialize + DeserializeOwned + JsonSchema {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedFile {
     pub pointer: String,
-    pub path: PathBuf,
-    pub base: FileBase,
+    pub file: FileRef,
+}
+
+/// How a document names a file it reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileRef {
+    /// By path, relative to `base`.
+    Path { path: PathBuf, base: FileBase },
+    /// By the file's UUID: its `.uid` sidecar's, or its own for a file
+    /// that stores one, such as a preview model.
+    Uuid(crate::identity::Uuid),
+}
+
+impl NamedFile {
+    /// A file named by its path relative to `base`.
+    pub fn path(pointer: String, path: PathBuf, base: FileBase) -> Self {
+        Self {
+            pointer,
+            file: FileRef::Path { path, base },
+        }
+    }
+
+    /// A file named by its UUID.
+    pub fn uuid(pointer: String, uuid: crate::identity::Uuid) -> Self {
+        Self {
+            pointer,
+            file: FileRef::Uuid(uuid),
+        }
+    }
 }
 
 /// The folder a [`NamedFile`] path is relative to.
@@ -111,26 +143,17 @@ pub enum Location {
     Fixed(&'static str),
     /// Files the project lists in `steelgum.json` `data_documents` with this kind.
     Declared,
-}
-
-/// One migration step: it rewrites a document of version `from` into the
-/// shape of version `from + 1`. The registry then sets `version` itself,
-/// and `kind` when version `from + 1` stores the full header.
-#[derive(Clone, Copy)]
-pub struct Migration {
-    pub from: u32,
-    pub upgrade: fn(&mut Value, &MigrationContext<'_>) -> Result<(), String>,
-}
-
-/// What a migration step may consult besides the document.
-///
-/// The identity migration in `docs/data-formats.md` adds the project UUID and
-/// the index of the labels records had before it, so a kind derives the
-/// same record UUIDs as the rest of the project.
-#[derive(Clone, Copy, Debug)]
-pub struct MigrationContext<'a> {
-    /// The document's project-relative path: the scope of its records' labels.
-    pub document: &'a Path,
+    /// Files found by name, as glob patterns such as `**/*.clip.json` or
+    /// `**/*.uid` for sidecars.
+    Patterns(&'static [&'static str]),
+    /// JSON files directly inside this project folder, such as playtest routes.
+    Folder(&'static str),
+    /// Scene files: the manifest's starting scene, every JSON file under
+    /// `scenes/`, and scene files beside the starting scene.
+    Scenes,
+    /// Files in one person's state or config folder, outside every project,
+    /// which their owner finds. The text says where, for agents.
+    UserState(&'static str),
 }
 
 /// What a kind's check may consult besides the document.
@@ -156,11 +179,10 @@ pub enum NamedFiles {
 }
 
 impl KindContext<'_> {
-    /// The context migrations of the same document see.
+    /// The context migrations of the same per-user document see. Per-user
+    /// files belong to no project, so it holds no project UUID.
     pub fn migration(&self) -> MigrationContext<'_> {
-        MigrationContext {
-            document: self.document,
-        }
+        MigrationContext::without_project(self.document)
     }
 }
 
@@ -254,6 +276,12 @@ impl Kind {
             "location": match self.location {
                 Location::Fixed(path) => json!({"path": path}),
                 Location::Declared => json!("declared in steelgum.json data_documents"),
+                Location::Patterns(patterns) => json!({"patterns": patterns}),
+                Location::Folder(folder) => json!({"folder": folder}),
+                Location::Scenes => json!(
+                    "the starting scene, every JSON file under scenes/, and scene files beside the starting scene"
+                ),
+                Location::UserState(place) => json!({"user_state": place}),
             },
         })
     }
@@ -428,222 +456,6 @@ impl Kind {
             }],
         }
     }
-}
-
-/// The kinds a project can use.
-#[derive(Default)]
-pub struct KindRegistry {
-    kinds: Vec<Kind>,
-}
-
-impl KindRegistry {
-    /// Register an engine kind, deriving its schema and checking that the
-    /// schema uses only keywords Steelgum validates.
-    pub fn register<T: EngineKind>(&mut self) -> Result<(), String> {
-        let id = T::ID;
-        let name = id
-            .strip_prefix(ENGINE_NAMESPACE)
-            .and_then(|name| name.strip_prefix('.'));
-        if !name.is_some_and(crate::identity::valid_label) {
-            return Err(format!(
-                "kind ID {id:?} must be {ENGINE_NAMESPACE}.NAME with a lowercase NAME"
-            ));
-        }
-        if self.get(id).is_some() {
-            return Err(format!("kind {id:?} is registered twice"));
-        }
-        if let Location::Fixed(path) = T::LOCATION {
-            crate::project::validate_relative(Path::new(path))
-                .map_err(|error| format!("kind {id:?} path {path:?}: {}", ErrorChain(&error)))?;
-            if self.fixed(Path::new(path)).is_some() {
-                return Err(format!("two kinds claim {path}"));
-            }
-        }
-        let migrations = T::migrations();
-        for migration in &migrations {
-            let repeated = migrations
-                .iter()
-                .filter(|other| other.from == migration.from)
-                .count()
-                > 1;
-            if migration.from >= T::VERSION || repeated {
-                return Err(format!(
-                    "kind {id:?} has a repeated or future migration from version {}",
-                    migration.from
-                ));
-            }
-        }
-        // The chain is contiguous: every shipped version has its step.
-        if let Some(from) = (1..T::VERSION).find(|from| !migrations.iter().any(|m| m.from == *from))
-        {
-            return Err(format!(
-                "kind {id:?} has no migration from version {from}; every version from 1 needs one"
-            ));
-        }
-        check_unheaded(id, T::VERSION, T::UNHEADED)?;
-        let schema = header_schema(
-            id,
-            T::VERSION,
-            T::UNHEADED,
-            schemars::schema_for!(T).to_value(),
-        )?;
-        crate::json_schema::check_schema(&schema).map_err(|problem| {
-            format!("kind {id:?} derives a schema Steelgum cannot check: {problem}")
-        })?;
-        self.kinds.push(Kind {
-            id: id.to_owned(),
-            version: T::VERSION,
-            label: T::LABEL.to_owned(),
-            description: T::DESCRIPTION.to_owned(),
-            location: T::LOCATION,
-            scope: T::SCOPE,
-            unheaded: T::UNHEADED,
-            schema,
-            migrations,
-            check: Box::new(|value, context| match serde_json::from_value::<T>(value) {
-                Ok(document) => document.check(context),
-                Err(error) => vec![Problem {
-                    pointer: String::new(),
-                    message: ErrorChain(&error).to_string(),
-                }],
-            }),
-            files: Box::new(|value| {
-                serde_json::from_value::<T>(value)
-                    .map(|document| document.named_files())
-                    .map_err(|error| ErrorChain(&error).to_string())
-            }),
-        });
-        Ok(())
-    }
-
-    /// The kind a full-header document names, for a file found without a
-    /// known location. The caller then checks its version.
-    pub fn identify(&self, value: &Value) -> Result<&Kind, HeaderError> {
-        let header = FileHeader::read(value)?;
-        self.get(&header.kind)
-            .ok_or(HeaderError::UnknownKind(header.kind))
-    }
-
-    pub fn get(&self, id: &str) -> Option<&Kind> {
-        self.kinds.iter().find(|kind| kind.id == id)
-    }
-
-    /// The kind that owns a fixed project path, such as `materials.json`.
-    pub fn fixed(&self, path: &Path) -> Option<&Kind> {
-        self.kinds.iter().find(
-            |kind| matches!(kind.location, Location::Fixed(fixed) if Path::new(fixed) == path),
-        )
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &Kind> {
-        self.kinds.iter()
-    }
-}
-
-/// Check that a kind's record of unheaded versions fits its version.
-fn check_unheaded(id: &str, version: u32, unheaded: Unheaded) -> Result<(), String> {
-    match unheaded.through() {
-        Some(through) if through == 0 || through > version => Err(format!(
-            "kind {id:?} lists unheaded versions through {through}, outside 1 to {version}"
-        )),
-        _ => Ok(()),
-    }
-}
-
-/// Replace the derived schemas of the header fields with constants, and
-/// require both. A kind whose current version is unheaded has no `kind`.
-fn header_schema(
-    id: &str,
-    version: u32,
-    unheaded: Unheaded,
-    mut schema: Value,
-) -> Result<Value, String> {
-    let headed = unheaded.is_headed(version);
-    let fields: &[&str] = if headed {
-        &[header::KIND_FIELD, header::VERSION_FIELD]
-    } else {
-        &[header::VERSION_FIELD]
-    };
-    let required = schema.get("required").and_then(Value::as_array);
-    for field in fields {
-        let listed = required.is_some_and(|names| names.iter().any(|name| name == field));
-        if !listed {
-            return Err(format!(
-                "kind {id:?} needs a required top-level {field} field"
-            ));
-        }
-    }
-    if !headed && schema.pointer("/properties/kind").is_some() {
-        return Err(format!(
-            "kind {id:?} version {version} is listed as unheaded but declares a kind field"
-        ));
-    }
-    let property = |field: &str| format!("/properties/{field}");
-    *schema
-        .pointer_mut(&property(header::VERSION_FIELD))
-        .ok_or_else(|| format!("kind {id:?} needs a top-level version field"))? = json!({
-        "const": version,
-        "description": format!("The document version. Steelgum reads only this version; `{UPGRADE_COMMAND}` raises older files."),
-    });
-    if headed {
-        *schema
-            .pointer_mut(&property(header::KIND_FIELD))
-            .ok_or_else(|| format!("kind {id:?} needs a top-level kind field"))? = json!({
-            "const": id,
-            "description": "The document kind. Every Steelgum file names its kind.",
-        });
-    }
-    Ok(schema)
-}
-
-/// Every engine kind. A new engine system adds its type here.
-fn register_engine_kinds(registry: &mut KindRegistry) -> Result<(), String> {
-    registry.register::<crate::materials::MaterialLibrary>()?;
-    registry.register::<crate::look::AssetLook>()?;
-    registry.register::<crate::audio::SoundBank>()?;
-    registry.register::<crate::camera::CameraProfile>()?;
-    registry.register::<crate::character::CharacterProfile>()?;
-    registry.register::<crate::recipe::Recipe>()?;
-    Ok(())
-}
-
-/// Steelgum's own kinds did not register: a defect in Steelgum, not in the
-/// project. `kinds::tests` registers them, so the test suite catches it.
-#[derive(Clone, Debug, thiserror::Error)]
-#[error("Steelgum's document kinds are invalid: {0}")]
-pub struct EngineKindsError(String);
-
-/// The engine's kinds, registered once.
-pub fn engine() -> Result<&'static KindRegistry, EngineKindsError> {
-    static ENGINE: OnceLock<Result<KindRegistry, EngineKindsError>> = OnceLock::new();
-    ENGINE
-        .get_or_init(|| {
-            let mut registry = KindRegistry::default();
-            register_engine_kinds(&mut registry).map_err(EngineKindsError)?;
-            Ok(registry)
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-/// The engine kind a type registered, for typed loading.
-pub fn engine_kind<T: EngineKind>() -> Result<&'static Kind, EngineKindsError> {
-    engine()?.get(T::ID).ok_or_else(|| {
-        EngineKindsError(format!("{} is not listed in register_engine_kinds", T::ID))
-    })
-}
-
-/// Load a typed engine document at its current version: validate and deserialize it.
-pub fn load<T: EngineKind>(value: Value, context: &KindContext<'_>) -> Result<T, KindError> {
-    let kind = engine_kind::<T>().map_err(|error| KindError {
-        kind: T::ID.to_owned(),
-        problems: vec![Problem {
-            pointer: String::new(),
-            message: ErrorChain(&error).to_string(),
-        }],
-    })?;
-    let value = kind.load(value, context)?;
-    serde_json::from_value(value).map_err(|error| kind.problem("", ErrorChain(&error).to_string()))
 }
 
 #[cfg(test)]

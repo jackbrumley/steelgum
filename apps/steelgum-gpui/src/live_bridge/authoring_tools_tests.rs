@@ -15,11 +15,14 @@ fn project() -> Result<(tempfile::TempDir, ProjectContext)> {
     std::fs::create_dir_all(root.join("data"))?;
     std::fs::write(
         root.join("steelgum.json"),
-        r#"{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+        r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
   "object_properties":[{"id":"role","label":"Role","kind":"choice","choices":["shack"]}],
   "data_documents":[{"id":"arsenal","label":"Arsenal","path":"data/arsenal.json"}]}"#,
     )?;
-    std::fs::write(root.join("scenes/room.json"), SCENE)?;
+    std::fs::write(
+        root.join("scenes/room.json"),
+        steelgum::scene_fixture::upgrade(SCENE, "scenes/room.json"),
+    )?;
     std::fs::write(root.join("data/arsenal.json"), "{\n  \"weapons\": []\n}\n")?;
     let root = root.canonicalize()?;
     let context = ProjectContext::at(&root, &folder.path().join("state"));
@@ -90,7 +93,16 @@ fn authors_a_door_mover_and_its_triggers_and_reports_bad_values_by_pointer() -> 
     let edited = run(&context, EDIT_SCENE_TOOL, batch)?;
     assert_eq!(edited["created"], json!(["door", "lever", "plate"]));
     let text = std::fs::read_to_string(context.root()?.join("scenes/room.json"))?;
-    assert!(text.contains("\"version\":6"), "{text}");
+    let scene = steelgum::Scene::from_json(&text)?;
+    let door = scene.object("door").unwrap().uuid;
+    assert_eq!(
+        scene.object("plate").unwrap().behavior,
+        Some(steelgum::Behavior::Activate {
+            target: door,
+            on: steelgum::logic::Activation::Enter
+        }),
+        "a label in a batch is stored as the UUID it names"
+    );
 
     let sha = edited["working_sha256"].clone();
     let wrong = run(
@@ -145,7 +157,9 @@ fn reads_and_patches_registered_documents() -> Result<()> {
         &context,
         EDIT_DOCUMENT_TOOL,
         json!({
-            "document": "playtests/walk.json", "initial": {"scene": "scenes/room.json", "steps": []}
+            "document": "playtests/walk.json",
+            "initial": {"kind": "steelgum.playtest-route", "version": 2,
+                        "scene": "scenes/room.json", "steps": []}
         }),
     )?;
     assert_eq!(route["created"], true);
@@ -162,9 +176,12 @@ fn reads_and_patches_registered_documents() -> Result<()> {
             "patch": [{"op": "replace", "path": "/version", "value": 9}]
         }),
     )
-    .unwrap_err()
-    .to_string();
-    assert!(broken.contains("unsupported project version"), "{broken}");
+    .unwrap_err();
+    let broken = format!("{broken:#}");
+    assert!(
+        broken.contains("newer than this Steelgum reads"),
+        "{broken}"
+    );
     Ok(())
 }
 
@@ -186,7 +203,7 @@ fn dry_runs_check_without_writing() -> Result<()> {
     assert_eq!(planned["objects"][0]["color"], json!([1, 2, 3]));
     assert_eq!(run(&context, SCENE_TOOL, json!({}))?["working_sha256"], sha);
 
-    let material = json!({"id": "paint", "name": "Paint", "roughness": 0.5,
+    let material = json!({"id": "paint", "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6ca1", "name": "Paint", "roughness": 0.5,
                           "uv": {"projection": "world_box", "tile_size": 1}});
     let planned = run(
         &context,
@@ -217,7 +234,7 @@ fn lists_and_describes_document_kinds() -> Result<()> {
         DOCUMENTS_TOOL,
         json!({"kind": "steelgum.surface-materials"}),
     )?;
-    assert_eq!(kind["schema"]["properties"]["version"]["const"], 1);
+    assert_eq!(kind["schema"]["properties"]["version"]["const"], 2);
     assert_eq!(kind["location"]["path"], "materials.json");
     let unknown = run(
         &context,

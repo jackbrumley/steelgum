@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::{Behavior, Scene, SceneError, SceneObject, scene_links};
+use crate::{Scene, SceneError, SceneObject, scene_links};
 
 const SCENES: &str = "scenes";
 
@@ -54,8 +54,10 @@ pub enum SceneSeed<'a> {
     Duplicate { source: &'a Path, expected: &'a str },
 }
 
-/// Publish a new scene, or copy a reviewed scene's objects and local IDs.
-/// Self-referencing exits in the copy follow the new file.
+/// Publish a new scene, or copy a reviewed scene's objects and labels. The
+/// copy is a new scene: it and every object and group in it get new UUIDs,
+/// references inside it follow the copies, and exits to the original scene
+/// lead to the copy.
 pub fn create_scene(
     root: &Path,
     name: &str,
@@ -73,6 +75,7 @@ pub fn create_scene(
             let mut scene = Scene::empty();
             scene.objects_mut().push(SceneObject {
                 id: "player-start".into(),
+                uuid: crate::identity::Uuid::mint(),
                 name: Some("Player start".into()),
                 center: [0., 0.09, 0.],
                 size: [0.6, 0.18, 0.6],
@@ -89,24 +92,11 @@ pub fn create_scene(
             format!("{}\n", scene.to_json()?)
         }
         SceneSeed::Duplicate { source, expected } => {
-            let mut file = scene_links::read_scene(&root, source)?;
+            let file = scene_links::read_scene(&root, source)?;
             if file.text != expected {
                 return Err(CreateSceneError::Stale);
             }
-            let mut remapped = false;
-            for object in file.scene.objects_mut() {
-                if let Some(Behavior::EnterScene { scene, .. }) = &mut object.behavior
-                    && scene == source
-                {
-                    *scene = relative.clone();
-                    remapped = true;
-                }
-            }
-            if remapped {
-                format!("{}\n", file.scene.to_json()?)
-            } else {
-                file.text
-            }
+            format!("{}\n", file.scene.copied().to_json()?)
         }
     };
 
@@ -130,6 +120,11 @@ pub fn create_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Behavior;
+
+    fn player_start(scene: &Scene) -> crate::identity::Uuid {
+        scene.object("player-start").unwrap().uuid
+    }
 
     #[test]
     fn creates_an_arrival_and_preserves_existing_and_stale_files() -> Result<(), CreateSceneError> {
@@ -138,7 +133,11 @@ mod tests {
         let path = create_scene(root, "Practice Room", SceneSeed::New)?;
         assert_eq!(path, Path::new("scenes/practice-room.json"));
         let scene = scene_links::read_scene(root, &path)?;
-        assert!(scene_links::arrival(&scene.scene, "player-start").is_ok());
+        assert!(scene_links::arrival(&scene.scene, player_start(&scene.scene)).is_ok());
+        assert_eq!(
+            scene.text.matches(crate::scene_identity::kind_id()).count(),
+            1
+        );
         assert!(matches!(
             create_scene(root, "Practice Room", SceneSeed::New),
             Err(CreateSceneError::Exists(_))
@@ -169,9 +168,10 @@ mod tests {
         let mut scene = scene_links::read_scene(root, &start)?.scene;
         let mut exit = scene.objects()[0].clone();
         exit.id = "exit".into();
+        exit.uuid = crate::identity::Uuid::mint();
         exit.behavior = Some(Behavior::EnterScene {
-            scene: start.clone(),
-            arrival: "player-start".into(),
+            scene: scene.uuid(),
+            arrival: player_start(&scene),
         });
         scene.objects_mut().push(exit);
         let text = scene.to_json()?;
@@ -185,12 +185,26 @@ mod tests {
             },
         )?;
         let linked = scene_links::LinkedScenes::load(root, &copy)?;
-        assert_eq!(linked.iter().count(), 1);
+        assert_eq!(
+            linked.iter().count(),
+            1,
+            "the copy's exit leads to the copy"
+        );
+        let copied = &linked.get(&copy).unwrap().scene;
+        assert_ne!(copied.uuid(), scene.uuid());
+        assert_ne!(player_start(copied), player_start(&scene));
+        assert_eq!(
+            copied.object("exit").unwrap().behavior,
+            Some(Behavior::EnterScene {
+                scene: copied.uuid(),
+                arrival: player_start(copied),
+            })
+        );
         let mut properties =
             crate::scene_edit::ObjectProperties::from(scene.object("exit").unwrap());
         properties.behavior = Some(Behavior::EnterScene {
-            scene: copy,
-            arrival: "player-start".into(),
+            scene: copied.uuid(),
+            arrival: player_start(copied),
         });
         let receipt = crate::scene_edit::apply_scene_edit(
             root,

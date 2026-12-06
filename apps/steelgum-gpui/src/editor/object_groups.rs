@@ -139,8 +139,8 @@ impl ReviewWindow {
                     .mt(SPACE_2)
                     .child("Members"),
             )
-            .children(group.members.iter().map(|member| {
-                let select = member.clone();
+            .children(scene.member_labels(id).into_iter().map(|member| {
+                let select = member.to_owned();
                 sidebar_item(
                     SharedString::from(format!("group-member-{member}")),
                     self.object_title(member),

@@ -10,6 +10,7 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
+use steelgum::identity::project_files::ProjectFiles;
 use steelgum::rendering::material::{ImageRef, PbrMaterial, Sampler};
 use steelgum::rendering::model::{MeshPart, StaticModel};
 use steelgum_model::images::ImageReader;
@@ -58,10 +59,11 @@ impl fmt::Display for PreviewError {
 impl std::error::Error for PreviewError {}
 
 impl PreviewMaterials {
-    /// Relative image paths resolve against `root`, the project folder.
-    pub fn new(root: &Path) -> Self {
+    /// Relative image paths resolve against `root`, the project folder,
+    /// and image file UUIDs through `files`, the project's identified files.
+    pub fn new(root: &Path, files: ProjectFiles) -> Self {
         Self {
-            reader: ImageReader::new(root),
+            reader: ImageReader::new(root, files),
             images: HashMap::new(),
             materials: Vec::new(),
         }

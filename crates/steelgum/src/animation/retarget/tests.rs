@@ -115,16 +115,35 @@ fn a_map_that_does_not_fit_names_the_joint_and_the_facing() {
         matches!(&error, SolveError::UnknownJoint { pointer, .. } if pointer == "/anchors/0/joints/0"),
         "{error}"
     );
-    // A body facing +Z has its left shoulder on +X.
+    // A body facing +Z has its left shoulder on +X: it fits only a map
+    // that says so.
     let mut turned = rest;
     for point in &mut turned.points {
         point.x = -point.x;
+        point.z = -point.z;
     }
     let backward = body(&ENGINE, &turned, 1.);
     assert!(matches!(
         RigSolver::new(&map_for(&ENGINE), &backward),
         Err(SolveError::Facing { .. })
     ));
+    let mut map = map_for(&ENGINE);
+    map.forward = ModelForward::PositiveZ;
+    let solver = RigSolver::new(&map, &backward).expect("the map faces +Z");
+    let figure = solver.rest_figure();
+    for point in [
+        FigurePoint::Pelvis,
+        FigurePoint::ShoulderLeft,
+        FigurePoint::AnkleRight,
+    ] {
+        assert!(figure[point].distance(rest[point]) < 1e-5, "{point:?}");
+    }
+    // The rest figure poses the turned body at rest, in its own space.
+    let world = solver.world(figure, &profile.feet);
+    let at_rest = backward.world(&backward.rest_pose());
+    for (posed, rest) in world.iter().zip(&at_rest) {
+        assert!(posed.abs_diff_eq(*rest, 1e-4));
+    }
 }
 
 #[test]

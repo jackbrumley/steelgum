@@ -1,6 +1,7 @@
 {
   "kind": "steelgum.rig-map",
   "version": 1,
+  "forward": "positive_z",
   "anchors": [
     {"point": "pelvis", "joints": ["pelvis"], "offset": [0, 0, 0]},
     {"point": "lower_spine", "joints": ["spine_02"], "offset": [0, 0, 0]},

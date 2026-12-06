@@ -181,7 +181,10 @@ pub(crate) fn map_for(names: &Names) -> RigMap {
             *name = to.clone();
         }
     };
+    // The test bodies face -Z, as the figure does; the example's MPFB body
+    // is a glTF model facing +Z.
     let mut map = example_map();
+    map.forward = crate::animation::retarget::ModelForward::NegativeZ;
     for anchor in &mut map.anchors {
         anchor.joints.iter_mut().for_each(rename);
     }

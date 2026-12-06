@@ -39,8 +39,13 @@ pub struct RigMap {
     /// Always `steelgum.rig-map`.
     pub kind: String,
     pub version: u32,
+    /// Which way the skeleton's model faces at rest. A glTF model faces
+    /// +Z; the figure always faces -Z, so a +Z model is turned half round
+    /// to fit it and its poses are turned back.
+    pub forward: ModelForward,
     /// Where each of the seventeen figure points sits on the skeleton at
-    /// rest. The skeleton must face -Z with its left side on -X.
+    /// rest, in the model's space. Its left side must be on the side
+    /// `forward` puts it: -X for -Z, +X for +Z.
     #[schemars(length(min = 17, max = 17))]
     pub anchors: Vec<Anchor>,
     /// Stand the lower spine, chest, neck and head straight above the
@@ -49,6 +54,16 @@ pub struct RigMap {
     /// The joints the figure drives, by name.
     #[schemars(length(min = 1, max = MAX_DRIVEN_JOINTS))]
     pub joints: Vec<DrivenJoint>,
+}
+
+/// The direction a skeleton's model faces at rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelForward {
+    /// Faces -Z, as the figure does.
+    NegativeZ,
+    /// Faces +Z, as glTF models do.
+    PositiveZ,
 }
 
 /// A figure point's place on the skeleton at rest.

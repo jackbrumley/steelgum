@@ -2,7 +2,7 @@
 
 use glam::{Affine3A, Mat3, Mat4, Quat, Vec3};
 
-use super::{Driver, RigMap};
+use super::{Driver, ModelForward, RigMap};
 use crate::animation::figure::{Figure, FigurePoint, POINT_COUNT, SEGMENT_COUNT, Segment, Side};
 use crate::animation::ik::Feet;
 use crate::animation::{Pose, Skeleton, Transform};
@@ -13,7 +13,7 @@ pub enum SolveError {
     #[error("the rig map's {pointer} names a joint the skeleton lacks: {message}")]
     UnknownJoint { pointer: String, message: String },
     #[error(
-        "the skeleton must face -Z with its left side on -X, but its left shoulder anchor is at x = {x}"
+        "the rig map's forward puts the skeleton's left side on the wrong side: turned to face -Z, its left shoulder anchor is at x = {x}, right of its right shoulder; set forward to the way the model faces"
     )]
     Facing { x: f32 },
 }
@@ -37,8 +37,10 @@ enum Resolved {
 pub struct RigSolver {
     skeleton: Skeleton,
     drivers: Vec<Resolved>,
-    /// Each joint's world matrix at rest, which skinning binds to.
+    /// Each joint's world matrix at rest in the figure's space, facing -Z.
     rest_world: Vec<Mat4>,
+    /// Turns the model's space into the figure's.
+    facing: Mat4,
     /// The figure as the skeleton stands at rest.
     rest: Figure,
     /// Each segment's frame on the rest figure, inverted.
@@ -47,7 +49,15 @@ pub struct RigSolver {
 
 impl RigSolver {
     pub fn new(map: &RigMap, skeleton: &Skeleton) -> Result<Self, SolveError> {
-        let rest_world = skeleton.world(&skeleton.rest_pose());
+        let facing = match map.forward {
+            ModelForward::NegativeZ => Mat4::IDENTITY,
+            ModelForward::PositiveZ => Mat4::from_rotation_y(std::f32::consts::PI),
+        };
+        let rest_world: Vec<Mat4> = skeleton
+            .world(&skeleton.rest_pose())
+            .into_iter()
+            .map(|world| facing * world)
+            .collect();
         let joint = |pointer: String, name: &str| {
             skeleton
                 .joint(name)
@@ -65,7 +75,8 @@ impl RigSolver {
                 let joint = joint(format!("/anchors/{index}/joints/{at}"), name)?;
                 sum += rest_world[joint].w_axis.truncate();
             }
-            rest[anchor.point] = sum / anchor.joints.len() as f32 + Vec3::from_array(anchor.offset);
+            rest[anchor.point] = sum / anchor.joints.len() as f32
+                + facing.transform_vector3(Vec3::from_array(anchor.offset));
         }
         if map.stack_spine {
             let pelvis = rest[FigurePoint::Pelvis];
@@ -106,6 +117,7 @@ impl RigSolver {
             skeleton: skeleton.clone(),
             drivers,
             rest_world,
+            facing,
             rest,
             rest_segments,
         })
@@ -120,9 +132,24 @@ impl RigSolver {
         &self.rest
     }
 
-    /// Each joint's world matrix in the character's space for a posed
-    /// figure, with feet rolled by `feet`.
+    /// Each joint's world matrix in the model's space for a posed figure,
+    /// with feet rolled by `feet`.
     pub fn world(&self, figure: &Figure, feet: &Feet) -> Vec<Mat4> {
+        let back = self.facing.inverse();
+        self.figure_world(figure, feet)
+            .into_iter()
+            .map(|world| back * world)
+            .collect()
+    }
+
+    /// The model-space direction of a figure-space offset, such as a bake's
+    /// root travel.
+    pub fn model_direction(&self, offset: Vec3) -> Vec3 {
+        self.facing.inverse().transform_vector3(offset)
+    }
+
+    /// Each joint's world matrix in the figure's space.
+    fn figure_world(&self, figure: &Figure, feet: &Feet) -> Vec<Mat4> {
         let segments: [Affine3A; SEGMENT_COUNT] = Segment::ALL
             .map(|segment| frame(figure, segment) * self.rest_segments[segment.index()]);
         let mut world: Vec<Mat4> = Vec::with_capacity(self.drivers.len());
@@ -131,7 +158,7 @@ impl RigSolver {
             let bind = Affine3A::from_mat4(self.rest_world[index]);
             let solved = match *driver {
                 Resolved::Rest => {
-                    let parent = joint.parent.map_or(Mat4::IDENTITY, |parent| world[parent]);
+                    let parent = joint.parent.map_or(self.facing, |parent| world[parent]);
                     world.push(parent * joint.rest.matrix());
                     continue;
                 }

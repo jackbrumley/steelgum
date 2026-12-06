@@ -165,6 +165,21 @@
       ],
       "type": "string"
     },
+    "ModelForward": {
+      "description": "The direction a skeleton's model faces at rest.",
+      "oneOf": [
+        {
+          "const": "negative_z",
+          "description": "Faces -Z, as the figure does.",
+          "type": "string"
+        },
+        {
+          "const": "positive_z",
+          "description": "Faces +Z, as glTF models do.",
+          "type": "string"
+        }
+      ]
+    },
     "Segment": {
       "description": "A segment between two figure points, which a rig map's joints follow.",
       "oneOf": [
@@ -221,13 +236,17 @@
   "description": "How a skeleton follows the biped figure.",
   "properties": {
     "anchors": {
-      "description": "Where each of the seventeen figure points sits on the skeleton at\nrest. The skeleton must face -Z with its left side on -X.",
+      "description": "Where each of the seventeen figure points sits on the skeleton at\nrest, in the model's space. Its left side must be on the side\n`forward` puts it: -X for -Z, +X for +Z.",
       "items": {
         "$ref": "#/$defs/Anchor"
       },
       "maxItems": 17,
       "minItems": 17,
       "type": "array"
+    },
+    "forward": {
+      "$ref": "#/$defs/ModelForward",
+      "description": "Which way the skeleton's model faces at rest. A glTF model faces\n+Z; the figure always faces -Z, so a +Z model is turned half round\nto fit it and its poses are turned back."
     },
     "joints": {
       "description": "The joints the figure drives, by name.",
@@ -254,6 +273,7 @@
   "required": [
     "kind",
     "version",
+    "forward",
     "anchors",
     "stack_spine",
     "joints"

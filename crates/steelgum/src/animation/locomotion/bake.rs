@@ -117,7 +117,7 @@ fn push(
     builder.push_world_frame(WorldFrame {
         time,
         root: Transform {
-            translation: travel,
+            translation: solver.model_direction(travel),
             ..Transform::IDENTITY
         },
         joints,

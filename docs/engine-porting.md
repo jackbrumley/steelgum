@@ -763,6 +763,27 @@ The posing and CPU skinning in `body_previews.rs` stay game code until
 porting item 11 (procedural animation) moves rig solving and holds into
 Steelgum; then the export becomes a render of the scene's posed looks.
 
+## World audit
+
+Planned. Jack approved it on 2026-12-06. A world audit sweeps a whole scene
+headlessly and reports every clerical defect with a location, the objects
+involved and a capture, so nobody checks maps by hand:
+
+- grounding: props, plants and rocks meant to rest on a surface that float
+  above it or sink into it;
+- overlaps and coplanar surfaces that flicker (z-fighting);
+- reachability: bots walk, crouch and go prone across the playable area and
+  report where they get stuck, cannot leave, or fall through;
+- interactables, doors and triggers that cannot work from where a player
+  can stand;
+- later, sightline and exploit checks such as seeing or shooting through
+  gaps.
+
+It is one engine operation reached through MCP, the editor and the CLI, and
+it runs on every scene change the way tests run on code. It builds on the
+bots of the [100-bot load test](networking-evaluation.md#step-2-100-bot-load-test)
+and the collision layers, so it comes after the networking base.
+
 ## Game code audit
 
 Every line of code in a game repository is a Steelgum gap. The audit lists

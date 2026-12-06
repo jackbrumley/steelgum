@@ -1,13 +1,14 @@
 # Steelgum architecture
 
-Steelgum is a hobby project to learn game development by building a small
-framework around established engine components. Its long-term purpose is to
-make sophisticated 3D games practical to build in the same iterative way as a
-normal software project. An agent should be able to open a game repo, edit
-code or a scene, run the game, inspect the result, make a correction and hand
-back a reproducible Git diff. Humans use the same project data and commands.
-Windows and Linux are both primary targets. Linux Mint is the maintainer's
-daily development environment.
+Steelgum is a game engine for building large 3D games through AI agents
+and authored data, with a human directing and overseeing the work in the
+editor. [Vision](vision.md) explains the goal and the reasons for it. An
+agent opens a game project, edits its scenes and data through Steelgum's
+tools, runs and inspects the game, corrects it and hands back a
+reproducible Git diff. Games hold data, assets and a thin plugin, not
+gameplay code. Humans use the same project data and commands through the
+editor and the CLI. Windows and Linux are both primary targets. Linux Mint
+is the maintainer's daily development environment.
 
 ## Ownership and dependencies
 

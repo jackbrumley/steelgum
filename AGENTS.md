@@ -1,7 +1,8 @@
 # Steelgum agent guidelines
 
-Start with [Architecture](docs/architecture.md) for the project goals and
-decisions. [Release and updates](docs/release.md) records the distribution
+Start with [Vision](docs/vision.md) for why Steelgum exists, what the
+maintainer wants from it and why games are data. Then read
+[Architecture](docs/architecture.md) for how it is built and its decisions. [Release and updates](docs/release.md) records the distribution
 plan and the remaining work before a public release.
 [Engine porting plan](docs/engine-porting.md) sets the goal that agents build
 whole games through MCP and authored data, and orders the work to get there.

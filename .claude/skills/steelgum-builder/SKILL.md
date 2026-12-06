@@ -80,8 +80,10 @@ load (Jack, 2026-12-06). List the targeted checks you ran in your report.
 A `cargo dev land` (coordinators only) queues behind the current landing,
 first come, first served, and prints who holds the lock while it waits.
 It verifies every paired game (`tools/steelgum-dev/src/land/games.rs`,
-today Groundsector) against the rebased branch with `cargo dev
-verify-game`, so a landing fails when the change breaks a game. If your
+today Groundsector) against the rebased branch with the branch's own
+`scripts/game_audit.py` and then `cargo dev verify-game`, so a landing
+fails when the change breaks a game or fails its ledger (an audit rules
+bump does). If your
 engine change needs a game change, put the game change on a game branch
 that fast-forwards from its `main`, and name both branches in your report.
 The coordinator lands them together with

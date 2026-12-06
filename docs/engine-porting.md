@@ -1003,7 +1003,10 @@ the ledger already uses the current rules, and refuses when a code file is
 missing from the ledger. It measures the baseline again, folds any approved
 growth into it, and appends the reason, both rules versions and the counts
 before and after to `rebaselines`. Review the new counts with `--list-flags`
-before committing the ledger. `--init`, `--update-baseline` and
+before committing the ledger. `cargo dev land` runs the candidate's audit on
+every paired game, so a rules change lands together with each game's
+rebaselined ledger: commit it on a game branch and land the engine branch
+with `--with-game GAME=BRANCH`. `--init`, `--update-baseline` and
 `--rebaseline-rules-changed` all take `--output PATH` to write the ledger
 somewhere other than the game.
 

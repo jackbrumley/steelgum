@@ -44,7 +44,10 @@ implementation details do not apply.
   without moving `dev`; it takes no lock and runs in its own worktree, so
   checks never hold up landings. Both also verify every paired game (today
   Groundsector, cloned beside Steelgum) against the candidate, and refuse a
-  change that breaks one. An engine change that needs a game change lands
+  change that breaks one: first the candidate's own
+  `scripts/game_audit.py` on each game, even with `--skip-verify`, then
+  `cargo dev verify-game`. An engine change that needs a game change, such
+  as an audit rules change that needs the game's ledger rebaselined, lands
   with `--with-game groundsector=GAME_BRANCH`, which verifies against that
   branch and fast-forwards the game's `main` to it once `dev` moves.
 - Build output is cleaned only by `cargo dev clean`. Run

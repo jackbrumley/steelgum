@@ -221,7 +221,8 @@ untracked files are fine. It fetches `origin`, catches the local `dev` up
 with `origin/dev` when that is a fast-forward, and rebases a detached copy of
 `BRANCH` onto `dev` in a temporary worktree beside the main checkout
 (`../steelgum-landing/steelgum`). A conflict aborts the rebase and lists
-each file and how it conflicts. Next it runs `python3 scripts/verify.py
+each file and how it conflicts. Next it runs the candidate's game audit on
+every paired game (see below), then `python3 scripts/verify.py
 --log` there, with a log in the system temporary folder under
 `steelgum-land/`. The same run verifies every paired game against the
 candidate (see below). It then
@@ -269,7 +270,12 @@ candidate, in the layout its `../steelgum/...` path dependencies expect:
 ../steelgum-landing/groundsector   the game's main, detached
 ```
 
-and `verify.py --game ../groundsector` runs `cargo dev verify-game` on it
+Land first runs the candidate's `scripts/game_audit.py` on each game, with
+the candidate's audit rules and ledger versions, even with `--skip-verify`.
+A game that fails it refuses the landing before the full verification, and
+land prints the audit's errors and the fix: correct the ledger on a game
+branch and land with `--with-game GAME=BRANCH`. Then
+`verify.py --game ../groundsector` runs `cargo dev verify-game` on it
 from the candidate, inside the same verify slot. A failing step refuses the
 landing; its log names the step. Game build folders are cached in
 `../steelgum-land-cache-games/` (checks: `../steelgum-checks-cache-games/`).

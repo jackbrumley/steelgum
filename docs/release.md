@@ -191,8 +191,12 @@ The workflow needs these repository settings:
 
 `cargo dev land` verifies every paired game (`tools/steelgum-dev/src/land/games.rs`,
 today Groundsector) against the candidate `dev`, and refuses a change that
-breaks one. An engine change that changes a game's API therefore needs its
-game change in the same landing, or neither could land first:
+breaks one. It first runs the candidate's own `scripts/game_audit.py` on each
+game (`tools/steelgum-dev/src/land/game_audit.rs`), so the audit uses the
+candidate's rules, ledger versions and porting plan, then the full
+verification with `cargo dev verify-game`. An engine change that changes a
+game's API, or the audit rules a game's ledger was measured with, therefore
+needs its game change in the same landing, or neither could land first:
 
 ```sh
 cargo dev land --check formats --with-game groundsector=formats-upgrade
@@ -202,6 +206,14 @@ cargo dev land formats --with-game groundsector=formats-upgrade --push
 - `--with-game GAME=BRANCH` verifies the candidate against the game's
   `BRANCH` instead of its `main`. It works with `--check` too and may be
   given once per paired game. A paired game without it uses its `main`.
+- A game that fails the candidate's audit refuses the landing or check
+  before the full verification starts, even with `--skip-verify`. Land
+  prints the game, its branch, the audit's summary and errors, and the
+  fix: on a game branch that fast-forwards from the game's `main`, run
+  `python3 scripts/game_audit.py GAME_CHECKOUT` from the engine branch's
+  worktree, apply the fix it names (after a rules change,
+  `--rebaseline-rules-changed --reason "..."`), commit, and land with
+  `--with-game GAME=BRANCH`.
 - Before queueing, land refuses a `BRANCH` that does not fast-forward from
   the game's `main`, and names the `git rebase` that fixes it.
 - Right after `dev` moves, land fast-forwards the game's `main` to the

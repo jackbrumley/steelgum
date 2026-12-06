@@ -96,7 +96,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_documents` | No | List the editable JSON documents and the registered document kinds, read one document (or one JSON Pointer inside it) with its sha256, or describe a kind with its JSON Schema |
 | `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route, a document of a registered kind (an engine kind or the game's own; at its fixed path, or a path its name patterns match, such as `assets/door.preview.json`), or create one; checked by the kind's schema and rules, Steelgum's rules and the game's check command before writing. A new record gets a minted `uuid`, a new file of a kind that stores its own file `uuid` (a preview model, a clip) gets a minted one, a label in a reference field becomes the UUID it names, and a change to an existing `uuid`, `kind` or `version` is refused; `identity` lists each. `dry_run` returns the changed values and planned text without writing. `steelgum --edit-document` runs it from a shell |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. Routes for games on the runner kit assert on declared state; reports include the final state, frame times and the run's mode (rules-only unless the route sets `"mode": "full"`). `trace_state` adds a per-tick state timeline. `cargo dev --playtest` runs the same operation from a shell |
-| `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline, with each screenshot's declared state and frame times. Version 2 runners render offscreen with no window. `describe: true` returns the game declaration: shot fields, state keys and their schemas. `GAME --describe` and `GAME --capture` run the same from a shell |
+| `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline, with each screenshot's declared state, frame times and image warnings, and with `visibility` or `focus` a report of which scene objects it shows and which are hidden ([Visibility reports](#visibility-reports)). Version 2 runners render offscreen with no window. `describe: true` returns the game declaration: shot fields, state keys and their schemas. `GAME --describe` and `GAME --capture` run the same from a shell |
 | `steelgum_render` | No | Still PNGs of one model asset, skinned assets posed on one skeleton, a few scene objects or material swatches in isolation, rendered offscreen, returned inline; optional clearance between posed assets |
 | `steelgum_inspect_asset` | No | A glTF model's meshes, materials, bounds, skeleton, skins, animation clips and morph targets, with warnings such as a flat rig. `steelgum --inspect-asset MODEL.glb` prints the same report |
 | `steelgum_import_asset` | No | Copy a GLB or glTF model with the buffers and images it names, a PBR texture set or a WAV sound into the assets folder, check it loads and record its provenance (source, author, SPDX licence, purchase note, and the required `imported` date, `YYYY-MM-DD`) in each file's `.uid` sidecar; reports bounds, joints, materials with texture maps, UV sets and texture sizes, or the sound's format. `asset` records or corrects the provenance of a file already there. `steelgum --import-asset` and the `assets.import` editor command run the same operation |
@@ -1117,7 +1117,7 @@ written with every field the runner times filled in; a request may leave
 out `yaw_degrees`, `pitch_degrees`, `wait_frames` and `input`:
 
 ```json
-{"kind": "steelgum.capture-shot-list", "version": 1, "offscreen": true, "shots": [
+{"kind": "steelgum.capture-shot-list", "version": 2, "offscreen": true, "shots": [
   {"name": "range", "position": [0, 5.5], "yaw_degrees": 0, "pitch_degrees": -2,
    "aim": true, "weapon": "m4a1", "wait_frames": 45},
   {"name": "third", "position": [0, 11], "view": "third_person"},
@@ -1202,6 +1202,57 @@ fire for one frame and save the next step's screenshot, for example
   {"actions": ["aim", "fire"], "frames": 20}
 ]}
 ```
+
+#### Visibility reports
+
+A screenshot alone cannot show that the object it was meant to frame is
+behind a wall. A shot with `"visibility": true`, or with `focus`, also
+returns a report of the scene objects each of its screenshots shows, keyed
+by stable object ID:
+
+```json
+{"name": "doorway", "position": [0, 3.7], "rig": "first_person", "focus": ["goal"]}
+```
+
+```json
+"visibility": {"width": 1280, "height": 720,
+  "objects": {
+    "door": {"state": "visible", "visible_pixels": 61234, "projected_pixels": 61240,
+             "visible_share": 1.0,
+             "screen_box": {"left": 402, "top": 288, "width": 476, "height": 310}},
+    "goal": {"state": "hidden", "visible_pixels": 0, "projected_pixels": 5210,
+             "visible_share": 0.0, "hidden_behind": "door"}},
+  "behind_camera": ["start-wall"],
+  "warnings": ["goal is hidden behind door (0 of 5,210 projected pixels visible)"],
+  "cpu_ms": 2.1}
+```
+
+- `visible_pixels` and `screen_box` come from an ID pass the runner draws
+  on the GPU beside the image: every drawn mesh, unlit, in a colour that
+  encodes its scene object, and anything else drawn, such as the player's
+  body, in one shared colour. `projected_pixels` counts the pixels the
+  object's meshes would cover with nothing in front of them, rasterised on
+  the CPU from the same frame's transforms. `visible_share` divides them,
+  and `hidden_behind` names the scene object over most of the hidden part.
+- `state` is `visible` (at least 95% shows), `partly_hidden`, `hidden`
+  (in the frame, nothing shows), `off_screen` or `behind_camera`. Objects
+  outside the frame are listed by ID in `off_screen` and `behind_camera`
+  unless they are in `focus`, which always gets an entry.
+- `focus` lists up to 16 object IDs the shot is about. Each one that is not
+  fully visible adds a warning, and one the camera does not draw at all
+  says so.
+- Every screenshot also carries `warnings` about the image itself: a frame
+  of one flat colour is blank. A report whose ID pass shows nothing adds
+  "nothing but the sky or the background".
+- The ID pass renders only on frames that save a reported screenshot, so
+  shots without `visibility` or `focus` cost nothing extra. Each screenshot
+  reports `capture_frame_ms`, the frame that drew it, and a report its
+  `cpu_ms`; compare a reported shot with a plain one to see the GPU's share.
+- `steelgum::capture::visibility` owns the codes, the counting and the
+  states, without Bevy; `steelgum_bevy::capture::id_pass` draws the pass.
+  Skinned meshes are projected in their rest pose, so the projected area of
+  an animated body is approximate; scene objects and bound models are not
+  skinned. `steelgum_capture` of the editor viewport has no report yet.
 
 Groundsector applies its shot fields in `src/capture.rs` and
 `src/capture/shots.rs`. Steelgum keeps the ten latest capture runs per
@@ -1359,6 +1410,7 @@ entry into **Planned tools** once it is scheduled.
 
 | Date | Task | Missing | Tool that would help |
 |---|---|---|---|
+| 2026-12-06 | Building visibility reports for captures | The editor viewport draws through its own Bevy worker and reads pixels back with wgpu directly, so `steelgum_capture` of the viewport or a framed object cannot yet carry the ID pass the runner draws | `visibility` and `focus` on `steelgum_capture`'s viewport target: `IdPassPlugin` in the viewport worker, read back with the viewport image and measured by `visibility::measure` |
 | 2026-12-06 | Freezing format versions once they reach `dev` (the `frozen-version` hygiene rule) | Game kinds follow the same rule against the game's `main`, but `hygiene_schemas.frozen_versions` runs only on Steelgum's own `schemas/`, and `cargo dev verify-game` and `steelgum_verify_game` have no step for it | A `schemas` step in `steelgum::verify_game` that checks the game's `schemas/` against its `main` with the same rule (base, frozen files, wording), reached by `cargo dev verify-game`, `steelgum_verify_game` and so every landing |
 | 2026-12-06 | Porting item 11: viewing a baked gait in the Asset Studio | `steelgum_render` and `steelgum_animation_strip` take a `locomotion` clip source, but the Asset Studio's clip picker takes only a `.clip.json` or `MODEL.glb#NAME`, and the agent activity log records no locomotion clip, so **Look Around in Asset Studio** cannot reopen a locomotion strip | A locomotion choice in the Asset Studio clip picker (profile, rig map, stance or posture, speed) that poses through the same `Rig::clip`, and a `locomotion` field on the activity log's `studio.clip` (a new log version) |
 | 2026-12-06 | Porting item 11: a body's demo walk in a running game | Bakes show a steady gait; nothing advances `Locomotion` from a live `CharacterMotor` in the runner yet | A runner plugin that advances every character's `Locomotion` from its motor each frame and poses its skinned looks through `RigSolver`, with `steelgum_play` showing it |

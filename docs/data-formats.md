@@ -1051,8 +1051,8 @@ one is a registered kind at version 1 with its `schemas/` folder.
 | --- | --- | --- | --- | --- |
 | Telemetry packets | `steelgum.telemetry-packet` | `steelgum/telemetry.rs` | Game runner to editor, one line per packet on standard error after `STEELGUM_TELEMETRY ` | No header |
 | Game declaration | `steelgum.game-declaration` | `steelgum/declaration.rs` | Game runner to editor and `steelgum_verify_game`, standard output of `--describe` | `version` 1 only |
-| Capture shot list | `steelgum.capture-shot-list` | `steelgum/capture/shot_list.rs` | Editor to game runner, `shots.json` in the capture folder | `version` 1 or 2 |
-| Capture results | `steelgum.capture-results` | `steelgum/capture/results.rs` | Game runner to editor, `capture-results.json` in the capture folder | `version` 1 only |
+| Capture shot list | `steelgum.capture-shot-list` | `steelgum/capture/shot_list.rs` | Editor to game runner, `shots.json` in the capture folder; version 2 adds a shot's `visibility` and `focus` | `version` 1 or 2 |
+| Capture results | `steelgum.capture-results` | `steelgum/capture/results.rs` | Game runner to editor, `capture-results.json` in the capture folder; version 2 adds each screenshot's `capture_frame_ms`, `warnings` and `visibility` | `version` 1 only |
 | Playtest report | `steelgum.playtest-report` | `steelgum/playtest/report.rs` (`PrintedReport`) | Game runner to editor, standard output of `--playtest` | No header |
 | Render job | `steelgum.render-job` | `gpui/studio/request.rs` | Editor to its own render process, `render-job.json` | No header |
 | Render result | `steelgum.render-result` | `gpui/studio.rs` | Render process to editor, `render-result.json` | No header |

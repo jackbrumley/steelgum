@@ -910,7 +910,7 @@ linked scene, and adds the project's input actions, or the game's
 | `GAME [--scene PATH] [--time-of-day HOUR]` | Play in a window. Live reload follows `STEELGUM_LIVE_RELOAD=1`; telemetry follows `STEELGUM_TELEMETRY=1`. `--time-of-day` fixes the scene's clock in every mode |
 | `GAME --headless` | Starts without a window or renderer, runs one tick and prints the published state |
 | `GAME --playtest ROUTE.json [--trace-state]` | Plays a scripted route headless, one fixed tick per frame, rules-only unless the route asks for `full`, and prints a playtest report, with a state timeline when asked |
-| `GAME --capture SHOTS.json --capture-dir DIR` | Shows each shot, offscreen when the list asks, and saves PNGs and `capture-results.json` |
+| `GAME --capture SHOTS.json --capture-dir DIR` | Shows each shot, offscreen when the list asks, and saves PNGs and `capture-results.json`, with a visibility report from an ID pass for shots that ask (see [Visibility reports](agent-interface.md#visibility-reports)) |
 | `GAME --describe` | Prints the game declaration |
 | `GAME --version`, `GAME --help` | The game's version and the usage, with the game's own flags |
 

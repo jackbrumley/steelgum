@@ -10,7 +10,6 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::Deserialize;
@@ -22,7 +21,7 @@ use steelgum_platform::error_chain::ErrorChain;
 
 pub(crate) const TOOL: &str = "steelgum_import_asset";
 pub(crate) const CLI_FLAG: &str = "--import-asset";
-pub(crate) const USAGE: &str = "steelgum --import-asset [--project PATH] --source URL_OR_PATH --author NAME --licence SPDX [--purchase NOTE] [--folder DIR] (FILE | --map ROLE=PNG... | --asset PROJECT_FILE)";
+pub(crate) const USAGE: &str = "steelgum --import-asset [--project PATH] --source URL_OR_PATH --author NAME --licence SPDX --imported YYYY-MM-DD [--purchase NOTE] [--folder DIR] (FILE | --map ROLE=PNG... | --asset PROJECT_FILE)";
 
 /// One import or provenance change, as the MCP tool, the command line and
 /// the editor command give it.
@@ -42,18 +41,19 @@ pub(crate) struct ImportArgs {
     pub(crate) author: String,
     pub(crate) licence: String,
     pub(crate) purchase: Option<String>,
+    /// The day the file was imported, `YYYY-MM-DD`. Required, so the
+    /// sidecar records the date the caller states and never a guess.
+    pub(crate) imported: String,
 }
 
 /// Run an import or provenance change in the project at `root`.
 pub(crate) fn run(root: &Path, args: ImportArgs) -> Result<Value> {
-    let today = steelgum_platform::log::utc_date(SystemTime::now())
-        .context("The system clock is before 1970, so the import date is unknown")?;
     let provenance = steelgum::assets::provenance(
         &args.source,
         &args.author,
         &args.licence,
         args.purchase.as_deref(),
-        &today,
+        &args.imported,
     )?;
     let source = match (args.file, args.texture_set, args.asset) {
         (Some(file), None, None) => ImportSource::File(absolute(file)?),
@@ -137,6 +137,7 @@ fn parse_cli(arguments: &[OsString]) -> Result<Option<(Option<PathBuf>, ImportAr
             Some("--author") => args.author = text(arguments.next())?,
             Some("--licence") => args.licence = text(arguments.next())?,
             Some("--purchase") => args.purchase = Some(text(arguments.next())?),
+            Some("--imported") => args.imported = text(arguments.next())?,
             Some("--folder") => args.folder = PathBuf::from(text(arguments.next())?),
             Some("--asset") => args.asset = Some(PathBuf::from(text(arguments.next())?)),
             Some("--map") => {
@@ -160,6 +161,11 @@ fn parse_cli(arguments: &[OsString]) -> Result<Option<(Option<PathBuf>, ImportAr
     if !maps.is_empty() {
         args.texture_set = Some(maps);
     }
+    ensure!(
+        !args.imported.is_empty(),
+        "Give --imported YYYY-MM-DD, the day the file is imported. {}",
+        usage()
+    );
     Ok(Some((project, args)))
 }
 
@@ -185,12 +191,12 @@ pub(crate) fn definition() -> Value {
     json!({
         "name": TOOL,
         "description": format!(
-            "Copy an asset into the project's assets folder, check that it loads and record its provenance. Give file for one {}; texture_set for PBR maps by role; or asset, a project-relative file already in the assets folder, to record or correct its provenance without copying. A model is copied with the buffers and images it names at the same relative paths. Nothing is written for broken input and an existing file is never replaced. The reply lists the copied files and reports a model's bounds, meshes, joints, materials with their texture maps, UV sets and texture sizes; each texture's size; or a sound's channels, rate and length. Provenance (source, author, SPDX licence, an optional purchase note and today's date) goes in each file's .uid sidecar.",
+            "Copy an asset into the project's assets folder, check that it loads and record its provenance. Give file for one {}; texture_set for PBR maps by role; or asset, a project-relative file already in the assets folder, to record or correct its provenance without copying. A model is copied with the buffers and images it names at the same relative paths. Nothing is written for broken input and an existing file is never replaced. The reply lists the copied files and reports a model's bounds, meshes, joints, materials with their texture maps, UV sets and texture sizes; each texture's size; or a sound's channels, rate and length. Provenance (source, author, SPDX licence, an optional purchase note and the import date you give) goes in each file's .uid sidecar.",
             types.join(", ")
         ),
         "inputSchema": {
             "type": "object", "additionalProperties": false,
-            "required": ["source", "author", "licence"],
+            "required": ["source", "author", "licence", "imported"],
             "properties": {
                 "file": text("Absolute path of the model, texture or sound to import."),
                 "texture_set": {
@@ -207,7 +213,8 @@ pub(crate) fn definition() -> Value {
                 "source": text("Where the file came from: its download or store URL, or the original path."),
                 "author": text("Who made the file."),
                 "licence": text("SPDX license expression, such as CC0-1.0 or CC-BY-4.0. For a bought file use LicenseRef-NAME, such as LicenseRef-Fab-Standard, with purchase."),
-                "purchase": text("For a bought file: the store and order or receipt, such as \"Fab, order 1234\".")
+                "purchase": text("For a bought file: the store and order or receipt, such as \"Fab, order 1234\"."),
+                "imported": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "The day the file is imported, YYYY-MM-DD, such as today's date. Required: Steelgum never fills it in."}
             },
             "oneOf": [
                 {"required": ["file"]},

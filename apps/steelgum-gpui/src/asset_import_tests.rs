@@ -18,6 +18,7 @@ fn arguments(extra: Value) -> ImportArgs {
         "source": "https://example.com/assets/1",
         "author": "Example Studio",
         "licence": "CC0-1.0",
+        "imported": "2026-12-06",
     });
     for (key, field) in extra.as_object().unwrap() {
         value[key] = field.clone();
@@ -48,11 +49,7 @@ fn imports_a_textured_glb_and_reports_what_it_holds() -> Result<()> {
     assert_eq!(summary["bounds"]["max"], json!([0.5, 1.0, 0.0]));
     assert_eq!(report["provenance"]["licence"], "CC0-1.0");
     assert_eq!(report["provenance"]["author"], "Example Studio");
-    assert!(
-        report["provenance"]["imported"]
-            .as_str()
-            .is_some_and(|date| date.len() == 10)
-    );
+    assert_eq!(report["provenance"]["imported"], "2026-12-06");
     assert!(
         project
             .path()
@@ -144,25 +141,59 @@ fn refuses_unclear_requests_and_broken_files() -> Result<()> {
         ErrorChain(error.as_ref()).to_string().contains("SPDX"),
         "{error}"
     );
+    let mut undated = arguments(json!({"file": broken}));
+    undated.imported = "6 December 2026".into();
+    let error = run(project.path(), undated).unwrap_err();
+    assert!(
+        ErrorChain(error.as_ref())
+            .to_string()
+            .contains("YYYY-MM-DD"),
+        "{error}"
+    );
     assert!(!project.path().join("assets/broken.glb").exists());
     Ok(())
+}
+
+#[test]
+fn the_import_date_is_required_with_no_default() {
+    let value = json!({
+        "file": "/in/model.glb",
+        "source": "https://example.com/assets/1",
+        "author": "Example Studio",
+        "licence": "CC0-1.0",
+    });
+    let error = serde_json::from_value::<ImportArgs>(value).unwrap_err();
+    assert!(error.to_string().contains("imported"), "{error}");
+    let schema = &definition()["inputSchema"];
+    assert!(
+        schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("imported"))
+    );
 }
 
 #[test]
 fn parses_the_command_line() -> Result<()> {
     let line = |text: &str| -> Vec<OsString> { text.split(' ').map(OsString::from).collect() };
     let (project, args) = parse_cli(&line(
-        "--project /game --source https://x --author A --licence CC0-1.0 --folder rock --map base_color=/in/c.png --map orm=/in/o.png",
+        "--project /game --source https://x --author A --licence CC0-1.0 --imported 2026-12-06 --folder rock --map base_color=/in/c.png --map orm=/in/o.png",
     ))?
     .unwrap();
     assert_eq!(project, Some(PathBuf::from("/game")));
+    assert_eq!(args.imported, "2026-12-06");
     let maps = args.texture_set.unwrap();
     assert_eq!(maps[&TextureRole::Orm], PathBuf::from("/in/o.png"));
     assert_eq!(args.folder, PathBuf::from("rock"));
     assert!(parse_cli(&line("--help"))?.is_none());
     assert!(parse_cli(&line("--map shine=/a.png")).is_err());
     assert!(parse_cli(&line("--colour red")).is_err());
-    let (_, file) = parse_cli(&line("/in/model.glb --asset assets/a.glb"))?.unwrap();
+    let undated = parse_cli(&line("/in/model.glb --source https://x")).unwrap_err();
+    assert!(undated.to_string().contains("--imported"), "{undated}");
+    let (_, file) = parse_cli(&line(
+        "/in/model.glb --asset assets/a.glb --imported 2026-12-06",
+    ))?
+    .unwrap();
     assert_eq!(file.file, Some(PathBuf::from("/in/model.glb")));
     Ok(())
 }

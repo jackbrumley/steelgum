@@ -546,7 +546,7 @@ mod tests {
         let imported = run(
             &context,
             IMPORT_ASSET_TOOL,
-            json!({"file": sound, "source": "https://example.com/door", "author": "A", "licence": "CC0-1.0"}),
+            json!({"file": sound, "source": "https://example.com/door", "author": "A", "licence": "CC0-1.0", "imported": "2026-12-06"}),
         )?;
         assert_eq!(imported["files"][0]["path"], "assets/door.wav");
         Ok(())

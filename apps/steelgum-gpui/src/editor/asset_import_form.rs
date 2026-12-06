@@ -17,24 +17,26 @@ use crate::ui::tokens::{SPACE_1, SPACE_2, TYPE_CONTROL};
 use crate::ui::{LineInput, action, note, primary_button};
 
 /// Field IDs and labels, in form order.
-const FIELDS: [(&str, &str); 5] = [
+const FIELDS: [(&str, &str); 6] = [
     ("import-source", "Source (URL or original path)"),
     ("import-author", "Author"),
     ("import-licence", "Licence (SPDX, such as CC0-1.0)"),
+    ("import-imported", "Imported (YYYY-MM-DD)"),
     ("import-purchase", "Purchase (store and order, if bought)"),
     ("import-folder", "Folder inside assets (optional)"),
 ];
 const SOURCE: usize = 0;
 const AUTHOR: usize = 1;
 const LICENCE: usize = 2;
-const PURCHASE: usize = 3;
-const FOLDER: usize = 4;
+const IMPORTED: usize = 3;
+const PURCHASE: usize = 4;
+const FOLDER: usize = 5;
 
 /// Picked files waiting for their provenance.
 pub(super) struct ImportDraft {
     files: Vec<PathBuf>,
-    inputs: [LineInput; 5],
-    focus: [FocusHandle; 5],
+    inputs: [LineInput; 6],
+    focus: [FocusHandle; 6],
     issue: Option<String>,
 }
 
@@ -44,12 +46,24 @@ impl ImportDraft {
             [file] => file.display().to_string(),
             _ => String::new(),
         };
+        // The form shows today's date for the person to keep or change; an
+        // unreadable clock leaves the field empty for them to type.
+        let today = steelgum_platform::log::utc_date(std::time::SystemTime::now()).unwrap_or_else(
+            |error| {
+                steelgum_platform::log::warn(format_args!(
+                    "Import form: the clock gives no date, so the import date starts empty: {}",
+                    ErrorChain(&error)
+                ));
+                String::new()
+            },
+        );
         Self {
             files,
             inputs: [
                 source,
                 String::new(),
                 "CC0-1.0".to_owned(),
+                today,
                 String::new(),
                 String::new(),
             ]
@@ -72,7 +86,7 @@ impl ImportDraft {
 /// The `assets.import` arguments for picked files and the typed fields, in
 /// [`FIELDS`] order. Several PNG files form a texture set, each map's role
 /// read from its file name.
-fn arguments(files: &[PathBuf], fields: [&str; 5]) -> Result<Map<String, Value>> {
+fn arguments(files: &[PathBuf], fields: [&str; 6]) -> Result<Map<String, Value>> {
     let text = |index: usize| fields[index].trim();
     let mut arguments = Map::new();
     match files {
@@ -109,7 +123,12 @@ fn arguments(files: &[PathBuf], fields: [&str; 5]) -> Result<Map<String, Value>>
             arguments.insert("texture_set".into(), json!(maps));
         }
     }
-    for (key, index) in [("source", SOURCE), ("author", AUTHOR), ("licence", LICENCE)] {
+    for (key, index) in [
+        ("source", SOURCE),
+        ("author", AUTHOR),
+        ("licence", LICENCE),
+        ("imported", IMPORTED),
+    ] {
         arguments.insert(key.into(), json!(text(index)));
     }
     for (key, index) in [("purchase", PURCHASE), ("folder", FOLDER)] {
@@ -231,7 +250,10 @@ mod tests {
 
     fn draft(files: &[&str]) -> Result<Map<String, Value>> {
         let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
-        arguments(&files, ["https://x", "A", "CC0-1.0", "", "rock"])
+        arguments(
+            &files,
+            ["https://x", "A", "CC0-1.0", "2026-12-06", "", "rock"],
+        )
     }
 
     #[test]
@@ -239,6 +261,7 @@ mod tests {
         let one = draft(&["/in/door.wav"]).unwrap();
         assert_eq!(one["file"], "/in/door.wav");
         assert_eq!(one["folder"], "rock");
+        assert_eq!(one["imported"], "2026-12-06");
         assert!(one.get("purchase").is_none());
         let set = draft(&["/in/Rock_Color.png", "/in/Rock_NormalGL.png"]).unwrap();
         assert_eq!(set["texture_set"]["normal"], "/in/Rock_NormalGL.png");

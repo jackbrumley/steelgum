@@ -53,6 +53,11 @@ pub(super) static COMMANDS: &[Command] = &[Command::new(
         description: "SPDX license expression such as CC0-1.0, or LicenseRef-NAME with purchase for a bought file.",
     },
     Argument {
+        name: "imported",
+        required: true,
+        description: "The day the file is imported, YYYY-MM-DD.",
+    },
+    Argument {
         name: "purchase",
         required: false,
         description: "For a bought file: the store and order or receipt.",
@@ -80,7 +85,8 @@ mod tests {
     fn arguments_become_an_import_request() {
         let arguments: Map<String, Value> = serde_json::from_value(json!({
             "texture_set": {"orm": "/in/rock_orm.png"},
-            "source": "https://x", "author": "A", "licence": "CC0-1.0"
+            "source": "https://x", "author": "A", "licence": "CC0-1.0",
+            "imported": "2026-12-06"
         }))
         .unwrap();
         let args = import_args(&arguments).unwrap();
@@ -88,5 +94,8 @@ mod tests {
         let mut unknown = arguments.clone();
         unknown.insert("colour".into(), json!("red"));
         assert!(import_args(&unknown).is_err());
+        let mut undated = arguments.clone();
+        undated.remove("imported");
+        assert!(import_args(&undated).is_err());
     }
 }

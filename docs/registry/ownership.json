@@ -1273,6 +1273,11 @@
         },
         {
           "kind": "symbol",
+          "name": "Kind::named_files",
+          "detail": "lists a document's files through `EngineKind::named_files`, which `project::copy_closure` uses"
+        },
+        {
+          "kind": "symbol",
           "name": "Kind::identity_sites"
         },
         {

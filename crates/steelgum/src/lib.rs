@@ -39,6 +39,7 @@ pub mod playtest;
 pub mod project;
 pub mod recipe;
 pub mod references;
+pub mod registry;
 pub mod reload;
 pub mod rendering;
 pub mod review;

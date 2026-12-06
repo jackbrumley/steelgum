@@ -15,6 +15,7 @@ use steelgum_platform::error_chain::ErrorChain;
 
 mod clean;
 mod land;
+mod mint_uuid;
 mod playtest;
 
 const APP_NAME: &str = "steelgum-gpui";
@@ -40,18 +41,24 @@ fn main() -> ExitCode {
 fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut arguments = without_nested_alias(std::env::args_os().skip(1).collect());
     let usage = format!(
-        "{USAGE}\n{}\n{}\n{}\n{}",
+        "{USAGE}\n{}\n{}\n{}\n{}\n{}",
         verify_game::USAGE,
         land::USAGE,
         clean::USAGE,
-        write_fixture::USAGE
+        write_fixture::USAGE,
+        mint_uuid::USAGE
     );
-    // Writing a fixture is not a check, so it keeps the plain exit codes.
+    // Writing a fixture and minting a UUID are not checks, so they keep
+    // the plain exit codes.
     if arguments
         .first()
         .is_some_and(|first| first == "write-fixture")
     {
         write_fixture::run(&arguments[1..], &usage)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if arguments.first().is_some_and(|first| first == "mint-uuid") {
+        mint_uuid::run(&arguments[1..], &usage)?;
         return Ok(ExitCode::SUCCESS);
     }
     let subcommand: Option<SubCommand> = match arguments.first() {

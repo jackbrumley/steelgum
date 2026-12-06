@@ -182,6 +182,10 @@ pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
         "cargo dev write-fixture",
         "Writes a migration fixture in Steelgum's own schemas folder from the step's output; engine development tooling, not a project operation",
     ),
+    exempt(
+        "cargo dev mint-uuid",
+        "Prints a new UUID for a registry constant in Steelgum's own source; engine development tooling, not a project operation",
+    ),
 ];
 
 /// Tools allowed to break the naming rule.

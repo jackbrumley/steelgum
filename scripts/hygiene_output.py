@@ -72,6 +72,7 @@ OUTPUT_MODULES = {
     "tools/steelgum-dev/src/playtest.rs": ({"println"}, "cargo dev --playtest's JSON result"),
     "tools/steelgum-dev/src/write_fixture.rs": (
         {"println"}, "cargo dev write-fixture names the fixture it wrote"),
+    "tools/steelgum-dev/src/mint_uuid.rs": ({"println"}, "cargo dev mint-uuid's UUID"),
     "apps/steelgum-gpui/src/upgrade_cli.rs": (
         {"println"}, "steelgum --upgrade-project results"),
 }

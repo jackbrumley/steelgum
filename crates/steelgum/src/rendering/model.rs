@@ -12,7 +12,7 @@
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -37,11 +37,27 @@ pub const PREVIEW_MODEL_PATTERNS: &[&str] = &["**/*.preview.json", "**/previews/
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelBinding {
-    pub asset: PathBuf,
-    pub objects: Vec<String>,
+    /// The UUID of the model file: a preview model, which stores it
+    /// itself, or a `.glb` or `.gltf` file, which keeps it in its sidecar.
+    #[schemars(extend("x-steelgum-ref" = "preview_model"))]
+    pub asset: Uuid,
+    /// The UUIDs of the objects in the scene the model is drawn in place of.
+    #[schemars(extend("items" = {"type": "string", "format": "uuid", "minLength": 36, "maxLength": 36, "x-steelgum-ref": "object"}))]
+    pub objects: Vec<Uuid>,
     /// Origin relative to the object's center, in fractions of its size.
     #[serde(default = "bottom_center")]
     pub anchor: [f32; 3],
+}
+
+impl ModelBinding {
+    /// The model file this binding draws: a preview model, which stores
+    /// its own UUID, or a `.glb` or `.gltf` file with a `.uid` sidecar.
+    pub fn asset_path<'a>(
+        &self,
+        files: &'a crate::identity::project_files::ProjectFiles,
+    ) -> Result<&'a Path, crate::identity::project_files::ProjectFileError> {
+        files.path(self.asset)
+    }
 }
 
 const fn bottom_center() -> [f32; 3] {
@@ -185,35 +201,16 @@ impl PreviewModel {
     }
 }
 
-/// The name of a migrated file UUID: `steelgum/file/PATH`.
-const FILE_RECORD: &str = "file";
-
 /// Version 1 to 2: give the file the UUID derived from the project UUID
-/// and its project-relative path.
+/// and its project-relative path, as every file's.
 fn upgrade_from_v1(value: &mut Value, context: &MigrationContext<'_>) -> Result<(), String> {
     let project = context.project()?;
-    let path = slash_path(context.document)?;
     let file = value
         .as_object_mut()
         .ok_or("the preview model is not a JSON object")?;
-    let uuid = Uuid::derive(project, FILE_RECORD, None, &path);
+    let uuid = crate::identity::files::derive(project, context.document);
     file.insert("uuid".into(), Value::String(uuid.to_string()));
     Ok(())
-}
-
-/// A project-relative path with `/` separators on every platform, so the
-/// derived UUID is the same everywhere.
-fn slash_path(path: &Path) -> Result<String, String> {
-    let parts = path
-        .components()
-        .map(|part| match part {
-            Component::Normal(name) => name
-                .to_str()
-                .ok_or_else(|| format!("{} is not UTF-8", path.display())),
-            _ => Err(format!("{} is not a project-relative path", path.display())),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(parts.join("/"))
 }
 
 #[derive(Clone, Deserialize, Serialize, schemars::JsonSchema)]

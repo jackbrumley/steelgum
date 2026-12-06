@@ -37,6 +37,10 @@ pub enum LinkError {
     #[error("no scene file in the project has the UUID {0}")]
     UnknownScene(Uuid),
     #[error(
+        "steelgum.json starts in the scene {0}, but no scene file under scenes/ has that UUID. Set the starting scene to a scene of the project"
+    )]
+    UnknownStartingScene(Uuid),
+    #[error(
         "{first} and {second} both have the scene UUID {uuid}; a copied scene needs its own UUIDs"
     )]
     DuplicateScene {

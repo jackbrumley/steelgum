@@ -91,10 +91,10 @@ fn a_dry_run_plans_every_file_and_writes_nothing() {
         .collect();
     assert_eq!(
         planned,
-        // The manifest first, then scenes, whose labels the rest look up.
+        // Scenes first, whose labels the manifest and the rest look up.
         [
-            ("steelgum.json", 1, 2),
             ("scenes/room.json", 6, 7),
+            ("steelgum.json", 1, 2),
             ("materials.json", 1, 2),
             ("playtests/door.json", 1, 2),
         ]
@@ -275,6 +275,70 @@ fn a_second_run_counts_every_current_file_including_the_ledger() {
     assert_eq!(again.current, 6);
 }
 
+/// The manifest with references to the room's objects and a preview model
+/// file, by label and path as version 1 stored them.
+const REFERENCING_MANIFEST: &str = r#"{
+  "version": 1,
+  "uuid": "01900000-0000-7000-8000-000000000000",
+  "name": "Fixture",
+  "scene": "scenes/room.json",
+  "runner": null,
+  "assets": "assets",
+  "gameplay_bindings": [{"scene": "scenes/room.json", "role": "door", "object": "door", "requirement": "solid"}],
+  "rendering": {
+    "environment": {"background": [0, 0, 0], "ambient_brightness": 100, "sun_illuminance": 1000,
+      "sun_from": [0, 1, 0], "sun_shadows": false},
+    "editor_only_objects": ["plate"],
+    "scenes": [{"scene": "scenes/room.json",
+      "editor_camera_start": {"anchor": "plate", "offset": [0, 1, 0], "yaw_degrees": 0, "pitch_degrees": 0},
+      "preview_models": [{"asset": "assets/door.preview.json", "objects": ["door"]}]}]
+  }
+}
+"#;
+
+/// A version 1 preview model file: parts and nothing else.
+const PREVIEW_V1: &str = r#"{"parts":[{"positions":[[0,0,0],[1,0,0],[0,1,0]],"normals":[[0,0,1],[0,0,1],[0,0,1]],"colors":[[1,1,1,1],[1,1,1,1],[1,1,1,1]],"indices":[0,1,2],"roughness":0.5}]}"#;
+
+#[test]
+fn the_manifest_is_raised_after_the_scenes_with_their_object_uuids() {
+    let folder = project(REFERENCING_MANIFEST);
+    let root = folder.path();
+    fs::write(root.join("assets/door.preview.json"), PREVIEW_V1).expect("the preview model");
+    upgrade_project(root, false, &dependencies()).expect("the upgrade");
+    let scene = read(root, "scenes/room.json");
+    let (door, plate) = (&scene["objects"][0]["uuid"], &scene["objects"][1]["uuid"]);
+    let manifest = read(root, "steelgum.json");
+    assert_eq!(manifest["scene"], scene["uuid"]);
+    let binding = &manifest["gameplay_bindings"][0];
+    assert_eq!(
+        (&binding["scene"], &binding["object"]),
+        (&scene["uuid"], door)
+    );
+    let rendering = &manifest["rendering"];
+    assert_eq!(rendering["editor_only_objects"], serde_json::json!([plate]));
+    let settings = &rendering["scenes"][0];
+    assert_eq!(settings["scene"], scene["uuid"]);
+    assert_eq!(&settings["editor_camera_start"]["anchor"], plate);
+    let model = &settings["preview_models"][0];
+    assert_eq!(model["objects"], serde_json::json!([door]));
+    // The asset names the preview model by the UUID the file now stores,
+    // with no sidecar.
+    let preview = read(root, "assets/door.preview.json");
+    assert_eq!(model["asset"], preview["uuid"]);
+    assert!(!root.join("assets/door.preview.json.uid").exists());
+    let manifest = crate::project::ProjectManifest::discover(root)
+        .expect("the manifest loads")
+        .expect("a manifest");
+    let files = crate::identity::project_files::ProjectFiles::load(root).expect("the files");
+    let binding = &manifest.rendering.as_ref().expect("rendering").scenes[0].preview_models[0];
+    assert_eq!(
+        binding.asset_path(&files).expect("the asset resolves"),
+        Path::new("assets/door.preview.json")
+    );
+    let again = upgrade_project(root, false, &dependencies()).expect("the second run");
+    assert!(again.is_current(), "{again:?}");
+}
+
 /// An older project that keeps its scenes in `levels/`: the manifest names
 /// the starting scene there, and a second scene beside it is reached
 /// through an exit.
@@ -339,7 +403,6 @@ fn a_dry_run_plans_the_scene_moves_and_writes_nothing() {
     assert_eq!(
         moves,
         [
-            (Path::new("steelgum.json"), None),
             (
                 Path::new("scenes/hall.json"),
                 Some(Path::new("levels/hall.json"))
@@ -348,6 +411,7 @@ fn a_dry_run_plans_the_scene_moves_and_writes_nothing() {
                 Path::new("scenes/room.json"),
                 Some(Path::new("levels/room.json"))
             ),
+            (Path::new("steelgum.json"), None),
         ]
     );
     assert!(!root.join("scenes").exists());
@@ -394,15 +458,22 @@ fn the_upgrade_moves_older_scenes_into_the_scene_folder_with_their_uuids() {
     let linked = crate::scene_links::LinkedScenes::load(root, Path::new("scenes/room.json"))
         .expect("the exit resolves");
     assert_eq!(linked.iter().count(), 2);
-    // The manifest follows the moves.
+    // The manifest names the scenes and the bound object by the UUIDs
+    // they keep when they move.
     let manifest = crate::project::ProjectManifest::discover(root)
         .expect("the manifest loads")
         .expect("a manifest");
-    assert_eq!(manifest.scene, Path::new("scenes/room.json"));
     assert_eq!(
-        manifest.gameplay_bindings[0].scene,
-        Path::new("scenes/hall.json")
+        manifest.scene.to_string(),
+        derived_scene("levels/room.json")
     );
+    assert_eq!(
+        manifest.starting_scene(root).expect("the starting scene"),
+        Path::new("scenes/room.json")
+    );
+    let binding = &manifest.gameplay_bindings[0];
+    assert_eq!(binding.scene.to_string(), derived_scene("levels/hall.json"));
+    assert_eq!(binding.object.to_string(), hall["objects"][0]["uuid"]);
 
     let again = upgrade_project(root, false, &dependencies()).expect("the second run");
     assert!(again.is_current(), "{again:?}");
@@ -444,7 +515,7 @@ const GAME_MANIFEST: &str = r#"{
   "version": 2,
   "uuid": "01900000-0000-7000-8000-000000000000",
   "name": "Fixture",
-  "scene": "scenes/room.json",
+  "scene": "2b07fb6b-87fe-5113-a764-17fb82174732",
   "runner": null,
   "assets": "assets",
   "game": {"id": "fixture", "kinds": [{"id": "fixture.loot", "version": 1}]},

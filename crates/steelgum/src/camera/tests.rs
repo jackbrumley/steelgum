@@ -283,7 +283,11 @@ const MANIFEST: &str = r#"{"version":1,"name":"Cameras","scene":"scenes/room.jso
 fn the_project_profile_loads_and_names_its_rigs() {
     let folder = tempfile::tempdir().expect("a temporary project");
     let root = folder.path();
-    std::fs::write(root.join("steelgum.json"), MANIFEST).expect("the manifest");
+    std::fs::write(
+        root.join("steelgum.json"),
+        crate::project::test_manifest::upgrade(MANIFEST),
+    )
+    .expect("the manifest");
     std::fs::write(root.join("camera.json"), profile_json().to_string()).expect("the profile");
     let (path, profile) = load_profile(root)
         .expect("a readable profile")
@@ -305,7 +309,11 @@ fn a_second_profile_is_refused() {
         r#""kind":"steelgum.camera-profile"},
           {"id":"more","label":"More","path":"more.json","kind":"steelgum.camera-profile"}]"#,
     );
-    std::fs::write(root.join("steelgum.json"), manifest).expect("the manifest");
+    std::fs::write(
+        root.join("steelgum.json"),
+        crate::project::test_manifest::upgrade(&manifest),
+    )
+    .expect("the manifest");
     for file in ["camera.json", "more.json"] {
         std::fs::write(root.join(file), profile_json().to_string()).expect("a profile");
     }
@@ -322,7 +330,9 @@ fn a_project_without_a_profile_has_no_rigs() {
     let root = folder.path();
     std::fs::write(
         root.join("steelgum.json"),
-        r#"{"version":1,"name":"Bare","scene":"scenes/room.json"}"#,
+        crate::project::test_manifest::upgrade(
+            r#"{"version":1,"name":"Bare","scene":"scenes/room.json"}"#,
+        ),
     )
     .expect("the manifest");
     assert_eq!(load_profile(root).expect("no profile"), None);

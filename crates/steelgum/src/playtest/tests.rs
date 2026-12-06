@@ -52,8 +52,9 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
     write(
         "steelgum.json",
         format!(
-            r#"{{{},"name":"Test","scene":"scenes/test.json","runner":null,"assets":null}}"#,
-            crate::project::test_manifest::HEADER
+            r#"{{{},"name":"Test","scene":{},"runner":null,"assets":null}}"#,
+            crate::project::test_manifest::HEADER,
+            demo["uuid"]
         )
         .as_bytes(),
     );

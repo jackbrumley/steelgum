@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
+use steelgum::identity::project_files::ProjectFiles;
 use steelgum::materials::{MaterialLibrary, check_references};
 use steelgum::project::{ProjectManifest, resolve_project_path};
 use steelgum::rendering::model::{ModelFormat, StaticModel};
@@ -73,7 +74,10 @@ fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
     }
     let manifest =
         ProjectManifest::discover(root)?.context("The project's steelgum.json is missing")?;
-    let scene_path = args.scene.clone().unwrap_or(manifest.scene);
+    let scene_path = match &args.scene {
+        Some(scene) => scene.clone(),
+        None => manifest.starting_scene(root)?,
+    };
     let file = read_scene(root, &scene_path)?;
     let scene = &file.scene;
     check_references(MaterialLibrary::load(root)?.as_ref(), scene)?;
@@ -104,19 +108,23 @@ fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
     let profile = manifest
         .rendering
         .as_ref()
-        .and_then(|rendering| rendering.scene(&scene_path));
+        .and_then(|rendering| rendering.scene(scene.uuid()));
+    let files = ProjectFiles::load(root)?;
     objects
         .into_iter()
         .map(|object| {
             let id = object.id.as_str();
             // A scene without a rendering profile binds no preview models.
-            match profile.and_then(|profile| profile.model_binding(id)) {
+            match profile.and_then(|profile| profile.model_binding(object.uuid)) {
                 Some(binding) => {
                     // Placed as the viewport and the runner place it.
                     let origin = bound_model_transform(object, binding)
                         .translation
                         .to_array();
-                    model(root, &binding.asset, origin, object.rotation)
+                    binding
+                        .asset_path(&files)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|asset| model(root, asset, origin, object.rotation))
                         .with_context(|| format!("Loading the preview model for {id}"))
                 }
                 None => Ok(Piece::Box {
@@ -170,15 +178,15 @@ mod tests {
         let root = folder.path();
         std::fs::create_dir_all(root.join("scenes"))?;
         std::fs::create_dir_all(root.join("models"))?;
-        std::fs::write(root.join("models/crate.json"), MODEL)?;
+        std::fs::write(root.join("models/crate.preview.json"), MODEL)?;
         std::fs::write(root.join("models/rifle.glb"), b"glTF")?;
         std::fs::write(
             root.join("steelgum.json"),
-            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"2b07fb6b-87fe-5113-a764-17fb82174732","runner":null,"assets":null,
                 "rendering":{"environment":{"background":[1,2,3],"ambient_brightness":1,
                   "sun_illuminance":1,"sun_from":[0,1,0],"sun_shadows":false},
-                  "scenes":[{"scene":"scenes/room.json","preview_models":[
-                    {"asset":"models/crate.json","objects":["crate"]}]}]}}"#,
+                  "scenes":[{"scene":"2b07fb6b-87fe-5113-a764-17fb82174732","preview_models":[
+                    {"asset":"01900000-0000-7000-8000-0000000000f1","objects":["1bca0aef-e128-5bf1-b97f-31b8b18649da"]}]}]}}"#,
         )?;
         std::fs::write(
             root.join("scenes/room.json"),

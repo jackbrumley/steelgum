@@ -227,11 +227,9 @@ impl Project {
         };
         let entry = RecentProject {
             worktree: worktree.clone(),
-            scene: self
-                .manifest
-                .as_ref()
-                .is_none_or(|manifest| &manifest.scene != scene)
-                .then(|| scene.clone()),
+            scene: (self.manifest.is_none()
+                || self.targets.starting_scene() != Some(scene.as_path()))
+            .then(|| scene.clone()),
             name: Some(self.name.clone()),
         };
         ProjectHistory::update(|history| {

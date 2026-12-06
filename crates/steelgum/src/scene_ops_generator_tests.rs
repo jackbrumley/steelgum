@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 /// Where the generated scene lives in its project.
 pub const SCENE_FILE: &str = "scenes/room.json";
 
-/// A project whose manifest lists one object as editor-only, so deleting
+/// A project whose manifest lists one object, `o0`, as editor-only, so deleting
 /// it leaves a reference elsewhere, and declares one typed property.
-pub const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
-  "rendering":{"environment":{"background":[0,0,0],"ambient_brightness":100,"sun_illuminance":1000,"sun_from":[0,1,0],"sun_shadows":false},"editor_only_objects":["o0"]},
+pub const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"2b07fb6b-87fe-5113-a764-17fb82174732","runner":null,"assets":null,
+  "rendering":{"environment":{"background":[0,0,0],"ambient_brightness":100,"sun_illuminance":1000,"sun_from":[0,1,0],"sun_shadows":false},"editor_only_objects":["061b9e91-908a-5f05-bbea-b9f8ebd87377"]},
   "object_properties":[{"id":"role","label":"Role","kind":"choice","choices":["shack","target"]}]}"#;
 
 /// The parts of a generated scene, before it is written.

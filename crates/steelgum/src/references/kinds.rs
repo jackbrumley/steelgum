@@ -14,6 +14,8 @@ pub enum IdKind {
     Scene,
     /// Any other project file, by project-relative path.
     Asset,
+    /// A preview model file, which stores its own UUID.
+    PreviewModel,
     InputAction,
     InputContext,
     Screen,
@@ -35,6 +37,7 @@ pub enum RefKind {
     MaterialDefinition,
     SceneFile,
     AssetFile,
+    PreviewModelFile,
     InputActionDefinition,
     InputContextDefinition,
     ScreenDefinition,
@@ -89,6 +92,7 @@ impl RefKind {
                 | Self::MaterialDefinition
                 | Self::SceneFile
                 | Self::AssetFile
+                | Self::PreviewModelFile
                 | Self::InputActionDefinition
                 | Self::InputContextDefinition
                 | Self::ScreenDefinition
@@ -107,6 +111,7 @@ impl RefKind {
             Self::MaterialDefinition => "surface material",
             Self::SceneFile => "scene file",
             Self::AssetFile => "project file",
+            Self::PreviewModelFile => "preview model file",
             Self::InputActionDefinition => "input action",
             Self::InputContextDefinition => "input context",
             Self::ScreenDefinition => "screen",

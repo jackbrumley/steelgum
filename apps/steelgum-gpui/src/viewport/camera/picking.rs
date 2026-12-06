@@ -22,7 +22,7 @@ pub(in crate::viewport) fn pick_ray(
     view.scene()
         .objects()
         .iter()
-        .filter(|object| view.displays_object(&object.id))
+        .filter(|object| view.displays_object(object))
         .filter_map(|object| {
             // Test the ray in the box's own frame, where a rotated box is axis-aligned.
             // The rotation keeps lengths, so the distance is the same in both frames.

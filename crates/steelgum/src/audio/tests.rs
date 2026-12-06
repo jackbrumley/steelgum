@@ -7,7 +7,7 @@ use crate::kinds::{self, KindContext};
 
 fn manifest() -> String {
     format!(
-        r#"{{{},"name":"Sounds","scene":"scenes/room.json",
+        r#"{{{},"name":"Sounds","scene":"2b07fb6b-87fe-5113-a764-17fb82174732",
   "data_documents":[{{"id":"sounds","label":"Sounds","path":"sounds.json","kind":"steelgum.sound-bank"}}]}}"#,
         crate::project::test_manifest::HEADER
     )

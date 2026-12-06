@@ -29,7 +29,7 @@ impl<'a> FrameInput<'a> {
             .scene()
             .objects()
             .iter()
-            .filter(|object| self.view.displays_object(&object.id))
+            .filter(|object| self.view.displays_object(object))
     }
 
     pub fn flat_lighting(&self) -> bool {
@@ -42,7 +42,7 @@ pub(super) fn effective_environment(view: &View) -> Lighting {
     environment::resolve(
         view.scene().environment(),
         view.rendering.as_deref(),
-        view.scene_rendering().map(|scene| scene.scene.as_path()),
+        view.scene_rendering().map(|scene| scene.scene),
         view.clock,
     )
 }

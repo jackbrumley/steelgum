@@ -109,7 +109,7 @@ lights, so the identity change is version 7.
   with its UUID, objects and groups with their UUIDs, and each in-scene
   reference with the UUID it stores and its target's label as `id`. The
   project index therefore resolves scenes, objects and groups by UUID.
-  A rename changes only the label and references by label.
+  A rename changes only the label: one field in one file.
 - `scenes/room.json` was raised by running the
   migration. Test scenes are written in older versions and raised by
   `scene_fixture::upgrade` (feature `test-support`), which runs the
@@ -144,9 +144,9 @@ environment and lights joined version 6 before it shipped.
 
 - An interactable's `action` became an input action UUID in F6, still in
   version 7, which had not shipped (see [Step F6 as built](#step-f6-as-built)).
-- Playtest route references became UUIDs in F6. Scene references from the
-  manifest (starting scene, gameplay bindings, rendering scenes,
-  editor-only objects) stay labels and paths; see F6's open items.
+- Playtest route references became UUIDs in F6, and so did the manifest's
+  references to scenes, objects and preview model files (see
+  [Manifest references](#manifest-references)).
 - F5 (built): label resolution in `steelgum_edit_document`, a UUID in
   `steelgum_find_references` and `steelgum_rename_id`, and `uuid` beside
   `id` in the tools' output.
@@ -191,12 +191,9 @@ environment and lights joined version 6 before it shipped.
 
 Left for later steps:
 
-- References from the manifest to scenes, scene objects and files keep
-  their paths and labels: the starting `scene`, gameplay bindings,
-  `rendering.scenes`, `editor_only_objects`, the enclosure grid, the
-  camera anchor and preview model `objects` and `asset`. They need the
-  scene and object UUIDs of F1 and a lookup from a preview UUID to its
-  path, so they become UUIDs in a later manifest version.
+- References from the manifest to scenes, scene objects and preview
+  model files became UUIDs in F6, still in the unshipped version 2 (see
+  [Manifest references](#manifest-references)).
 - Screen buttons and HUD labels have no `IdKind`, so their schemas carry
   no record mark and the reference index does not list them.
 - The reference scanner reports a stored UUID with its target's label.
@@ -270,17 +267,19 @@ owner, or make every audit run go through the Steelgum binary.
 The upgrade must work from an installed Steelgum, which has no checkout.
 So the versions module uses the standard library alone and imports no
 other script, and the binary carries it with `include_str!`. The upgrade
-pipes it to `python3 -I - --upgrade LEDGER` on standard input: no copy is
+pipes it to `PYTHON -I - --upgrade LEDGER` on standard input: no copy is
 written to disk, so there is no temporary file to clean up or to execute
 while it is still open. The module prints `{from, to, ledger}` and writes
 nothing, and the upgrade writes the result in the same batch. A Python
 test runs the module the same way, from standard input in an empty folder,
 so an import of another script fails the tests.
 
-Upgrading a project that has a ledger needs Python 3.8 or newer as
-`python3`. The error names the install command for each OS. Registering
-Python with the dependency owner, `steelgum::dependencies`, waits for
-that module to reach this branch from `dev`.
+Upgrading a project that has a ledger needs Python 3.8 or newer. Python
+is registered with the dependency owner, `steelgum::dependencies`
+(`DependencyId::Python`, the `game_ledger` feature): the upgrade finds it
+through `dependencies::locate`, so a path set in Settings → Setup is used,
+and a missing or older Python is refused with the install steps for the
+OS. The editor's launch check lists it for a project with a ledger.
 
 **References.** The unshipped versions now store UUIDs:
 
@@ -326,24 +325,74 @@ were regenerated this way, and the examples by the same derivation.
 Tests write routes in version 1 and raise them with `scene_fixture::route`
 and `scene_fixture::route_among`.
 
-Open in F6:
+Also in F6:
 
-- **The manifest's references** to scenes, objects and files still hold
-  paths and labels: the starting `scene`, gameplay bindings,
-  `rendering.scenes`, `editor_only_objects`, the enclosure grid, the camera
-  anchor, and preview model `objects` and `asset`.
 - **Scenes live only under `scenes/`** (Jack, 2026-12-05). Scene discovery
   (`Location::Scenes`, `SceneDirectory`, `scene_paths`) lists that folder
   alone and never reads the manifest. `scene_directory::require_scene_folder`
   is the one rule: `read_scene`, the scene kind's check and the manifest's
-  starting scene refuse a path anywhere else, naming
-  `steelgum --upgrade-project`. The upgrade finds an older project's
-  starting scene outside `scenes/` and the scene files beside it, moves
-  each to `scenes/` under the same file name (`moved_from` in its report),
-  points the manifest's scene paths at the new place, and refuses a move
-  onto an existing file. Migration steps derive UUIDs from the path a file
-  had, so a moved scene keeps the identity every reference derives.
-  Steelgum's own example scenes now live in `scenes/`.
+  refuse a path anywhere else, naming `steelgum --upgrade-project`. The
+  upgrade finds an older project's starting scene outside `scenes/` and
+  the scene files beside it, moves each to `scenes/` under the same file
+  name (`moved_from` in its report), and refuses a move onto an existing
+  file. Migration steps derive UUIDs from the path a file had, so a moved
+  scene keeps the identity every reference derives, and no reference to
+  it changes. Steelgum's own example scenes now live in `scenes/`.
+
+#### Manifest references
+
+Jack decided on 2026-12-05 that the manifest names scenes, scene objects
+and preview model files by UUID, in the unshipped `steelgum.project`
+version 2:
+
+```json
+"scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
+"gameplay_bindings": [{"scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
+  "role": "exit-door", "object": "56a4e247-4452-51d9-9e86-8984b2c54330",
+  "requirement": {"blocks": "movement"}}],
+"rendering": {
+  "editor_only_objects": ["17b7fb6f-6847-53fa-b112-1e6694d1ff0b"],
+  "scenes": [{"scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
+    "editor_camera_start": {"anchor": "17b7fb6f-6847-53fa-b112-1e6694d1ff0b", "offset": [0, 2, 0], "yaw_degrees": 0, "pitch_degrees": 5},
+    "preview_models": [{"asset": "01900000-0000-7000-8000-0000000000e1", "objects": ["56a4e247-4452-51d9-9e86-8984b2c54330"]}]}]
+}
+```
+
+- **Fields.** The starting `scene`, each gameplay binding's `scene` and
+  `object`, `rendering.scenes[].scene`, `rendering.editor_only_objects`,
+  the enclosure grid's seven objects, the editor camera's `anchor`, and
+  each preview model's `objects` and `asset`. Each is marked
+  `x-steelgum-ref` (`scene`, `object` or `preview_model`), so
+  `steelgum_edit_document` turns a label or path written there into the
+  UUID it names. Uniqueness rules (roles per scene, one rendering profile
+  per scene, editor-only and preview objects listed once, seven distinct
+  grid walls) hold on the UUIDs.
+- **Lookups.** `ProjectManifest::starting_scene` (through
+  `SceneDirectory::starting_scene`) gives the starting scene's file and
+  names the UUID when no scene under `scenes/` has it;
+  `ProjectRendering::scene` takes a scene UUID; objects resolve with
+  `Scene::object_by_uuid`.
+- **Preview model assets resolve through the file's own UUID.** A preview
+  model file stores its `uuid` at the top, so a reference to it needs no
+  `.uid` sidecar. `identity::kind_files::KindFiles` indexes every file of a
+  patterned kind that stores its own UUID, and `ModelBinding::asset_path`
+  resolves an asset through it. The `IdKind` `preview_model` keeps its UUID
+  in the file (`UuidStorage::File`), and the reference index reports each
+  preview model file as a `preview_model_file` record.
+- **Migration.** The step from version 1 converts each path with
+  `files::derive(project, path)` and each object label with
+  `derived_object(project, scene path, label)`, both from the path the
+  file had before the upgrade moved it. An `editor_only_objects` label
+  applied to every scene, so it becomes one UUID for each scene that
+  defines it; a label no scene defines, or an object label its scene does
+  not define, is refused. A preview `asset` path becomes the UUID the
+  preview model's own step derives from the same path. The labels come
+  from `MigrationContext::labels`, so `upgrade_project` raises the scenes
+  first, then the manifest, then the other files.
+- **Rename is one field in one file.** With every manifest reference a
+  UUID, `rename_id` changes the record's `id` in the file that defines it
+  and nothing else. A label several scenes define needs the scene or the
+  record's UUID.
 - Steelgum's own `playtests/` were raised by running the upgrade.
 
 ### Step F4 status
@@ -436,13 +485,9 @@ Edit operations under UUID identity, on `formats-f5`.
 
 Integration with F6, done on `formats`:
 
-- Playtest routes store UUIDs (F6), so a rename leaves them alone, and
-  `check_shared` looks only at references by label. `rename_id` still
-  rewrites the manifest's references by label (gameplay binding objects,
-  editor-only objects, the enclosure grid, camera anchors, preview model
-  objects) through `rewrite_file`, with `RenameScenes` and `check_shared`.
-  When the manifest stores their UUIDs (F6's open item), delete those three
-  and the multi-file write: a rename then writes one field in one file.
+- Playtest routes and the manifest store UUIDs (F6), so a rename leaves
+  them alone: `rename_id` writes the record's label, one field in one
+  file. The multi-file rewrite, `RenameScenes` and `check_shared` are gone.
 - `steelgum_edit_document` resolves labels in a route's `scene`,
   `expected_trigger`, `expected_door`, transitions and expectations
   through their `x-steelgum-ref` marks. A playtest document has no
@@ -1078,9 +1123,9 @@ Two gaps in today's reference scanner turn up in this inventory:
   list of nine shack pieces, name objects with no type. They stay labels
   until a game registers a route schema that marks them as references.
 
-`rendering.editor_only_objects` applies to every scene. Groundsector's 26
+`rendering.editor_only_objects` applied to every scene. Groundsector's 26
 labels match 28 objects, because some labels exist in two scenes. The
-migration writes one UUID per matching object.
+migration writes one UUID per matching object (built in F6).
 
 ### Field name
 
@@ -1559,9 +1604,9 @@ Left to other steps, with the reason:
 ## Open questions for Jack
 
 1. **The upgrade tool's verb.** Approved 2026-12-05, with `adopt`.
-2. **Scene locations.** May scenes live only under a folder named
-   `scenes`? The manifest's starting scene can then be a UUID, and the
-   manifest's other references follow (F6's open item). Recommended: yes.
+2. **Scene locations.** Decided 2026-12-05: scenes live only under
+   `scenes/`, and the manifest's scene, object and preview model
+   references are UUIDs. See [Manifest references](#manifest-references).
 3. **Exchange formats.** Decided 2026-12-05: yes. Built as step X1.
 4. **Game-owned data documents.** Decided 2026-12-05: yes. Every data
    document names a registered kind, and a game's own data uses a kind in

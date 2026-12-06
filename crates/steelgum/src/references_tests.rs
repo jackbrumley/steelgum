@@ -3,18 +3,21 @@ use std::path::Path;
 
 use super::*;
 
+/// The manifest, with `@room` for the room scene's UUID, `@LABEL` for the
+/// UUID of the room's object LABEL and `@preview` for the preview model's;
+/// [`manifest`] fills them in.
 const MANIFEST: &str = r#"{
   "kind": "steelgum.project",
   "version": 2,
   "uuid": "01900000-0000-7000-8000-000000000000",
   "name": "Fixture",
-  "scene": "scenes/room.json",
+  "scene": "@room",
   "runner": null,
   "assets": null,
   "object_properties": [{"id": "cover", "label": "Cover", "kind": "flag"}],
   "game_settings": [{"id": "walk-speed", "label": "Walk", "unit": "m/s", "min": 1, "max": 5, "default": 2}],
   "gameplay_bindings": [
-    {"scene": "scenes/room.json", "role": "exit-door", "object": "door", "requirement": {"blocks": "movement"}}
+    {"scene": "@room", "role": "exit-door", "object": "@door", "requirement": {"blocks": "movement"}}
   ],
   "screen_actions": [{"id": "play", "label": "Play"}],
   "screens": [
@@ -36,18 +39,43 @@ const MANIFEST: &str = r#"{
   },
   "rendering": {
     "environment": {"background": [1, 2, 3], "ambient_brightness": 100, "sun_illuminance": 1000, "sun_from": [1, 2, 3], "sun_shadows": false},
-    "editor_only_objects": ["spawn"],
+    "editor_only_objects": ["@spawn"],
     "scenes": [{
-      "scene": "scenes/room.json",
-      "enclosure_grid": {"spacing": 1, "west": "wall-w", "east": "wall-e", "north": "wall-n", "south": "wall-s", "floor": "floor", "ceiling": "ceiling", "origin": "spawn"},
-      "editor_camera_start": {"anchor": "spawn", "offset": [0, 1, 0], "yaw_degrees": 0, "pitch_degrees": 0},
-      "preview_models": [{"asset": "assets/door.json", "objects": ["door"]}]
+      "scene": "@room",
+      "enclosure_grid": {"spacing": 1, "west": "@wall-w", "east": "@wall-e", "north": "@wall-n", "south": "@wall-s", "floor": "@floor", "ceiling": "@ceiling", "origin": "@spawn"},
+      "editor_camera_start": {"anchor": "@spawn", "offset": [0, 1, 0], "yaw_degrees": 0, "pitch_degrees": 0},
+      "preview_models": [{"asset": "@preview", "objects": ["@door"]}]
     }]
   },
   "game": {"id": "test", "kinds": [{"id": "test.loot", "version": 1}]},
   "data_documents": [{"id": "loot", "label": "Loot", "path": "data/loot.json", "kind": "test.loot"}]
 }
 "#;
+
+/// The UUID the preview model file `assets/door.preview.json` stores.
+pub(super) const PREVIEW: &str = "01900000-0000-7000-8000-0000000000e1";
+
+/// [`MANIFEST`] with every placeholder replaced by its UUID.
+pub(super) fn manifest() -> String {
+    let mut text = MANIFEST.replace("\"@room\"", &format!("\"{}\"", crate::scene_fixture::ROOM));
+    text = text.replace("\"@preview\"", &format!("\"{PREVIEW}\""));
+    let labels = [
+        "door", "spawn", "wall-w", "wall-e", "wall-n", "wall-s", "floor", "ceiling",
+    ];
+    for label in labels {
+        let uuid = crate::scene_fixture::object("scenes/room.json", label);
+        text = text.replace(&format!("\"@{label}\""), &format!("\"{uuid}\""));
+    }
+    assert!(!text.contains('@'), "every placeholder is filled");
+    text
+}
+
+/// A preview model file with the UUID [`PREVIEW`].
+fn preview_model() -> String {
+    format!(
+        r#"{{"kind":"steelgum.preview-model","version":2,"uuid":"{PREVIEW}","parts":[{{"positions":[[0,0,0],[1,0,0],[0,1,0]],"normals":[[0,0,1],[0,0,1],[0,0,1]],"colors":[[1,1,1,1],[1,1,1,1],[1,1,1,1]],"indices":[0,1,2],"roughness":0.5}}]}}"#
+    )
+}
 
 const ROOM: &str = r#"{
   "version": 5,
@@ -143,7 +171,7 @@ fn fixture() -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
     for (path, text) in [
-        ("steelgum.json", MANIFEST.to_owned()),
+        ("steelgum.json", manifest()),
         ("scenes/room.json", scene("scenes/room.json")),
         ("scenes/yard.json", scene("scenes/yard.json")),
         ("scenes/shed.json", scene("scenes/shed.json")),
@@ -152,7 +180,7 @@ fn fixture() -> tempfile::TempDir {
         ("textures/brick.png.uid", BRICK_SIDECAR.to_owned()),
         ("playtests/door.json", route(ROUTE, "playtests/door.json")),
         ("data/loot.json", LOOT.to_owned()),
-        ("assets/door.json", "{}".to_owned()),
+        ("assets/door.preview.json", preview_model()),
         (
             "scenes/notes/readme.json",
             r#"{"note": "not a scene"}"#.to_owned(),
@@ -371,10 +399,13 @@ fn finds_each_manifest_and_library_reference_kind() {
         ]
         .into()
     );
+    // A preview model file defines itself with the UUID it stores, and
+    // the manifest names it by that UUID.
     assert_eq!(
-        kinds("assets/door.json"),
-        [AssetFile, PreviewModelAsset].into()
+        kinds("assets/door.preview.json"),
+        [PreviewModelFile, PreviewModelAsset].into()
     );
+    assert_eq!(kinds(PREVIEW), [PreviewModelFile, PreviewModelAsset].into());
     assert_eq!(
         kinds("play"),
         [ScreenActionDefinition, ScreenButtonAction].into()
@@ -411,10 +442,12 @@ fn finds_each_manifest_and_library_reference_kind() {
         .iter()
         .find(|reference| reference.kind == EditorOnlyObject)
         .unwrap();
+    // An editor-only entry names one object by UUID, in the scene that
+    // defines it.
+    assert_eq!(editor_only.scenes, [Path::new("scenes/room.json")]);
     assert_eq!(
-        editor_only.scenes,
-        Vec::<std::path::PathBuf>::new(),
-        "editor-only objects apply to every scene"
+        editor_only.uuid,
+        Some(crate::scene_fixture::object("scenes/room.json", "spawn"))
     );
     let fire = find(root, "fire");
     assert_eq!(fire.untyped[0].pointer, "/steps/0/action");

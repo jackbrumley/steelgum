@@ -261,7 +261,10 @@ fn dress_screens(
         let model = bound
             .as_deref()
             .zip(displayed.as_deref())
-            .and_then(|(bound, displayed)| bound.scene(displayed.path())?.get(&mesh.id));
+            .and_then(|(bound, displayed)| {
+                let object = displayed.scene().object(&mesh.id)?;
+                bound.scene(displayed.path())?.get(object.uuid)
+            });
         if let Some(model) = model {
             reported.once(screen_on_bound_model(&lens.id, &mesh.id, model.asset()));
             commands.entity(entity).insert(LensScreen);

@@ -5,7 +5,8 @@
 //! namespace of every UUID a migration step derives, and refuses a project
 //! whose `.uid` sidecars are orphaned or broken, then finds every file
 //! of a registered authored kind by the kind's location, runs each older
-//! file's migration chain, checks every result with [`Kind::load`] and the
+//! file's migration chain, scenes first and then the manifest and the other
+//! files, whose steps look object labels up in the scenes, checks every result with [`Kind::load`] and the
 //! project-wide identity rules, and writes the changed files in one
 //! stale-checked [`crate::file_edit::replace_many`] batch together with the
 //! `.uid` sidecars the migrated file references need. A dry run returns the
@@ -191,31 +192,39 @@ pub fn upgrade_project(
     let manifest_kind = super::engine_kind::<crate::project::ProjectManifest>()?;
     let mut plan = Vec::new();
     let mut current = 0;
-    let none = LabelIndex::default();
-    let (mut manifest, from) =
-        upgrade_value(manifest_kind, manifest_path, manifest_value, project, &none)?;
-    let followed = discover::follow_scene_moves(&mut manifest, &found);
-    let mut documents = vec![Document {
-        kind: manifest_kind,
-        path: manifest_path.to_owned(),
-        destination: manifest_path.to_owned(),
-        value: manifest,
-    }];
-    let change = Change::of(from, &documents[0], followed);
-    record(
-        &mut plan,
-        &mut current,
-        &documents[0],
-        manifest_text,
-        change,
-    )?;
-    // Scenes go first: other files name their objects by label, and their
-    // steps look each label up in the upgraded scenes.
+    let mut documents = Vec::new();
+    // Scenes go first: the manifest and other files name their objects by
+    // label, and their steps look each label up in the upgraded scenes.
     let (scenes, others): (Vec<_>, Vec<_>) = found
         .into_iter()
         .partition(|found| found.kind.location() == Location::Scenes);
     let mut labels = LabelIndex::default();
     for (pass, files) in [scenes, others].into_iter().enumerate() {
+        if pass == 1 {
+            labels = scene_labels(&documents);
+            let (manifest, from) = upgrade_value(
+                manifest_kind,
+                manifest_path,
+                manifest_value.clone(),
+                project,
+                &labels,
+            )?;
+            let document = Document {
+                kind: manifest_kind,
+                path: manifest_path.to_owned(),
+                destination: manifest_path.to_owned(),
+                value: manifest,
+            };
+            let change = Change::of(from, &document);
+            record(
+                &mut plan,
+                &mut current,
+                &document,
+                manifest_text.clone(),
+                change,
+            )?;
+            documents.push(document);
+        }
         for found in files {
             let Some(text) = read_optional(root, &found.path)? else {
                 continue;
@@ -230,12 +239,9 @@ pub fn upgrade_project(
                 destination: found.destination,
                 value,
             };
-            let change = Change::of(from, &document, false);
+            let change = Change::of(from, &document);
             record(&mut plan, &mut current, &document, text, change)?;
             documents.push(document);
-        }
-        if pass == 0 {
-            labels = scene_labels(&documents);
         }
     }
     for document in &documents {
@@ -296,24 +302,23 @@ fn upgrade_value(
     Ok((upgraded.value, stored))
 }
 
-/// What the upgrade does to one document.
+/// What the upgrade does to one document. A moved scene keeps its UUID,
+/// so no reference to it changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Change {
     /// Current, in place, and unchanged.
     None,
     /// Current and unchanged, but moved into `scenes/`.
     Moved,
-    /// Raised from version `from`, or current with scene paths that follow
-    /// moved scenes, so its text is written again.
+    /// Raised from version `from`, so its text is written again.
     Rewritten { from: u32 },
 }
 
 impl Change {
-    /// The change to `document`, stored at version `from`, whose scene
-    /// paths were `followed` to moved scenes or not.
-    fn of(from: u32, document: &Document<'_>, followed: bool) -> Self {
+    /// The change to `document`, stored at version `from`.
+    fn of(from: u32, document: &Document<'_>) -> Self {
         let moved = document.destination != document.path;
-        match (from == document.kind.version() && !followed, moved) {
+        match (from == document.kind.version(), moved) {
             (true, false) => Self::None,
             (true, true) => Self::Moved,
             (false, _) => Self::Rewritten { from },

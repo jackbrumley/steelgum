@@ -3,7 +3,7 @@
   "version": 2,
   "uuid": "01900000-0000-7000-8000-000000000000",
   "name": "Fixture",
-  "scene": "scenes/ground.json",
+  "scene": "2b77f189-1e83-5186-a84a-14c32e8a1bfa",
   "runner": null,
   "assets": "assets",
   "screen_actions": [
@@ -31,9 +31,19 @@
     ]
   },
   "gameplay_bindings": [
-    {"scene": "scenes/ground.json", "role": "spawn", "object": "start"},
-    {"scene": "scenes/ground.json", "role": "door", "object": "gate", "requirement": {"blocks":"movement"}},
-    {"scene": "scenes/ground.json", "role": "door-trigger", "object": "pad", "requirement": {"passes":"movement"}},
-    {"scene": "scenes/ground.json", "role": "marker", "object": "flag"}
-  ]
+    {"scene": "2b77f189-1e83-5186-a84a-14c32e8a1bfa", "role": "spawn", "object": "766e1f2d-6018-5216-bf41-3048e2a27f3b"},
+    {"scene": "2b77f189-1e83-5186-a84a-14c32e8a1bfa", "role": "door", "object": "d3fb2228-4bcc-50be-bed3-ba23f3972322", "requirement": {"blocks":"movement"}},
+    {"scene": "2b77f189-1e83-5186-a84a-14c32e8a1bfa", "role": "door-trigger", "object": "f75e08a8-2117-5076-b223-47cc2b84c8e9", "requirement": {"passes":"movement"}},
+    {"scene": "2b77f189-1e83-5186-a84a-14c32e8a1bfa", "role": "marker", "object": "9da26736-910c-57ac-9ad0-d004bb042629"}
+  ],
+  "rendering": {
+    "environment": {"background": [111, 143, 162], "ambient_brightness": 340.0, "sun_illuminance": 7000.0,
+      "sun_from": [3.0, 8.0, 5.0], "sun_shadows": false},
+    "editor_only_objects": ["766e1f2d-6018-5216-bf41-3048e2a27f3b", "9da26736-910c-57ac-9ad0-d004bb042629", "bf936ce4-4a59-5141-ada6-242f256050ed"],
+    "scenes": [
+      {"scene": "2b77f189-1e83-5186-a84a-14c32e8a1bfa", "far_clip": 1500.0,
+       "editor_camera_start": {"anchor": "766e1f2d-6018-5216-bf41-3048e2a27f3b", "offset": [0.0, 2.0, 0.0], "yaw_degrees": 0.0, "pitch_degrees": 5.0},
+       "preview_models": [{"asset": "7b1cf2d5-8cc9-5521-bbba-d55339ebc052", "objects": ["d3fb2228-4bcc-50be-bed3-ba23f3972322"], "anchor": [0.0, 0.0, 0.0]}]}
+    ]
+  }
 }

@@ -137,7 +137,7 @@ fn light_scene(
             .as_ref()
             .and_then(|displayed| displayed.scene().environment()),
         rendering,
-        displayed.as_ref().map(|displayed| displayed.path()),
+        displayed.as_ref().map(|displayed| displayed.scene().uuid()),
         clock.clock(),
     );
     if lit.lighting == Some(lighting) && new_cameras.is_empty() {

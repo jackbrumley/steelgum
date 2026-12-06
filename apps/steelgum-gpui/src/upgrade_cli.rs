@@ -138,7 +138,9 @@ mod tests {
             "{planned}"
         );
         let report: serde_json::Value = serde_json::from_str(&upgrade(&arguments(&["--json"]))?)?;
-        assert_eq!(report["files"][0]["path"], "steelgum.json");
+        // Scenes go first: the manifest's step looks their labels up.
+        assert_eq!(report["files"][0]["path"], "scenes/room.json");
+        assert_eq!(report["files"][1]["path"], "steelgum.json");
         assert_eq!(report["dry_run"], false);
         let again = upgrade(&arguments(&[]))?;
         assert!(

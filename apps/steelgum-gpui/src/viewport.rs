@@ -98,6 +98,9 @@ pub(crate) struct View {
     pub rendering: Option<Arc<steelgum::rendering::ProjectRendering>>,
     pub render_scene: Option<usize>,
     pub materials: Option<Arc<steelgum::materials::MaterialLibrary>>,
+    /// The UUID of every identified project file, which model bindings and
+    /// preview model textures name.
+    pub files: Arc<steelgum::identity::project_files::ProjectFiles>,
     /// The time the scene's environment is drawn at, such as a day cycle preview hour.
     pub clock: steelgum::environment::Clock,
     pub before: bool,
@@ -127,6 +130,7 @@ impl View {
     pub fn same_rendering(&self, other: &Self) -> bool {
         self.project_root == other.project_root
             && self.render_scene == other.render_scene
+            && Arc::ptr_eq(&self.files, &other.files)
             && match (&self.materials, &other.materials) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,
@@ -153,13 +157,16 @@ impl View {
     }
 
     #[cfg(any(target_os = "linux", windows))]
-    pub fn displays_object(&self, id: &str) -> bool {
-        (!self.focus || self.focused_object_ids().any(|visible| visible == id))
+    pub fn displays_object(&self, object: &steelgum::SceneObject) -> bool {
+        (!self.focus
+            || self
+                .focused_object_ids()
+                .any(|visible| visible == object.id))
             && !(self.quality.hide_editor_overlays
                 && self
                     .rendering
                     .as_ref()
-                    .is_some_and(|rendering| rendering.editor_only(id)))
+                    .is_some_and(|rendering| rendering.editor_only(object.uuid)))
     }
 
     pub fn same_transform_context(&self, other: &Self) -> bool {
@@ -525,6 +532,7 @@ mod tests {
             rendering: None,
             render_scene: None,
             materials: None,
+            files: Default::default(),
             project_root: None,
             clock: steelgum::environment::Clock::START,
             before: false,

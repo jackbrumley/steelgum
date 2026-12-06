@@ -20,6 +20,7 @@ mod deletion;
 mod gameplay_bindings;
 pub(crate) mod layout;
 mod live_refresh;
+mod manifest_targets;
 mod object_groups;
 mod object_references;
 mod object_rename;
@@ -58,6 +59,8 @@ pub(crate) struct Project {
     pub(crate) name: String,
     manifest: Option<ProjectManifest>,
     manifest_text: Option<String>,
+    /// The files and labels of the scenes and objects the manifest names.
+    targets: manifest_targets::ManifestTargets,
     /// The project's validated `materials.json`, if it has one.
     materials: Option<Arc<MaterialLibrary>>,
     pub(crate) source: Option<(PathBuf, PathBuf)>,
@@ -71,11 +74,28 @@ impl Project {
             name: "Door Game example".into(),
             manifest: None,
             manifest_text: None,
+            targets: manifest_targets::ManifestTargets::default(),
             materials: None,
             source: None,
             initial_watch: None,
             review: Arc::new(review),
         }
+    }
+
+    /// Use a newly read manifest and its text, and read the scenes and
+    /// objects it names.
+    fn set_manifest(&mut self, manifest: Option<ProjectManifest>, text: Option<String>) {
+        self.targets = match (&self.source, &manifest) {
+            (Some((root, _)), Some(manifest)) => {
+                manifest_targets::ManifestTargets::load(root, manifest)
+            }
+            _ => manifest_targets::ManifestTargets::default(),
+        };
+        if let Some(problem) = self.targets.problem() {
+            steelgum_platform::log::warn(format_args!("steelgum.json: {problem}"));
+        }
+        self.manifest = manifest;
+        self.manifest_text = text;
     }
 
     pub fn open(repo: PathBuf, path: PathBuf) -> Result<Self> {
@@ -115,10 +135,15 @@ impl LoadedProject {
         let watch = SourceWatch::start(&repo);
         let (manifest, manifest_text) = read_manifest(&repo)?;
         let materials = read_materials(&repo)?;
-        let path = path
-            .or_else(|| manifest.as_ref().map(|manifest| manifest.scene.clone()))
-            .or_else(|| Some(PathBuf::from(ROOM_PATH)).filter(|path| repo.join(path).is_file()))
-            .ok_or_else(|| anyhow!("No steelgum.json or supported scene in {}", repo.display()))?;
+        let path = match (path, &manifest) {
+            (Some(path), _) => path,
+            (None, Some(manifest)) => manifest.starting_scene(&repo)?,
+            (None, None) => Some(PathBuf::from(ROOM_PATH))
+                .filter(|path| repo.join(path).is_file())
+                .ok_or_else(|| {
+                    anyhow!("No steelgum.json or supported scene in {}", repo.display())
+                })?,
+        };
         // Follow before reading so an edit during the read is still eligible
         // for the next live refresh.
         let watch = watch.follow_scene(&path);
@@ -136,15 +161,18 @@ impl LoadedProject {
 
     fn into_project(self) -> Project {
         let name = Project::name_for(&self.repo, self.manifest.as_ref());
-        Project {
+        let mut project = Project {
             name,
-            manifest: self.manifest,
-            manifest_text: self.manifest_text,
+            manifest: None,
+            manifest_text: None,
+            targets: manifest_targets::ManifestTargets::default(),
             materials: self.materials,
             source: Some((self.repo, self.path)),
             initial_watch: Some(self.watch),
             review: Arc::new(self.review),
-        }
+        };
+        project.set_manifest(self.manifest, self.manifest_text);
+        project
     }
 }
 
@@ -317,8 +345,8 @@ impl ReviewWindow {
             .as_ref()
             .and_then(|manifest| manifest.rendering.clone());
         let render_scene = rendering.as_ref().and_then(|rendering| {
-            let (_, scene) = self.project.source.as_ref()?;
-            rendering.scene_index(scene)
+            self.project.source.as_ref()?;
+            rendering.scene_index(self.project.review.after().uuid())
         });
         View {
             review: Arc::clone(&self.project.review),
@@ -326,6 +354,7 @@ impl ReviewWindow {
             rendering,
             render_scene,
             materials: self.project.materials.clone(),
+            files: self.project.targets.files(),
             clock: self.preview_clock(),
             before: self.before,
             selection: self.selected.clone(),

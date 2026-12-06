@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use super::*;
 use crate::{Scene, SceneError};
 
@@ -123,7 +121,7 @@ fn a_day_cycle_applies_over_the_scene_environment() {
     let rendering: ProjectRendering = serde_json::from_str(
         r#"{"environment":{"background":[0,0,0],"ambient_brightness":0,"sun_illuminance":0,
             "sun_from":[0,1,0],"sun_shadows":true},
-            "scenes":[{"scene":"scenes/yard.json","day_cycle":{"start_hour":6,"day_seconds":60,
+            "scenes":[{"scene":"0376c2d6-40d0-5e42-a53f-2a02d0cb9d68","day_cycle":{"start_hour":6,"day_seconds":60,
               "keyframes":[
                 {"hour":0,"azimuth_degrees":0,"elevation_degrees":-10,"background":[0,0,0],
                  "sun_color":[255,255,255],"ambient_brightness":5,"sun_illuminance":0},
@@ -132,7 +130,7 @@ fn a_day_cycle_applies_over_the_scene_environment() {
     )
     .expect("project rendering parses");
     let scene_environment = environment(ENVIRONMENT);
-    let yard = Path::new("scenes/yard.json");
+    let yard = crate::scene_fixture::scene("scenes/yard.json");
     assert!(follows_clock(None, Some(&rendering), Some(yard)));
     let noon = resolve(
         Some(&scene_environment),

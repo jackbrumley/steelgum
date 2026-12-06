@@ -43,8 +43,8 @@ fn uuid(label: &str) -> String {
 
 const NO_MATERIALS: Lookups<'static> = Lookups(None);
 
-const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
-  "rendering":{"environment":{"background":[0,0,0],"ambient_brightness":100,"sun_illuminance":1000,"sun_from":[0,1,0],"sun_shadows":false},"editor_only_objects":["north-wall"]},
+const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"2b07fb6b-87fe-5113-a764-17fb82174732","runner":null,"assets":null,
+  "rendering":{"environment":{"background":[0,0,0],"ambient_brightness":100,"sun_illuminance":1000,"sun_from":[0,1,0],"sun_shadows":false},"editor_only_objects":["d75fde41-33fc-5e06-8414-0aa8c9efc4b9"]},
   "object_properties":[{"id":"role","label":"Role","kind":"choice","choices":["shack","target"]}]}"#;
 
 fn ops(value: serde_json::Value) -> Vec<SceneOp> {
@@ -131,7 +131,7 @@ fn plans_a_batch_without_writing() {
 /// Drop the manifest's editor-only entry for `north-wall`.
 fn forget_editor_only(folder: &tempfile::TempDir) {
     let manifest = MANIFEST.replace(
-        r#""editor_only_objects":["north-wall"]"#,
+        r#""editor_only_objects":["d75fde41-33fc-5e06-8414-0aa8c9efc4b9"]"#,
         r#""editor_only_objects":[]"#,
     );
     assert_ne!(manifest, MANIFEST);

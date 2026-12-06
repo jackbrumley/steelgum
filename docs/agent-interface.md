@@ -108,7 +108,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_edit_material` | No | Add a surface material to `materials.json`, or replace the one its `uuid` names (refused without it, as in document edits), validating every texture; textures are given as a path or file UUID, and a path gets a `.uid` sidecar |
 | `steelgum_assign_material` | No | Set or clear the material of objects and groups in a saved scene, in one edit |
 | `steelgum_find_references` | No | Every definition of and reference to an ID, a project file path or a record's UUID, each with its file, JSON Pointer, kind and stored `uuid`, and game code lines that spell it out. `steelgum --find-references` runs the same search from a shell |
-| `steelgum_rename_id` | No | Relabel an object, group or material, named by label or UUID, in one validated edit: it keeps its UUID, and only references that still store its label change, with a `dry_run` plan. Game code string literals block the write unless allowed. `steelgum --rename-id` runs it from a shell |
+| `steelgum_rename_id` | No | Relabel an object, group or material, named by label or UUID (with `scene` when several scenes define the label): one field in one file. It keeps its UUID, and every reference stores that UUID, so none changes; `dry_run` returns the plan. Game code string literals block the write unless allowed. `steelgum --rename-id` runs it from a shell |
 | `steelgum_upgrade_project` | No | Raise every authored file of the project to its kind's current format version in one stale-checked batch, with the `.uid` sidecars migrated file references need; `dry_run` returns the per-file plan. `steelgum --upgrade-project` and the editor command `project.upgrade` run the same operation |
 | `steelgum_adopt_assets` | No | Give every file in a project folder a `.uid` sidecar with a new UUID, skipping files that have one and Steelgum's own formats; `dry_run` lists the files. `steelgum --adopt-files` runs it from a shell |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
@@ -378,11 +378,14 @@ Each transition's `exit` belongs to its `from` scene and its `arrival` to its
 route's `expect` entries, in its steps and its own, name an `object` (kind
 `playtest_expect_object`) that belongs to the entry's `scene` when it names
 one, a typed scene reference (`playtest_expect_scene`), and otherwise to
-every scene the route can reach. An
-`editor_only_objects` entry belongs to every scene and lists no `scenes`.
+every scene the route can reach. `steelgum.json` stores the UUID of every
+scene, object and preview model file it names; each such reference
+belongs to the scene that defines the object, including an
+`editor_only_objects` entry, and a preview model `asset` (kind
+`preview_model_asset`) names a `preview_model_file` record by the UUID the
+file stores.
 
-The search covers every scene in the scene folders and every scene the
-manifest, a playtest route or a scene exit names, `steelgum.json`,
+The search covers every scene in `scenes/`, `steelgum.json`,
 `materials.json`, the playtest routes and registered `data_documents`.
 Steelgum has no types for game data or for the fields of a route the game
 owns, so exact string values and keys equal to the ID there are listed under
@@ -408,29 +411,20 @@ the files that `matched`; `verbose: true` (`--verbose`) adds every code file
 searched as `files`. A rename's result has the same `searched`.
 
 `steelgum_rename_id` renames an object or group (`kind: "object"`) or a
-surface material (`kind: "material"`), and rewrites every typed reference in
-the same call. It runs the same search as `steelgum_find_references` and
-changes exactly the definitions and references that search lists for the ID
-and scenes. An object rename takes `scenes`: a list of scenes that each
-define it, or `"all"` for every scene that does. When exactly one scene
-defines the ID and `scenes` is omitted, that scene is inferred; when several
-do, the rename lists them and asks for `scenes`. Renaming in several scenes
-is one all-or-nothing edit: each scene's definition and references change,
-and so do the entries those scenes share, such as `editor_only_objects`, a
-route's expected object, or gameplay bindings. With `dry_run: true` it returns each file
-it would change, its `sha256_before` and its `changes`, each with the
-reference's `pointer`, `old` and `new` value, and writes nothing. Passing
-those fingerprints back as `expected` applies exactly that plan, and a file
-that changed since is rejected. Every changed file is checked by the engine's
-own rules before anything is written, only the renamed values change in the
-text, and a failure part way puts the files already written back.
+surface material (`kind: "material"`). A rename is a label edit: the record
+keeps its UUID, and every typed reference, inside scenes, in other scenes'
+exits, in `steelgum.json` and in playtest routes, stores that UUID, so the
+rename writes one field in one file. `from` is the label or the UUID. When
+several scenes define the label, pass `scene` or the UUID. With
+`dry_run: true` it returns the `file` it would change with its
+`sha256_before` and its `change` (`pointer`, `old` and `new`), the
+`references` that keep naming the record by UUID, and writes nothing.
+Passing that fingerprint back as `expected_sha256` applies exactly that
+plan, and a file that changed since is rejected. The result is checked by
+the engine's own rules before anything is written.
 
-The rename refuses while any searched file fails to load, when the new ID is
-taken, and when a reference shared between scenes would also rename an
-object of the same ID in a scene the rename leaves out: an
-`editor_only_objects` entry, or a route's expected object when another scene
-the route reaches defines the same ID. That refusal names every scene that
-defines the ID, so the rename can be run again with all of them.
+The rename refuses while any searched file fails to load, and when the new
+label is taken in the record's scene (or, for a material, the library).
 It also refuses to write while game code spells the old ID as a string
 literal, and says the code must be ported first; `allow_code_references:
 true` writes anyway and leaves the code unchanged. A dry run always succeeds
@@ -439,14 +433,11 @@ and left unchanged. Input actions, screens and other IDs game code reads are
 not renamed, because Steelgum cannot change the code.
 
 From a shell, `steelgum --find-references [--kind KIND] [--scene PATH]
-[--verbose] ID|UUID` and `steelgum --rename-id [--scene PATH]...
-[--all-scenes] [--dry-run] [--allow-code-references] [--verbose]
-object|material FROM|UUID TO` print readable text, with each UUID in
-brackets after its label and each planned change as
-`pointer: "old" → "new"`. `--scene` repeats to
-rename in several scenes, and `--all-scenes` renames in every scene that
-defines the ID. `--json` prints the same JSON as the MCP tools, and
-`--project PATH` picks the project folder.
+[--verbose] ID|UUID` and `steelgum --rename-id [--scene PATH] [--dry-run]
+[--allow-code-references] [--verbose] object|material FROM|UUID TO` print
+readable text, with each UUID in brackets after its label and the planned
+change as `pointer: "old" → "new"`. `--json` prints the same JSON as the
+MCP tools, and `--project PATH` picks the project folder.
 
 #### Labels and UUIDs
 
@@ -1344,6 +1335,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-05 | Collision layers: query cost of objects that block nothing (deferred) | Every object, including triggers and markers that block nothing, gets a sensor collider, which adds about 30% to `cast_ray` in a trigger-heavy scene (0.5 to 0.7 µs with 400 crates and 400 pads, `measure_layer_query_cost`). Do it when profiling shows a trigger-heavy scene paying for it | `SceneColliders` skips colliders for objects whose `blocks` is empty, and `SceneColliders::follow` inserts one when `Logic::set_blocks` gives such an object a layer |
 | 2026-12-05 | Game kinds: changing a game kind's format after version 1 | A migration step is a Rust function, and a game may not write Rust beyond its plugin's registration, so game kinds are refused above version 1 and a game kind's format cannot change without breaking its documents | Data-only migrations: a JSON transform file per step in the kind's `schemas/` folder (rename, move, set and remove at JSON Pointers, applied to each item of an array), run by `Kind::step` for game kinds and checked against the step's fixtures by the kind history check |
 | 2026-12-05 | Game kinds: writing a game kind's schema and example as an agent | `schemas/GAME.NAME/v1.json` and `example.json` are not documents, so `steelgum_edit_document` cannot create or patch them, and the header properties must be copied from the error text | A `steelgum_create_kind`-style operation (needs an approved verb or noun) that declares the kind under `game.kinds`, writes the schema with its header and an example, and the history files as documents `steelgum_edit_document` can patch before the kind is committed |
+| 2026-12-06 | Manifest references as UUIDs inside the unshipped `steelgum.project` version 2 | Raising Steelgum's own `steelgum.json` through the changed 1 to 2 step needed the last version 1 manifest and version 6 scene from Git laid out by hand in a temporary folder, `steelgum --upgrade-project` run on it, and the one changed field copied back, because later commits had already edited the version 2 file | A `cargo dev` command that reruns a changed unshipped step on a file's last pre-step revision from Git and reports the fields it would change in the current file |
 | 2026-12-05 | Replacing `solid` with collision layers inside the unshipped scene version 7 | Raising the door game's `room.json` through the changed 6 to 7 step needed a one-off test that ran `kinds::upgrade_project` on a copy holding the version 6 file from Git, and duplicating the room beside it needed a one-off call to `scene_create::create_scene`, which only writes to the project root's `scenes/` | A `cargo dev` command that re-runs the last migration step of an unshipped version on named files from their pre-step Git revision, and a folder argument for `steelgum_create_scene` and **Duplicate Current Scene** |
 | 2026-12-05 | Integrating F5 and F6 on `formats`: labels in route and interactable fields | A route's object label resolves across every scene in `steelgum_edit_document`, so a label two scenes define needs a UUID, although the route's `scene`, a transition's `from`/`to` or an expectation's `scene` says where to look. The editor's Interactable form shows the action as a UUID | A schema mark that scopes an object reference to a sibling scene field, read by `documents/identity.rs`, and an input action picker in the Interactable form |
 | 2026-12-05 | Swapping a Groundsector door's `open_door_on_enter` trigger for a `mover` and an `activate` trigger | `steelgum_edit_scene` checked the scene rules after every operation, so no order of the two changes could pass and the swap took three calls | Done: `steelgum_edit_scene` checks the scene rules once, on the batch's result |
@@ -1432,7 +1424,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-05 | Switching Groundsector's camera to camera-profile rigs (porting item 7) | The `scope` lens has one fixed `magnification`, and an overlay is a bare square sprite. Groundsector's optics have their own magnification per item (`ordnance` data, 3x and up shows the full scope), and its scope draws a round eyepiece with a black surround and reticle marks (`scope.rs`) | Done: `CameraRequest::LensMagnification { lens, magnification }`, and overlay `eyepiece` `square` or `round` with `surround_color` and a `reticle` PNG |
 | 2026-12-05 | Switching Groundsector's camera to camera-profile rigs (porting item 7) | The rover's seats need two views (`field_view::rover_camera`): the driver's seat 1.52 m up and 0.2 m forward of the rover root facing its heading, and the observation mast 2.1 m up looking along the rover's yaw plus the mast's swivel and tilt. The switch list suggests moving `CameraSubject` to the rover, which is game glue | Done: a `mount` eye (`{"kind": "mount", "object": "rover", "offset": [...], "look": "mount_and_subject"}`) following the object's `SceneLogic` pose, picked by `CameraRequest::UseRig`; `look` is `subject`, `mount` or `mount_and_subject` |
 | 2026-12-05 | Switching Groundsector's camera to camera-profile rigs (porting item 7) | Two game cameras are not rigs: the arsenal's orbit round the player (drag-controlled yaw, pitch and distance, a sideways framing offset of 0.32 of the distance, pulled in front of walls) and capture shots' `orbit` field (centres below the eyes, at a height, offset in the facing frame, or on a body point such as the weapon grip). After the switch the rig camera overwrites any `Transform` a game writes in `Update` | Done: orbit centres `facing` and `eye` (a joint or mount), `framing_offset`, `distance_limits_metres`, `pull_in` `sphere`, `CameraRequest::Orbit`, and a capture shot's `rig_orbit` for its orbit `rig` |
-| 2026-12-05 | Switching Groundsector's camera to camera-profile rigs (porting item 7) | `BoxProbe::solids` blocks the shoulder camera only on `solid` objects. Groundsector's floor and ceiling are not `solid` (players walk on them by other rules) and its drill mannequins block cameras too (`flight::blocks_shots`), so the camera would rise through the training range's ceiling. Supplying `CameraCollision` means new game code | Per-object collision layers in scene data (for example `blocks: ["camera", "shots"]`) that `BoxProbe` reads, so scenes say what stops a camera. In progress with scene version 7; `BoxProbe::camera_blockers` already reads every object through `blocks_cameras`, the one place the layer filter goes |
+| 2026-12-05 | Switching Groundsector's camera to camera-profile rigs (porting item 7) | `BoxProbe::solids` blocks the shoulder camera only on `solid` objects. Groundsector's floor and ceiling are not `solid` (players walk on them by other rules) and its drill mannequins block cameras too (`flight::blocks_shots`), so the camera would rise through the training range's ceiling. Supplying `CameraCollision` means new game code | Per-object collision layers in scene data (for example `blocks: ["camera", "shots"]`) that `BoxProbe` reads, so scenes say what stops a camera. Done: scene version 7 `blocks`, and `BoxProbe::camera_blockers` keeps the objects that block `camera` |
 | 2026-12-05 | Switching Groundsector's camera to camera-profile rigs (porting item 7) | Groundsector hides the soldier when walls pull the shoulder camera inside its head (`ShoulderCamera::inside_body`). The rig scores `inside_metres` but neither hides the subject nor reports the distance | Done: `shoulder` rigs take `hide_subject_metres`; closer than that, the camera sees only the scene layer, and `CameraPose::inside_subject` and the `camera.inside_subject` state report it |
 | 2026-12-05 | Switching Groundsector's camera to camera-profile rigs, round 3 (porting item 7) | First person looks from the posed body's eye (`training_view.rs` `display_aim`), which blends from near the head at ready to the weapon frame's eye on the sight line when aimed (`src/training/infantry/body.rs:56-62`, `hold.rs:210`), so iron sights and red dots sit at the screen centre (test `the_aimed_eye_looks_down_the_sight_line`). Eye kinds are only the subject eye, a joint plus a fixed offset, or a mount, and none follows the sight | Done: the `subject_point` eye kind reads a named point the game supplies each frame in `CameraSubject::points` (for example `eye`), with a `when_missing` fallback; shoulder rigs pivot on an eye point too (camera profile version 4). The aim port (item 12) later supplies the sight point from the engine |
 | 2026-12-05 | Switching Groundsector's camera to camera-profile rigs, round 3 (porting item 7) | Capture orbits centre on body points (`infantry_view.rs:84-105`): feet and hands as midpoints of two joints, and the held weapon's grip, which is not a joint. The lane baseline's `lane-orbit-pose` targets `hands`. The orbit `eye` centre takes one joint, rig centres are fixed in data, and shot `rig_orbit` carries only yaw, pitch and distance, not the per-shot `height` or `focus` offset | Done: the `midpoint` eye kind centres between two to eight joints, a grip is a `subject_point` the subject supplies until held items attach at runtime, and orbit requests and shot `rig_orbit` take `center_offset` in the facing frame (camera profile version 4) |

@@ -12,7 +12,7 @@ use crate::gameplay_bindings::validate_gameplay_bindings;
 use crate::identity::Uuid;
 use crate::materials::{MaterialError, MaterialLibrary, check_references};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
-use crate::scene_directory::SCENE_FOLDER;
+use crate::scene_directory::{SCENE_FOLDER, SceneDirectory};
 use crate::scene_links::{LinkedScenes, scene_paths};
 use crate::{SCENE_VERSION, Scene, SceneDocument, SceneError};
 use steelgum_platform::error_chain::ErrorChain;
@@ -23,7 +23,7 @@ pub(super) fn check(
     materials: Option<&Option<MaterialLibrary>>,
     report: &mut CompatibilityReport,
 ) {
-    let mut paths = match scene_paths(root) {
+    let paths = match scene_paths(root) {
         Ok(paths) => paths,
         Err(error) => {
             report.error(Problem::new(
@@ -34,18 +34,10 @@ pub(super) fn check(
             return;
         }
     };
-    // The starting scene is read even when its file is missing, so a
-    // missing one is reported as unreadable rather than skipped.
-    if let Some(manifest) = manifest
-        && !paths.contains(&manifest.scene)
-    {
-        paths.push(manifest.scene.clone());
-        paths.sort();
-    }
-    let hidden = |id: &str| {
+    let hidden = |uuid: Uuid| {
         manifest
             .and_then(|manifest| manifest.rendering.as_deref())
-            .is_some_and(|rendering| rendering.editor_only(id))
+            .is_some_and(|rendering| rendering.editor_only(uuid))
     };
     let mut all_loaded = true;
     let mut records = Records::default();
@@ -82,12 +74,51 @@ pub(super) fn check(
             });
         }
     }
-    // Links and bindings reread the scenes, so a broken scene would be
-    // reported twice. They are checked once every scene loads.
+    // The starting scene, links and bindings reread the scenes, so a broken
+    // scene, which may be the starting one, would be reported twice. They
+    // are checked once every scene loads.
     if let Some(manifest) = manifest
         && all_loaded
+        && let Some((directory, start)) = starting_scene(root, manifest, report)
     {
-        links_and_bindings(root, manifest, report);
+        links_and_bindings(root, manifest, &directory, &start, report);
+    }
+}
+
+/// The project's scene directory and the starting scene's file, or `None`
+/// with the problem reported.
+fn starting_scene(
+    root: &Path,
+    manifest: &ProjectManifest,
+    report: &mut CompatibilityReport,
+) -> Option<(SceneDirectory, PathBuf)> {
+    let directory = match SceneDirectory::load(root) {
+        Ok(directory) => directory,
+        Err(error) => {
+            report.error(Problem::new(
+                SCENE_FOLDER,
+                ProblemKind::Unreadable,
+                ErrorChain(&error).to_string(),
+            ));
+            return None;
+        }
+    };
+    match directory.starting_scene(manifest.scene) {
+        Ok(start) => {
+            let start = start.to_owned();
+            Some((directory, start))
+        }
+        Err(error) => {
+            report.error(
+                Problem::new(
+                    MANIFEST_FILE,
+                    ProblemKind::Reference,
+                    ErrorChain(&error).to_string(),
+                )
+                .at("/scene"),
+            );
+            None
+        }
     }
 }
 
@@ -179,11 +210,17 @@ fn material_references(
     });
 }
 
-fn links_and_bindings(root: &Path, manifest: &ProjectManifest, report: &mut CompatibilityReport) {
-    match LinkedScenes::load(root, &manifest.scene) {
+fn links_and_bindings(
+    root: &Path,
+    manifest: &ProjectManifest,
+    directory: &SceneDirectory,
+    start: &Path,
+    report: &mut CompatibilityReport,
+) {
+    match LinkedScenes::load(root, start) {
         Ok(linked) => {
             if let Err(error) =
-                validate_gameplay_bindings(root, &manifest.gameplay_bindings, &linked)
+                validate_gameplay_bindings(root, &manifest.gameplay_bindings, &linked, directory)
             {
                 report.error(
                     Problem::new(
@@ -196,7 +233,7 @@ fn links_and_bindings(root: &Path, manifest: &ProjectManifest, report: &mut Comp
             }
         }
         Err(error) => report.error(Problem::new(
-            &manifest.scene,
+            start,
             ProblemKind::Reference,
             ErrorChain(&error).to_string(),
         )),

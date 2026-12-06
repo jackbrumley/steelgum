@@ -232,10 +232,13 @@ impl Runner {
             let linked = steelgum::scene_links::LinkedScenes::load(&self.worktree, relative)
                 .context("Could not validate scene exits")?;
             if let Some(manifest) = steelgum::project::ProjectManifest::discover(&self.worktree)? {
+                let scenes = steelgum::scene_links::SceneDirectory::load(&self.worktree)
+                    .context("Could not list the project's scenes")?;
                 steelgum::gameplay_bindings::validate_gameplay_bindings(
                     &self.worktree,
                     &manifest.gameplay_bindings,
                     &linked,
+                    &scenes,
                 )?;
             }
         }

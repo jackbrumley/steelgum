@@ -58,10 +58,10 @@ impl Scene {
     /// never renders, such as editor-only markers, cannot flicker in play.
     pub fn rendered_coplanar_overlaps<'a>(
         &'a self,
-        hidden: impl Fn(&str) -> bool + 'a,
+        hidden: impl Fn(crate::identity::Uuid) -> bool + 'a,
     ) -> impl Iterator<Item = [&'a SceneObject; 2]> + 'a {
         self.coplanar_overlaps()
-            .filter(move |pair| pair.iter().all(|object| !hidden(&object.id)))
+            .filter(move |pair| pair.iter().all(|object| !hidden(object.uuid)))
     }
 }
 
@@ -204,7 +204,9 @@ mod tests {
         let scene = pair([-6., 1.6, 0.], [0.3, 3.2, 12.]);
         assert_eq!(scene.rendered_coplanar_overlaps(|_| false).count(), 1);
         assert_eq!(
-            scene.rendered_coplanar_overlaps(|id| id == "west").count(),
+            scene
+                .rendered_coplanar_overlaps(|uuid| Some(uuid) == scene.uuid_of("west"))
+                .count(),
             0
         );
     }

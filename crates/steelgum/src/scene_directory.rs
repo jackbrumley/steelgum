@@ -77,6 +77,11 @@ impl SceneDirectory {
         self.path(uuid).ok_or(LinkError::UnknownScene(uuid))
     }
 
+    /// The file of the starting scene, `uuid` from `steelgum.json`.
+    pub fn starting_scene(&self, uuid: Uuid) -> Result<&Path, LinkError> {
+        self.path(uuid).ok_or(LinkError::UnknownStartingScene(uuid))
+    }
+
     /// The UUID of the scene at `path`.
     pub fn uuid(&self, path: &Path) -> Option<Uuid> {
         self.paths

@@ -318,11 +318,7 @@ fn warn_unused_time_of_day(session: &Session, hour: f32) -> Result<(), String> {
     let rendering = session
         .project()
         .and_then(|project| project.manifest.rendering.as_deref());
-    if !steelgum::environment::follows_clock(
-        loaded.environment(),
-        rendering,
-        scene.project_path.as_deref(),
-    ) {
+    if !steelgum::environment::follows_clock(loaded.environment(), rendering, Some(loaded.uuid())) {
         eprintln!(
             "--time-of-day {hour}: {} has a fixed sun and no day cycle, so the hour does not change its lighting",
             scene.file.display()
@@ -415,7 +411,12 @@ fn scene(
         (Some(scene), None) => Err(format!(
             "The route names scene {scene}, but no steelgum.json project was found"
         )),
-        (None, Some(project)) => ScenePath::in_project(&project.manifest.scene, project).map(Some),
+        (None, Some(project)) => {
+            let start = (project.manifest)
+                .starting_scene(&project.root)
+                .map_err(|error| ErrorChain(&error).to_string())?;
+            ScenePath::in_project(&start, project).map(Some)
+        }
         (None, None) => Ok(None),
     }
 }

@@ -37,17 +37,17 @@ enum Destination {
 
 impl ReviewWindow {
     pub(super) fn starting_scene(&self) -> Option<&Path> {
-        self.project
-            .manifest
-            .as_ref()
-            .map(|m| m.scene.as_path())
-            .or(self.scenes.manifestless_start.as_deref())
-            .or_else(|| {
-                self.project
-                    .source
-                    .as_ref()
-                    .map(|(_, scene)| scene.as_path())
-            })
+        // A manifest names its starting scene by UUID. When no scene has it,
+        // there is no starting scene; the editor's status says why.
+        if self.project.manifest.is_some() {
+            return self.project.targets.starting_scene();
+        }
+        self.scenes.manifestless_start.as_deref().or_else(|| {
+            self.project
+                .source
+                .as_ref()
+                .map(|(_, scene)| scene.as_path())
+        })
     }
 
     pub(super) fn alternate_scene(&self) -> bool {

@@ -29,7 +29,7 @@ pub(super) fn clip_far(
         .and_then(|session| session.project())
         .and_then(|project| project.manifest.rendering.as_deref());
     let far = match &displayed {
-        Some(displayed) => game_far_clip(rendering, displayed.path()),
+        Some(displayed) => game_far_clip(rendering, displayed.scene().uuid()),
         None => DEFAULT_FAR_CLIP,
     };
     for mut projection in &mut cameras {

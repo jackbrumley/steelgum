@@ -15,7 +15,7 @@ fn project() -> Result<(tempfile::TempDir, ProjectContext)> {
     std::fs::create_dir_all(root.join("data"))?;
     std::fs::write(
         root.join("steelgum.json"),
-        r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+        r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"2b07fb6b-87fe-5113-a764-17fb82174732","runner":null,"assets":null,
   "object_properties":[{"id":"role","label":"Role","kind":"choice","choices":["shack"]}],
   "game":{"id":"test","kinds":[{"id":"test.arsenal","version":1}]},
   "data_documents":[{"id":"arsenal","label":"Arsenal","path":"data/arsenal.json","kind":"test.arsenal"}]}"#,

@@ -34,10 +34,11 @@ pub const FIXTURE_DOCUMENT: &str = "fixture.json";
 pub const FIXTURE_PROJECT: &str = "01900000-0000-7000-8000-000000000000";
 /// The scenes of the fixture project and the object labels each defines,
 /// for migration steps that look a label up in its scene, such as a
-/// playtest route's.
+/// playtest route's or the manifest's.
 pub const FIXTURE_SCENES: &[(&str, &[&str])] = &[
+    ("scenes/ground.json", &["flag", "gate", "pad", "start"]),
     ("scenes/room.json", &["door", "exit", "goal", "plate"]),
-    ("scenes/yard.json", &["arrival"]),
+    ("scenes/yard.json", &["arrival", "flag"]),
 ];
 /// Set to `1` to let the history test write a missing snapshot of a
 /// kind's current version. It never overwrites a committed snapshot.

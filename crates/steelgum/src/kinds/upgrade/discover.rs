@@ -204,36 +204,6 @@ fn outside_scenes(root: &Path, manifest: &Value) -> Result<Vec<PathBuf>, Upgrade
     Ok(paths)
 }
 
-/// Point the upgraded manifest's scene paths at the places the scenes in
-/// `found` move to: the starting scene, and the scene of each gameplay
-/// binding and each rendering profile. Returns whether any path changed.
-pub(super) fn follow_scene_moves(manifest: &mut Value, found: &[Found<'_>]) -> bool {
-    let mut sites = vec!["/scene".to_owned()];
-    for list in ["/gameplay_bindings", "/rendering/scenes"] {
-        let count = manifest
-            .pointer(list)
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len);
-        sites.extend((0..count).map(|at| format!("{list}/{at}/scene")));
-    }
-    let mut changed = false;
-    for site in sites {
-        let Some(field) = manifest.pointer_mut(&site) else {
-            continue;
-        };
-        let Some(moved) = field.as_str().and_then(|path| {
-            found
-                .iter()
-                .find(|file| file.path != file.destination && file.path == Path::new(path))
-        }) else {
-            continue;
-        };
-        *field = Value::String(crate::identity::files::slash_path(&moved.destination));
-        changed = true;
-    }
-    changed
-}
-
 fn has_objects(path: &Path) -> bool {
     std::fs::read_to_string(path)
         .ok()

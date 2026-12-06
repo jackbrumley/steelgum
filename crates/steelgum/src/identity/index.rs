@@ -61,6 +61,7 @@ pub fn kind_identity(kind: IdKind) -> KindIdentity {
         IdKind::Material => (Entry, Project, "surface material"),
         IdKind::Scene => (File, Project, "scene file"),
         IdKind::Asset => (Sidecar, Project, "project file"),
+        IdKind::PreviewModel => (File, Project, "preview model file"),
         IdKind::InputAction => (Entry, Project, "input action"),
         IdKind::InputContext => (Entry, Project, "input context"),
         IdKind::Screen => (Entry, Project, "screen"),

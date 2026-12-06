@@ -46,7 +46,9 @@ pub struct ProjectManifest {
     /// derived the UUIDs of records that existed before it from this one.
     pub uuid: crate::identity::Uuid,
     pub name: String,
-    pub scene: PathBuf,
+    /// The UUID of the scene the game starts in.
+    #[schemars(extend("x-steelgum-ref" = "scene"))]
+    pub scene: crate::identity::Uuid,
     pub runner: Option<CargoRunner>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundled_runner: Option<BundledRunner>,
@@ -147,6 +149,9 @@ pub enum ProjectError {
     Kinds(#[from] crate::kinds::EngineKindsError),
     #[error("could not use the starting scene")]
     StartingScene(#[from] crate::review::ReviewError),
+    /// Boxed: a scene link error can hold a project error.
+    #[error("could not find the project's scenes")]
+    Scenes(#[source] Box<crate::scene_links::LinkError>),
     #[error("steelgum.json changed on disk. Reload the project before editing or using history.")]
     Stale,
 }
@@ -188,8 +193,15 @@ impl ProjectManifest {
         Ok(manifest)
     }
 
+    /// The file of the scene the game starts in, found by its UUID among
+    /// the project's scenes.
+    pub fn starting_scene(&self, root: &Path) -> Result<PathBuf, crate::scene_links::LinkError> {
+        let directory = crate::scene_directory::SceneDirectory::load(root)?;
+        directory.starting_scene(self.scene).map(Path::to_owned)
+    }
+
     /// A new manifest for a project a tool creates, with a minted UUID.
-    pub fn new(name: String, scene: PathBuf) -> Self {
+    pub fn new(name: String, scene: crate::identity::Uuid) -> Self {
         Self {
             kind: <Self as crate::kinds::EngineKind>::ID.to_owned(),
             version: PROJECT_VERSION,
@@ -217,7 +229,8 @@ impl ProjectManifest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectSettings {
     pub name: String,
-    pub scene: PathBuf,
+    /// The starting scene's UUID.
+    pub scene: crate::identity::Uuid,
     pub assets: Option<PathBuf>,
 }
 
@@ -225,7 +238,7 @@ impl From<&ProjectManifest> for ProjectSettings {
     fn from(manifest: &ProjectManifest) -> Self {
         Self {
             name: manifest.name.clone(),
-            scene: manifest.scene.clone(),
+            scene: manifest.scene,
             assets: manifest.assets.clone(),
         }
     }
@@ -242,7 +255,14 @@ pub struct ManifestEditReceipt {
 #[derive(Debug)]
 pub struct RestoredManifest {
     pub manifest: ProjectManifest,
-    pub starting_scene: Option<SceneReview>,
+    pub starting_scene: Option<StartingScene>,
+}
+
+/// A new starting scene: the file its UUID names, and its review.
+#[derive(Debug)]
+pub struct StartingScene {
+    pub path: PathBuf,
+    pub review: SceneReview,
 }
 
 /// Restore a manifest snapshot only if it still matches the reviewed revision.
@@ -273,7 +293,7 @@ fn validate_changed_settings(
     root: &Path,
     manifest: &ProjectManifest,
     settings: &ProjectSettings,
-) -> Result<Option<SceneReview>, ProjectError> {
+) -> Result<Option<StartingScene>, ProjectError> {
     if settings.assets != manifest.assets
         && let Some(relative) = &settings.assets
         && !resolve_project_path(root, relative)?.is_dir()
@@ -283,10 +303,17 @@ fn validate_changed_settings(
             reason: "expected an assets directory",
         });
     }
-    (settings.scene != manifest.scene)
-        .then(|| SceneReview::from_git(root, &settings.scene))
-        .transpose()
-        .map_err(Into::into)
+    if settings.scene == manifest.scene {
+        return Ok(None);
+    }
+    let scenes = |error| ProjectError::Scenes(Box::new(error));
+    let directory = crate::scene_directory::SceneDirectory::load(root).map_err(scenes)?;
+    let path = directory.starting_scene(settings.scene).map_err(scenes)?;
+    let review = SceneReview::from_git(root, path)?;
+    Ok(Some(StartingScene {
+        path: path.to_owned(),
+        review,
+    }))
 }
 
 /// Apply settings to the displayed manifest revision, preserving unrelated text.
@@ -294,7 +321,7 @@ pub fn save_project_settings(
     root: &Path,
     expected: &str,
     settings: &ProjectSettings,
-) -> Result<(Option<SceneReview>, ManifestEditReceipt), ProjectError> {
+) -> Result<(Option<StartingScene>, ManifestEditReceipt), ProjectError> {
     edit_manifest(root, |path, original, manifest| {
         if original != expected {
             return Err(ProjectError::Stale);

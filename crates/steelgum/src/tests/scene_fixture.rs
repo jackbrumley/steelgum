@@ -79,27 +79,68 @@ pub fn route(older: &str, path: impl AsRef<Path>, scenes: &[(&str, &[&str])]) ->
 /// [`route`] with the object labels read from the fixture scenes `scenes`,
 /// each a project-relative path and its scene text of any version.
 pub fn route_among(older: &str, path: impl AsRef<Path>, scenes: &[(&str, &str)]) -> String {
-    let labels: Vec<(&str, Vec<String>)> = scenes
-        .iter()
-        .map(|(scene, text)| {
-            let value: serde_json::Value =
-                serde_json::from_str(text).expect("the fixture scene is JSON");
-            let ids = ["objects", "groups"]
-                .iter()
-                .flat_map(|list| value[*list].as_array().cloned().unwrap_or_default())
-                .filter_map(|entry| entry["id"].as_str().map(str::to_owned))
-                .collect();
-            (*scene, ids)
-        })
-        .collect();
-    let borrowed: Vec<Vec<&str>> = labels
-        .iter()
-        .map(|(_, ids)| ids.iter().map(String::as_str).collect())
-        .collect();
-    let scenes: Vec<(&str, &[&str])> = labels
-        .iter()
-        .zip(&borrowed)
-        .map(|((scene, _), ids)| (*scene, ids.as_slice()))
-        .collect();
-    route(older, path, &scenes)
+    let labels = labels_among(scenes);
+    let value: serde_json::Value = serde_json::from_str(older).expect("the fixture route is JSON");
+    let kind =
+        crate::kinds::engine_kind::<crate::playtest::RouteInfo>().expect("routes are registered");
+    let context = MigrationContext::in_project(path.as_ref(), project()).with_labels(&labels);
+    let upgraded = kind
+        .upgrade(value, &context)
+        .unwrap_or_else(|error| panic!("the fixture route upgrades: {error}"));
+    kind.write_text(older, &upgraded.value)
+        .expect("the upgraded route serializes")
+}
+
+/// The UUID [`scene`] gives `scenes/room.json`, the starting scene of most
+/// test projects, for manifests written as JSON text.
+pub const ROOM: &str = "2b07fb6b-87fe-5113-a764-17fb82174732";
+
+/// Raise `older`, a version 1 `steelgum.json` (scenes by path, objects by
+/// label), to the current version as the project upgrade does, with the
+/// fixture project UUID when it has none. `scenes` gives each scene's
+/// project-relative path and text of any version, whose object labels the
+/// migration looks the manifest's objects up in. Panics on a manifest the
+/// migration refuses, which is a defect in the test.
+pub fn manifest(older: &str, scenes: &[(&str, &str)]) -> String {
+    let labels = labels_among(scenes);
+    let mut value: serde_json::Value =
+        serde_json::from_str(older).expect("the fixture manifest is JSON");
+    let object = value.as_object_mut().expect("a manifest object");
+    object
+        .entry("uuid")
+        .or_insert_with(|| crate::kinds::history::FIXTURE_PROJECT.into());
+    let kind = crate::kinds::engine_kind::<crate::project::ProjectManifest>()
+        .expect("the manifest is registered");
+    let context = MigrationContext::in_project(Path::new(crate::project::MANIFEST_FILE), project())
+        .with_labels(&labels);
+    let upgraded = kind
+        .upgrade(value, &context)
+        .unwrap_or_else(|error| panic!("the fixture manifest upgrades: {error}"));
+    kind.write_text(older, &upgraded.value)
+        .expect("the upgraded manifest serializes")
+}
+
+/// The object and group labels of each fixture scene, from its text.
+fn labels_among(scenes: &[(&str, &str)]) -> crate::kinds::LabelIndex {
+    let mut labels = crate::kinds::LabelIndex::default();
+    for (scene, text) in scenes {
+        let value: serde_json::Value =
+            serde_json::from_str(text).expect("the fixture scene is JSON");
+        for list in ["objects", "groups"] {
+            for entry in value[list].as_array().into_iter().flatten() {
+                if let Some(id) = entry["id"].as_str() {
+                    labels.add(Path::new(scene), id);
+                }
+            }
+        }
+    }
+    labels
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_room_constant_is_the_room_scene_uuid() {
+        assert_eq!(super::scene("scenes/room.json").to_string(), super::ROOM);
+    }
 }

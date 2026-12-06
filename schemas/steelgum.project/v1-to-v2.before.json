@@ -34,5 +34,15 @@
     {"scene": "scenes/ground.json", "role": "door", "object": "gate", "requirement": "solid"},
     {"scene": "scenes/ground.json", "role": "door-trigger", "object": "pad", "requirement": "non-solid"},
     {"scene": "scenes/ground.json", "role": "marker", "object": "flag", "requirement": "any"}
-  ]
+  ],
+  "rendering": {
+    "environment": {"background": [111, 143, 162], "ambient_brightness": 340.0, "sun_illuminance": 7000.0,
+      "sun_from": [3.0, 8.0, 5.0], "sun_shadows": false},
+    "editor_only_objects": ["start", "flag"],
+    "scenes": [
+      {"scene": "scenes/ground.json", "far_clip": 1500.0,
+       "editor_camera_start": {"anchor": "start", "offset": [0.0, 2.0, 0.0], "yaw_degrees": 0.0, "pitch_degrees": 5.0},
+       "preview_models": [{"asset": "assets/gate.preview.json", "objects": ["gate"], "anchor": [0.0, 0.0, 0.0]}]}
+    ]
+  }
 }

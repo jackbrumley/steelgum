@@ -3,7 +3,7 @@ use std::path::Path;
 use super::field_path::pointer_at;
 use super::*;
 
-const MANIFEST: &str = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json"}"#;
+const MANIFEST: &str = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "2b07fb6b-87fe-5113-a764-17fb82174732"}"#;
 const FLOOR: &str =
     r#"{"id": "floor", "center": [0, 0, 0], "size": [4, 1, 4], "color": [1, 2, 3], "solid": true}"#;
 
@@ -49,7 +49,7 @@ fn a_valid_project_has_no_errors_and_lists_what_it_read() {
 
 #[test]
 fn names_every_unknown_field_with_its_pointer() {
-    let manifest = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json",
+    let manifest = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "2b07fb6b-87fe-5113-a764-17fb82174732",
         "lighting": {"sun": 1}}"#;
     let room = scene(
         "scenes/room.json",
@@ -122,7 +122,7 @@ fn reports_a_newer_scene_version_as_needing_a_newer_engine() {
 
 #[test]
 fn reports_a_newer_project_version_and_still_checks_its_scenes() {
-    let manifest = r#"{"kind": "steelgum.project", "version": 3, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json"}"#;
+    let manifest = r#"{"kind": "steelgum.project", "version": 3, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "2b07fb6b-87fe-5113-a764-17fb82174732"}"#;
     let room = scene("scenes/room.json", r#"{"id": "Bad ID"}"#);
     let root = project(&[(MANIFEST_FILE, manifest), ("scenes/room.json", &room)]);
     let problems = errors(root.path());
@@ -188,6 +188,7 @@ fn reports_syntax_and_a_missing_starting_scene() {
         (MANIFEST_FILE, MANIFEST),
         ("scenes/other.json", "{\"version\": 5,"),
     ]);
+    // A broken scene may be the starting one, so only it is reported.
     let problems = errors(root.path());
     let kinds: Vec<_> = problems
         .iter()
@@ -195,10 +196,17 @@ fn reports_syntax_and_a_missing_starting_scene() {
         .collect();
     assert_eq!(
         kinds,
-        [
-            (PathBuf::from("scenes/other.json"), ProblemKind::Syntax),
-            (PathBuf::from("scenes/room.json"), ProblemKind::Unreadable),
-        ]
+        [(PathBuf::from("scenes/other.json"), ProblemKind::Syntax)]
+    );
+    std::fs::remove_file(root.path().join("scenes/other.json")).unwrap();
+    let problems = errors(root.path());
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].file, Path::new(MANIFEST_FILE));
+    assert_eq!(problems[0].kind, ProblemKind::Reference);
+    assert_eq!(problems[0].field, "/scene");
+    assert!(
+        problems[0].message.contains(crate::scene_fixture::ROOM),
+        "{problems:?}"
     );
 }
 
@@ -225,7 +233,7 @@ fn game_kind_schema(name: &str) -> String {
 
 #[test]
 fn checks_game_documents_and_their_kinds_history() {
-    let manifest = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json",
+    let manifest = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "2b07fb6b-87fe-5113-a764-17fb82174732",
         "game": {"id": "test", "kinds": [{"id": "test.weapons", "version": 1}, {"id": "test.maps", "version": 1}]},
         "data_documents": [
             {"id": "weapons", "label": "Weapons", "path": "data/weapons.json", "kind": "test.weapons"},
@@ -266,7 +274,7 @@ fn checks_game_documents_and_their_kinds_history() {
 
 #[test]
 fn reports_a_game_kind_without_its_schema() {
-    let manifest = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "scenes/room.json",
+    let manifest = r#"{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Test", "scene": "2b07fb6b-87fe-5113-a764-17fb82174732",
         "game": {"id": "test", "kinds": [{"id": "test.weapons", "version": 1}]},
         "data_documents": [
             {"id": "weapons", "label": "Weapons", "path": "data/weapons.json", "kind": "test.weapons"}

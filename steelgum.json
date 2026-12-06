@@ -3,7 +3,7 @@
   "version": 2,
   "uuid": "01a2421a-f69e-7bb3-8c0e-fffa05de1c49",
   "name": "Door Game",
-  "scene": "scenes/room.json",
+  "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
   "runner": {
     "manifest": "apps/door-game-bevy/Cargo.toml",
     "binary": "steelgum"
@@ -154,12 +154,12 @@
     },
     "scenes": [
       {
-        "scene": "scenes/room.json",
+        "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
         "preview_models": [
           {
-            "asset": "examples/door-game/models/lever.preview.json",
+            "asset": "0439ca48-da1e-5622-a1a6-db2b576dcf17",
             "objects": [
-              "lever"
+              "2a3af13e-a961-5606-89e0-9e7c5c9dfcbd"
             ]
           }
         ]

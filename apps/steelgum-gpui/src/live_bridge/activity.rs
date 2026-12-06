@@ -214,11 +214,8 @@ pub(super) fn describe(name: &str, arguments: &Value, result: &Result<Value>) ->
             entry.objects = text(&value["id"]).into_iter().collect();
         }
         project_tools::RENAME_ID_TOOL => {
-            // An entry has one scene, so a rename across several records none.
-            entry.scene = match strings(&value["scenes"]).as_slice() {
-                [scene] => Some(PathBuf::from(scene)),
-                _ => None,
-            };
+            // A material rename has no scene.
+            entry.scene = path(&value["scene"]);
             if value["kind"] == "object" {
                 // Only the new ID exists in the scene once the rename is written.
                 entry.objects = text(
@@ -350,10 +347,10 @@ fn summary(name: &str, arguments: &Value, value: &Value) -> String {
             text(&value["id"])
         ),
         project_tools::RENAME_ID_TOOL if value["written"] != true => format!(
-            "Planned renaming {} to {} in {} file(s)",
+            "Planned renaming {} to {} in {}",
             text(&value["from"]),
             text(&value["to"]),
-            count(&value["files"])
+            text(&value["file"]["file"])
         ),
         project_tools::UPGRADE_PROJECT_TOOL if value["dry_run"] == true => format!(
             "Planned upgrading {} project file(s)",
@@ -577,10 +574,11 @@ mod tests {
         );
         let renamed = Ok(
             json!({"kind": "object", "scene": "scenes/room.json", "from": "door",
-                                "to": "gate", "written": true, "files": [{}, {}]}),
+                                "to": "gate", "written": true, "file": {"file": "scenes/room.json"}}),
         );
         let entry = describe(project_tools::RENAME_ID_TOOL, &json!({}), &renamed);
-        assert_eq!(entry.summary, "Renamed door to gate in 2 file(s)");
+        assert_eq!(entry.summary, "Renamed door to gate in scenes/room.json");
+        assert_eq!(entry.scene, Some(PathBuf::from("scenes/room.json")));
         assert_eq!(entry.objects, ["gate"]);
 
         let edit = Ok(

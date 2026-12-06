@@ -11,7 +11,7 @@ const MANIFEST: &str = r#"{
   "version": 2,
   "uuid": "01900000-0000-7000-8000-000000000000",
   "name": "Test",
-  "scene": "scenes/room.json",
+  "scene": "2b07fb6b-87fe-5113-a764-17fb82174732",
   "runner": null,
   "assets": null,
   "input": {
@@ -255,4 +255,54 @@ fn the_manifest_keeps_its_project_uuid() {
         json!([{"op": "replace", "path": "/uuid", "value": "01900000-0000-7000-8000-0000000000ff"}]),
     );
     assert!(message.contains("A file's UUID never changes"), "{message}");
+}
+
+#[test]
+fn manifest_scene_and_object_labels_resolve_to_their_uuids() {
+    let folder = project();
+    let root = folder.path();
+    let sha = read(root, "steelgum.json").unwrap().sha256;
+    let start = crate::scene_fixture::object("scenes/room.json", "player-start");
+    let room = crate::scene_fixture::scene("scenes/room.json");
+    let receipt = edit(
+        root,
+        "steelgum.json",
+        Some(&sha),
+        None,
+        &ops(json!([
+            {"op": "add", "path": "/gameplay_bindings",
+             "value": [{"scene": "scenes/room.json", "role": "spawn", "object": "player-start"}]},
+            {"op": "add", "path": "/rendering",
+             "value": {"environment": {"background": [0, 0, 0], "ambient_brightness": 1,
+                "sun_illuminance": 1, "sun_from": [0, 1, 0], "sun_shadows": false},
+                "editor_only_objects": ["player-start"]}}
+        ])),
+    )
+    .unwrap();
+    let written: serde_json::Value = serde_json::from_str(&receipt.after).unwrap();
+    let binding = &written["gameplay_bindings"][0];
+    assert_eq!(binding["scene"], room.to_string());
+    assert_eq!(binding["object"], start.to_string());
+    assert_eq!(
+        written["rendering"]["editor_only_objects"],
+        json!([start.to_string()])
+    );
+    let mut resolved: Vec<(&str, Uuid)> = (receipt.identity.iter())
+        .filter(|change| change.action() == IdentityAction::Resolved)
+        .map(|change| (change.id(), change.uuid()))
+        .collect();
+    resolved.sort();
+    assert_eq!(
+        resolved,
+        [
+            ("player-start", start),
+            ("player-start", start),
+            ("scenes/room.json", room)
+        ]
+    );
+    let error = refused(
+        root,
+        json!([{"op": "replace", "path": "/rendering/editor_only_objects/0", "value": "ghost"}]),
+    );
+    assert!(error.contains("ghost"), "{error}");
 }

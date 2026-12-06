@@ -6,16 +6,22 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::project::{ProjectError, validate_relative};
+use crate::identity::Uuid;
+use crate::project::ProjectError;
+use crate::scene_directory::SceneDirectory;
 use crate::scene_links::{LinkError, LinkedScenes, read_scene};
 use crate::{CollisionLayer, Scene, SceneObject};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameplayBinding {
-    pub scene: PathBuf,
+    /// The UUID of the scene that holds the object.
+    #[schemars(extend("x-steelgum-ref" = "scene"))]
+    pub scene: Uuid,
     pub role: String,
-    pub object: String,
+    /// The UUID of the bound object in that scene.
+    #[schemars(extend("x-steelgum-ref" = "object"))]
+    pub object: Uuid,
     /// What the object must block or let through. Absent takes any object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "ObjectRequirement")]
@@ -32,15 +38,10 @@ pub(crate) fn validate_declarations(
     };
     let mut roles = HashSet::new();
     for binding in bindings {
-        validate_relative(&binding.scene)?;
-        if !crate::identity::valid_label(&binding.role)
-            || !crate::identity::valid_label(&binding.object)
-        {
-            return Err(invalid(
-                "gameplay binding role and object must be stable IDs",
-            ));
+        if !crate::identity::valid_label(&binding.role) {
+            return Err(invalid("gameplay binding roles must be stable IDs"));
         }
-        if !roles.insert((&binding.scene, &binding.role)) {
+        if !roles.insert((binding.scene, &binding.role)) {
             return Err(invalid(
                 "gameplay binding roles must be unique within each scene",
             ));
@@ -82,7 +83,7 @@ pub enum BindingObjectError {
 impl GameplayBinding {
     pub fn object_in<'a>(&self, scene: &'a Scene) -> Result<&'a SceneObject, BindingObjectError> {
         let object = scene
-            .object(&self.object)
+            .object_by_uuid(self.object)
             .ok_or(BindingObjectError::Missing)?;
         match self.requirement {
             Some(ObjectRequirement::Blocks(layer)) if !object.blocks.contains(layer) => {
@@ -104,45 +105,47 @@ impl GameplayBinding {
 
 #[derive(Debug, Error)]
 pub enum GameplayBindingError {
-    #[error("gameplay binding {role:?} could not load {scene}")]
+    #[error("gameplay binding {role:?} could not load its scene {scene}")]
     Scene {
         role: String,
-        scene: PathBuf,
+        /// The scene's path, or its UUID when no scene file has it.
+        scene: String,
         #[source]
         cause: Box<LinkError>,
     },
-    #[error("gameplay binding {role:?} in {scene} references {object:?}")]
+    #[error("gameplay binding {role:?} in {scene} references the object {object}")]
     Object {
         role: String,
         scene: PathBuf,
-        object: String,
+        object: Uuid,
         #[source]
         cause: BindingObjectError,
     },
 }
 
-/// Check every declaration against the saved worktree before launching the game.
+/// Check every declaration against the saved worktree before launching the
+/// game. `directory` finds each binding's scene by its UUID.
 pub fn validate_gameplay_bindings(
     root: &Path,
     bindings: &[GameplayBinding],
     linked: &LinkedScenes,
+    directory: &SceneDirectory,
 ) -> Result<(), GameplayBindingError> {
     let mut additional_scenes = HashMap::new();
     for binding in bindings {
-        let scene = if let Some(scene) = linked.get(&binding.scene) {
+        let scene_error = |cause| GameplayBindingError::Scene {
+            role: binding.role.clone(),
+            scene: directory.describe(binding.scene),
+            cause: Box::new(cause),
+        };
+        let path = directory.resolve(binding.scene).map_err(scene_error)?;
+        let scene = if let Some(scene) = linked.get(path) {
             scene
         } else {
-            match additional_scenes.entry(binding.scene.as_path()) {
+            match additional_scenes.entry(path) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
-                    let scene = read_scene(root, &binding.scene).map_err(|cause| {
-                        GameplayBindingError::Scene {
-                            role: binding.role.clone(),
-                            scene: binding.scene.clone(),
-                            cause: Box::new(cause),
-                        }
-                    })?;
-                    entry.insert(scene)
+                    entry.insert(read_scene(root, path).map_err(scene_error)?)
                 }
             }
         };
@@ -150,8 +153,8 @@ pub fn validate_gameplay_bindings(
             .object_in(&scene.scene)
             .map_err(|cause| GameplayBindingError::Object {
                 role: binding.role.clone(),
-                scene: binding.scene.clone(),
-                object: binding.object.clone(),
+                scene: path.to_owned(),
+                object: binding.object,
                 cause,
             })?;
     }
@@ -167,13 +170,17 @@ mod tests {
         let parse = |text: &str| {
             crate::project::ProjectManifest::parse(Path::new("steelgum.json"), text.as_bytes())
         };
-        let legacy = parse(r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"scenes/room.json"}"#).unwrap();
+        let room = crate::scene_fixture::scene("scenes/room.json");
+        let first = crate::scene_fixture::object("scenes/room.json", "first");
+        let second = crate::scene_fixture::object("scenes/room.json", "second");
+        let header = crate::project::test_manifest::HEADER;
+        let legacy = parse(&format!(r#"{{{header},"name":"Room","scene":"{room}"}}"#)).unwrap();
         assert!(legacy.gameplay_bindings.is_empty());
-        let duplicate = parse(
-            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"scenes/room.json","gameplay_bindings":[
-            {"scene":"scenes/room.json","role":"switch","object":"first"},
-            {"scene":"scenes/room.json","role":"switch","object":"second"}]}"#,
-        )
+        let duplicate = parse(&format!(
+            r#"{{{header},"name":"Room","scene":"{room}","gameplay_bindings":[
+            {{"scene":"{room}","role":"switch","object":"{first}"}},
+            {{"scene":"{room}","role":"switch","object":"{second}"}}]}}"#
+        ))
         .unwrap_err();
         assert!(duplicate.to_string().contains("unique within each scene"));
     }
@@ -188,32 +195,37 @@ mod tests {
             std::fs::write(root.join(path), crate::scene_fixture::upgrade(scene, path)).unwrap();
         }
         let linked = LinkedScenes::load(root, Path::new("scenes/room.json")).unwrap();
+        let directory = SceneDirectory::load(root).unwrap();
         let mut binding = GameplayBinding {
-            scene: "scenes/other.json".into(),
+            scene: crate::scene_fixture::scene("scenes/other.json"),
             role: "door-switch".into(),
-            object: "switch".into(),
+            object: crate::scene_fixture::object("scenes/other.json", "switch"),
             requirement: Some(ObjectRequirement::Passes(CollisionLayer::Movement)),
         };
-        assert!(validate_gameplay_bindings(root, &[binding.clone()], &linked).is_ok());
+        let validate = |binding: &GameplayBinding| {
+            validate_gameplay_bindings(root, std::slice::from_ref(binding), &linked, &directory)
+        };
+        assert!(validate(&binding).is_ok());
         binding.requirement = Some(ObjectRequirement::Blocks(CollisionLayer::Movement));
         assert!(matches!(
-            validate_gameplay_bindings(root, &[binding.clone()], &linked),
+            validate(&binding),
             Err(GameplayBindingError::Object {
                 cause: BindingObjectError::MustBlock(CollisionLayer::Movement),
                 ..
             })
         ));
-        binding.object = "renamed-switch".into();
+        // The room's switch has another UUID than the other scene's.
+        binding.object = crate::scene_fixture::object("scenes/room.json", "switch");
         assert!(matches!(
-            validate_gameplay_bindings(root, &[binding.clone()], &linked),
+            validate(&binding),
             Err(GameplayBindingError::Object {
                 cause: BindingObjectError::Missing,
                 ..
             })
         ));
-        binding.scene = "scenes/deleted.json".into();
+        binding.scene = crate::scene_fixture::scene("scenes/deleted.json");
         assert!(matches!(
-            validate_gameplay_bindings(root, &[binding], &linked),
+            validate(&binding),
             Err(GameplayBindingError::Scene { .. })
         ));
     }

@@ -16,7 +16,7 @@ const MANIFEST: &str = r#"{
   "version": 2,
   "uuid": "01900000-0000-7000-8000-000000000000",
   "name": "Test",
-  "scene": "scenes/room.json",
+  "scene": "2b07fb6b-87fe-5113-a764-17fb82174732",
   "runner": null,
   "assets": null
 }

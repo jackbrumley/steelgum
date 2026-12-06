@@ -135,7 +135,10 @@ fn closure(root: &Path) -> Result<Closure, ClosureError> {
         ProjectFiles::load(root).map_err(|source| ClosureError::Files(Box::new(source)))?;
     let mut files: Closure = read.into_iter().collect();
     for reference in &scan.references {
-        let names_file = matches!(reference.target, Some(IdKind::Asset | IdKind::Scene));
+        let names_file = matches!(
+            reference.target,
+            Some(IdKind::Asset | IdKind::Scene | IdKind::PreviewModel)
+        );
         // A data document `folder` names a folder; the scan read its documents.
         let folder =
             reference.kind == RefKind::DataDocumentFile && reference.pointer.ends_with("/folder");
@@ -145,7 +148,7 @@ fn closure(root: &Path) -> Result<Closure, ClosureError> {
         // A file reference that stores a UUID resolves through the one
         // resolver; scenes and path references carry their path.
         let path = match (reference.target, reference.uuid) {
-            (Some(IdKind::Asset), Some(uuid)) => {
+            (Some(IdKind::Asset | IdKind::PreviewModel), Some(uuid)) => {
                 resolve(&identified, uuid, &reference.file, &reference.pointer)?
             }
             _ => PathBuf::from(&reference.id),

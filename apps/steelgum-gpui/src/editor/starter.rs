@@ -38,13 +38,13 @@ pub(super) fn create(parent: PathBuf, name: &str) -> Result<LoadedProject> {
     let stage = tempfile::tempdir_in(&parent)
         .with_context(|| format!("Could not prepare a new project in {}", parent.display()))?;
     let root = stage.path();
-    Scene::from_json(crate::DEMO)?;
+    let scene = Scene::from_json(crate::DEMO)?;
     fs::create_dir(root.join("scenes"))?;
     fs::create_dir(root.join("assets"))?;
     fs::write(root.join(SCENE), crate::DEMO)?;
     fs::write(root.join("assets/.gitkeep"), "")?;
     fs::write(root.join(".gitattributes"), "* text=auto eol=lf\n")?;
-    let mut manifest = ProjectManifest::new(name.to_owned(), SCENE.into());
+    let mut manifest = ProjectManifest::new(name.to_owned(), scene.uuid());
     manifest.assets = Some("assets".into());
     manifest.bundled_runner = Some(BundledRunner::DoorGame);
     fs::write(

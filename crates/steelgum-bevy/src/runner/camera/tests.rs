@@ -313,7 +313,7 @@ fn a_game_without_a_project_profile_runs_with_its_default_one() {
 
 /// A project whose range scene draws out to 1,500 m.
 fn ranged_session() -> crate::runner::session::Session {
-    let manifest: steelgum::project::ProjectManifest = serde_json::from_value(json!({
+    let older = json!({
         "version": 1,
         "name": "Range",
         "scene": "scenes/range.json",
@@ -327,8 +327,10 @@ fn ranged_session() -> crate::runner::session::Session {
             },
             "scenes": [{"scene": "scenes/range.json", "far_clip": 1500.0}]
         }
-    }))
-    .expect("a manifest");
+    });
+    let manifest: steelgum::project::ProjectManifest =
+        serde_json::from_str(&steelgum::scene_fixture::manifest(&older.to_string(), &[]))
+            .expect("a manifest");
     crate::runner::session::Session {
         project: Some(crate::runner::session::Project {
             root: PathBuf::from("."),
@@ -340,7 +342,11 @@ fn ranged_session() -> crate::runner::session::Session {
 }
 
 fn displayed(path: &str) -> crate::scene::DisplayedScene {
-    let scene = steelgum::Scene::from_json(r#"{"version": 6, "objects": []}"#).expect("a scene");
+    let scene = steelgum::Scene::from_json(&steelgum::scene_fixture::upgrade(
+        r#"{"version": 6, "objects": []}"#,
+        path,
+    ))
+    .expect("a scene");
     crate::scene::DisplayedScene::new(path, Arc::new(scene))
 }
 
@@ -467,7 +473,7 @@ fn a_camera_pulled_inside_the_body_hides_the_subject_and_says_so() {
 fn a_mount_rig_rides_a_scene_object_and_leaves_the_subject_alone() {
     let mut app = app(false);
     // A rover turned to face -X, which a rig request mounts the eye on.
-    let scene = steelgum::Scene::from_json(
+    let scene = steelgum::scene_fixture::load(
         r#"{"version": 6, "objects": [
             {"id": "rover", "center": [10, 1, 0], "size": [2, 1, 3], "rotation": [0, 90, 0], "color": [90, 90, 90], "solid": false}
         ]}"#,

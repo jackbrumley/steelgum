@@ -19,6 +19,10 @@ use steelgum_platform::error_chain::ErrorChain;
 mod scenes;
 use scenes::{SceneLabels, scene_references};
 
+#[path = "scan_manifest.rs"]
+mod manifest;
+use manifest::{ManifestTargets, manifest_references};
+
 /// Every typed definition and reference in the loaded files, and the files
 /// whose text no longer parses.
 pub(super) fn scan(files: &SearchedFiles) -> (Vec<Reference>, Vec<Problem>) {
@@ -26,10 +30,7 @@ pub(super) fn scan(files: &SearchedFiles) -> (Vec<Reference>, Vec<Problem>) {
     let mut problems = Vec::new();
     let manifest_path = Path::new(MANIFEST_FILE);
     let manifest = match ProjectManifest::parse(manifest_path, files.manifest.as_bytes()) {
-        Ok(manifest) => {
-            manifest_references(&manifest, &mut Collector::new(manifest_path, &mut found));
-            Some(manifest)
-        }
+        Ok(manifest) => Some(manifest),
         Err(error) => {
             problems.push(problem(manifest_path, error));
             None
@@ -48,6 +49,18 @@ pub(super) fn scan(files: &SearchedFiles) -> (Vec<Reference>, Vec<Problem>) {
         .materials
         .as_deref()
         .and_then(|text| MaterialLibrary::parse(text).ok());
+    let targets = ManifestTargets {
+        scenes: &loaded,
+        identified: files.identified.as_ref(),
+    };
+    if let Some(manifest) = &manifest {
+        manifest_references(
+            manifest,
+            &targets,
+            &mut Collector::new(manifest_path, &mut found),
+        );
+    }
+    targets.preview_model_files(&mut Collector::new(Path::new(""), &mut found));
     let others = SceneLabels {
         scenes: &loaded,
         materials: materials.as_ref(),
@@ -163,8 +176,31 @@ impl<'a> Collector<'a> {
         }
     }
 
-    fn path(&mut self, path: &Path, pointer: String, kind: RefKind, target: IdKind) {
+    pub(super) fn path(&mut self, path: &Path, pointer: String, kind: RefKind, target: IdKind) {
         self.value(&path.to_string_lossy(), pointer, kind, target);
+    }
+
+    /// A whole file that defines itself, with the UUID it stores. The
+    /// collector's own file is ignored: the definition's file is `path`.
+    pub(super) fn file_definition(
+        &mut self,
+        path: &Path,
+        uuid: Uuid,
+        kind: RefKind,
+        target: IdKind,
+    ) {
+        self.found.push(Reference {
+            id: path.to_string_lossy().into_owned(),
+            file: path.to_owned(),
+            pointer: String::new(),
+            kind,
+            label: kind.label(),
+            target: Some(target),
+            uuid: Some(uuid),
+            scenes: Vec::new(),
+            key: false,
+            holder: None,
+        });
     }
 
     /// An object or group in `scene`'s ID space, or every scene's when `None`.
@@ -200,220 +236,6 @@ impl<'a> Collector<'a> {
     fn scoped(&mut self, scenes: &[PathBuf]) {
         if let Some(last) = self.found.last_mut() {
             last.scenes = scenes.to_vec();
-        }
-    }
-}
-
-fn manifest_references(manifest: &ProjectManifest, out: &mut Collector) {
-    out.path(
-        &manifest.scene,
-        "/scene".into(),
-        RefKind::StartingScene,
-        IdKind::Scene,
-    );
-    for (at, binding) in manifest.gameplay_bindings.iter().enumerate() {
-        let base = format!("/gameplay_bindings/{at}");
-        out.path(
-            &binding.scene,
-            format!("{base}/scene"),
-            RefKind::GameplayBindingScene,
-            IdKind::Scene,
-        );
-        out.value(
-            &binding.role,
-            format!("{base}/role"),
-            RefKind::GameplayRoleDefinition,
-            IdKind::GameplayRole,
-        );
-        // A role is unique per scene, so its definition carries the scene.
-        out.scoped(std::slice::from_ref(&binding.scene));
-        out.object(
-            &binding.object,
-            format!("{base}/object"),
-            RefKind::GameplayBindingObject,
-            Some(&binding.scene),
-        );
-    }
-    for (at, setting) in manifest.game_settings.iter().enumerate() {
-        let pointer = format!("/game_settings/{at}/id");
-        out.value(
-            &setting.id,
-            pointer,
-            RefKind::GameSettingDefinition,
-            IdKind::GameSetting,
-        );
-    }
-    for (at, property) in manifest.object_properties.iter().enumerate() {
-        let pointer = format!("/object_properties/{at}/id");
-        let kind = RefKind::ObjectPropertyDefinition;
-        out.value(&property.id, pointer, kind, IdKind::ObjectProperty);
-    }
-    for (at, action) in manifest.screen_actions.iter().enumerate() {
-        let pointer = format!("/screen_actions/{at}/id");
-        let kind = RefKind::ScreenActionDefinition;
-        out.value(&action.id, pointer, kind, IdKind::ScreenAction);
-    }
-    screen_references(manifest, out);
-    if let Some(input) = &manifest.input {
-        input_references(input, out);
-    }
-    if let Some(rendering) = &manifest.rendering {
-        rendering_references(rendering, out);
-    }
-    for (at, document) in manifest.data_documents.iter().enumerate() {
-        let base = format!("/data_documents/{at}");
-        let kind = RefKind::DataDocumentDefinition;
-        out.value(
-            &document.id,
-            format!("{base}/id"),
-            kind,
-            IdKind::DataDocument,
-        );
-        let paths = [("path", &document.path), ("folder", &document.folder)];
-        for (field, path) in paths {
-            if let Some(path) = path {
-                let pointer = format!("{base}/{field}");
-                out.path(path, pointer, RefKind::DataDocumentFile, IdKind::Asset);
-            }
-        }
-    }
-}
-
-/// The label of the record a stored UUID names. The manifest loader has
-/// checked that every reference resolves, so a miss reports the UUID itself.
-fn label_of<'a>(records: impl IntoIterator<Item = (&'a str, Uuid)>, uuid: Uuid) -> String {
-    records
-        .into_iter()
-        .find(|(_, record)| *record == uuid)
-        .map_or_else(|| uuid.to_string(), |(label, _)| label.to_owned())
-}
-
-fn input_references(input: &crate::input::InputConfig, out: &mut Collector) {
-    let contexts = || {
-        input
-            .contexts
-            .iter()
-            .map(|context| (context.id.as_str(), context.uuid))
-    };
-    for (at, context) in input.contexts.iter().enumerate() {
-        let base = format!("/input/contexts/{at}");
-        let kind = RefKind::InputContextDefinition;
-        let pointer = format!("{base}/id");
-        out.identified(
-            &context.id,
-            context.uuid,
-            pointer,
-            kind,
-            IdKind::InputContext,
-        );
-        if let Some(parent) = context.parent {
-            let kind = RefKind::InputContextParent;
-            let label = label_of(contexts(), parent);
-            let pointer = format!("{base}/parent");
-            out.identified(&label, parent, pointer, kind, IdKind::InputContext);
-        }
-    }
-    for (at, action) in input.actions.iter().enumerate() {
-        let base = format!("/input/actions/{at}");
-        let kind = RefKind::InputActionDefinition;
-        let pointer = format!("{base}/id");
-        out.identified(&action.id, action.uuid, pointer, kind, IdKind::InputAction);
-        let kind = RefKind::InputActionContext;
-        let label = label_of(contexts(), action.context);
-        let pointer = format!("{base}/context");
-        out.identified(&label, action.context, pointer, kind, IdKind::InputContext);
-    }
-}
-
-fn screen_references(manifest: &ProjectManifest, out: &mut Collector) {
-    let screens = || {
-        manifest
-            .screens
-            .iter()
-            .map(|screen| (screen.id.as_str(), screen.uuid))
-    };
-    for (at, screen) in manifest.screens.iter().enumerate() {
-        let base = format!("/screens/{at}");
-        out.identified(
-            &screen.id,
-            screen.uuid,
-            format!("{base}/id"),
-            RefKind::ScreenDefinition,
-            IdKind::Screen,
-        );
-        for (index, button) in screen.buttons.iter().enumerate() {
-            let button_base = format!("{base}/buttons/{index}");
-            if let Some(action) = &button.action {
-                let pointer = format!("{button_base}/action");
-                out.value(
-                    action,
-                    pointer,
-                    RefKind::ScreenButtonAction,
-                    IdKind::ScreenAction,
-                );
-            }
-            if let Some(target) = button.target_screen {
-                let pointer = format!("{button_base}/target_screen");
-                let label = label_of(screens(), target);
-                let kind = RefKind::ScreenButtonTarget;
-                out.identified(&label, target, pointer, kind, IdKind::Screen);
-            }
-        }
-        for (index, label) in screen.hud_labels.iter().enumerate() {
-            if let Some(binding) = &label.binding {
-                let pointer = format!("{base}/hud_labels/{index}/binding/key");
-                out.value(&binding.key, pointer, RefKind::HudBinding, IdKind::HudValue);
-            }
-        }
-    }
-}
-
-fn rendering_references(rendering: &crate::rendering::ProjectRendering, out: &mut Collector) {
-    for (at, id) in rendering.editor_only_objects.iter().enumerate() {
-        let pointer = format!("/rendering/editor_only_objects/{at}");
-        out.object(id, pointer, RefKind::EditorOnlyObject, None);
-    }
-    for (at, settings) in rendering.scenes.iter().enumerate() {
-        let base = format!("/rendering/scenes/{at}");
-        let scene = Some(settings.scene.as_path());
-        out.path(
-            &settings.scene,
-            format!("{base}/scene"),
-            RefKind::RenderingScene,
-            IdKind::Scene,
-        );
-        if let Some(grid) = &settings.enclosure_grid {
-            let walls = [
-                ("west", &grid.west),
-                ("east", &grid.east),
-                ("north", &grid.north),
-                ("south", &grid.south),
-                ("floor", &grid.floor),
-                ("ceiling", &grid.ceiling),
-                ("origin", &grid.origin),
-            ];
-            for (field, id) in walls {
-                let pointer = format!("{base}/enclosure_grid/{field}");
-                out.object(id, pointer, RefKind::EnclosureGridObject, scene);
-            }
-        }
-        if let Some(start) = &settings.editor_camera_start {
-            let pointer = format!("{base}/editor_camera_start/anchor");
-            out.object(&start.anchor, pointer, RefKind::CameraAnchor, scene);
-        }
-        for (index, model) in settings.preview_models.iter().enumerate() {
-            let model_base = format!("{base}/preview_models/{index}");
-            let pointer = format!("{model_base}/asset");
-            out.path(
-                &model.asset,
-                pointer,
-                RefKind::PreviewModelAsset,
-                IdKind::Asset,
-            );
-            for (object_at, id) in model.objects.iter().enumerate() {
-                let pointer = format!("{model_base}/objects/{object_at}");
-                out.object(id, pointer, RefKind::PreviewModelObject, scene);
-            }
         }
     }
 }

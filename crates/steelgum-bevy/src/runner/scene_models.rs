@@ -1,9 +1,10 @@
 //! The runner draws each scene object's bound model, so a game needs no
 //! code to show its props.
 //!
-//! A scene's `rendering.scenes` entry binds model assets to object IDs
-//! (`preview_models`). Before the game's plugin builds, the runner checks
-//! every binding (the scene has the objects, the files resolve) and loads
+//! A scene's `rendering.scenes` entry binds model assets to objects, both
+//! by UUID (`preview_models`). Before the game's plugin builds, the runner
+//! checks every binding (the scene has the objects, the files resolve
+//! through [`ProjectFiles`]) and loads
 //! every bound asset through [`SceneModels`], the loader the editor
 //! viewport uses too. A rules-only playtest checks the objects only: like
 //! its textures and sound clips, it needs no model file. A missing object or a model that cannot be read stops
@@ -25,7 +26,10 @@ use std::time::Instant;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
+use steelgum::Scene;
+use steelgum::identity::project_files::ProjectFiles;
 use steelgum::rendering::ProjectRendering;
+use steelgum::scene_links::SceneDirectory;
 use steelgum::scene_links::read_scene;
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -35,13 +39,19 @@ use crate::scene::{DisplayedScene, PreviewMaterials, SceneMesh, SceneModels};
 /// Every rendered scene's bound models, by project-relative scene path.
 #[derive(Resource, Default)]
 pub struct BoundModels {
-    scenes: HashMap<PathBuf, SceneModels>,
+    scenes: HashMap<PathBuf, BoundScene>,
+}
+
+/// One scene's bound models, with the scene that names their objects.
+struct BoundScene {
+    models: SceneModels,
+    scene: Scene,
 }
 
 impl BoundModels {
     /// The models bound in `scene`, if it binds any.
     pub fn scene(&self, scene: &std::path::Path) -> Option<&SceneModels> {
-        self.scenes.get(scene)
+        self.scenes.get(scene).map(|bound| &bound.models)
     }
 }
 
@@ -86,8 +96,9 @@ pub(crate) fn check_lens_screens(
     screens: &[(&str, &str)],
 ) -> Result<(), String> {
     for (lens, object) in screens {
-        for (scene, scene_models) in &models.scenes {
-            if let Some(model) = scene_models.get(object) {
+        for (scene, bound) in &models.scenes {
+            let model = (bound.scene.object(object)).and_then(|found| bound.models.get(found.uuid));
+            if let Some(model) = model {
                 return Err(format!(
                     "The camera profile's {} in {}",
                     super::camera::screen_on_bound_model(lens, object, model.asset()),
@@ -109,41 +120,67 @@ pub(crate) fn load(
 ) -> Result<BoundModels, String> {
     let started = Instant::now();
     let mut models = BoundModels::default();
-    let profiles = rendering
+    let profiles: Vec<_> = rendering
         .scenes
         .iter()
-        .filter(|profile| !profile.preview_models.is_empty());
+        .filter(|profile| !profile.preview_models.is_empty())
+        .collect();
+    if profiles.is_empty() {
+        return Ok(models);
+    }
+    let directory = SceneDirectory::load(root).map_err(|error| {
+        format!(
+            "Model bindings in steelgum.json: could not list the scenes: {}",
+            ErrorChain(&error)
+        )
+    })?;
+    // Only a run that draws reads the model files' UUIDs.
+    let files =
+        match decode {
+            true => Some(ProjectFiles::load(root).map_err(|error| {
+                format!("Model bindings in steelgum.json: {}", ErrorChain(&error))
+            })?),
+            false => None,
+        };
     for profile in profiles {
         let in_scene = |problem: String| {
             format!(
                 "Model bindings of {} in steelgum.json: {problem}",
-                profile.scene.display()
+                directory.describe(profile.scene)
             )
         };
-        let scene = read_scene(root, &profile.scene)
+        let path = directory
+            .resolve(profile.scene)
+            .map_err(|error| in_scene(ErrorChain(&error).to_string()))?
+            .to_owned();
+        let scene = read_scene(root, &path)
             .map_err(|error| in_scene(ErrorChain(&error).to_string()))?
             .scene;
         profile.check_model_objects(&scene).map_err(in_scene)?;
         // A rules-only run draws nothing and, like its textures and sound
         // clips, needs no model file.
-        if !decode {
+        let Some(files) = &files else {
             continue;
-        }
+        };
         if !world.contains_resource::<Assets<StandardMaterial>>() {
             return Err("The runner loads bound models after the asset plugins".into());
         }
         if !world.contains_resource::<PreviewMaterials>() {
-            let files = steelgum::identity::project_files::ProjectFiles::load(root)
-                .map_err(|error| in_scene(ErrorChain(&error).to_string()))?;
-            world.insert_resource(PreviewMaterials::new(root, files));
+            world.insert_resource(PreviewMaterials::new(root, files.clone()));
         }
-        let (scene_models, errors) = SceneModels::load(world, root, profile, false);
+        let (scene_models, errors) = SceneModels::load(world, root, profile, files, false);
         if let Some(error) = errors.first() {
             return Err(in_scene(ErrorChain(error).to_string()));
         }
-        models.scenes.insert(profile.scene.clone(), scene_models);
+        let bound = BoundScene {
+            models: scene_models,
+            scene,
+        };
+        models.scenes.insert(path, bound);
     }
-    let objects: usize = models.scenes.values().map(SceneModels::len).sum();
+    let objects: usize = (models.scenes.values())
+        .map(|bound| bound.models.len())
+        .sum();
     if objects > 0 {
         steelgum_platform::log::info(format_args!(
             "Steelgum runner: loaded bound models for {objects} objects in {} scenes in {:.1} ms",
@@ -176,10 +213,10 @@ fn dress_bound_objects(
                 commands.entity(*child).despawn();
             }
         }
-        let (Some(model), Some(object)) = (
-            scene_models.get(&mesh.id),
-            displayed.scene().object(&mesh.id),
-        ) else {
+        let Some(object) = displayed.scene().object(&mesh.id) else {
+            continue;
+        };
+        let Some(model) = scene_models.get(object.uuid) else {
             continue;
         };
         commands

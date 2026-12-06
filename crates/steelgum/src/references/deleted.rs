@@ -75,15 +75,10 @@ pub fn dangling_references(
 }
 
 /// Whether a scene the reference applies to still defines its ID. A
-/// reference that stores the deleted record's UUID never resolves. A
-/// reference for every scene, such as an editor-only object, resolves while
-/// any scene defines it.
+/// reference that stores the deleted record's UUID never resolves.
 fn resolves(reference: &Reference, defining: &BTreeSet<PathBuf>) -> bool {
     if reference.uuid.is_some() {
         return false;
-    }
-    if reference.scenes.is_empty() {
-        return !defining.is_empty();
     }
     reference
         .scenes

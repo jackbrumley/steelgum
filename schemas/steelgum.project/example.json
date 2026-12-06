@@ -3,7 +3,7 @@
   "version": 2,
   "uuid": "01a2421a-f69e-7bb3-8c0e-fffa05de1c49",
   "name": "Door Game",
-  "scene": "scenes/room.json",
+  "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
   "runner": {
     "manifest": "apps/door-game-bevy/Cargo.toml",
     "binary": "steelgum"
@@ -106,18 +106,25 @@
   },
   "gameplay_bindings": [
     {
-      "scene": "scenes/room.json",
+      "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
       "role": "exit-door",
-      "object": "door",
+      "object": "56a4e247-4452-51d9-9e86-8984b2c54330",
       "requirement": {"blocks": "movement"}
     },
     {
-      "scene": "scenes/room.json",
+      "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
       "role": "door-plate",
-      "object": "plate",
+      "object": "3c3108ef-afc2-5185-8a59-ab873b79e8a1",
       "requirement": {"passes": "movement"}
     }
   ],
+  "rendering": {
+    "environment": {"background": [111, 143, 162], "ambient_brightness": 340, "sun_illuminance": 7000, "sun_from": [3, 8, 5], "sun_shadows": true},
+    "editor_only_objects": ["17b7fb6f-6847-53fa-b112-1e6694d1ff0b"],
+    "scenes": [
+      {"scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2", "editor_camera_start": {"anchor": "17b7fb6f-6847-53fa-b112-1e6694d1ff0b", "offset": [0, 2, 0], "yaw_degrees": 0, "pitch_degrees": 5}}
+    ]
+  },
   "game": {
     "id": "door-game",
     "kinds": [{"id": "door-game.loot-table", "version": 1}]

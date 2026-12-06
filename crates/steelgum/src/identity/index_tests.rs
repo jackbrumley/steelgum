@@ -8,7 +8,7 @@ const MANIFEST: &str = r#"{
   "version": 2,
   "uuid": "01900000-0000-7000-8000-000000000000",
   "name": "Fixture",
-  "scene": "scenes/room.json",
+  "scene": "2b07fb6b-87fe-5113-a764-17fb82174732",
   "runner": null,
   "assets": null,
   "screen_actions": [{"id": "play", "label": "Play"}],
@@ -105,6 +105,10 @@ fn records_and_keys_follow_the_identity_plan() {
     }
     assert_eq!(kind_identity(IdKind::Scene).storage, UuidStorage::File);
     assert_eq!(kind_identity(IdKind::Asset).storage, UuidStorage::Sidecar);
+    assert_eq!(
+        kind_identity(IdKind::PreviewModel).storage,
+        UuidStorage::File
+    );
     assert_eq!(kind_identity(IdKind::Object).scope, LabelScope::Scene);
     assert_eq!(kind_identity(IdKind::GameplayRole).scope, LabelScope::Scene);
     assert_eq!(kind_identity(IdKind::Material).scope, LabelScope::Project);

@@ -395,7 +395,7 @@ mod tests {
     fn previews_and_saves_pause_menu_edits() -> Result<()> {
         let project_root = tempfile::tempdir()?;
         let root = project_root.path();
-        let scene = PathBuf::from("room.json");
+        let scene = PathBuf::from("scenes/room.json");
         std::fs::write(
             root.join(MANIFEST_FILE),
             serde_json::to_string_pretty(&json!({
@@ -403,13 +403,13 @@ mod tests {
                 "version": 2,
                 "uuid": "01900000-0000-7000-8000-000000000000",
                 "name": "Pause menu test",
-                "scene": scene,
+                "scene": steelgum::scene_fixture::ROOM,
                 "pause_menu": PauseMenuConfig::default(),
             }))?,
         )?;
         let mut project = Project::demo(crate::demo()?);
-        project.manifest = ProjectManifest::discover(root)?;
         project.source = Some((root.to_owned(), scene));
+        project.set_manifest(ProjectManifest::discover(root)?, None);
         let mut app = HeadlessAppContext::with_platform(
             Arc::new(CosmicTextSystem::new("sans-serif")),
             Arc::new(()),

@@ -222,7 +222,7 @@ fn game_kind(root: &Path, declaration: &GameKindDeclaration) -> Result<Kind, Str
 }
 
 /// A game kind's named files: every value its schema marks as a reference
-/// to a file (`x-steelgum-ref` `asset`), as stored.
+/// to a file (`x-steelgum-ref` `asset` or `preview_model`), as stored.
 fn game_files(
     schema: Value,
 ) -> impl Fn(Value) -> Result<Vec<super::NamedFile>, String> + Send + Sync {
@@ -231,7 +231,10 @@ fn game_files(
     move |value| {
         sites(&schema, &value)
             .into_iter()
-            .filter(|site| site.role == SiteRole::Reference && site.kind == IdKind::Asset)
+            .filter(|site| {
+                site.role == SiteRole::Reference
+                    && matches!(site.kind, IdKind::Asset | IdKind::PreviewModel)
+            })
             .map(|site| {
                 let stored = value
                     .pointer(&site.pointer)

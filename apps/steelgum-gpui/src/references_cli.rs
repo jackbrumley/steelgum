@@ -8,9 +8,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::json;
-use steelgum::references::{
-    IdKind, Query, RenameRequest, RenameScenes, find_references, rename_id,
-};
+use steelgum::references::{IdKind, Query, RenameRequest, find_references, rename_id};
 
 use crate::live_bridge::reference_tools;
 
@@ -19,7 +17,7 @@ mod text;
 pub(crate) const FIND_FLAG: &str = "--find-references";
 pub(crate) const RENAME_FLAG: &str = "--rename-id";
 const FIND_USAGE: &str = "Usage: steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] [--verbose] [--json] ID|UUID";
-const RENAME_USAGE: &str = "Usage: steelgum --rename-id [--project PATH] [--scene PATH]... [--all-scenes] [--dry-run] [--allow-code-references] [--verbose] [--json] object|material FROM|UUID TO";
+const RENAME_USAGE: &str = "Usage: steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] [--allow-code-references] [--verbose] [--json] object|material FROM|UUID TO";
 
 /// `steelgum --find-references`, given the arguments after the flag.
 pub(crate) fn run_find(arguments: &[OsString]) -> Result<()> {
@@ -37,9 +35,8 @@ pub(crate) fn run_rename(arguments: &[OsString]) -> Result<()> {
 #[derive(Debug, Default)]
 struct Options {
     project: Option<PathBuf>,
-    /// Every `--scene`, in order. A rename takes several.
+    /// Every `--scene`, in order. Each command takes at most one.
     scenes: Vec<PathBuf>,
-    all_scenes: bool,
     kind: Option<String>,
     dry_run: bool,
     allow_code_references: bool,
@@ -69,7 +66,6 @@ fn options(arguments: &[OsString], usage: &str, allowed: &[&str]) -> Result<Opti
             }
             "--project" => parsed.project = Some(value()?.into()),
             "--scene" => parsed.scenes.push(value()?.into()),
-            "--all-scenes" => parsed.all_scenes = true,
             "--kind" => parsed.kind = Some(value()?),
             "--dry-run" => parsed.dry_run = true,
             "--allow-code-references" => parsed.allow_code_references = true,
@@ -82,20 +78,12 @@ fn options(arguments: &[OsString], usage: &str, allowed: &[&str]) -> Result<Opti
 }
 
 impl Options {
-    /// The scenes a rename covers: each `--scene`, or `--all-scenes`.
-    fn rename_scenes(&self) -> Result<RenameScenes> {
-        match (self.all_scenes, self.scenes.as_slice()) {
-            (true, []) => Ok(RenameScenes::All),
-            (true, _) => bail!("Pass --scene or --all-scenes, not both\n{RENAME_USAGE}"),
-            (false, []) => Ok(RenameScenes::Inferred),
-            (false, scenes) => {
-                let listed: std::collections::BTreeSet<PathBuf> = scenes.iter().cloned().collect();
-                anyhow::ensure!(
-                    listed.len() == scenes.len(),
-                    "A --scene is given twice\n{RENAME_USAGE}"
-                );
-                Ok(RenameScenes::Listed(listed))
-            }
+    /// The one `--scene`, if given.
+    fn scene(&self, usage: &str) -> Result<Option<PathBuf>> {
+        match self.scenes.as_slice() {
+            [] => Ok(None),
+            [scene] => Ok(Some(scene.clone())),
+            _ => bail!("Give one --scene\n{usage}"),
         }
     }
 
@@ -123,11 +111,7 @@ fn find(arguments: &[OsString]) -> Result<String> {
     let [id] = options.positional.as_slice() else {
         bail!("{FIND_USAGE}");
     };
-    let scene = match options.scenes.as_slice() {
-        [] => None,
-        [scene] => Some(scene.clone()),
-        _ => bail!("--find-references takes one --scene\n{FIND_USAGE}"),
-    };
+    let scene = options.scene(FIND_USAGE)?;
     let query = Query {
         id: id.clone(),
         kind: options.kind.as_deref().map(kind).transpose()?,
@@ -150,7 +134,6 @@ fn rename(arguments: &[OsString]) -> Result<String> {
         &[
             "--project",
             "--scene",
-            "--all-scenes",
             "--dry-run",
             "--allow-code-references",
             "--verbose",
@@ -162,10 +145,10 @@ fn rename(arguments: &[OsString]) -> Result<String> {
     };
     let request = RenameRequest {
         kind: kind(id_kind)?,
-        scenes: options.rename_scenes()?,
+        scene: options.scene(RENAME_USAGE)?,
         from: from.clone(),
         to: to.clone(),
-        expected: Default::default(),
+        expected_sha256: None,
         dry_run: options.dry_run,
         allow_code_references: options.allow_code_references,
         verbose: options.verbose,
@@ -216,29 +199,19 @@ mod tests {
     }
 
     #[test]
-    fn a_rename_takes_several_scenes_or_all_of_them() {
-        let allowed = &["--scene", "--all-scenes", "--verbose"];
+    fn a_rename_takes_one_scene() {
+        let allowed = &["--scene", "--verbose"];
         let parse = |text: &[&str]| options(&arguments(text), RENAME_USAGE, allowed).unwrap();
-        let two = parse(&["--scene", "scenes/b.json", "--scene", "scenes/a.json"]);
+        let one = parse(&["--scene", "scenes/a.json"]);
         assert_eq!(
-            two.rename_scenes().unwrap(),
-            RenameScenes::Listed(
-                [
-                    PathBuf::from("scenes/a.json"),
-                    PathBuf::from("scenes/b.json")
-                ]
-                .into()
-            )
+            one.scene(RENAME_USAGE).unwrap(),
+            Some(PathBuf::from("scenes/a.json"))
         );
-        assert_eq!(
-            parse(&["--all-scenes"]).rename_scenes().unwrap(),
-            RenameScenes::All
-        );
-        assert_eq!(parse(&[]).rename_scenes().unwrap(), RenameScenes::Inferred);
-        let both = parse(&["--all-scenes", "--scene", "scenes/a.json"]);
-        assert!(both.rename_scenes().is_err());
-        let twice = parse(&["--scene", "scenes/a.json", "--scene", "scenes/a.json"]);
-        assert!(twice.rename_scenes().is_err());
+        assert_eq!(parse(&[]).scene(RENAME_USAGE).unwrap(), None);
+        let two = parse(&["--scene", "scenes/a.json", "--scene", "scenes/b.json"]);
+        assert!(two.scene(RENAME_USAGE).is_err());
         assert!(parse(&["--verbose"]).verbose);
+        let refused = options(&arguments(&["--all-scenes"]), RENAME_USAGE, allowed);
+        assert!(refused.unwrap_err().to_string().contains("Unknown option"));
     }
 }

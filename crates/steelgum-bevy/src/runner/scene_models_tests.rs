@@ -1,38 +1,71 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use bevy::asset::AssetPlugin;
 use steelgum::Scene;
+use steelgum::identity::Uuid;
 use steelgum::project::ProjectManifest;
+use steelgum::scene_fixture::ROOM;
 
 use super::*;
 use crate::scene::{SceneAssets, SurfaceMaterials, scene_mesh};
 
-const ROOM: &str = r#"{"version":5,"objects":[
+/// The room at `scenes/room.json`, in version 5 for [`room`] to raise.
+const ROOM_V5: &str = r#"{"version":5,"objects":[
   {"id":"crate","center":[2,0.5,0],"size":[1,1,2],"color":[9,9,9],"solid":true},
   {"id":"wall","center":[0,1,-5],"size":[10,2,1],"color":[200,0,0],"solid":true}
 ]}"#;
 
-const TRIANGLE: &str = r#"{"parts":[{"positions":[[0,0,0],[1,0,0],[0,1,0]],
-    "normals":[[0,0,1],[0,0,1],[0,0,1]],"colors":[[1,1,1,1],[1,1,1,1],[1,1,1,1]],
-    "indices":[0,1,2],"roughness":0.5}]}"#;
+const ROOM_PATH: &str = "scenes/room.json";
 
-fn manifest(asset: &str, object: &str) -> String {
+const TRIANGLE_PARTS: &str = r#"[{"positions":[[0,0,0],[1,0,0],[0,1,0]],
+    "normals":[[0,0,1],[0,0,1],[0,0,1]],"colors":[[1,1,1,1],[1,1,1,1],[1,1,1,1]],
+    "indices":[0,1,2],"roughness":0.5}]"#;
+
+/// The room scene at the current version.
+fn room() -> String {
+    steelgum::scene_fixture::upgrade(ROOM_V5, ROOM_PATH)
+}
+
+/// The UUID of the object `label` in the room, or of a missing one.
+fn object(label: &str) -> Uuid {
+    steelgum::scene_fixture::object(ROOM_PATH, label)
+}
+
+/// The UUID the preview model at `path` stores.
+fn model(path: &str) -> Uuid {
+    steelgum::identity::files::derive(steelgum::scene_fixture::project(), Path::new(path))
+}
+
+fn preview_model(path: &str, parts: &str) -> String {
     format!(
-        r#"{{"version":1,"name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
-  "rendering":{{"environment":{{"background":[0,0,0],"ambient_brightness":1,
-    "sun_illuminance":1,"sun_from":[0,1,0],"sun_shadows":false}},
-    "scenes":[{{"scene":"scenes/room.json","preview_models":[
-      {{"asset":"{asset}","objects":["{object}"]}}]}}]}}}}"#
+        r#"{{"kind":"steelgum.preview-model","version":2,"uuid":"{}","parts":{parts}}}"#,
+        model(path)
     )
 }
 
-fn project(asset: &str, object: &str) -> (tempfile::TempDir, Arc<ProjectRendering>) {
+fn manifest(asset: Uuid, object: Uuid) -> String {
+    format!(
+        r#"{{"kind":"steelgum.project","version":2,"uuid":"{project}","name":"Test",
+  "scene":"{ROOM}",
+  "rendering":{{"environment":{{"background":[0,0,0],"ambient_brightness":1,
+    "sun_illuminance":1,"sun_from":[0,1,0],"sun_shadows":false}},
+    "scenes":[{{"scene":"{ROOM}","preview_models":[
+      {{"asset":"{asset}","objects":["{object}"]}}]}}]}}}}"#,
+        project = steelgum::scene_fixture::project(),
+    )
+}
+
+/// A project whose room binds the model file at `asset` to the object
+/// `label`, with the crate's preview model written.
+fn project(asset: &str, label: &str) -> (tempfile::TempDir, Arc<ProjectRendering>) {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
+    let crate_model = "models/crate.preview.json";
     for (path, text) in [
-        ("steelgum.json", manifest(asset, object).as_str()),
-        ("scenes/room.json", ROOM),
-        ("models/crate.preview.json", TRIANGLE),
+        ("steelgum.json", manifest(model(asset), object(label))),
+        (ROOM_PATH, room()),
+        (crate_model, preview_model(crate_model, TRIANGLE_PARTS)),
     ] {
         std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
         std::fs::write(root.join(path), text).unwrap();
@@ -98,7 +131,7 @@ fn a_bound_object_draws_its_model_and_keeps_its_box() {
     let (folder, rendering) = project("models/crate.preview.json", "crate");
     let mut app = app();
     let models = load(app.world_mut(), folder.path(), &rendering, true).unwrap();
-    let scene = Arc::new(Scene::from_json(ROOM).unwrap());
+    let scene = Arc::new(Scene::from_json(&room()).unwrap());
     app.insert_resource(models)
         .insert_resource(DisplayedScene::new("scenes/room.json", Arc::clone(&scene)));
     add_systems(&mut app);
@@ -193,12 +226,17 @@ fn a_binding_to_a_missing_object_or_file_stops_the_run_with_context() {
     for decode in [true, false] {
         let problem = load_error("models/crate.preview.json", "barrel", decode);
         assert!(
-            problem.contains("scenes/room.json") && problem.contains("barrel"),
+            problem.contains("scenes/room.json") && problem.contains(&object("barrel").to_string()),
             "{problem}"
         );
     }
+    // No project file has the UUID of a model that was never written.
+    let gone = model("models/gone.preview.json").to_string();
     let problem = load_error("models/gone.preview.json", "crate", true);
-    assert!(problem.contains("gone.preview.json"), "{problem}");
+    assert!(
+        problem.contains(&gone) && problem.contains("no project file has the UUID"),
+        "{problem}"
+    );
     // A rules-only run reads no model file, as it reads no texture.
     let (folder, rendering) = project("models/gone.preview.json", "crate");
     let mut app = app();
@@ -213,13 +251,14 @@ fn a_binding_to_a_missing_object_or_file_stops_the_run_with_context() {
 #[test]
 fn a_model_that_cannot_be_read_names_the_file_and_the_reason() {
     let (folder, rendering) = project("models/crate.preview.json", "crate");
-    std::fs::write(folder.path().join("models/crate.preview.json"), "{}").unwrap();
+    let path = "models/crate.preview.json";
+    std::fs::write(folder.path().join(path), preview_model(path, "[]")).unwrap();
     let mut app = app();
     let Err(problem) = load(app.world_mut(), folder.path(), &rendering, true) else {
         panic!("a broken model should not load");
     };
     assert!(
-        problem.contains("models/crate.preview.json") && problem.contains("parts"),
+        problem.contains("models/crate.preview.json") && problem.contains("triangle data"),
         "{problem}"
     );
 }

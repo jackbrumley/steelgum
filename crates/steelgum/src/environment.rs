@@ -10,7 +10,7 @@
 //! and isolated renders all draw [`Lighting`], so the editor shows what the
 //! game shows.
 
-use std::path::Path;
+use crate::identity::Uuid;
 
 use serde::{Deserialize, Serialize};
 
@@ -336,12 +336,12 @@ impl From<RenderEnvironment> for Lighting {
 }
 
 /// The lighting a scene is drawn with. See the module documentation for
-/// the order of sources. `scene_path` is project-relative and picks the
-/// scene's day cycle from `rendering.scenes`.
+/// the order of sources. `scene`, the scene's UUID, picks the scene's day
+/// cycle from `rendering.scenes`.
 pub fn resolve(
     environment: Option<&Environment>,
     rendering: Option<&ProjectRendering>,
-    scene_path: Option<&Path>,
+    scene: Option<Uuid>,
     clock: Clock,
 ) -> Lighting {
     let base = match (environment, rendering) {
@@ -350,8 +350,8 @@ pub fn resolve(
         (None, None) => DEFAULT_LIGHTING,
     };
     let cycle = rendering
-        .zip(scene_path)
-        .and_then(|(rendering, path)| rendering.scene(path)?.day_cycle.as_ref());
+        .zip(scene)
+        .and_then(|(rendering, scene)| rendering.scene(scene)?.day_cycle.as_ref());
     match cycle {
         Some(cycle) => {
             let hour = clock
@@ -368,12 +368,12 @@ pub fn resolve(
 pub fn follows_clock(
     environment: Option<&Environment>,
     rendering: Option<&ProjectRendering>,
-    scene_path: Option<&Path>,
+    scene: Option<Uuid>,
 ) -> bool {
     environment.is_some_and(Environment::follows_time_of_day)
         || rendering
-            .zip(scene_path)
-            .and_then(|(rendering, path)| rendering.scene(path)?.day_cycle.as_ref())
+            .zip(scene)
+            .and_then(|(rendering, scene)| rendering.scene(scene)?.day_cycle.as_ref())
             .is_some()
 }
 

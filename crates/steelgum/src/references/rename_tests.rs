@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -7,13 +6,10 @@ use crate::Scene;
 fn request(kind: IdKind, scene: Option<&str>, from: &str, to: &str) -> RenameRequest {
     RenameRequest {
         kind,
-        scenes: match scene {
-            Some(scene) => RenameScenes::Listed([PathBuf::from(scene)].into()),
-            None => RenameScenes::Inferred,
-        },
+        scene: scene.map(PathBuf::from),
         from: from.into(),
         to: to.into(),
-        expected: BTreeMap::new(),
+        expected_sha256: None,
         dry_run: false,
         allow_code_references: false,
         verbose: false,
@@ -43,15 +39,19 @@ fn a_dry_run_plans_the_rename_and_the_write_matches_it() {
         room,
         "a dry run writes nothing"
     );
-    let files: Vec<_> = plan
-        .files
-        .iter()
-        .map(|change| change.file.clone())
-        .collect();
-    // The route stores the door's UUID, so a rename leaves it alone.
+    // Every reference stores the door's UUID: one field in one file.
+    assert_eq!(plan.file.file, Path::new("scenes/room.json"));
+    assert_eq!(plan.file.change.reference.pointer, "/objects/4/id");
     assert_eq!(
-        files,
-        [PathBuf::from("scenes/room.json"), "steelgum.json".into()]
+        plan.uuid,
+        crate::scene_fixture::object("scenes/room.json", "door")
+    );
+    assert!(
+        plan.references
+            .iter()
+            .all(|reference| reference.uuid == Some(plan.uuid)),
+        "every reference stores the UUID: {:?}",
+        plan.references
     );
     assert_eq!(
         plan.untyped.len(),
@@ -60,23 +60,18 @@ fn a_dry_run_plans_the_rename_and_the_write_matches_it() {
     );
 
     rename.dry_run = false;
-    rename.expected = plan
-        .files
-        .iter()
-        .map(|change| (change.file.clone(), change.sha256_before.clone()))
-        .collect();
+    rename.expected_sha256 = Some(plan.file.sha256_before.clone());
+    let manifest = read(root, "steelgum.json");
     let written = rename_id(root, &rename).unwrap();
     assert!(written.written);
-    for change in &plan.files {
-        let path = change.file.to_str().unwrap();
-        assert_eq!(read(root, path), change.after);
-    }
-    // Only the label and references by label changed: references inside
-    // the scene store the door's UUID, and the rest keeps its text.
+    assert_eq!(read(root, "scenes/room.json"), plan.file.after);
     let renamed = read(root, "scenes/room.json");
     assert_eq!(renamed.replace("\"front-door\"", "\"door\""), room);
-    let manifest = read(root, "steelgum.json");
-    assert_eq!(manifest.replace("\"front-door\"", "\"door\""), MANIFEST);
+    assert_eq!(
+        read(root, "steelgum.json"),
+        manifest,
+        "the manifest stores UUIDs"
+    );
     assert_eq!(
         read(root, "scenes/shed.json"),
         scene("scenes/shed.json"),
@@ -105,8 +100,8 @@ fn renames_structure_keys_arrivals_and_groups() {
     let arrive = request(IdKind::Object, Some("scenes/yard.json"), "arrive", "gate");
     let plan = rename_id(root, &arrive).unwrap();
     assert_eq!(
-        plan.files.len(),
-        1,
+        plan.file.file,
+        Path::new("scenes/yard.json"),
         "the room's exit stores the arrival's UUID"
     );
     let yard = Scene::from_json(&read(root, "scenes/yard.json")).unwrap();
@@ -125,7 +120,11 @@ fn renames_a_material_everywhere() {
     let root = folder.path();
     let before = read(root, "scenes/room.json");
     let plan = rename_id(root, &request(IdKind::Material, None, "brick", "clay")).unwrap();
-    assert_eq!(plan.files.len(), 1, "scenes store the material's UUID");
+    assert_eq!(
+        plan.file.file,
+        Path::new("materials.json"),
+        "scenes store the material's UUID"
+    );
     assert!(read(root, "materials.json").contains(r#""id": "clay""#));
     assert_eq!(read(root, "scenes/room.json"), before);
 }
@@ -148,16 +147,10 @@ fn refuses_unsafe_renames_without_writing() {
     assert!(error(request(IdKind::InputAction, None, "fire", "shoot")).contains("not supported"));
 
     let mut stale = request(IdKind::Object, room, "door", "front-door");
-    stale.expected = [("scenes/room.json".into(), "0".repeat(64))].into();
+    stale.expected_sha256 = Some("0".repeat(64));
     assert!(error(stale).contains("changed since it was read"));
-
-    // An editor-only entry covers every scene, so it cannot follow one scene's rename.
-    let shed = crate::scene_fixture::upgrade(
-        &SHED.replace(r#""id": "door""#, r#""id": "spawn""#),
-        "scenes/shed.json",
-    );
-    std::fs::write(root.join("scenes/shed.json"), shed).unwrap();
-    assert!(error(request(IdKind::Object, room, "spawn", "start")).contains("every scene"));
+    let material = request(IdKind::Material, room, "brick", "clay");
+    assert!(error(material).contains("takes no scene"));
 
     std::fs::write(root.join("data/loot.json"), "{").unwrap();
     assert!(
@@ -165,7 +158,7 @@ fn refuses_unsafe_renames_without_writing() {
     );
 
     assert_eq!(read(root, "scenes/room.json"), scene("scenes/room.json"));
-    assert_eq!(read(root, "steelgum.json"), MANIFEST);
+    assert_eq!(read(root, "steelgum.json"), manifest());
 }
 
 /// A route that starts in the room and crosses its exit into the yard, where
@@ -215,30 +208,18 @@ fn renames_an_object_a_route_reaches_through_a_transition() {
     rename.dry_run = true;
     let plan = rename_id(root, &rename).unwrap();
     assert_eq!(
-        plan.scenes,
-        [Path::new("scenes/yard.json")],
+        plan.scene.as_deref(),
+        Some(Path::new("scenes/yard.json")),
         "the only scene that defines it"
     );
-    let planned = pointers(
-        plan.files
-            .iter()
-            .flat_map(|file| file.changes.iter().map(|change| &change.reference)),
-    );
+    let definition = &plan.file.change.reference;
     assert_eq!(
-        planned,
-        pointers(
-            found.definitions.iter().chain(
-                found
-                    .references
-                    .iter()
-                    .filter(|reference| reference.uuid.is_none())
-            )
-        ),
-        "a rename changes what find_references lists, except references that store the UUID"
+        pointers([definition]),
+        pointers(&found.definitions),
+        "a rename changes the definition find_references lists"
     );
-    // The route stores the gate's UUID, so a rename leaves it alone.
-    assert!(!planned.contains(&("playtests/connected.json".into(), "/expected_door".into())));
-    let change = &plan.files[0].changes[0];
+    assert_eq!(pointers(&plan.references), pointers(&found.references));
+    let change = &plan.file.change;
     assert_eq!(
         (change.old.as_str(), change.new.as_str()),
         ("gate", "yard-gate")
@@ -271,9 +252,9 @@ fn types_transition_exits_and_arrivals_in_their_scenes() {
 
     let plan = rename_id(root, &request(IdKind::Object, None, "arrive", "landing")).unwrap();
     assert_eq!(
-        plan.files.len(),
-        1,
-        "the yard; the room's exit and the route store the arrival's UUID"
+        plan.file.file,
+        Path::new("scenes/yard.json"),
+        "the room's exit and the route store the arrival's UUID"
     );
 }
 
@@ -336,39 +317,7 @@ fn game_code_literals_warn_and_block_a_write_unless_allowed() {
 }
 
 #[test]
-fn a_shared_entry_refusal_names_every_scene_that_defines_the_id() {
-    let folder = fixture();
-    let root = folder.path();
-    let shed = crate::scene_fixture::upgrade(
-        &SHED.replace(r#""id": "door""#, r#""id": "spawn""#),
-        "scenes/shed.json",
-    );
-    std::fs::write(root.join("scenes/shed.json"), shed).unwrap();
-    let yard = crate::scene_fixture::upgrade(
-        &YARD.replace(
-            "\n]}",
-            r#",
-  {"id": "spawn", "center": [2, 0.5, 0], "size": [1, 1, 1], "color": [9, 9, 9], "solid": false}
-]}"#,
-        ),
-        "scenes/yard.json",
-    );
-    std::fs::write(root.join("scenes/yard.json"), yard).unwrap();
-    let rename = request(IdKind::Object, Some("scenes/room.json"), "spawn", "start");
-    let error = rename_id(root, &rename).unwrap_err().to_string();
-    assert!(
-        error.contains("scenes/room.json, scenes/shed.json, scenes/yard.json"),
-        "every defining scene: {error}"
-    );
-    assert!(
-        error.contains("for scenes/shed.json, scenes/yard.json too"),
-        "{error}"
-    );
-    assert_eq!(read(root, "scenes/room.json"), scene("scenes/room.json"));
-}
-
-#[test]
-fn renames_an_id_in_several_scenes_in_one_edit() {
+fn a_label_several_scenes_define_needs_the_scene_or_the_uuid() {
     let folder = fixture();
     let root = folder.path();
     let shed = crate::scene_fixture::upgrade(
@@ -376,106 +325,33 @@ fn renames_an_id_in_several_scenes_in_one_edit() {
         "scenes/shed.json",
     );
     std::fs::write(root.join("scenes/shed.json"), &shed).unwrap();
-
-    let mut all = request(IdKind::Object, None, "spawn", "start");
-    all.scenes = RenameScenes::All;
-    all.dry_run = true;
-    let plan = rename_id(root, &all).unwrap();
-    assert_eq!(
-        plan.scenes,
-        [Path::new("scenes/room.json"), Path::new("scenes/shed.json")]
-    );
-    let files: Vec<_> = plan
-        .files
-        .iter()
-        .map(|change| change.file.clone())
-        .collect();
-    assert_eq!(
-        files,
-        [
-            PathBuf::from("scenes/room.json"),
-            "scenes/shed.json".into(),
-            "steelgum.json".into()
-        ]
-    );
-    let mut listed = all.clone();
-    listed.scenes = RenameScenes::Listed(
-        [
-            PathBuf::from("scenes/room.json"),
-            PathBuf::from("scenes/shed.json"),
-        ]
-        .into(),
-    );
-    let same = rename_id(root, &listed).unwrap();
-    let fingerprints = |plan: &RenamePlan| -> Vec<(PathBuf, String)> {
-        (plan.files.iter())
-            .map(|change| (change.file.clone(), change.sha256_after.clone()))
-            .collect()
-    };
-    assert_eq!(fingerprints(&same), fingerprints(&plan));
-
-    all.dry_run = false;
-    all.expected = (plan.files.iter())
-        .map(|change| (change.file.clone(), change.sha256_before.clone()))
-        .collect();
-    let written = rename_id(root, &all).unwrap();
-    assert!(written.written);
-    for change in &plan.files {
-        assert_eq!(read(root, change.file.to_str().unwrap()), change.after);
-    }
-    assert_eq!(
-        read(root, "scenes/shed.json"),
-        shed.replace("spawn", "start")
-    );
-    let manifest = read(root, "steelgum.json");
+    let error = rename_id(root, &request(IdKind::Object, None, "spawn", "start"))
+        .unwrap_err()
+        .to_string();
     assert!(
-        manifest.contains(r#""editor_only_objects": ["start"]"#),
-        "{manifest}"
+        error.contains("scenes/room.json, scenes/shed.json") && error.contains("UUID"),
+        "{error}"
     );
-    let gone = find(root, "spawn");
-    assert!(gone.definitions.is_empty() && gone.references.is_empty());
-    assert_eq!(find(root, "start").definitions.len(), 2);
-
-    // A listed scene must define the ID.
-    let mut missing = request(IdKind::Object, None, "start", "begin");
-    missing.scenes = RenameScenes::Listed(
-        [
-            PathBuf::from("scenes/room.json"),
-            PathBuf::from("scenes/yard.json"),
-        ]
-        .into(),
-    );
+    // The room's spawn is the editor-only object; renaming it changes only
+    // its label, and the manifest keeps naming it by UUID.
+    let manifest = read(root, "steelgum.json");
+    let plan = rename_id(
+        root,
+        &request(IdKind::Object, Some("scenes/room.json"), "spawn", "start"),
+    )
+    .unwrap();
+    assert_eq!(plan.file.file, Path::new("scenes/room.json"));
+    assert_eq!(read(root, "steelgum.json"), manifest);
+    assert_eq!(read(root, "scenes/shed.json"), shed);
+    let editor_only = find(root, "start")
+        .references
+        .into_iter()
+        .find(|reference| reference.kind == RefKind::EditorOnlyObject)
+        .expect("the editor-only entry names the renamed object");
+    assert_eq!(editor_only.id, "start");
+    let missing = request(IdKind::Object, Some("scenes/yard.json"), "spawn", "begin");
     let error = rename_id(root, &missing).unwrap_err().to_string();
     assert!(error.contains("scenes/yard.json defines no"), "{error}");
-    let mut material = request(IdKind::Material, None, "brick", "clay");
-    material.scenes = RenameScenes::All;
-    assert!(
-        rename_id(root, &material).is_err(),
-        "materials take no scenes"
-    );
-}
-
-#[test]
-fn rename_scenes_read_a_list_or_all() {
-    let parse = |value: serde_json::Value| serde_json::from_value::<RenameScenes>(value);
-    assert_eq!(parse(serde_json::json!("all")).unwrap(), RenameScenes::All);
-    assert_eq!(
-        parse(serde_json::json!(["scenes/b.json", "scenes/a.json"])).unwrap(),
-        RenameScenes::Listed(
-            [
-                PathBuf::from("scenes/a.json"),
-                PathBuf::from("scenes/b.json")
-            ]
-            .into()
-        )
-    );
-    assert!(parse(serde_json::json!([])).is_err());
-    assert!(parse(serde_json::json!("every")).is_err());
-    assert!(parse(serde_json::json!(["a.json", "a.json"])).is_err());
-    let request: RenameRequest =
-        serde_json::from_value(serde_json::json!({"kind": "object", "from": "a", "to": "b"}))
-            .unwrap();
-    assert_eq!(request.scenes, RenameScenes::Inferred);
 }
 
 #[test]
@@ -516,24 +392,24 @@ fn a_uuid_renames_its_one_record_and_keeps_its_uuid() {
     )
     .unwrap();
     assert_eq!(plan.from, "door");
-    assert_eq!(plan.scenes, [PathBuf::from("scenes/shed.json")]);
-    let records: Vec<_> = (plan.records.iter())
-        .map(|record| (record.file.clone(), record.uuid))
-        .collect();
-    assert_eq!(records, [(PathBuf::from("scenes/shed.json"), Some(shed))]);
+    assert_eq!(plan.scene.as_deref(), Some(Path::new("scenes/shed.json")));
+    assert_eq!(plan.uuid, shed);
     // A label edit: one field in one file.
-    assert_eq!(plan.files.len(), 1);
-    assert_eq!(plan.files[0].changes.len(), 1);
+    assert_eq!(plan.file.file, Path::new("scenes/shed.json"));
     assert_eq!(read(root, "scenes/room.json"), room);
     let renamed = Scene::from_json(&read(root, "scenes/shed.json")).unwrap();
     assert_eq!(renamed.object("hatch").unwrap().uuid, shed);
     let shown = serde_json::to_value(&plan).unwrap();
-    assert_eq!(shown["records"][0]["uuid"], shed.to_string());
+    assert_eq!(shown["uuid"], shed.to_string());
 
-    let mut everywhere = request(IdKind::Object, None, &shed.to_string(), "gate");
-    everywhere.scenes = RenameScenes::All;
-    let refused = rename_id(root, &everywhere).unwrap_err().to_string();
-    assert!(refused.contains("names one record"), "{refused}");
+    let elsewhere = request(
+        IdKind::Object,
+        Some("scenes/room.json"),
+        &shed.to_string(),
+        "gate",
+    );
+    let refused = rename_id(root, &elsewhere).unwrap_err().to_string();
+    assert!(refused.contains("not in scenes/room.json"), "{refused}");
     let material = rename_id(
         root,
         &request(IdKind::Material, None, &shed.to_string(), "gate"),

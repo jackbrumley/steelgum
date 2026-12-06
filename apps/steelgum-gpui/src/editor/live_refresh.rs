@@ -216,8 +216,7 @@ impl ReviewWindow {
                 if let Some((repo, _)) = &self.project.source {
                     self.project.name = Project::name_for(repo, manifest.as_ref());
                 }
-                self.project.manifest = manifest;
-                self.project.manifest_text = manifest_text;
+                self.project.set_manifest(manifest, manifest_text);
                 // Keep the loaded textures when the library text is unchanged.
                 if self.project.materials != materials {
                     self.project.materials = materials;
@@ -344,7 +343,7 @@ mod tests {
                 "version": 2,
                 "uuid": "01900000-0000-7000-8000-000000000000",
                 "name": "Live runner",
-                "scene": "scenes/room.json",
+                "scene": "2b07fb6b-87fe-5113-a764-17fb82174732",
                 "runner": {"manifest": "Cargo.toml", "binary": "live-runner"}
             }"#,
         )?;

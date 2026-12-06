@@ -1,6 +1,6 @@
 use super::*;
 
-const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"2b07fb6b-87fe-5113-a764-17fb82174732","runner":null,"assets":null,
   "object_properties":[{"id":"cover","label":"Cover","kind":"choice","choices":["shield"]}]}"#;
 
 const ROOM: &str = r#"{"version":5,"objects":[

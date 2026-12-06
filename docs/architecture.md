@@ -129,7 +129,7 @@ committed. The project review marks its objects as additions.
 ## Project workspace
 
 The `steelgum.json` manifest, the registered kind `steelgum.project`
-(version 2), locates the starting scene, optional assets, and a Cargo
+(version 2), names the starting scene by its UUID, and locates optional assets and a Cargo
 binary for the game. It starts with the file header and the project's
 `uuid`, which tools mint once and never change. Desktop and agent commands use the
 same manifest discovery and Git comparison. The agent JSON interface
@@ -224,8 +224,8 @@ custom screens, and the pause menu. **Restart** reruns Play from saved files. Th
 **Build Game** session log includes the scene fingerprint at launch and
 Groundsector's trigger events.
 
-**Scenes** lists the project's starting scene and valid scene JSON files
-in `scenes/` and the starting scene's folder. Opening a scene changes the
+**Scenes** lists the valid scene JSON files in `scenes/`, marking the
+starting scene, which the manifest names by UUID. Opening a scene changes the
 viewport. **New Scene** creates a file with a pass-through **Player start**
 marker. **Duplicate Current Scene** copies the reviewed objects and keeps
 their local IDs. Self-referencing exits in the copy point to the new file.
@@ -238,8 +238,10 @@ scene and arrival object.
 launch choice.
 
 Games can declare role-to-object references in the optional
-`gameplay_bindings` manifest array. Each entry names a project-relative
-`scene`, a stable `role` ID unique within that scene, and an `object` ID.
+`gameplay_bindings` manifest array. Each entry names a `scene` by its
+UUID, a stable `role` ID unique within that scene, and an `object` by its
+UUID; `steelgum_edit_document` accepts a scene path or object label there
+and stores the UUID it names.
 An optional `requirement` names a [collision layer](#collision-layers) the
 object must block, `{"blocks": "movement"}`, or must let through,
 `{"passes": "movement"}`. Project Settings
@@ -1937,8 +1939,8 @@ for what the input asks. `settle` finishes them all, as a capture shot
 starts.
 `BoxProbe` casts against boxes. `BoxProbe::camera_blockers` is the one
 place that reads which scene objects stop a camera, where the scene's
-logic has them: today every `solid` object. When scenes gain per-object
-collision layers, only it changes. `hidden::Skin::kept_triangles` trims a
+logic has them: every object that blocks the `camera` collision layer
+now, as `Logic::blocks` reports it. `hidden::Skin::kept_triangles` trims a
 skinned mesh.
 
 Steelgum is networked from the start, with dedicated servers for up to
@@ -2132,8 +2134,11 @@ camera as an interchange asset for testing in other tools.
 
 ### Fixed-pose preview models
 
-In a scene's `rendering.scenes` entry, `preview_models` binds project-relative
-mesh assets to authored object IDs. An entry lists its `asset` and `objects`.
+In a scene's `rendering.scenes` entry (the scene named by its UUID),
+`preview_models` binds preview model files to authored objects. An entry
+lists its `asset`, the UUID the preview model file stores, and its
+`objects` by UUID. `rendering.editor_only_objects` and the enclosure grid
+and camera anchor name objects by UUID too.
 Its optional `anchor` places the model origin relative to each object's center
 as fractions of the object's size. The default is bottom center
 (`[0, -0.5, 0]`). The model keeps its authored scale and the box supplies

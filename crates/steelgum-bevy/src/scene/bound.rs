@@ -1,7 +1,9 @@
 //! A scene's model bindings, loaded as drawable parts.
 //!
-//! A scene's `rendering.scenes` entry binds model assets to object IDs
-//! (`preview_models`). [`SceneModels::load`] reads each bound asset once
+//! A scene's `rendering.scenes` entry binds model assets to objects, both
+//! by UUID (`preview_models`). [`SceneModels::load`] finds each bound
+//! asset's file through [`ProjectFiles`], the one resolver of file UUIDs,
+//! and reads it once
 //! through `steelgum_model::static_model::read`, the one reader of a
 //! binding, and turns it into Bevy meshes through the world's
 //! [`PreviewMaterials`](super::PreviewMaterials). The editor viewport and the game runner both draw
@@ -14,6 +16,8 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use steelgum::SceneObject;
+use steelgum::identity::Uuid;
+use steelgum::identity::project_files::{ProjectFileError, ProjectFiles};
 use steelgum::rendering::SceneRendering;
 use steelgum::rendering::model::ModelBinding;
 use steelgum_model::static_model::{self, StaticModelError};
@@ -25,13 +29,14 @@ use super::scene_rotation;
 #[derive(Clone)]
 pub struct BoundModel {
     binding: Arc<ModelBinding>,
+    asset: Arc<Path>,
     parts: Arc<[ModelPart]>,
 }
 
 impl BoundModel {
-    /// The project-relative asset the binding names.
+    /// The project-relative file the binding's asset UUID names.
     pub fn asset(&self) -> &Path {
-        &self.binding.asset
+        &self.asset
     }
 
     /// The model's origin from the object's center, in the object's own
@@ -71,20 +76,33 @@ pub fn bound_model_transform(object: &SceneObject, binding: &ModelBinding) -> Tr
         .with_rotation(rotation)
 }
 
-/// A scene's bound models by object ID.
+/// A bound asset's project-relative file and its drawable parts.
+type LoadedAsset = (Arc<Path>, Arc<[ModelPart]>);
+
+/// A scene's bound models by object UUID.
 #[derive(Clone, Default)]
 pub struct SceneModels {
-    objects: HashMap<String, BoundModel>,
+    objects: HashMap<Uuid, BoundModel>,
 }
 
 /// A bound model that could not be drawn.
 #[derive(Debug)]
 pub enum BoundModelError {
+    /// No project file has the asset's UUID. Boxed to keep the error
+    /// small to return.
+    Find {
+        asset: Uuid,
+        source: Box<ProjectFileError>,
+    },
     /// The asset could not be read: it names the file and the reason.
-    Read(StaticModelError),
+    Read {
+        asset: Uuid,
+        source: StaticModelError,
+    },
     /// A part's material or texture could not be made.
     Draw {
-        asset: PathBuf,
+        asset: Uuid,
+        path: PathBuf,
         source: PreviewError,
     },
 }
@@ -92,20 +110,22 @@ pub enum BoundModelError {
 impl fmt::Display for BoundModelError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Read(error) => fmt::Display::fmt(error, formatter),
-            Self::Draw { asset, .. } => {
-                write!(formatter, "could not draw model {}", asset.display())
+            Self::Find { asset, .. } => write!(formatter, "could not find model {asset}"),
+            Self::Read { source, .. } => fmt::Display::fmt(source, formatter),
+            Self::Draw { path, .. } => {
+                write!(formatter, "could not draw model {}", path.display())
             }
         }
     }
 }
 
 impl BoundModelError {
-    /// The project-relative asset that failed.
-    pub fn asset(&self) -> &Path {
+    /// The UUID of the binding's asset that failed.
+    pub fn asset(&self) -> Uuid {
         match self {
-            Self::Read(error) => &error.asset,
-            Self::Draw { asset, .. } => asset,
+            Self::Find { asset, .. } | Self::Read { asset, .. } | Self::Draw { asset, .. } => {
+                *asset
+            }
         }
     }
 }
@@ -113,7 +133,8 @@ impl BoundModelError {
 impl std::error::Error for BoundModelError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Read(error) => error.source(),
+            Self::Find { source, .. } => Some(source.as_ref()),
+            Self::Read { source, .. } => source.source(),
             Self::Draw { source, .. } => Some(source),
         }
     }
@@ -128,41 +149,43 @@ impl SceneModels {
         world: &mut World,
         root: &Path,
         profile: &SceneRendering,
+        files: &ProjectFiles,
         unlit: bool,
     ) -> (Self, Vec<BoundModelError>) {
         let mut models = Self::default();
         let mut errors = Vec::new();
-        let mut assets: HashMap<&Path, Option<Arc<[ModelPart]>>> = HashMap::new();
+        let mut assets: HashMap<Uuid, Option<LoadedAsset>> = HashMap::new();
         for binding in &profile.preview_models {
-            let parts = assets.entry(binding.asset.as_path()).or_insert_with(|| {
-                match load_asset(world, root, &binding.asset, unlit) {
-                    Ok(parts) => Some(parts),
+            let loaded = assets.entry(binding.asset).or_insert_with(|| {
+                match load_asset(world, root, binding, files, unlit) {
+                    Ok(loaded) => Some(loaded),
                     Err(error) => {
                         errors.push(error);
                         None
                     }
                 }
             });
-            if let Some(parts) = parts {
-                models.bind(binding, parts);
+            if let Some((asset, parts)) = loaded {
+                models.bind(binding, asset, parts);
             }
         }
         (models, errors)
     }
 
-    fn bind(&mut self, binding: &ModelBinding, parts: &Arc<[ModelPart]>) {
+    fn bind(&mut self, binding: &ModelBinding, asset: &Arc<Path>, parts: &Arc<[ModelPart]>) {
         let model = BoundModel {
             binding: Arc::new(binding.clone()),
+            asset: Arc::clone(asset),
             parts: Arc::clone(parts),
         };
-        for id in &binding.objects {
-            self.objects.insert(id.clone(), model.clone());
+        for uuid in &binding.objects {
+            self.objects.insert(*uuid, model.clone());
         }
     }
 
-    /// The model bound to object `id`, if any.
-    pub fn get(&self, id: &str) -> Option<&BoundModel> {
-        self.objects.get(id)
+    /// The model bound to the object with this UUID, if any.
+    pub fn get(&self, object: Uuid) -> Option<&BoundModel> {
+        self.objects.get(&object)
     }
 
     /// How many objects have a model.
@@ -178,14 +201,26 @@ impl SceneModels {
 fn load_asset(
     world: &mut World,
     root: &Path,
-    asset: &Path,
+    binding: &ModelBinding,
+    files: &ProjectFiles,
     unlit: bool,
-) -> Result<Arc<[ModelPart]>, BoundModelError> {
-    let model = static_model::read(root, asset).map_err(BoundModelError::Read)?;
+) -> Result<LoadedAsset, BoundModelError> {
+    let uuid = binding.asset;
+    let asset = binding
+        .asset_path(files)
+        .map_err(|source| BoundModelError::Find {
+            asset: uuid,
+            source: Box::new(source),
+        })?;
+    let model = static_model::read(root, asset).map_err(|source| BoundModelError::Read {
+        asset: uuid,
+        source,
+    })?;
     let parts =
         static_model_parts(world, model, unlit).map_err(|source| BoundModelError::Draw {
-            asset: asset.to_owned(),
+            asset: uuid,
+            path: asset.to_owned(),
             source,
         })?;
-    Ok(parts.into())
+    Ok((Arc::from(asset), parts.into()))
 }

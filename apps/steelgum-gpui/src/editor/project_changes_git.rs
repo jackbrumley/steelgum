@@ -223,7 +223,7 @@ mod tests {
     fn loads_manifest_baseline_and_diff_including_working_tree_edits() -> Result<()> {
         let repo = tempfile::tempdir()?;
         let root = repo.path();
-        let manifest = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"From HEAD","scene":"scenes/room.json"}"#;
+        let manifest = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"From HEAD","scene":"2b07fb6b-87fe-5113-a764-17fb82174732"}"#;
         std::fs::write(root.join(MANIFEST_FILE), manifest)?;
         git_output(root, &["init", "-q"])?;
         git_output(root, &["add", MANIFEST_FILE])?;

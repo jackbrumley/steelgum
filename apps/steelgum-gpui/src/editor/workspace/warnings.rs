@@ -20,10 +20,10 @@ impl ReviewWindow {
         self.project
             .review
             .after()
-            .rendered_coplanar_overlaps(move |id| {
+            .rendered_coplanar_overlaps(move |uuid| {
                 rendering
                     .as_deref()
-                    .is_some_and(|rendering| rendering.editor_only(id))
+                    .is_some_and(|rendering| rendering.editor_only(uuid))
             })
             .filter(move |objects| {
                 matches_entry(Z_FIGHTING, "", &query)

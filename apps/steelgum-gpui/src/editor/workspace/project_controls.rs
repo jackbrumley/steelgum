@@ -130,8 +130,9 @@ impl EnvironmentDraft {
 
 impl ReviewWindow {
     pub(in crate::editor) fn scene_day_cycle(&self) -> Option<&DayCycle> {
-        let (_, scene) = self.project.source.as_ref()?;
+        self.project.source.as_ref()?;
         let rendering = self.project.manifest.as_ref()?.rendering.as_ref()?;
+        let scene = self.project.review.after().uuid();
         rendering.scene(scene)?.day_cycle.as_ref()
     }
 
@@ -403,10 +404,11 @@ impl ReviewWindow {
         if self.project.source.as_ref() != Some(&draft.location) {
             return;
         }
+        let scene = self.project.review.after().uuid();
         let result = draft.updated().and_then(|updated| {
             Ok(save_day_cycle(
                 &draft.location.0,
-                &draft.location.1,
+                scene,
                 &draft.expected,
                 &updated,
             )?)

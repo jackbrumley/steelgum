@@ -7,6 +7,7 @@ use std::sync::Arc;
 use steelgum::{
     project::{ProjectManifest, ProjectSettings, save_project_settings},
     review::SceneReview,
+    scene_links::SceneDirectory,
 };
 
 use crate::ui::LineInput;
@@ -32,44 +33,59 @@ pub(super) struct ProjectControls {
 pub(super) struct SettingsDraft {
     original: ProjectSettings,
     expected: String,
+    /// The project's scenes, to turn the starting scene's path, which the
+    /// field shows, into the UUID the manifest stores.
+    scenes: SceneDirectory,
     pub(super) fields: [LineInput; 3],
     pub(super) issue: Option<String>,
 }
 
 impl SettingsDraft {
-    fn new(manifest: &ProjectManifest, expected: String) -> Self {
+    fn new(manifest: &ProjectManifest, expected: String, scenes: SceneDirectory) -> Self {
         Self {
             original: manifest.into(),
             expected,
             fields: [
                 manifest.name.clone(),
-                manifest.scene.display().to_string(),
+                scenes.describe(manifest.scene),
                 manifest
                     .assets
                     .as_deref()
                     .map_or_else(String::new, |path| path.display().to_string()),
             ]
             .map(LineInput::new),
+            scenes,
             issue: None,
         }
     }
 
-    fn values(&self) -> ProjectSettings {
+    /// The settings the fields hold, or why the starting scene names no
+    /// scene of the project.
+    fn values(&self) -> Result<ProjectSettings, String> {
         let [name, scene, assets] = self.fields.each_ref().map(|field| field.text().trim());
-        ProjectSettings {
+        let scene = match self.scenes.uuid(Path::new(scene)) {
+            Some(uuid) => uuid,
+            None if scene == self.scenes.describe(self.original.scene) => self.original.scene,
+            None => {
+                return Err(format!(
+                    "{scene} is not a scene of the project. Give the path of a scene file under scenes/"
+                ));
+            }
+        };
+        Ok(ProjectSettings {
             name: name.to_owned(),
-            scene: preserve_path(scene, &self.original.scene),
+            scene,
             assets: (!assets.is_empty()).then(|| {
                 self.original
                     .assets
                     .as_ref()
                     .map_or_else(|| PathBuf::from(assets), |path| preserve_path(assets, path))
             }),
-        }
+        })
     }
 
     pub(super) fn dirty(&self) -> bool {
-        self.values() != self.original
+        self.values().as_ref() != Ok(&self.original)
     }
 }
 
@@ -196,7 +212,10 @@ impl ReviewWindow {
             .manifest
             .as_ref()
             .zip(self.project.manifest_text.as_ref())
-            .map(|(manifest, expected)| SettingsDraft::new(manifest, expected.clone()));
+            .map(|(manifest, expected)| {
+                let scenes = self.project.targets.directory().clone();
+                SettingsDraft::new(manifest, expected.clone(), scenes)
+            });
     }
 
     pub(super) fn save_settings(&mut self, cx: &mut Context<Self>) {
@@ -212,7 +231,14 @@ impl ReviewWindow {
         if !draft.dirty() {
             return;
         }
-        let settings = draft.values();
+        let settings = match draft.values() {
+            Ok(settings) => settings,
+            Err(issue) => {
+                draft.issue = Some(issue);
+                cx.notify();
+                return;
+            }
+        };
         let description = match (
             settings.name != draft.original.name,
             settings.scene != draft.original.scene,
@@ -235,9 +261,9 @@ impl ReviewWindow {
                 .spawn(async move {
                     let watch = SourceWatch::start(&root);
                     let (review, receipt) = save_project_settings(&root, &expected, &settings)?;
-                    let switched = review.map(|review| {
-                        let watch = watch.follow_scene(&settings.scene);
-                        (settings.scene.clone(), review, watch)
+                    let switched = review.map(|start| {
+                        let watch = watch.follow_scene(&start.path);
+                        (start.path, start.review, watch)
                     });
                     Ok::<_, steelgum::project::ProjectError>((settings, receipt, switched))
                 })

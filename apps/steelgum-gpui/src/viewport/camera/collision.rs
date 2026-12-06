@@ -13,7 +13,7 @@ pub(super) fn resolve(view: &View, start: Vec3, end: Vec3) -> Vec3 {
         .scene()
         .objects()
         .iter()
-        .filter(|object| view.displays_object(&object.id))
+        .filter(|object| view.displays_object(object))
         .map(|object| {
             let center = Vec3::from_array(object.center);
             let half =

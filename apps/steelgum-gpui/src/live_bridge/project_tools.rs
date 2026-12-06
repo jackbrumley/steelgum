@@ -198,10 +198,12 @@ fn manifest(root: &Path) -> Result<ProjectManifest> {
 
 fn project(root: &Path) -> Result<Value> {
     let manifest = manifest(root)?;
-    let scenes = discover_scenes(root, &manifest.scene, &manifest.scene)?;
+    let start = manifest.starting_scene(root)?;
+    let scenes = discover_scenes(root, &start, &start)?;
     let playtests = playtest::routes(root)?;
     Ok(json!({
         "worktree": root,
+        "starting_scene": start,
         "scenes": scenes,
         "playtests": playtests,
         "manifest": manifest,
@@ -218,7 +220,7 @@ struct SceneArgs {
 fn scene(root: &Path, args: SceneArgs) -> Result<Value> {
     let path = match args.scene {
         Some(path) => path,
-        None => manifest(root)?.scene,
+        None => manifest(root)?.starting_scene(root)?,
     };
     let file = read_scene(root, &path)?;
     // Without a prefix, every object matches.
@@ -495,7 +497,7 @@ mod tests {
         std::fs::create_dir_all(root.join("scenes"))?;
         std::fs::write(
             root.join("steelgum.json"),
-            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
+            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"2b07fb6b-87fe-5113-a764-17fb82174732","runner":null,"assets":null,
                 "object_properties":[{"id":"cover","label":"Cover","kind":"choice","choices":["screen","shield"]}]}"#,
         )?;
         std::fs::write(

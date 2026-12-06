@@ -13,8 +13,7 @@ use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path, valid
 use crate::scene_links::{LinkError, SceneFile};
 use steelgum_platform::error_chain::ErrorChain;
 
-/// The folder scenes live in by convention, besides the starting scene's own.
-const SCENE_FOLDER: &str = "scenes";
+use crate::scene_directory::SCENE_FOLDER;
 
 /// The text of every file a search covers, keyed by project-relative path.
 #[derive(Clone, Debug)]
@@ -73,7 +72,7 @@ impl SearchedFiles {
         files.load_materials(root);
         files.load_playtests(root);
         files.load_data(root, &manifest);
-        files.load_scenes(root, &manifest);
+        files.load_scenes(root);
         files.load_code(root);
         Ok(files)
     }
@@ -165,39 +164,16 @@ impl SearchedFiles {
         }
     }
 
-    /// The starting scene, every scene file under `scenes/`, and every
-    /// scene the manifest or a scene exit names.
-    fn load_scenes(&mut self, root: &Path, manifest: &ProjectManifest) {
-        let mut named: Vec<PathBuf> = vec![manifest.scene.clone()];
-        named.extend(manifest.gameplay_bindings.iter().map(|b| b.scene.clone()));
-        if let Some(rendering) = &manifest.rendering {
-            named.extend(rendering.scenes.iter().map(|scene| scene.scene.clone()));
-        }
-        // Routes name scenes by UUID, so the scenes they reach are found in
-        // the scene folder below, like every other scene file. The manifest
-        // keeps its starting scene there too.
-        let folder = PathBuf::from(SCENE_FOLDER);
-        // Named scenes first, so a named file is always checked as a scene.
-        let mut seen = BTreeSet::new();
-        self.add_named(root, &mut named, &mut seen);
-        let found = match scene_candidates(root, &folder) {
+    /// Every scene file under `scenes/`, where every scene lives. The
+    /// manifest and routes name scenes by UUID.
+    fn load_scenes(&mut self, root: &Path) {
+        let found = match crate::scene_directory::scene_paths(root) {
             Ok(found) => found,
-            Err(message) => {
-                self.problem(folder, message);
-                return;
-            }
+            Err(error) => return self.problem(SCENE_FOLDER, ErrorChain(&error).to_string()),
         };
         for path in found {
-            if !self.known(&path) && seen.insert(path.clone()) {
-                self.add_scene(root, path, false);
-            }
-        }
-    }
-
-    fn add_named(&mut self, root: &Path, named: &mut Vec<PathBuf>, seen: &mut BTreeSet<PathBuf>) {
-        while let Some(path) = named.pop() {
-            if seen.insert(path.clone()) {
-                self.add_scene(root, path, true);
+            if !self.known(&path) {
+                self.add_scene(root, path);
             }
         }
     }
@@ -210,11 +186,10 @@ impl SearchedFiles {
             || self.data.contains_key(path)
     }
 
-    /// Read a scene. Exits name scenes by UUID, and every scene lives in the
-    /// scene folders or is named by path, so none is found through one. A file found by
-    /// listing a folder that is JSON without `objects` is not a scene and is
-    /// passed over; a named scene that fails to load is always a problem.
-    fn add_scene(&mut self, root: &Path, path: PathBuf, named: bool) {
+    /// Read a scene. A file in the scene folder that is JSON without
+    /// `objects` is not a scene and is passed over; any other that fails to
+    /// load is a problem.
+    fn add_scene(&mut self, root: &Path, path: PathBuf) {
         let text = match read(root, &path) {
             Ok(text) => text,
             Err(message) => return self.problem(path, message),
@@ -226,7 +201,7 @@ impl SearchedFiles {
             Err(error) => {
                 let other_json = crate::json_text::parse_value(text.as_bytes())
                     .is_ok_and(|value| value.get("objects").is_none());
-                if named || !other_json {
+                if !other_json {
                     self.problem(path, format!("invalid scene: {}", ErrorChain(&error)));
                 }
             }
@@ -240,9 +215,10 @@ impl SearchedFiles {
         if !root.join(&path).is_file() {
             return None;
         }
-        // A scene file defines itself, with the UUID inside it, in the
-        // typed scan.
-        if self.scenes.contains_key(&path) {
+        // A scene or preview model file defines itself, with the UUID
+        // inside it, in the typed scan.
+        let own = (self.identified.as_ref()).is_some_and(|files| files.stores_own_uuid(&path));
+        if self.scenes.contains_key(&path) || own {
             return None;
         }
         let kind = RefKind::AssetFile;
@@ -374,31 +350,4 @@ fn json_files(root: &Path, folder: &Path) -> Result<Vec<PathBuf>, String> {
     }
     files.sort();
     Ok(files)
-}
-
-/// JSON files in a scene folder. Subfolders are listed too, except at the project root.
-fn scene_candidates(root: &Path, folder: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut found = Vec::new();
-    let mut pending = vec![folder.to_owned()];
-    while let Some(folder) = pending.pop() {
-        let entries = match std::fs::read_dir(root.join(&folder)) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(format!("could not list: {}", ErrorChain(&error))),
-        };
-        for entry in entries {
-            let entry = entry.map_err(|error| format!("could not list: {}", ErrorChain(&error)))?;
-            let kind = entry
-                .file_type()
-                .map_err(|error| format!("could not list: {}", ErrorChain(&error)))?;
-            let path = folder.join(entry.file_name());
-            if kind.is_dir() && !folder.as_os_str().is_empty() {
-                pending.push(path);
-            } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "json") {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    Ok(found)
 }

@@ -173,7 +173,7 @@ impl ReviewWindow {
                 view.render_scene = view
                     .rendering
                     .as_ref()
-                    .and_then(|rendering| rendering.scene_index(&result.inspect_scene));
+                    .and_then(|rendering| rendering.scene_index(review.after().uuid()));
                 // A saved result is drawn at the scene's authored start time.
                 view.clock = steelgum::environment::Clock::START;
                 view.review = Arc::new(review);

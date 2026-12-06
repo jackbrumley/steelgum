@@ -315,8 +315,8 @@ fn rebuild_game_grid(world: &mut World, view: &View) {
             }
         }
         Err(message) => steelgum_platform::log::warn(format_args!(
-            "Could not draw the enclosure grid in {}: {message}",
-            profile.scene.display()
+            "Could not draw the enclosure grid in the scene {}: {message}",
+            profile.scene
         )),
     }
 }

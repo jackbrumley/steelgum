@@ -50,38 +50,34 @@ pub(super) fn plan(plan: &RenamePlan) -> String {
         IdKind::Material => "material",
         _ => "object",
     };
-    let place = scenes(&plan.scenes);
+    let place = plan
+        .scene
+        .as_ref()
+        .map_or_else(String::new, |scene| format!(" in {}", scene.display()));
     let action = if plan.written {
         "Renamed"
     } else {
         "Dry run: would rename"
     };
-    let mut lines = vec![format!(
-        "{action} {kind} {:?} to {:?}{place}: {} file(s).",
-        plan.from,
-        plan.to,
-        plan.files.len()
-    )];
-    section(
+    let file = &plan.file;
+    let change = &file.change;
+    let mut lines = vec![
+        format!(
+            "{action} {kind} {:?} to {:?}{place}. It keeps its UUID [{}], so references to it do not change.",
+            plan.from, plan.to, plan.uuid
+        ),
+        String::new(),
+        format!("{}  (sha256 {})", file.file.display(), file.sha256_before),
+        format!(
+            "  {}: {:?} → {:?}  ({})",
+            change.reference.pointer, change.old, change.new, change.reference.label
+        ),
+    ];
+    references(
         &mut lines,
-        "Records, each keeping its UUID",
-        &plan.records,
-        |record| format!("{}{}", record.file.display(), uuid(record.uuid)),
+        "References, each storing the UUID",
+        &plan.references,
     );
-    for file in &plan.files {
-        lines.push(String::new());
-        lines.push(format!(
-            "{}  (sha256 {})",
-            file.file.display(),
-            file.sha256_before
-        ));
-        for change in &file.changes {
-            lines.push(format!(
-                "  {}: {:?} → {:?}  ({})",
-                change.reference.pointer, change.old, change.new, change.reference.label
-            ));
-        }
-    }
     references(
         &mut lines,
         "Untyped matches in game data, left unchanged",

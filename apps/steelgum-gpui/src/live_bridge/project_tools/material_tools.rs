@@ -76,7 +76,7 @@ fn list(root: &Path, args: ListArgs) -> Result<Value> {
     let loaded = MaterialLibrary::load_with_text(root)?;
     let scene_path = match args.scene {
         Some(path) => path,
-        None => manifest(root)?.scene,
+        None => manifest(root)?.starting_scene(root)?,
     };
     let file = read_scene(root, &scene_path)?;
     let (library, text) = loaded.unzip();

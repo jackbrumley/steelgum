@@ -14,6 +14,7 @@ use thiserror::Error;
 
 pub mod files;
 pub mod index;
+pub mod kind_files;
 pub mod project_files;
 
 /// The length of the canonical text form, `8-4-4-4-12` hexadecimal digits.

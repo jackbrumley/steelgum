@@ -297,11 +297,7 @@ impl ReviewWindow {
         } else {
             (entry.after.clone(), entry.before.clone())
         };
-        let followed_start = self
-            .project
-            .manifest
-            .as_ref()
-            .is_some_and(|manifest| manifest.scene == active_scene);
+        let followed_start = self.project.targets.starting_scene() == Some(active_scene.as_path());
         let edited_file = file.clone();
         self.definitions.writing = true;
         cx.notify();
@@ -348,10 +344,10 @@ impl ReviewWindow {
         let scene_change = restored
             .starting_scene
             .zip(watch)
-            .map(|(review, watch)| (restored.manifest.scene.clone(), review, watch));
+            .map(|(start, watch)| (start.path, start.review, watch));
         self.project.name = restored.manifest.name.clone();
-        self.project.manifest = Some(restored.manifest);
-        self.project.manifest_text = Some(text);
+        self.project
+            .set_manifest(Some(restored.manifest), Some(text));
         if let Some((scene, review, watch)) = scene_change {
             self.switch_to_starting_scene(scene, review, watch, cx);
         }
@@ -377,8 +373,9 @@ fn restore(
         let watch = SourceWatch::start(root);
         let restored = restore_project_manifest(root, &expected, &replacement)
             .map_err(|error| ErrorChain(&error).to_string())?;
-        let watch = (followed_start && restored.starting_scene.is_some())
-            .then(|| watch.follow_scene(&restored.manifest.scene));
+        let watch = (restored.starting_scene.as_ref())
+            .filter(|_| followed_start)
+            .map(|start| watch.follow_scene(&start.path));
         Ok(Restored::Manifest(Box::new(restored), watch, replacement))
     } else {
         restore_scene(root, file, &expected, &replacement)

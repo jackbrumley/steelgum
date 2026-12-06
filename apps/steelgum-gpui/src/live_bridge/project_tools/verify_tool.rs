@@ -70,7 +70,7 @@ mod tests {
         std::fs::create_dir(root.join("scenes"))?;
         std::fs::write(
             root.join("steelgum.json"),
-            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json"}"#,
+            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"2b07fb6b-87fe-5113-a764-17fb82174732"}"#,
         )?;
         std::fs::write(
             root.join("scenes/room.json"),

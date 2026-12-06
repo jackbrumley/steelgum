@@ -278,7 +278,7 @@ impl ReviewWindow {
                     }
                 })
                 .when_some(
-                    self.object_gameplay_bindings(&object.id),
+                    self.object_gameplay_bindings(object.uuid),
                     |pane, bindings| pane.child(bindings),
                 )
                 .child(self.scene_authoring_panel(object, window, cx))

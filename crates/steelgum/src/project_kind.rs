@@ -9,8 +9,10 @@
 //! gameplay binding's `requirement` names a collision layer: `solid`
 //! becomes `{"blocks": "movement"}`, `non-solid` `{"passes": "movement"}`,
 //! and `any`, the old default, is dropped.
-//! References to scenes, scene objects and files keep their labels and
-//! paths until scenes carry UUIDs (step F1 of `docs/data-formats.md`).
+//! References to scenes, scene objects and preview model files store the
+//! UUID of the scene, object or file they name (see
+//! [`scene_references`]): the step needs the labels of every scene, so the
+//! project upgrade raises the manifest after the scenes.
 //! Version 2 also adds `game`, the game's ID and its own document kinds,
 //! which a version 1 manifest never has, and requires every data document
 //! to name a registered kind: the game's JSON `schema` path is gone,
@@ -24,12 +26,15 @@ use serde_json::{Map, Value};
 
 use crate::identity::Uuid;
 use crate::kinds::{
-    EngineKind, FileBase, KindContext, Location, Migration, MigrationContext, NamedFile, Problem,
-    Scope, Unheaded,
+    EngineKind, KindContext, Location, Migration, MigrationContext, NamedFile, Problem, Scope,
+    Unheaded,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
 use super::screen::validate_screen;
+
+#[path = "project_scene_references.rs"]
+mod scene_references;
 use super::{MANIFEST_FILE, PROJECT_VERSION, ProjectError, ProjectManifest, ScreenKind};
 
 impl EngineKind for ProjectManifest {
@@ -60,8 +65,9 @@ impl EngineKind for ProjectManifest {
         }
     }
 
-    /// The model files the render settings bind to scene objects. Scenes,
-    /// screens and data documents are read through their own kinds.
+    /// The model files the render settings bind to scene objects, by file
+    /// UUID. Scenes, screens and data documents are read through their own
+    /// kinds.
     fn named_files(&self) -> Vec<NamedFile> {
         let Some(rendering) = &self.rendering else {
             return Vec::new();
@@ -69,10 +75,9 @@ impl EngineKind for ProjectManifest {
         let mut files = Vec::new();
         for (scene, appearance) in rendering.scenes.iter().enumerate() {
             for (index, binding) in appearance.preview_models.iter().enumerate() {
-                files.push(NamedFile::path(
+                files.push(NamedFile::uuid(
                     format!("/rendering/scenes/{scene}/preview_models/{index}/asset"),
-                    binding.asset.clone(),
-                    FileBase::Project,
+                    binding.asset,
                 ));
             }
         }
@@ -89,12 +94,6 @@ impl ProjectManifest {
         };
         if self.name.trim().is_empty() || self.name.chars().any(char::is_control) {
             return Err(invalid("the project name must be a single nonempty line"));
-        }
-        super::validate_relative(&self.scene)?;
-        if crate::scene_directory::require_scene_folder(&self.scene).is_err() {
-            return Err(invalid(
-                "the starting scene must be under scenes/, where every scene file lives. Run `steelgum --upgrade-project` to move the project's scenes there",
-            ));
         }
         if self.runner.is_some() && self.bundled_runner.is_some() {
             return Err(invalid("choose one project runner"));
@@ -233,8 +232,9 @@ const HUD_LABEL: &str = "hud_label";
 const SINGLE_BUTTON: &str = "primary";
 
 /// Version 1 to 2: give records UUIDs derived from the project UUID and
-/// their labels, and store references between them as UUIDs.
-fn upgrade_from_v1(value: &mut Value, _context: &MigrationContext<'_>) -> Result<(), String> {
+/// their labels, and store references between them, and to scenes, scene
+/// objects and preview model files, as UUIDs.
+fn upgrade_from_v1(value: &mut Value, context: &MigrationContext<'_>) -> Result<(), String> {
     require_data_document_kinds(value)?;
     let manifest = value
         .as_object_mut()
@@ -260,7 +260,7 @@ fn upgrade_from_v1(value: &mut Value, _context: &MigrationContext<'_>) -> Result
     if let Some(bindings) = manifest.get_mut("gameplay_bindings") {
         upgrade_binding_requirements(bindings)?;
     }
-    Ok(())
+    scene_references::upgrade(manifest, project, context)
 }
 
 /// Version 2 requires every data document to name a registered kind. A

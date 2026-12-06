@@ -470,6 +470,7 @@ mod tests {
             rendering: None,
             render_scene: None,
             materials: None,
+            files: Default::default(),
             project_root: None,
             clock: steelgum::environment::Clock::START,
             before: false,

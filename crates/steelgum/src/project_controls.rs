@@ -10,9 +10,10 @@ use crate::{
 use serde::Serialize;
 use std::{collections::BTreeMap, path::Path};
 
+/// Change the day cycle of the scene with the UUID `scene`.
 pub fn save_day_cycle(
     root: &Path,
-    scene: &Path,
+    scene: crate::identity::Uuid,
     expected: &DayCycle,
     updated: &DayCycle,
 ) -> Result<ManifestEditReceipt, ProjectError> {

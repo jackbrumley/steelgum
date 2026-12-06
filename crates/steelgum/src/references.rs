@@ -37,9 +37,7 @@ pub use code::CodeReference;
 pub use deleted::{Dangling, dangling_references};
 pub use files::{CodeSearched, Searched};
 pub use kinds::{IdKind, RefKind};
-pub use rename::{
-    Change, FileChange, RenamePlan, RenameRequest, RenameScenes, RenamedRecord, rename_id,
-};
+pub use rename::{Change, FileChange, RenamePlan, RenameRequest, rename_id};
 
 use files::SearchedFiles;
 
@@ -66,8 +64,8 @@ pub struct Reference {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uuid: Option<Uuid>,
     /// The scenes whose ID space holds a referenced object or group: one
-    /// scene, or every scene a playtest route can reach. Empty for an object
-    /// reference that applies to every scene, such as `editor_only_objects`.
+    /// scene, or every scene a playtest route can reach. Empty when no
+    /// loaded scene defines the UUID the reference stores.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scenes: Vec<PathBuf>,
     /// The ID is an object key, such as a structure's per-piece density.
@@ -96,7 +94,7 @@ pub struct Query {
     #[serde(default)]
     pub kind: Option<IdKind>,
     /// Only object and group references in this scene's ID space, plus
-    /// those that apply to every scene. Other kinds are unaffected.
+    /// those whose object no loaded scene defines. Other kinds are unaffected.
     #[serde(default)]
     pub scene: Option<PathBuf>,
     /// List every code file searched, not only their count and the matches.
@@ -108,7 +106,7 @@ pub struct Query {
 #[derive(Clone, Debug)]
 enum Scenes {
     Every,
-    /// These scenes' spaces, plus references that apply to every scene.
+    /// These scenes' spaces, plus references whose object no loaded scene defines.
     Only(BTreeSet<PathBuf>),
 }
 

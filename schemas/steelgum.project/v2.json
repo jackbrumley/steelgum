@@ -129,7 +129,12 @@
       "additionalProperties": false,
       "properties": {
         "anchor": {
-          "type": "string"
+          "description": "The UUID of the object in the scene the camera starts beside.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "object"
         },
         "offset": {
           "items": {
@@ -161,7 +166,12 @@
       "additionalProperties": false,
       "properties": {
         "ceiling": {
-          "type": "string"
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "object"
         },
         "distance_label_prefix": {
           "type": [
@@ -170,26 +180,56 @@
           ]
         },
         "east": {
-          "type": "string"
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "object"
         },
         "floor": {
-          "type": "string"
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "object"
         },
         "north": {
-          "type": "string"
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "object"
         },
         "origin": {
-          "type": "string"
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "object"
         },
         "south": {
-          "type": "string"
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "object"
         },
         "spacing": {
           "format": "float",
           "type": "number"
         },
         "west": {
-          "type": "string"
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "object"
         }
       },
       "required": [
@@ -271,7 +311,12 @@
       "additionalProperties": false,
       "properties": {
         "object": {
-          "type": "string"
+          "description": "The UUID of the bound object in that scene.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "object"
         },
         "requirement": {
           "$ref": "#/$defs/ObjectRequirement",
@@ -281,7 +326,12 @@
           "type": "string"
         },
         "scene": {
-          "type": "string"
+          "description": "The UUID of the scene that holds the object.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "scene"
         }
       },
       "required": [
@@ -579,11 +629,21 @@
           "type": "array"
         },
         "asset": {
-          "type": "string"
+          "description": "The UUID of the model file: a preview model, which stores it\nitself, or a `.glb` or `.gltf` file, which keeps it in its sidecar.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "preview_model"
         },
         "objects": {
+          "description": "The UUIDs of the objects in the scene the model is drawn in place of.",
           "items": {
-            "type": "string"
+            "format": "uuid",
+            "maxLength": 36,
+            "minLength": 36,
+            "type": "string",
+            "x-steelgum-ref": "object"
           },
           "type": "array"
         }
@@ -698,8 +758,13 @@
       "additionalProperties": false,
       "properties": {
         "editor_only_objects": {
+          "description": "The UUIDs of objects drawn only in the editor, in any scene.",
           "items": {
-            "type": "string"
+            "format": "uuid",
+            "maxLength": 36,
+            "minLength": 36,
+            "type": "string",
+            "x-steelgum-ref": "object"
           },
           "type": "array"
         },
@@ -913,7 +978,12 @@
           "type": "array"
         },
         "scene": {
-          "type": "string"
+          "description": "The UUID of the scene these settings apply to.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "scene"
         }
       },
       "required": [
@@ -1145,7 +1215,12 @@
       ]
     },
     "scene": {
-      "type": "string"
+      "description": "The UUID of the scene the game starts in.",
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 36,
+      "type": "string",
+      "x-steelgum-ref": "scene"
     },
     "screen_actions": {
       "items": {

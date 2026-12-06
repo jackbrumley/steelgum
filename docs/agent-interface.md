@@ -692,8 +692,11 @@ first asset with a skin. A single `path` with a `pose`, `clearance` or a
  ]}
 ```
 
-- `pose.clip` is a clip `file`, or an `animation` name in the skeleton's GLB
-  (or in `asset`). `time` is in seconds; times past the end hold the last
+- `pose.clip` is a clip `file`, an `animation` name in the skeleton's GLB
+  (or in `asset`), or a `locomotion` bake: a gait or posture from a
+  `steelgum.locomotion-profile`, posed on the skeleton through a
+  `steelgum.rig-map`, both named by data document ID or project path. See
+  the animation strip example below. `time` is in seconds; times past the end hold the last
   keys. `in_place` drops root motion. Without a clip the skeleton stands at
   rest.
 - `pose.fit_preview` fits the pose to a preview model `.json` of the
@@ -876,6 +879,22 @@ images to `OUT_DIR` and prints the result.
  "travel": "root_motion",
  "overlays": {"skeleton": true, "trails": ["foot_l", "foot_r"],
               "contacts": {"joints": ["foot_l", "foot_r"]}}}
+```
+
+A procedural gait or posture is baked on the fly from a locomotion
+profile and a rig map, so tuning a profile with `steelgum_edit_document`
+and drawing a strip is the whole loop. `bake` is a `gait` (`stance`,
+`speed` in m/s, `heading_degrees` off the facing, `steady` for a body
+steadying a held item, `cycles`, `fps`) or a `posture` (`id`, `seconds`):
+
+```json
+{"assets": [{"path": "assets/base-male.glb"}],
+ "clip": {"locomotion": {"profile": "locomotion", "rig_map": "body-rig",
+   "bake": {"kind": "gait", "stance": "crouch", "speed": 2.34,
+            "heading_degrees": 0, "steady": false, "cycles": 1, "fps": 30}}},
+ "times": {"count": 6},
+ "views": [{"name": "side", "ortho": "left"}],
+ "overlays": {"contacts": {"joints": ["foot_l", "foot_r"]}}}
 ```
 
 - `assets`, `skeleton` and `clip` work as in `steelgum_render`: assets bind
@@ -1341,6 +1360,8 @@ entry into **Planned tools** once it is scheduled.
 | Date | Task | Missing | Tool that would help |
 |---|---|---|---|
 | 2026-12-06 | Freezing format versions once they reach `dev` (the `frozen-version` hygiene rule) | Game kinds follow the same rule against the game's `main`, but `hygiene_schemas.frozen_versions` runs only on Steelgum's own `schemas/`, and `cargo dev verify-game` and `steelgum_verify_game` have no step for it | A `schemas` step in `steelgum::verify_game` that checks the game's `schemas/` against its `main` with the same rule (base, frozen files, wording), reached by `cargo dev verify-game`, `steelgum_verify_game` and so every landing |
+| 2026-12-06 | Porting item 11: viewing a baked gait in the Asset Studio | `steelgum_render` and `steelgum_animation_strip` take a `locomotion` clip source, but the Asset Studio's clip picker takes only a `.clip.json` or `MODEL.glb#NAME`, and the agent activity log records no locomotion clip, so **Look Around in Asset Studio** cannot reopen a locomotion strip | A locomotion choice in the Asset Studio clip picker (profile, rig map, stance or posture, speed) that poses through the same `Rig::clip`, and a `locomotion` field on the activity log's `studio.clip` (a new log version) |
+| 2026-12-06 | Porting item 11: a body's demo walk in a running game | Bakes show a steady gait; nothing advances `Locomotion` from a live `CharacterMotor` in the runner yet | A runner plugin that advances every character's `Locomotion` from its motor each frame and poses its skinned looks through `RigSolver`, with `steelgum_play` showing it |
 | 2026-12-06 | Groundsector's scene authoring test: playing a route through a duplicated scene | Pointing a route at a duplicated scene meant rewriting its scene and object UUIDs by hand; `steelgum::playtest::retarget` now does it in Rust, but no tool reaches it | A `retarget` option on `steelgum_edit_document` for a playtest route (`{"retarget": {"from": SCENE, "to": SCENE}}`), or the same on `steelgum_create_scene` when it duplicates (copy the named routes onto the new scene), with `steelgum --edit-document` calling the same operation. Needs Jack's approval if it adds a verb or noun |
 | 2026-12-06 | Recording provenance on project files outside the assets folder, such as the door game's sound clips adopted with `steelgum --adopt-files` | `steelgum_edit_document` refuses a `.uid` sidecar (it reads only `.json` documents, and tools own sidecars), and `steelgum_import_asset` with `asset` records provenance only for files inside the assets folder, so these files can get no provenance through any tool | `steelgum_import_asset` with `asset` accepting any adopted project file, through `files::set_provenance` (the sidecar owner), with the same required source, author, licence and `imported` date |
 | 2026-12-06 | Running Groundsector's prop recipes with `steelgum_run_recipe` on the `props` branch in its worktree | The agent's MCP server was started with `--project ../groundsector`, so recipe outputs, document edits and validation went to the main checkout, and pointing it at the worktree needed a new agent session | Done: `steelgum_server` with `project` switches the session's project folder at runtime |

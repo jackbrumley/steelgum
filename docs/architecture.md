@@ -2355,6 +2355,62 @@ Clip timing (seconds, frame rate) and travel (root motion or on the spot)
 belong to the engine. Parameters a game declares for its own clips are
 separate and will come with the runner's clip export contract.
 
+### Procedural animation
+
+Porting item 11 moves body posing out of games and into
+`steelgum::animation`, so an agent tunes gait, stances and postures as
+data. It is Bevy-free and genre-neutral: a body walks, crouches, crawls and
+holds still; nothing in it knows about weapons or soldiers.
+
+- **Figure.** `figure::Figure` is a neutral biped of 17 points (pelvis,
+  spine, chest, neck, head, shoulders, elbows, wrists, hips, knees, ankles)
+  in the character's space: it faces -Z, +X is its right, its left side is
+  at -X. Segments join the points; their rest lengths come from the
+  profile's rest figure, the one source of limb length.
+- **IK.** `ik::bend` is two-bone inverse kinematics toward a pole.
+  `ik::plant` places an ankle and rolls the foot from heel to toe within
+  the profile's flex limits. `ik::conform` fits a posed figure's feet to
+  uneven ground from any height function: it drops the body to the lower
+  foot and re-bends both legs.
+- **Locomotion.** A `steelgum.locomotion-profile` holds the rest figure, a
+  gait per character stance (`stride` for upright gaits, `crawl` for
+  prone), named postures, a posture per motion phase (airborne, climbing,
+  vaulting) and the blend time between them. Speed-dependent values are
+  `[speed, value]` tables. `Locomotion::advance` takes a
+  `LocomotionInput`, built from the character motor with
+  `LocomotionInput::from_motor` (velocity, facing, stance, phase, head
+  look), and returns the posed figure. The cycle advances by ground
+  distance, so a planted foot slides back at exactly ground speed. A change
+  of stance or phase blends from the last shown figure over
+  `blend_seconds`, so a stance change never jumps.
+  `locomotion::check_character` checks a profile against the character
+  profile it animates: every stance has a gait.
+- **Retargeting.** A `steelgum.rig-map` anchors each figure point on one or
+  more skeleton joints and names a driver for each posed joint: a segment,
+  a blend of two segments about a pivot point, a collarbone or a foot.
+  `RigSolver::new` checks the map against a skeleton (unknown joints are
+  reported at their JSON Pointer; the skeleton must face -Z). It builds the
+  rest figure from the skeleton's rest pose, so one profile animates any
+  skeleton its map fits. `RigSolver::pose` gives the skeleton's local pose;
+  undriven joints, such as fingers, keep their rest pose under their
+  parent.
+- **Bakes.** `locomotion::bake` bakes a steady gait (stance, speed,
+  heading, cycles, frame rate) or a held posture into a `Clip` with root
+  motion. `steelgum_render` and `steelgum_animation_strip` accept it as a
+  clip source `{"locomotion": {"profile", "rig_map", "bake"}}`, so agents
+  and the Asset Studio view procedural motion through the same path as any
+  clip.
+
+Cost, measured in release on a 53-joint skeleton
+(`cargo test -p steelgum --release --lib measure_locomotion_cost --
+--ignored --nocapture`): advancing and posing the figure takes about 2 µs
+a character and the rig solve about 5 to 8 µs, so one character costs
+about 10 µs a frame and 100 cost about 0.8 ms a frame on one core.
+
+Not yet built: holds (hold frames on items, posture presets for a held
+item), the hand, finger, thumb and forearm-twist drivers, and the runner
+plugin that advances `Locomotion` for every character each frame.
+
 ### Bevy upgrades
 
 On a Bevy upgrade, update the pinned Bevy versions, `steelgum-bevy`, and

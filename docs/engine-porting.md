@@ -38,6 +38,12 @@ first. Line counts include tests.
 | 16 | Foundations (~100) | `properties.rs`, `tests/scene_authoring.rs` | Registered schemas and typed properties in the `steelgum` scene API; engine tests in Steelgum | Document schemas and typed object properties from the game declaration |
 | 17 | Procedural primitives (~60) | `art_mesh.rs` | `steelgum::scene` primitive objects with generated meshes | Primitive properties: shape, size, bevel radius, segments |
 
+Item 11 is partly built in Steelgum: locomotion (gaits per stance,
+postures per motion phase and the blend between them), limb IK and foot
+fitting on uneven ground, and retargeting through rig maps. Holds, the hand
+and finger drivers and the runner plugin come next (see
+[Switching Groundsector to procedural animation](#switching-groundsector-to-procedural-animation)).
+
 Item 11 also rebuilds the skeletons of Groundsector's flat body and
 clothing GLBs, whose 53 joints are all roots, from the hierarchical
 `base-male.glb` with `steelgum_rebuild_skeleton`. It happens in the same change that hands body posing
@@ -783,6 +789,52 @@ It is one engine operation reached through MCP, the editor and the CLI, and
 it runs on every scene change the way tests run on code. It builds on the
 bots of the [100-bot load test](networking-evaluation.md#step-2-100-bot-load-test)
 and the collision layers, so it comes after the networking base.
+
+## Switching Groundsector to procedural animation
+
+Porting item 11's first cut is `steelgum::animation::{figure, ik,
+locomotion, retarget}` with two kinds, `steelgum.locomotion-profile` and
+`steelgum.rig-map`. Their `schemas/<kind>/example.json` files are
+Groundsector's own values: the rest figure (`REST`), the stand, crouch and
+prone gaits from `movement/gait.rs` and `training/infantry/*`, the tuck,
+climb and vault postures, and the MPFB body's joint names, anchors and
+drivers from `training_view/body_rig.rs`. Angles stored in radians in the
+game are degrees in the profile, converted exactly.
+
+What switches now. In one change set, Groundsector:
+
+1. **Data.** Adds `profiles/locomotion.json` and `profiles/body-rig.json`
+   from the two examples through `steelgum_edit_document`, listed in
+   `steelgum.json` `data_documents` as kinds
+   `steelgum.locomotion-profile` and `steelgum.rig-map`. Validation runs
+   `locomotion::check_character` against the player character profile, so
+   every stance has a gait.
+2. **Skeletons.** Rebuilds `base-male.rig.glb`, `base-female.rig.glb` and
+   the garment rigs from the hierarchical `base-male.glb` and
+   `base-female.glb` with `steelgum_rebuild_skeleton`, because the engine
+   solve writes local poses on a hierarchy. This must land in the same
+   change, since the old flat world-space solve only works on flat rigs.
+3. **Code it replaces.** Each body keeps a `Locomotion` and calls
+   `advance(&profile, &LocomotionInput::from_motor(&motor), seconds)` each
+   frame (set `steady` while it steadies a held item), then
+   `RigSolver::pose(&figure, &profile.feet)` for its skinned looks, and
+   `ik::conform` with the terrain height where the ground is uneven. That
+   deletes `src/movement/gait.rs`, `training/infantry/{stride, upright,
+   feet, body}.rs`, `infantry/gait_tests.rs`, the walk, crouch and crawl
+   paths of `infantry.rs`, and the segment, neck, collar and foot drivers
+   in `training_view/body_rig.rs`.
+4. **Previews.** Idle, run, crouch and prone demo poses become bakes: a
+   `steelgum_animation_strip` or `steelgum_render` with a `locomotion`
+   clip source (a `gait` at speed 0 is the idle stance). The walk strips in
+   `body_previews/walk_strips.rs` become those calls.
+
+What stays until the next cut: `training/infantry/hold*.rs` (aim and hold
+poses), `body_rig/{thumbs, trigger}.rs`, and the hand, finger and forearm
+twist drivers. These wait for `steelgum::animation::hold` (hold frames on
+items) and for hand drivers in the rig map. Until then the game applies
+its hold on top of the engine's figure, which is game code on the ledger
+under porting item 11. The runner plugin that advances `Locomotion` for
+every character is a Tool request.
 
 ## Game code audit
 

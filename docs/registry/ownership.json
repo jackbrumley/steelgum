@@ -3043,6 +3043,148 @@
       "tests": []
     },
     {
+      "uuid": "01a24a15-350e-704c-b16f-b8fb41fb3ae1",
+      "name": "procedural-figure-and-ik",
+      "group": "engine-systems",
+      "concern": "Procedural animation: the biped figure, limb IK and fitting feet to the ground",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/animation/figure.rs"
+            },
+            {
+              "path": "crates/steelgum/src/animation/ik.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "Figure"
+        },
+        {
+          "kind": "symbol",
+          "name": "FigurePoint"
+        },
+        {
+          "kind": "symbol",
+          "name": "Segment"
+        },
+        {
+          "kind": "symbol",
+          "name": "bend"
+        },
+        {
+          "kind": "symbol",
+          "name": "plant"
+        },
+        {
+          "kind": "symbol",
+          "name": "conform"
+        },
+        {
+          "kind": "symbol",
+          "name": "Feet"
+        }
+      ],
+      "never": "Bend a limb, roll a foot or fit feet to uneven ground in a game or runner.",
+      "tests": []
+    },
+    {
+      "uuid": "01a24a15-3510-71a5-828d-1822f801130b",
+      "name": "locomotion-profiles",
+      "group": "engine-systems",
+      "concern": "Locomotion profiles: gaits per stance, postures per motion phase, blends, gait cycles and bakes",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/animation/locomotion.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "kind-id",
+          "name": "steelgum.locomotion-profile",
+          "detail": "in the kind registry"
+        },
+        {
+          "kind": "symbol",
+          "name": "LocomotionProfile"
+        },
+        {
+          "kind": "symbol",
+          "name": "load_profile"
+        },
+        {
+          "kind": "symbol",
+          "name": "Locomotion::advance"
+        },
+        {
+          "kind": "symbol",
+          "name": "LocomotionInput::from_motor"
+        },
+        {
+          "kind": "symbol",
+          "name": "bake"
+        },
+        {
+          "kind": "symbol",
+          "name": "check_character"
+        }
+      ],
+      "never": "Pose a walking, crouching or crawling body from velocity and stance in game code, or keep gait tuning constants outside a steelgum.locomotion-profile.",
+      "tests": []
+    },
+    {
+      "uuid": "01a24a15-351b-7a7c-a9f4-f87e578d1127",
+      "name": "rig-maps-and-retargeting",
+      "group": "engine-systems",
+      "concern": "Rig maps and retargeting: posing a skeleton from a figure",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/animation/retarget.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "kind-id",
+          "name": "steelgum.rig-map",
+          "detail": "in the kind registry"
+        },
+        {
+          "kind": "symbol",
+          "name": "RigMap"
+        },
+        {
+          "kind": "symbol",
+          "name": "load_map"
+        },
+        {
+          "kind": "symbol",
+          "name": "RigSolver::new"
+        },
+        {
+          "kind": "symbol",
+          "name": "RigSolver::pose"
+        },
+        {
+          "kind": "symbol",
+          "name": "RigSolver::world"
+        }
+      ],
+      "never": "Map figure segments onto joints by name in a game, or keep a second world-space rig solve.",
+      "tests": []
+    },
+    {
       "uuid": "01a249dc-a46a-7a3d-a110-17fda65c6ad1",
       "name": "gltf-models",
       "group": "engine-systems",

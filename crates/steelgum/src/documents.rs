@@ -367,10 +367,11 @@ pub fn schema_problems(
     let Some(text) = read_text(root, &document.path)? else {
         return Ok(None);
     };
-    let value: Value = serde_json::from_str(&text).map_err(|source| DocumentError::Json {
-        path: document.path.clone(),
-        source,
-    })?;
+    let value =
+        crate::json_text::parse_value(text.as_bytes()).map_err(|source| DocumentError::Json {
+            path: document.path.clone(),
+            source,
+        })?;
     let mut problems = Vec::new();
     let engine = kinds::engine()?;
     if let Some(kind) = document.kind_id().and_then(|id| engine.get(id))

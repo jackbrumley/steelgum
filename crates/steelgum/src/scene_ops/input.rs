@@ -151,19 +151,22 @@ impl Lookups<'_> {
     }
 }
 
-/// The UUID of the object or group `text` names in the scene.
+/// The UUID of the object `text` names in the scene: a trigger's target or
+/// an arrival. A group label is refused here, naming the group.
 fn in_scene(document: &SceneDocument, text: &str) -> Result<Uuid, SceneEditError> {
     match Lookup::parse(text).map_err(invalid)? {
         Lookup::Uuid(uuid) => Ok(uuid),
-        Lookup::Label(label) => (document.objects.iter())
-            .find(|object| object.id == label)
-            .map(|object| object.uuid)
-            .or_else(|| {
-                (document.groups.iter())
-                    .find(|group| group.id == label)
-                    .map(|group| group.uuid)
-            })
-            .ok_or(SceneEditError::MissingObject(label)),
+        Lookup::Label(label) => {
+            if let Some(object) = document.objects.iter().find(|object| object.id == label) {
+                return Ok(object.uuid);
+            }
+            if document.groups.iter().any(|group| group.id == label) {
+                return Err(SceneEditError::Batch(format!(
+                    "{label:?} is a group; a trigger target or an arrival is an object"
+                )));
+            }
+            Err(SceneEditError::MissingObject(label))
+        }
     }
 }
 

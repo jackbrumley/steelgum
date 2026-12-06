@@ -2,7 +2,8 @@
 //! of a project to its kind's current version, as one reviewable change.
 //!
 //! [`upgrade_project`] reads the manifest first, because its `uuid` is the
-//! namespace of every UUID a migration step derives, then finds every file
+//! namespace of every UUID a migration step derives, and refuses a project
+//! whose `.uid` sidecars are orphaned or broken, then finds every file
 //! of a registered authored kind by the kind's location, runs each older
 //! file's migration chain, checks every result with [`Kind::load`] and the
 //! project-wide identity rules, and writes the changed files in one
@@ -23,7 +24,7 @@ use super::{
     Kind, KindContext, KindError, LabelIndex, Location, MigrationContext, NamedFiles, SiteRole,
 };
 use crate::identity::Uuid;
-use crate::identity::files::{self, DerivedSidecar, FileIdentityError};
+use crate::identity::files::{self, DerivedSidecar, FileIdentityError, FileIndex};
 use crate::references::IdKind;
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -104,6 +105,10 @@ pub enum UpgradeError {
     Scenes {
         source: crate::scene_links::LinkError,
     },
+    #[error(
+        "the project has broken .uid sidecars. Move or delete each file together with its sidecar, then upgrade"
+    )]
+    BrokenSidecars { source: FileIdentityError },
     #[error("could not write a file identity sidecar")]
     Sidecar { source: FileIdentityError },
     #[error("the game ledger {LEDGER_FILE}: {reason}")]
@@ -136,6 +141,10 @@ pub fn upgrade_project(root: &Path, dry_run: bool) -> Result<ProjectUpgrade, Upg
     };
     let manifest_value = parse(manifest_path, &manifest_text)?;
     let project = project_uuid(&manifest_value)?;
+    // A broken sidecar is refused before anything is planned: the upgrade
+    // derives sidecars from this index, so it must hold every file. Sidecars
+    // have one version so far; a second one must be migrated before this.
+    let index = FileIndex::load(root).map_err(|source| UpgradeError::BrokenSidecars { source })?;
     let manifest_kind = super::engine_kind::<crate::project::ProjectManifest>()?;
     let mut plan = Vec::new();
     let mut current = 0;
@@ -182,7 +191,7 @@ pub fn upgrade_project(root: &Path, dry_run: bool) -> Result<ProjectUpgrade, Upg
         check(root, kind, path, value)?;
     }
     check_unique_records(&documents)?;
-    let sidecars = files::needed_sidecars(root, project, &file_references(&documents))
+    let sidecars = files::needed_sidecars(root, &index, project, &file_references(&documents))
         .map_err(|source| UpgradeError::Sidecar { source })?;
     if let Some(ledger) = ledger::plan(root)? {
         plan.push(ledger);
@@ -244,9 +253,11 @@ fn record(
             path: path.to_owned(),
             source,
         })?;
-    let before: Value = serde_json::from_str(&original).map_err(|source| UpgradeError::Parse {
-        path: path.to_owned(),
-        source,
+    let before = crate::json_text::parse_value(original.as_bytes()).map_err(|source| {
+        UpgradeError::Parse {
+            path: path.to_owned(),
+            source,
+        }
     })?;
     let new_uuids = kind
         .identity_sites(&value)
@@ -412,7 +423,7 @@ fn read_optional(root: &Path, path: &Path) -> Result<Option<String>, UpgradeErro
 }
 
 fn parse(path: &Path, text: &str) -> Result<Value, UpgradeError> {
-    serde_json::from_str(text).map_err(|source| UpgradeError::Parse {
+    crate::json_text::parse_value(text.as_bytes()).map_err(|source| UpgradeError::Parse {
         path: path.to_owned(),
         source,
     })

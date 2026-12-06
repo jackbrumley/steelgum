@@ -266,10 +266,11 @@ fn read_json(root: &Path, document: &Path) -> Result<serde_json::Value, ClosureE
         path: document.to_owned(),
         source,
     })?;
-    let value = serde_json::from_str(&text).map_err(|source| DocumentError::Json {
-        path: document.to_owned(),
-        source,
-    })?;
+    let value =
+        crate::json_text::parse_value(text.as_bytes()).map_err(|source| DocumentError::Json {
+            path: document.to_owned(),
+            source,
+        })?;
     Ok(value)
 }
 

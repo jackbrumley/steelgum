@@ -8,6 +8,7 @@
 
 mod rewrite;
 pub mod stored_f32;
+mod value;
 
 use std::fmt;
 
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::value::RawValue;
 
 pub use rewrite::{Numbers, rewrite};
+pub use value::parse_value;
 
 /// A JSON value with object keys in document order and numbers as literals.
 #[derive(Clone, Debug, PartialEq)]

@@ -68,7 +68,7 @@
         149,
         236
       ],
-      "solid": true,
+      "solid": false,
       "behavior": {
         "kind": "open_door_on_enter",
         "target": "bfe5439c-ebdd-584e-8c22-7ec5071c763d",
@@ -158,12 +158,7 @@
         90,
         60
       ],
-      "solid": true,
-      "rotation": [
-        0,
-        15,
-        0
-      ]
+      "solid": true
     },
     {
       "id": "gate",
@@ -242,6 +237,11 @@
         220
       ],
       "solid": false,
+      "rotation": [
+        0,
+        15,
+        0
+      ],
       "light": {
         "kind": "point",
         "color": [

@@ -172,7 +172,7 @@ impl ProjectManifest {
             path: path.to_owned(),
             source,
         };
-        let value: serde_json::Value = serde_json::from_slice(content).map_err(parse_error)?;
+        let value = crate::json_text::parse_value(content).map_err(parse_error)?;
         crate::kinds::engine_kind::<Self>()?
             .require_current(&value)
             .map_err(|source| ProjectError::Version {

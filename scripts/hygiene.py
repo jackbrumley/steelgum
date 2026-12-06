@@ -11,6 +11,7 @@ import sys
 import hygiene_comments
 import hygiene_error_display
 import hygiene_errors
+import hygiene_json_parse
 import hygiene_ledger
 import hygiene_output
 import hygiene_owners
@@ -26,6 +27,7 @@ LEDGERED_RULES = (
     hygiene_rust.SILENT_FALLBACK,
     hygiene_rust.UNWRAP,
     hygiene_error_display.ERROR_SHOWN_WITHOUT_CHAIN,
+    hygiene_json_parse.JSON_PARSE_OWNER,
 )
 RUST_RULES = (
     hygiene_rust.lint_bypasses,
@@ -39,6 +41,7 @@ RUST_RULES = (
     hygiene_error_display.errors_shown_without_chain,
     hygiene_owners.staged_writes,
     hygiene_owners.name_character_rules,
+    hygiene_json_parse.json_parses,
 )
 
 

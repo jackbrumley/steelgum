@@ -58,10 +58,19 @@ pub(crate) fn check_unique(scene: &SceneDocument) -> Result<(), SceneError> {
 /// Every door target and structure reference names a record in the scene.
 /// Group members are checked with the groups.
 pub(crate) fn check_targets(scene: &Scene) -> Result<(), SceneError> {
-    let dangling = |holder: &str, role, uuid| SceneError::Dangling {
-        holder: holder.to_owned(),
-        role,
-        uuid,
+    // A group is a record too, so a reference to one is not dangling, but
+    // these roles take an object.
+    let dangling = |holder: &str, role, uuid| match scene.group_by_uuid(uuid) {
+        Some(group) => SceneError::NotAnObject {
+            holder: holder.to_owned(),
+            role,
+            group: group.id.clone(),
+        },
+        None => SceneError::Dangling {
+            holder: holder.to_owned(),
+            role,
+            uuid,
+        },
     };
     // An `activate` target is checked with the scene logic, at its pointer.
     for object in scene.objects() {

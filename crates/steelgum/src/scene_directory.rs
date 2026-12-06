@@ -178,6 +178,6 @@ pub fn scene_paths(root: &Path, seeds: &[PathBuf]) -> Result<Vec<PathBuf>, LinkE
 fn has_objects(path: &Path) -> bool {
     std::fs::read_to_string(path)
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|text| crate::json_text::parse_value(text.as_bytes()).ok())
         .is_some_and(|value| value.get("objects").is_some_and(Value::is_array))
 }

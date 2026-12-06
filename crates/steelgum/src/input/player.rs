@@ -186,9 +186,11 @@ impl PlayerBindings {
         text: &str,
         project: Uuid,
     ) -> Result<per_user::Loaded<Self>, PlayerBindingsError> {
-        let value = serde_json::from_str(text).map_err(|source| PlayerBindingsError::Parse {
-            path: path.to_owned(),
-            source,
+        let value = crate::json_text::parse_value(text.as_bytes()).map_err(|source| {
+            PlayerBindingsError::Parse {
+                path: path.to_owned(),
+                source,
+            }
         })?;
         let kind = crate::kinds::engine_kind::<Self>()?;
         Ok(per_user::load_in_project(

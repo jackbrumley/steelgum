@@ -538,7 +538,7 @@ pub fn parse_profile(text: &str, root: &Path, path: &Path) -> Result<CameraProfi
     let shown = |error: &(dyn std::error::Error + 'static)| {
         format!("{}: {}", path.display(), ErrorChain(error))
     };
-    let value = serde_json::from_str(text).map_err(|error| shown(&error))?;
+    let value = crate::json_text::parse_value(text.as_bytes()).map_err(|error| shown(&error))?;
     crate::kinds::load::<CameraProfile>(
         value,
         &KindContext {

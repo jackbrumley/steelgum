@@ -251,7 +251,7 @@ impl StaticModel {
     /// no size limit, such as a posed piece a tool wrote for one render job.
     pub fn parse(bytes: &[u8]) -> io::Result<Self> {
         let invalid = |error| io::Error::new(io::ErrorKind::InvalidData, error);
-        let value: Value = serde_json::from_slice(bytes)?;
+        let value = crate::json_text::parse_value(bytes)?;
         crate::kinds::engine_kind::<PreviewModel>()
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
             .require_current(&value)

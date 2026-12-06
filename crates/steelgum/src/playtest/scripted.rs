@@ -155,7 +155,8 @@ impl ScriptedRoute {
     /// `text` is the route without its file header; [`Self::read`] reads a
     /// route file.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let body = serde_json::from_str(text).map_err(|error| ErrorChain(&error).to_string())?;
+        let body = crate::json_text::parse_value(text.as_bytes())
+            .map_err(|error| ErrorChain(&error).to_string())?;
         Self::from_body(body)
     }
 

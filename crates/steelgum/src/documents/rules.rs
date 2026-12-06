@@ -164,10 +164,11 @@ pub(super) fn load_schema(
     let text = read_text(root, schema_path)?.ok_or_else(|| DocumentError::Missing {
         path: schema_path.clone(),
     })?;
-    let schema: Value = serde_json::from_str(&text).map_err(|source| DocumentError::Json {
-        path: schema_path.clone(),
-        source,
-    })?;
+    let schema =
+        crate::json_text::parse_value(text.as_bytes()).map_err(|source| DocumentError::Json {
+            path: schema_path.clone(),
+            source,
+        })?;
     crate::json_schema::check_schema(&schema).map_err(|problem| {
         DocumentError::Invalid(format!("{}: {problem}", schema_path.display()))
     })?;

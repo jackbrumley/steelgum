@@ -130,6 +130,35 @@ fn accepts_a_dressed_look_and_reports_each_problem_where_it_is() {
     assert!(!pointers(root, unknown).is_empty());
 }
 
+/// Found by the kind loader property tests: the project upgrade and
+/// rules-only runs load with `NamedFiles::Skip`, and a look still opened
+/// its model files, so its own example failed in an empty folder.
+#[test]
+fn checks_only_its_own_data_when_named_files_are_skipped() {
+    let empty = tempfile::tempdir().unwrap();
+    let kind = engine().unwrap().get(AssetLook::ID).unwrap();
+    let context = |named_files| KindContext {
+        root: empty.path(),
+        document: Path::new("looks/walker.json"),
+        named_files,
+    };
+    let look = serde_json::to_value(dressed()).unwrap();
+    assert!(kind.load(look.clone(), &context(NamedFiles::Skip)).is_ok());
+    assert!(
+        kind.load(look.clone(), &context(NamedFiles::Check))
+            .is_err()
+    );
+
+    let mut outside = look.clone();
+    outside["base"] = json!("../body.glb");
+    outside["layers"][0]["path"] = json!("models/coat.png");
+    let error = kind.load(outside, &context(NamedFiles::Skip)).unwrap_err();
+    let found: Vec<&str> = (error.problems.iter())
+        .map(|problem| problem.pointer.as_str())
+        .collect();
+    assert_eq!(found, ["/base", "/layers/0/path"]);
+}
+
 #[test]
 fn rejects_a_newer_version_than_this_engine_reads() {
     let folder = project();

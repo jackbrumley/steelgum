@@ -1,0 +1,8 @@
+# Built and found by cargo fuzz runs; corpora start from schemas/ each run.
+/target/
+/corpus/
+/artifacts/
+/coverage/
+# Resolved fresh on the nightly toolchain each run, not refreshed with the
+# stable workspaces.
+/Cargo.lock

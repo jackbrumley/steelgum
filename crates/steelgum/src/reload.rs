@@ -275,7 +275,8 @@ impl ProjectWatcher {
             .map_err(|error| ErrorChain(&error).to_string())?
             .get(kind)
             .ok_or_else(|| format!("unknown document kind {kind:?}"))?;
-        let value = serde_json::from_str(text).map_err(|error| ErrorChain(&error).to_string())?;
+        let value = crate::json_text::parse_value(text.as_bytes())
+            .map_err(|error| ErrorChain(&error).to_string())?;
         kind.load(
             value,
             &KindContext {

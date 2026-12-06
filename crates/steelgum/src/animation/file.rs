@@ -66,8 +66,17 @@ impl EngineKind for ClipFile {
         }]
     }
 
+    /// Model paths and every keyframe rule that needs no skeleton. The
+    /// joint names wait for [`ClipFile::validate`], which has the skeleton.
     fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
-        self.check_paths()
+        let mut problems = self.check_paths();
+        if let Err(error) = self.clip.check_keyframes() {
+            problems.push(Problem {
+                pointer: "/clip".into(),
+                message: ErrorChain(&error).to_string(),
+            });
+        }
+        problems
     }
 
     /// A clip names no other file.
@@ -132,7 +141,7 @@ impl ClipFile {
     /// Parse a clip file at the current version. An older file names the
     /// upgrade command; a newer one asks for a newer Steelgum.
     pub fn parse(bytes: &[u8]) -> Result<Self, AnimationError> {
-        let value: Value = serde_json::from_slice(bytes).map_err(|error| {
+        let value = crate::json_text::parse_value(bytes).map_err(|error| {
             invalid(format!(
                 "not a Steelgum animation clip: {}",
                 ErrorChain(&error)

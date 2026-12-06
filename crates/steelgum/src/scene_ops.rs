@@ -508,5 +508,11 @@ pub use input::BehaviorInput;
 pub(crate) use input::Lookups;
 
 #[cfg(test)]
+#[path = "scene_ops_generator_tests.rs"]
+mod generator_tests;
+#[cfg(test)]
+#[path = "scene_ops_property_tests.rs"]
+mod property_tests;
+#[cfg(test)]
 #[path = "scene_ops_tests.rs"]
 mod tests;

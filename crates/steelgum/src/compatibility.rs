@@ -202,7 +202,7 @@ fn read_json(
         }
     };
     report.checked.push(file.to_owned());
-    match serde_json::from_str(&text) {
+    match crate::json_text::parse_value(text.as_bytes()) {
         Ok(value) => Some((text, value)),
         Err(error) => {
             let (pointer, message) = locate(&text, &error);

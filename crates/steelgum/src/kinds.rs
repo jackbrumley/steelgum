@@ -177,8 +177,9 @@ pub enum NamedFiles {
     /// Open and check them, as authoring tools, validation and play do.
     Check,
     /// Check the document's own data only, for runs that use none of its
-    /// files, such as rules-only playtests and headless runs. Sound banks
-    /// and surface material libraries honour it.
+    /// files, such as rules-only playtests, headless runs and the project
+    /// upgrade. Sound banks, surface material libraries and asset looks
+    /// honour it.
     Skip,
 }
 
@@ -495,5 +496,9 @@ impl Kind {
 mod header_tests;
 #[cfg(test)]
 mod history_tests;
+#[cfg(test)]
+mod loader_fuzz_tests;
+#[cfg(test)]
+mod migration_property_tests;
 #[cfg(test)]
 mod tests;

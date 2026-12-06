@@ -3,7 +3,7 @@
   "crates": {
     "door-game": {
       "workspace": ".",
-      "lines": 65.19
+      "lines": 65.84
     },
     "door-game-bevy": {
       "workspace": "apps/door-game-bevy",
@@ -11,7 +11,7 @@
     },
     "steelgum": {
       "workspace": ".",
-      "lines": 84.56
+      "lines": 85.66
     },
     "steelgum-bevy": {
       "workspace": "crates/steelgum-bevy",
@@ -19,7 +19,7 @@
     },
     "steelgum-dev": {
       "workspace": ".",
-      "lines": 16.67
+      "lines": 41.86
     },
     "steelgum-gpui": {
       "workspace": "apps/steelgum-gpui",
@@ -27,7 +27,7 @@
     },
     "steelgum-model": {
       "workspace": ".",
-      "lines": 85.3
+      "lines": 85.52
     },
     "steelgum-physics": {
       "workspace": ".",

@@ -21,13 +21,14 @@ pub struct DerivedSidecar {
 
 /// The sidecars that the file references `referenced` need: each UUID that
 /// no sidecar holds yet but that [`derive`] gives a project file's path.
-/// A UUID that matches neither stays for validation to report.
+/// A UUID that matches neither stays for validation to report. `index` is
+/// the project's sidecars, loaded by the caller before it plans anything.
 pub fn needed_sidecars(
     root: &Path,
+    index: &FileIndex,
     project: Uuid,
     referenced: &[Uuid],
 ) -> Result<Vec<DerivedSidecar>, FileIdentityError> {
-    let index = FileIndex::load(root)?;
     let missing: Vec<Uuid> = referenced
         .iter()
         .copied()

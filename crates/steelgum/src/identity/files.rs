@@ -13,7 +13,6 @@
 //! A sidecar may also hold the file's [`Provenance`], which
 //! [`set_provenance`] writes. See `docs/data-formats.md`.
 
-use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -23,15 +22,18 @@ use thiserror::Error;
 
 use super::Uuid;
 use crate::kinds::{
-    self, EngineKind, EngineKindsError, KindContext, KindError, Location, Problem, Scope, Unheaded,
+    self, EngineKind, EngineKindsError, KindContext, KindError, Location, NamedFiles, Problem,
+    Scope, Unheaded,
 };
 use crate::project::{ProjectError, resolve_project_path, validate_relative};
 use steelgum_platform::error_chain::ErrorChain;
 
 mod derived;
+mod index;
 mod provenance;
 
 pub use derived::{DerivedSidecar, create_derived, needed_sidecars, remove_derived};
+pub use index::FileIndex;
 
 pub use provenance::{IsoDate, Licence, Provenance, ProvenanceError};
 
@@ -76,7 +78,8 @@ impl EngineKind for FileIdentity {
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::None;
 
-    /// The file the sidecar names must exist, and must not be a Steelgum
+    /// The file the sidecar names must exist (unless named files are
+    /// skipped), and must not be a Steelgum
     /// format that keeps its UUID inside the file. Provenance text fields
     /// must say something.
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
@@ -97,14 +100,15 @@ impl EngineKind for FileIdentity {
                 "a file identity sidecar is named after its file, ending in {SIDECAR_SUFFIX}"
             ));
         };
-        match resolve_project_path(context.root, &file) {
-            Ok(resolved) if resolved.is_file() => {}
-            _ => {
-                return problem(format!(
-                    "orphan sidecar: {} is missing. Move or delete a file together with its sidecar",
-                    file.display()
-                ));
-            }
+        // With NamedFiles::Skip the disk is not read, so an orphan sidecar
+        // is left to validation, which checks named files.
+        let present =
+            || resolve_project_path(context.root, &file).is_ok_and(|resolved| resolved.is_file());
+        if context.named_files == NamedFiles::Check && !present() {
+            return problem(format!(
+                "orphan sidecar: {} is missing. Move or delete a file together with its sidecar",
+                file.display()
+            ));
         }
         if own_format(&file) {
             return problem(format!(
@@ -178,6 +182,16 @@ pub enum FileIdentityError {
     Provenance(#[from] ProvenanceError),
     #[error("could not write {path}")]
     Write { path: PathBuf, source: io::Error },
+    #[error("{} sidecars are broken:{}", .0.len(), broken_list(.0))]
+    Broken(Vec<FileIdentityError>),
+}
+
+/// One line per broken sidecar, each with its whole cause.
+fn broken_list(problems: &[FileIdentityError]) -> String {
+    problems
+        .iter()
+        .map(|problem| format!("\n- {}", ErrorChain(problem)))
+        .collect()
 }
 
 /// The sidecar of a file: its path with [`SIDECAR_SUFFIX`] added.
@@ -346,9 +360,11 @@ fn load_sidecar(
     sidecar: &Path,
     text: &str,
 ) -> Result<FileIdentity, FileIdentityError> {
-    let value = serde_json::from_str(text).map_err(|source| FileIdentityError::Parse {
-        path: sidecar.to_owned(),
-        source,
+    let value = crate::json_text::parse_value(text.as_bytes()).map_err(|source| {
+        FileIdentityError::Parse {
+            path: sidecar.to_owned(),
+            source,
+        }
     })?;
     let context = KindContext {
         root,
@@ -359,63 +375,6 @@ fn load_sidecar(
         path: sidecar.to_owned(),
         source,
     })
-}
-
-/// Every sidecar in a project: which file each UUID names.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FileIndex {
-    files: BTreeMap<Uuid, PathBuf>,
-}
-
-impl FileIndex {
-    /// Read every sidecar in the project at `root`. An invalid or orphaned
-    /// sidecar, or two with one UUID, is an error.
-    pub fn load(root: &Path) -> Result<Self, FileIdentityError> {
-        let mut files = BTreeMap::new();
-        for sidecar in project_files(root, Path::new(""))? {
-            let Some(file) = sidecar_target(&sidecar) else {
-                continue;
-            };
-            let text = std::fs::read_to_string(root.join(&sidecar)).map_err(|source| {
-                FileIdentityError::Read {
-                    path: sidecar.clone(),
-                    source,
-                }
-            })?;
-            let uuid = load_sidecar(root, &sidecar, &text)?.uuid;
-            if let Some(first) = files.insert(uuid, file.clone()) {
-                return Err(FileIdentityError::Duplicate {
-                    uuid,
-                    first,
-                    second: file,
-                });
-            }
-        }
-        Ok(Self { files })
-    }
-
-    /// The project-relative file with this UUID.
-    pub fn path(&self, uuid: Uuid) -> Result<&Path, FileIdentityError> {
-        self.files
-            .get(&uuid)
-            .map(PathBuf::as_path)
-            .ok_or(FileIdentityError::Unknown(uuid))
-    }
-
-    /// The UUID of a project-relative file, when it has a sidecar.
-    pub fn uuid(&self, file: &Path) -> Option<Uuid> {
-        self.files
-            .iter()
-            .find(|(_, path)| path.as_path() == file)
-            .map(|(uuid, _)| *uuid)
-    }
-
-    /// Every identified file by UUID.
-    pub fn iter(&self) -> impl Iterator<Item = (Uuid, &Path)> {
-        self.files
-            .iter()
-            .map(|(uuid, path)| (*uuid, path.as_path()))
-    }
 }
 
 /// What [`adopt_files`] did.
@@ -536,7 +495,7 @@ fn own_kind(resolved: &Path) -> Result<bool, FileIdentityError> {
         source,
     })?;
     // A JSON file that does not parse, or has no header, is game data.
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+    let Ok(value) = crate::json_text::parse_value(text.as_bytes()) else {
         return Ok(false);
     };
     Ok(kinds::engine()?.identify(&value).is_ok())

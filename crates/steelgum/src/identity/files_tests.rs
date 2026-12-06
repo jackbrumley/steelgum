@@ -121,6 +121,29 @@ fn a_copied_sidecar_is_a_duplicate() {
     );
 }
 
+/// The project upgrade and the kind history checks load with named files
+/// skipped, which reads nothing from disk; validation reports orphans.
+#[test]
+fn an_orphan_sidecar_is_reported_only_when_named_files_are_checked() {
+    let empty = tempfile::tempdir().unwrap();
+    let kind = kinds::engine_kind::<FileIdentity>().unwrap();
+    let sidecar = serde_json::to_value(FileIdentity::new(Uuid::mint(), None)).unwrap();
+    let context = |named_files| KindContext {
+        root: empty.path(),
+        document: Path::new("assets/brick.png.uid"),
+        named_files,
+    };
+    assert!(
+        kind.load(sidecar.clone(), &context(NamedFiles::Skip))
+            .is_ok()
+    );
+    let orphan = kind
+        .load(sidecar, &context(NamedFiles::Check))
+        .unwrap_err()
+        .to_string();
+    assert!(orphan.contains("orphan sidecar"), "{orphan}");
+}
+
 #[test]
 fn orphan_and_malformed_sidecars_are_errors() {
     let folder = project();

@@ -188,7 +188,10 @@ extends the unshipped steps of `formats` rather than adding new versions.
 1. It reads `steelgum.json` first. Its `uuid` is the namespace of every
    derived UUID; a manifest without one is refused (`NoProjectUuid`). The
    manifest is raised first, and its upgraded `data_documents` and starting
-   scene drive discovery.
+   scene drive discovery. Before anything is planned, `FileIndex::load`
+   reads every `.uid` sidecar; a project with an orphan, malformed or
+   duplicate sidecar is refused (`BrokenSidecars`), naming every one, so
+   the sidecars the upgrade derives never rest on a partial index.
 2. `kinds/upgrade/discover.rs` finds every file of a registered authored
    kind by its `Location`: fixed paths, `playtests/`, the scene files,
    `**/*.clip.json`, `**/*.preview.json`, `**/previews/*.json`, `**/*.uid`
@@ -611,7 +614,9 @@ For each step from 1 to the current version, the same test fails when:
 from version FROM as the step makes it, keeping the before fixture's
 layout and key order. Review the diff before committing it.
 
-The example must be a current document that matches the current schema, and
+The example must be a current document that `Kind::load` accepts: it
+matches the current schema and keeps the kind's own rules, checked at a
+path where the kind keeps its files, with named files skipped. And
 `Kind::upgrade` must return it unchanged with no `migrated_from`. That is
 the idempotence test.
 
@@ -975,7 +980,8 @@ A sidecar may also record the file's provenance:
 or writes its sidecar with a new UUIDv7, `files::derive` gives the
 migration's UUIDv5 from the project UUID and `steelgum/file/PATH`, and
 `FileIndex::load` reads every sidecar in the project, refusing an invalid
-or orphaned one and two with one UUID. A file never gets a sidecar when it
+or orphaned one and two with one UUID. A sidecar loaded with named files
+skipped, as the project upgrade loads it, is not checked for its file. A file never gets a sidecar when it
 is a `.uid` file, hidden, or one of Steelgum's own formats: a name ending
 `.clip.json` or `.preview.json`, a `.json` file in a `previews` folder, in
 the top-level `scenes` or `playtests` folder, `steelgum.json`,

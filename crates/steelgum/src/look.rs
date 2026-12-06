@@ -18,13 +18,13 @@ use std::path::{Path, PathBuf};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::animation::Transform;
 use crate::documents::{self, DocumentError, DocumentReceipt};
 use crate::json_patch::PatchOp;
 use crate::kinds::{
-    EngineKind, FileBase, KindContext, Location, NamedFile, Problem, Scope, Unheaded,
+    EngineKind, FileBase, KindContext, Location, NamedFile, NamedFiles, Problem, Scope, Unheaded,
 };
 use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path};
 
@@ -173,7 +173,7 @@ impl AssetLook {
             .chain(self.layers.iter().map(|layer| layer.path.as_path()))
     }
 
-    fn problems(&self, root: &Path) -> Vec<Problem> {
+    fn problems(&self, root: &Path, named_files: NamedFiles) -> Vec<Problem> {
         let mut problems = Vec::new();
         let mut problem = |pointer: String, message: String| {
             problems.push(Problem { pointer, message });
@@ -187,7 +187,7 @@ impl AssetLook {
                 ),
             );
         }
-        if let Err(message) = model_file(root, &self.base, &["glb", "gltf"]) {
+        if let Err(message) = model_file(root, &self.base, &["glb", "gltf"], named_files) {
             problem("/base".into(), message);
         }
         if let Some(joint) = self.hide_joints.iter().position(String::is_empty) {
@@ -199,7 +199,7 @@ impl AssetLook {
         let mut worn = BTreeSet::from([self.base.as_path()]);
         for (index, layer) in self.layers.iter().enumerate() {
             let at = format!("/layers/{index}");
-            if let Err(message) = model_file(root, &layer.path, &["glb", "gltf"]) {
+            if let Err(message) = model_file(root, &layer.path, &["glb", "gltf"], named_files) {
                 problem(format!("{at}/path"), message);
             }
             if !worn.insert(layer.path.as_path()) {
@@ -228,7 +228,12 @@ impl AssetLook {
                     ),
                 );
             }
-            if let Err(message) = model_file(root, &attachment.asset, &["glb", "gltf", "json"]) {
+            if let Err(message) = model_file(
+                root,
+                &attachment.asset,
+                &["glb", "gltf", "json"],
+                named_files,
+            ) {
                 problem(format!("{at}/asset"), message);
             }
             if attachment.joint.is_empty() {
@@ -249,8 +254,15 @@ impl AssetLook {
     }
 }
 
-/// Check a model path's extension and that the file is inside the project.
-fn model_file(root: &Path, path: &Path, extensions: &[&str]) -> Result<(), String> {
+/// Check a model path's extension and that it stays inside the project.
+/// With [`NamedFiles::Check`] the file must also exist; with
+/// [`NamedFiles::Skip`] the disk is not read.
+fn model_file(
+    root: &Path,
+    path: &Path,
+    extensions: &[&str],
+    named_files: NamedFiles,
+) -> Result<(), String> {
     let extension = path.extension().and_then(|extension| extension.to_str());
     if !extension.is_some_and(|extension| extensions.contains(&extension)) {
         return Err(format!(
@@ -259,8 +271,13 @@ fn model_file(root: &Path, path: &Path, extensions: &[&str]) -> Result<(), Strin
             extensions.join(", .")
         ));
     }
-    let resolved = resolve_project_path(root, path)
-        .map_err(|error| steelgum_platform::error_chain::ErrorChain(&error).to_string())?;
+    let shown = |error: crate::project::ProjectError| {
+        steelgum_platform::error_chain::ErrorChain(&error).to_string()
+    };
+    if named_files == NamedFiles::Skip {
+        return crate::project::validate_relative(path).map_err(shown);
+    }
+    let resolved = resolve_project_path(root, path).map_err(shown)?;
     if !resolved.is_file() {
         return Err(format!("{} is not a file", path.display()));
     }
@@ -277,7 +294,7 @@ impl EngineKind for AssetLook {
     const UNHEADED: Unheaded = Unheaded::None;
 
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
-        self.problems(context.root)
+        self.problems(context.root, context.named_files)
     }
 
     fn named_files(&self) -> Vec<NamedFile> {
@@ -311,10 +328,11 @@ pub fn load(root: &Path, path: &Path) -> Result<AssetLook, DocumentError> {
         path: path.to_owned(),
         source,
     })?;
-    let value: Value = serde_json::from_str(&text).map_err(|source| DocumentError::Json {
-        path: path.to_owned(),
-        source,
-    })?;
+    let value =
+        crate::json_text::parse_value(text.as_bytes()).map_err(|source| DocumentError::Json {
+            path: path.to_owned(),
+            source,
+        })?;
     let context = KindContext {
         root,
         document: path,

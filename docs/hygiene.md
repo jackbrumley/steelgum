@@ -31,6 +31,7 @@ so search this page for it.
 | `error-shown-without-chain` | Ledgered. An error shown without its causes, outside `crates/steelgum-platform/src/error_chain.rs` and test code: a format string in `format!`, `format_args!`, `print!`, `println!`, `eprint!`, `eprintln!`, `write!`, `writeln!`, `panic!`, `unreachable!`, `anyhow!`, `bail!` or `ensure!` that shows a value named `error`, `err` or `e` with `{}` (inline, positional or named), `.to_string()` on such a name, or `map_err(ToString::to_string)`. `{:?}` and anyhow's chain form `{:#}` pass. | Format the error with `steelgum_platform::error_chain::ErrorChain`, for example `format!("could not save {}: {}", path.display(), ErrorChain(&error))`. If the value is already text, name it `message`, `problem` or `reason`. |
 | `staged-file-write` | A temporary file published with `.persist(` or `.persist_noclobber(` outside `crates/steelgum/src/file_edit.rs`. Test code is exempt. | Write an authored file through `steelgum::file_edit`, and per-user state (settings, recent projects, logs, history) through `file_edit::replace_local_state` or `file_edit::create_local_state`. |
 | `name-character-rule` | A lowercase-letter test with a digit test in the same expression outside `crates/steelgum/src/identity.rs`: a second copy of the name character rule. | Call `identity::valid_label` for a record label or key, or `identity::valid_file_stem` for a file name a tool writes. |
+| `json-parse-owner` | Ledgered. `serde_json::from_str`, `from_slice` or `from_reader`, called or imported, in the engine crates (`crates/`) outside `crates/steelgum/src/json_text` and the modules listed in `NOT_KIND_FILES` in `scripts/hygiene_json_parse.py`. Test code and `apps/` are exempt. `serde_json` keeps the last of two object members with one name, so such a read can accept a file the kind loader refuses. | Parse Steelgum file text with `steelgum::json_text::parse_value` (then `serde_json::from_value` for a typed read) or `json_text::Node::parse`. If the text is not a Steelgum file (another tool's output, a third-party format, a wire message), list the module in `NOT_KIND_FILES` with the reason. |
 | `hygiene-ledger` | A ledger count above a file's findings, or a raised count that kept the old reason. | See [The ledger](#the-ledger). |
 
 Rust rules read code with comments and string contents blanked, so a pattern
@@ -166,6 +167,51 @@ cargo install --locked cargo-deny cargo-machete
 - `cargo machete` fails on a dependency that no source file uses. If the
   dependency is genuinely used without being named in code, list it under
   `[package.metadata.cargo-machete] ignored` with a comment saying why.
+
+## Fuzzing
+
+Property tests run in every `cargo test`, and so in `verify.py`, on the
+stable toolchain. They use [proptest](https://crates.io/crates/proptest), a
+dev-dependency of `steelgum` only, and run a bounded number of cases, so they
+add a few seconds:
+
+| Test module | Cases | What holds |
+|---|---|---|
+| `kinds::loader_fuzz_tests` | 128 per property | For every kind in the engine registry, arbitrary JSON, mutated examples and damaged file text (truncated, non-UTF-8 bytes, duplicate members, deep nesting, edge numbers) never panic a loader, and every refusal names its kind and a problem at a JSON Pointer. The scene and manifest loaders accept exactly what their kinds' checks accept. |
+| `kinds::migration_property_tests` | 128 per property | Upgrades are deterministic and idempotent, a current document upgrades unchanged, an upgraded document loads or is refused with a typed error, a document valid at its version upgrades to one the current schema accepts, and a migration derives every UUID it adds (UUIDv5), never mints one. |
+| `scene_ops::property_tests` | 256 | A batch of generated operations on a generated scene applies or is refused with a typed error; an applied result loads with unique UUIDs, resolved references and every label on its record; the dry run matches the apply; undo and redo restore the exact texts. |
+
+`crates/steelgum/src/tests/fuzz.rs` holds the shared generators. To search
+longer locally, set `STEELGUM_FUZZ_CASES`:
+
+```sh
+STEELGUM_FUZZ_CASES=20000 cargo test -p steelgum --lib --release -- fuzz property
+```
+
+A failure prints its minimised input. Fix the defect at its source, in its own
+commit, and keep the input as an ordinary named `#[test]` beside the code it
+covers. The tests write no regression files.
+
+`fuzz/` is an optional [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+crate in its own workspace, so the stable build never compiles it. Its
+targets are `file_header` (any bytes through the strict JSON read, the header
+and every kind's version check and load) and `scene_loader` (the scene loader
+and the scene kind's checks accept exactly the same bytes). The
+[Fuzz workflow](../.github/workflows/fuzz.yml) runs each for ten minutes every
+night and on demand, seeded from `schemas/`; no branch requires it, and a
+crash uploads its input as an artifact. To run it locally:
+
+```sh
+rustup toolchain install nightly --profile minimal
+cargo +nightly install cargo-fuzz --locked
+mkdir -p fuzz/corpus/scene_loader
+cp schemas/steelgum.scene/*.json fuzz/corpus/scene_loader/
+cargo +nightly fuzz run scene_loader -- -max_total_time=300
+```
+
+A crash is written to `fuzz/artifacts/<target>/`; `cargo +nightly fuzz tmin
+<target> <file>` minimises it. Corpora, artifacts and the fuzz crate's lock
+file are not committed.
 
 ## Verify slots
 

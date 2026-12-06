@@ -92,7 +92,7 @@ fn field_pointer(text: &str, pointer: String, field: &str) -> String {
     if pointer.rsplit('/').next() == Some(escaped.as_str()) {
         return pointer;
     }
-    let Some(value) = serde_json::from_str::<Value>(text)
+    let Some(value) = crate::json_text::parse_value(text.as_bytes())
         .ok()
         .and_then(|value| value.pointer(&pointer).cloned())
     else {
@@ -128,7 +128,7 @@ fn members_named(value: &Value, field: &str, at: &str, found: &mut Vec<String>) 
 
 /// The text with the object member at `pointer` removed, or None if there is none.
 fn remove(text: &str, pointer: &str) -> Option<String> {
-    let mut value: Value = serde_json::from_str(text).ok()?;
+    let mut value = crate::json_text::parse_value(text.as_bytes()).ok()?;
     let (parent, last) = pointer.rsplit_once('/')?;
     let key = last.replace("~1", "/").replace("~0", "~");
     value.pointer_mut(parent)?.as_object_mut()?.remove(&key)?;

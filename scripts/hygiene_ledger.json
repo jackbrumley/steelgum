@@ -1,6 +1,56 @@
 {
   "version": 1,
   "rules": {
+    "json-parse-owner": {
+      "crates/steelgum/src/capture/results.rs": {
+        "count": 1,
+        "reason": "Typed read of capture-results.json, which a runner writes beside its screenshots. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move to json_text::parse_value and serde_json::from_value when the results file becomes a registered kind."
+      },
+      "crates/steelgum/src/compatibility.rs": {
+        "count": 2,
+        "reason": "Typed probes of the manifest and material library whose serde error positions become field paths in the compatibility report. The text was already parsed with json_text::parse_value, which refuses a member named twice."
+      },
+      "crates/steelgum/src/compatibility/field_path.rs": {
+        "count": 1,
+        "reason": "Decodes one JSON string literal, an object key the scanner found, not a document."
+      },
+      "crates/steelgum/src/compatibility/scenes.rs": {
+        "count": 1,
+        "reason": "Typed probe of a scene whose serde error position becomes a field path in the compatibility report. The text was already parsed with json_text::parse_value, which refuses a member named twice."
+      },
+      "crates/steelgum/src/lib.rs": {
+        "count": 1,
+        "reason": "Scene::draft reads a scene between the operations of an edit batch as a typed SceneDocument. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move to json_text when drafts read through Node."
+      },
+      "crates/steelgum/src/project.rs": {
+        "count": 6,
+        "reason": "ProjectManifest::parse reads the text again as the typed manifest after json_text::parse_value checked it, so errors keep their line; the other five are typed layout reads of RawValue spans for section edits. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move the layouts to json_text::Node spans."
+      },
+      "crates/steelgum/src/project_controls.rs": {
+        "count": 1,
+        "reason": "Reads the top-level members of steelgum.json as a map of RawValue spans to replace one section. A map keeps the last of two members with one name, so it relies on the manifest having loaded through ProjectManifest::parse first. Move to json_text::Node spans."
+      },
+      "crates/steelgum/src/rendering/model.rs": {
+        "count": 1,
+        "reason": "Typed read of a preview model's geometry after its header check, so a large mesh is not built as a Value too. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses."
+      },
+      "crates/steelgum/src/scene_directory.rs": {
+        "count": 1,
+        "reason": "Typed sniff of a candidate scene's kind and uuid while listing scenes. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses."
+      },
+      "crates/steelgum/src/scene_edit.rs": {
+        "count": 4,
+        "reason": "Typed layout reads of RawValue spans that find the bytes a scene edit replaces, in text the scene loader has already checked. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move to json_text::Node spans."
+      },
+      "crates/steelgum/src/scene_groups.rs": {
+        "count": 2,
+        "reason": "Typed layout reads of RawValue spans that find the bytes a group edit replaces, in text the scene loader has already checked. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move to json_text::Node spans."
+      },
+      "crates/steelgum/src/scene_identity.rs": {
+        "count": 1,
+        "reason": "Typed read of a scene's kind and version header. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses."
+      }
+    },
     "unwrap-ledger": {
       "crates/steelgum/src/scene_structures.rs": {
         "count": 1,

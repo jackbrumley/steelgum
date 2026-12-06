@@ -207,13 +207,7 @@ fn check_example(kind: &Kind, schemas: &Path) -> Vec<String> {
         problems.push(format!("{id} {EXAMPLE_FILE} {}", ErrorChain(&error)));
         return problems;
     }
-    if let Err(found) = crate::json_schema::validate(kind.schema(), &example) {
-        for problem in found {
-            problems.push(format!(
-                "{id} {EXAMPLE_FILE} does not match the schema: {problem}"
-            ));
-        }
-    }
+    problems.extend(check_example_rules(kind, &example));
     let context = match fixture_context() {
         Ok(context) => context,
         Err(problem) => {
@@ -230,6 +224,52 @@ fn check_example(kind: &Kind, schemas: &Path) -> Vec<String> {
         )),
     }
     problems
+}
+
+/// The example loads: it matches the schema and keeps the kind's own
+/// rules, at a path where the kind keeps its files. The files it names are
+/// not opened, since a kind's folder holds only its history.
+fn check_example_rules(kind: &Kind, example: &Value) -> Vec<String> {
+    let id = kind.id();
+    let root = match tempfile::tempdir() {
+        Ok(root) => root,
+        Err(error) => {
+            return vec![format!(
+                "{id} {EXAMPLE_FILE}: no empty project folder to check it in: {}",
+                ErrorChain(&error)
+            )];
+        }
+    };
+    let document = example_document(kind.location());
+    let context = super::KindContext {
+        root: root.path(),
+        document: &document,
+        named_files: super::NamedFiles::Skip,
+    };
+    match kind.load(example.clone(), &context) {
+        Ok(_) => Vec::new(),
+        Err(error) => (error.problems.iter())
+            .map(|problem| format!("{id} {EXAMPLE_FILE} at {}: {problem}", document.display()))
+            .collect(),
+    }
+}
+
+/// A project-relative path where a kind at `location` keeps a file named
+/// after the example, as a kind's rules may read the document's path.
+fn example_document(location: super::Location) -> PathBuf {
+    use super::Location;
+    const STEM: &str = "example";
+    match location {
+        Location::Fixed(path) => PathBuf::from(path),
+        Location::Patterns([pattern, ..]) => {
+            PathBuf::from(pattern.trim_start_matches("**/").replacen('*', STEM, 1))
+        }
+        Location::Folder(folder) => Path::new(folder).join(format!("{STEM}.json")),
+        Location::Scenes => Path::new("scenes").join(format!("{STEM}.json")),
+        Location::Patterns([]) | Location::Declared | Location::UserState(_) => {
+            PathBuf::from(format!("{STEM}.json"))
+        }
+    }
 }
 
 /// The context of a migration step run on a fixture.
@@ -326,7 +366,7 @@ pub fn write_after_fixture(kind: &Kind, schemas: &Path, from: u32) -> Result<Pat
     let (before_path, after_path) = step_paths(schemas, id, from);
     let before_text = fs::read_to_string(&before_path)
         .map_err(|error| format!("{}: {}", before_path.display(), ErrorChain(&error)))?;
-    let before: Value = serde_json::from_str(&before_text)
+    let before = crate::json_text::parse_value(before_text.as_bytes())
         .map_err(|error| format!("{}: {}", before_path.display(), ErrorChain(&error)))?;
     let stepped = kind
         .step(before, from, &fixture_context()?)
@@ -371,7 +411,7 @@ pub fn write_after_fixture(kind: &Kind, schemas: &Path, from: u32) -> Result<Pat
 fn read_json(path: &Path) -> Result<Value, String> {
     let text = fs::read_to_string(path)
         .map_err(|error| format!("{}: {}", path.display(), ErrorChain(&error)))?;
-    serde_json::from_str(&text)
+    crate::json_text::parse_value(text.as_bytes())
         .map_err(|error| format!("{}: {}", path.display(), ErrorChain(&error)))
 }
 

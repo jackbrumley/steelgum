@@ -14,8 +14,17 @@ use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
 
-/// The `f64` nearest `value`'s shortest round-trip decimal.
+/// The `f64` nearest `value`'s shortest round-trip decimal. JSON has no
+/// infinity or NaN, and `serde_json` would write either as `null`, so a
+/// value that is not finite is refused: an input beyond `f32`'s range,
+/// such as `1e39`, reads as infinity.
 fn decimal<E: serde::ser::Error>(value: f32) -> Result<f64, E> {
+    if !value.is_finite() {
+        return Err(E::custom(format!(
+            "a scene stores only finite numbers, not {value}; numbers must lie within ±{:e}",
+            f32::MAX
+        )));
+    }
     // `f32`'s `Display` is its shortest round-trip decimal, which `f64` parses.
     value.to_string().parse().map_err(|error| {
         E::custom(format!(
@@ -77,6 +86,18 @@ mod tests {
   {"id": "door", "center": [1, 1, 1], "size": [1, 2, 0.2], "color": [9, 9, 9], "solid": true}
 ]}
 "#;
+
+    #[test]
+    fn refuses_a_value_json_cannot_hold() {
+        let mut plate = crate::scene_fixture::load(SCENE)
+            .unwrap()
+            .object("plate")
+            .unwrap()
+            .clone();
+        plate.center[1] = f32::INFINITY;
+        let error = serde_json::to_value(&plate).unwrap_err().to_string();
+        assert!(error.contains("only finite numbers, not inf"), "{error}");
+    }
 
     #[test]
     fn values_keep_the_stored_decimal() {

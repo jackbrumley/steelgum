@@ -136,9 +136,11 @@ impl ObservedRoute {
         let (start, expected) = self.validate_links(root)?;
 
         let mut document: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_slice(&original).map_err(PlaytestError::json(
-                "Could not read the original route JSON",
-            ))?;
+            crate::json_text::parse_value(&original)
+                .and_then(serde_json::from_value)
+                .map_err(PlaytestError::json(
+                    "Could not read the original route JSON",
+                ))?;
         document.insert("scene".into(), json!(start));
         document.insert(
             "expected_transitions".into(),

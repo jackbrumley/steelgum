@@ -138,7 +138,7 @@ fn open_record(path: &Path) -> Result<(Record, Box<dyn io::Read>), PlaytestError
         || format!("Invalid playtest history metadata in {}", path.display()),
     )?;
     let value: serde_json::Value =
-        serde_json::from_slice(&header).map_err(|source| PlaytestError::Parse {
+        crate::json_text::parse_value(&header).map_err(|source| PlaytestError::Parse {
             path: path.to_owned(),
             source,
         })?;

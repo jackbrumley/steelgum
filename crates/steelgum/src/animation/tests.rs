@@ -154,6 +154,33 @@ fn clip_files_check_their_header_and_paths() {
     assert!(error.contains("relative"), "{error}");
 }
 
+/// Found by the kind loader property tests: a duration of 1e39 overflows
+/// `f32` to infinity, and the kind check, which validation runs, accepted
+/// it and any other bad keyframe until a skeleton was loaded.
+#[test]
+fn the_clip_kind_checks_keyframes_without_a_skeleton() {
+    let kind = crate::kinds::engine_kind::<ClipFile>().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let context = crate::kinds::KindContext {
+        root: root.path(),
+        document: std::path::Path::new("assets/bend.clip.json"),
+        named_files: crate::kinds::NamedFiles::Check,
+    };
+    let file = ClipFile::new("assets/column.glb".into(), bend_clip());
+    let written: serde_json::Value = serde_json::from_str(&file.to_json().unwrap()).unwrap();
+    assert!(kind.load(written.clone(), &context).is_ok());
+    for (pointer, bad) in [
+        ("/clip/duration", json!(1e39)),
+        ("/clip/duration", json!(-1)),
+        ("/clip/name", json!("")),
+    ] {
+        let mut broken = written.clone();
+        *broken.pointer_mut(pointer).unwrap() = bad;
+        let error = kind.load(broken, &context).unwrap_err();
+        assert_eq!(error.problems[0].pointer, "/clip", "{pointer}: {error}");
+    }
+}
+
 #[test]
 fn world_frames_round_trip_through_local_clips() {
     let skeleton = column();

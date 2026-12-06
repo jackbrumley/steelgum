@@ -169,6 +169,36 @@ fn a_project_without_a_uuid_is_refused_and_left_alone() {
     );
 }
 
+/// Every orphan or broken sidecar is named, and nothing is written, so
+/// the upgrade never derives sidecars from a partial file index.
+#[test]
+fn a_project_with_broken_sidecars_is_refused_and_left_alone() {
+    let folder = project(MANIFEST);
+    let root = folder.path();
+    let orphan = r#"{"kind": "steelgum.file-identity", "version": 1, "uuid": "01900000-0000-7000-8000-0000000000aa"}"#;
+    fs::write(root.join("assets/gone.png.uid"), orphan).expect("the orphan is written");
+    fs::write(root.join("assets/concrete.png.uid"), r#"{"version": 1}"#)
+        .expect("the broken sidecar is written");
+    let error = upgrade_project(root, false).expect_err("broken sidecars");
+    assert!(
+        matches!(error, UpgradeError::BrokenSidecars { .. }),
+        "{error}"
+    );
+    let report = steelgum_platform::error_chain::ErrorChain(&error).to_string();
+    for named in [
+        "2 sidecars are broken",
+        "assets/gone.png",
+        "assets/concrete.png.uid",
+    ] {
+        assert!(report.contains(named), "{named} in {report}");
+    }
+    assert!(report.contains("orphan sidecar"), "{report}");
+    assert_eq!(
+        fs::read_to_string(root.join("scenes/room.json")).expect("read"),
+        ROOM
+    );
+}
+
 #[test]
 fn a_folder_without_a_manifest_is_not_a_project() {
     let folder = tempfile::tempdir().expect("a folder");

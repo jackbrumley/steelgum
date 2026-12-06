@@ -264,7 +264,7 @@ pub fn load_bank(root: &Path, path: &Path, named_files: NamedFiles) -> Result<So
     };
     let file = crate::project::resolve_project_path(root, path).map_err(|error| shown(&error))?;
     let text = std::fs::read_to_string(&file).map_err(|error| shown(&error))?;
-    let value = serde_json::from_str(&text).map_err(|error| shown(&error))?;
+    let value = crate::json_text::parse_value(text.as_bytes()).map_err(|error| shown(&error))?;
     crate::kinds::load::<SoundBank>(
         value,
         &KindContext {

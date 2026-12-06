@@ -133,11 +133,12 @@ impl RouteInfo {
     /// Read a route file's text: a current header, then the fields
     /// Steelgum reads. An older route names the upgrade command.
     pub(crate) fn parse(route: &Path, text: &str) -> Result<Self, PlaytestError> {
-        let value: serde_json::Value =
-            serde_json::from_str(text).map_err(|source| PlaytestError::Parse {
+        let value = crate::json_text::parse_value(text.as_bytes()).map_err(|source| {
+            PlaytestError::Parse {
                 path: route.to_owned(),
                 source,
-            })?;
+            }
+        })?;
         let format = |source| PlaytestError::Format {
             path: route.to_owned(),
             source,
@@ -223,8 +224,8 @@ pub(crate) fn default_start(route: &Path) -> Result<PathBuf, PlaytestError> {
 /// Check a route file's header and return its body without it, for a
 /// parser of the game-owned fields such as a scripted route.
 pub fn route_body(route: &Path, text: &str) -> Result<serde_json::Value, PlaytestError> {
-    let mut value: serde_json::Value =
-        serde_json::from_str(text).map_err(|source| PlaytestError::Parse {
+    let mut value =
+        crate::json_text::parse_value(text.as_bytes()).map_err(|source| PlaytestError::Parse {
             path: route.to_owned(),
             source,
         })?;

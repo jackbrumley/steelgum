@@ -108,7 +108,7 @@ pub enum ResultError {
 
 /// Read a step script's result.
 pub fn parse_result(text: &str) -> Result<Outcome, ResultError> {
-    let value: serde_json::Value = serde_json::from_str(text).map_err(ResultError::Json)?;
+    let value = crate::json_text::parse_value(text.as_bytes()).map_err(ResultError::Json)?;
     let header = FileHeader::read(&value).map_err(ResultError::Header)?;
     if header.kind != RESULT_KIND || header.version != EXCHANGE_VERSION {
         return Err(ResultError::Version {

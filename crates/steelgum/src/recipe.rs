@@ -251,7 +251,7 @@ pub fn load(
     };
     let file = crate::project::resolve_project_path(root, path).map_err(|e| read(Box::new(e)))?;
     let text = std::fs::read_to_string(&file).map_err(|e| read(Box::new(e)))?;
-    let value = serde_json::from_str(&text).map_err(|e| read(Box::new(e)))?;
+    let value = crate::json_text::parse_value(text.as_bytes()).map_err(|e| read(Box::new(e)))?;
     crate::kinds::load::<Recipe>(
         value,
         &KindContext {

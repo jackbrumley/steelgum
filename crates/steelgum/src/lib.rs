@@ -16,6 +16,9 @@ pub mod documents;
 pub mod environment;
 pub mod file_edit;
 pub mod frame_times;
+#[cfg(test)]
+#[path = "tests/fuzz.rs"]
+mod fuzz;
 pub mod game_settings;
 pub mod gameplay_bindings;
 pub mod identity;
@@ -258,6 +261,12 @@ pub enum SceneError {
         role: &'static str,
         uuid: Uuid,
     },
+    #[error("{holder:?} names the group {group:?} as its {role}, which must be an object")]
+    NotAnObject {
+        holder: String,
+        role: &'static str,
+        group: String,
+    },
     #[error(
         "the edit changes the UUID of {0}. A UUID never changes: change the record's fields, or make a new record under another label"
     )]
@@ -303,6 +312,7 @@ impl SceneError {
             | Self::DuplicateId(id)
             | Self::DuplicateUuid { second: id, .. }
             | Self::Dangling { holder: id, .. }
+            | Self::NotAnObject { holder: id, .. }
             | Self::InvalidName(id)
             | Self::InvalidBounds(id)
             | Self::InvalidRotation(id)

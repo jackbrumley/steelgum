@@ -1,0 +1,40 @@
+# Optional coverage-guided fuzzing of Steelgum's file loaders with
+# cargo-fuzz, which needs a nightly toolchain. It is its own workspace, so
+# the stable build, verify.py and the required CI checks never build it.
+# The scheduled Fuzz workflow runs it; see docs/hygiene.md, Fuzzing.
+[package]
+name = "steelgum-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+steelgum = { path = "../crates/steelgum" }
+steelgum-platform = { path = "../crates/steelgum-platform" }
+
+[workspace]
+members = ["."]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "file_header"
+path = "fuzz_targets/file_header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scene_loader"
+path = "fuzz_targets/scene_loader.rs"
+test = false
+doc = false
+bench = false

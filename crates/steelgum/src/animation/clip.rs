@@ -231,15 +231,7 @@ pub struct Clip {
 impl Clip {
     /// Check keyframes, and that every joint the clip names is on `skeleton`.
     pub fn validate(&self, skeleton: &Skeleton) -> Result<(), AnimationError> {
-        let clip = &self.name;
-        if clip.is_empty() {
-            return Err(invalid("A clip needs a name"));
-        }
-        if !(self.duration.is_finite() && self.duration >= 0.) {
-            return Err(invalid(format!(
-                "Clip {clip}: duration must be a finite number of seconds, 0 or more"
-            )));
-        }
+        let clip = self.checked_name()?;
         let unknown: Vec<&str> = self
             .joints
             .keys()
@@ -254,6 +246,31 @@ impl Clip {
                 skeleton.unknown(first)
             )));
         }
+        self.check_tracks(clip)
+    }
+
+    /// Every rule [`Clip::validate`] checks that needs no skeleton: the
+    /// name, the duration and every track's keyframes. The clip file kind
+    /// checks these when it loads, before any skeleton is known.
+    pub fn check_keyframes(&self) -> Result<(), AnimationError> {
+        self.check_tracks(self.checked_name()?)
+    }
+
+    /// The clip's name, once it and the duration are valid.
+    fn checked_name(&self) -> Result<&str, AnimationError> {
+        let clip = &self.name;
+        if clip.is_empty() {
+            return Err(invalid("A clip needs a name"));
+        }
+        if !(self.duration.is_finite() && self.duration >= 0.) {
+            return Err(invalid(format!(
+                "Clip {clip}: duration must be a finite number of seconds, 0 or more"
+            )));
+        }
+        Ok(clip)
+    }
+
+    fn check_tracks(&self, clip: &str) -> Result<(), AnimationError> {
         let mut latest: f32 = 0.;
         for (name, track) in &self.joints {
             track.check(&format!("Clip {clip}, joint {name}"))?;

@@ -230,7 +230,7 @@ impl SearchedFiles {
                 self.scenes.insert(path, text);
             }
             Err(error) => {
-                let other_json = serde_json::from_str::<serde_json::Value>(&text)
+                let other_json = crate::json_text::parse_value(text.as_bytes())
                     .is_ok_and(|value| value.get("objects").is_none());
                 if named || !other_json {
                     self.problem(path, format!("invalid scene: {}", ErrorChain(&error)));

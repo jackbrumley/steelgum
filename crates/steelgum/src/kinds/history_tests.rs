@@ -108,8 +108,15 @@ impl EngineKind for Panel {
         }]
     }
 
+    /// A rule the schema does not state, for the example check.
     fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
-        Vec::new()
+        if self.width > 0. {
+            return Vec::new();
+        }
+        vec![Problem {
+            pointer: "/width".into(),
+            message: "a panel needs a positive width".into(),
+        }]
     }
 
     fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
@@ -224,6 +231,25 @@ fn fixtures_must_match_the_schema_of_their_version() {
             .iter()
             .any(|problem| problem
                 .contains("the before fixture does not match its version's schema")),
+        "{found:?}"
+    );
+}
+
+/// Found by the kind loader property tests: the scene example matched its
+/// schema but broke the scene rules, because only the schema was checked.
+#[test]
+fn an_example_must_keep_the_kinds_rules() {
+    let (folder, registry) = panel_history();
+    fs::write(
+        history::kind_folder(folder.path(), Panel::ID).join(EXAMPLE_FILE),
+        json!({"kind": Panel::ID, "version": 2, "width": -3}).to_string(),
+    )
+    .unwrap();
+    let found = problems(folder.path(), &registry);
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem.contains("a panel needs a positive width")),
         "{found:?}"
     );
 }

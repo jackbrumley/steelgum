@@ -377,7 +377,14 @@ fn typed(
     let scene = Scene::draft(source)?;
     let mut document = scene.document;
     let id = edit(&mut document)?;
-    let node = Node::from_serialize(&document).map_err(SceneError::from)?;
+    // A value the scene cannot store, such as a number beyond f32's range
+    // that read as infinity, is refused here, naming the operation.
+    let node = Node::from_serialize(&document).map_err(|error| {
+        SceneEditError::Batch(format!(
+            "the result cannot be written: {}",
+            steelgum_platform::error_chain::ErrorChain(&error)
+        ))
+    })?;
     let text = rewrite(source, &node, Numbers::F32).map_err(SceneError::from)?;
     Ok((text, id))
 }

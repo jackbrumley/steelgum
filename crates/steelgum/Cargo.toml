@@ -22,6 +22,10 @@ uuid = { version = "1.29", default-features = false, features = ["std", "v5", "v
 [dev-dependencies]
 # `steelgum_platform::test_support::write_executable` for tests that run programs.
 steelgum-platform = { path = "../steelgum-platform", features = ["test-support"] }
+# Property tests of the file loaders, migrations and scene operations
+# (see docs/hygiene.md, Fuzzing). Default features off: no forking or
+# timeouts, which bounded case counts make unnecessary.
+proptest = { version = "1.12", default-features = false, features = ["std"] }
 
 [features]
 # Test fixtures for games and other crates: `project::copy_closure`, and

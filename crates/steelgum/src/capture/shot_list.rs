@@ -96,7 +96,7 @@ impl ShotList {
     /// Read a shot list and check it against the runner's own interface.
     pub fn parse(text: &str, interface: &CaptureInterface) -> Result<Self, CaptureError> {
         let request = |message: String| CaptureError::Request(message);
-        let value: Value = serde_json::from_str(text)?;
+        let value = crate::json_text::parse_value(text.as_bytes())?;
         let Value::Object(mut list) = value else {
             return Err(request("The shot list must be an object".into()));
         };

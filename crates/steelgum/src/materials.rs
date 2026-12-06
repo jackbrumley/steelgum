@@ -268,7 +268,7 @@ impl MaterialLibrary {
             path: PathBuf::from(MATERIALS_FILE),
             source,
         };
-        let value = serde_json::from_str(text).map_err(parse_error)?;
+        let value = crate::json_text::parse_value(text.as_bytes()).map_err(parse_error)?;
         crate::kinds::engine_kind::<Self>()?
             .require_current(&value)
             .map_err(MaterialError::Version)?;

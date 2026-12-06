@@ -172,6 +172,21 @@ fn dangling_references_are_refused() {
     ));
 }
 
+/// Found by the scene operation property tests: a trigger aimed at a group
+/// was refused as naming "no object or group in the scene", although the
+/// group was there.
+#[test]
+fn a_trigger_aimed_at_a_group_names_the_group() {
+    let mut target = current();
+    target["objects"][1]["behavior"]["target"] = target["groups"][0]["uuid"].clone();
+    let group = target["groups"][0]["id"].as_str().unwrap().to_owned();
+    let error = load(&target).unwrap_err();
+    assert!(
+        matches!(&error, SceneError::NotAnObject { role: "trigger target", group: named, .. } if *named == group),
+        "{error}"
+    );
+}
+
 #[test]
 fn an_edit_never_changes_a_uuid() {
     let directory = tempfile::tempdir().unwrap();

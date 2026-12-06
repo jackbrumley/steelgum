@@ -1,0 +1,73 @@
+# Optional nightly fuzzing of the file loaders with cargo-fuzz. No branch
+# requires it: the bounded property tests in `cargo test` guard every
+# change, and this job searches further. A crash uploads its input as an
+# artifact; fix the defect at its source and keep the minimised input as
+# a regression test. See "Fuzzing" in docs/hygiene.md.
+name: Fuzz
+run-name: Fuzz the file loaders
+
+on:
+  schedule:
+    # Every night at 02:41 UTC.
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds to fuzz each target.
+        type: number
+        default: 600
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [file_header, scene_loader]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install nightly Rust and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly install cargo-fuzz --locked
+
+      # Every kind's committed example, fixtures and schemas seed the
+      # corpus, so the fuzzer starts from real files. Kinds share file
+      # names, so each copy is numbered.
+      - name: Seed the corpus
+        run: |
+          corpus="fuzz/corpus/${{ matrix.target }}"
+          mkdir -p "$corpus"
+          i=0
+          for file in schemas/*/*.json; do
+            i=$((i + 1))
+            cp "$file" "$corpus/seed-$i.json"
+          done
+
+      - name: Fuzz
+        env:
+          SECONDS_PER_TARGET: ${{ inputs.seconds || 600 }}
+        run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time="$SECONDS_PER_TARGET"
+
+      - name: Keep the crashing input
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-${{ matrix.target }}-artifacts
+          path: fuzz/artifacts/
+          if-no-files-found: ignore

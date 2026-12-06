@@ -37,8 +37,8 @@ the fact:
 
 | List | Where | What it repeats |
 | --- | --- | --- |
-| Capability coverage | `gpui/editor/workspace/capability_coverage/table.rs` | Every operation, its owner as free text, and the names of the tools, commands and command lines that run it |
-| Surfaces without an operation | the same file, `SURFACES_WITHOUT_OPERATION` | Every editor command and command line that runs no operation, by name |
+| Capability coverage | `gpui/capabilities/table.rs` `OPERATIONS`, checked by `gpui/editor/workspace/capability_coverage.rs` | Every operation, its owner as free text, and the names of the tools, commands and command lines that run it |
+| Surfaces without an operation | `gpui/editor/workspace/capability_coverage/exemptions.rs`, `SURFACES_WITHOUT_OPERATION` | Every editor command and command line that runs no operation, by name |
 | MCP tools | `gpui/live_bridge/mcp.rs`, `project_tools.rs`, `project_tools/*.rs`, `authoring_tools.rs`, `editor_tools.rs`, `mcp_supervisor` | Each tool's name, description, schema and a hand-set `readOnlyHint` |
 | Available tools | [Agent interface](agent-interface.md#available-tools) | Each tool again, with whether it needs a window |
 | Tool naming | [Agent interface](agent-interface.md#tool-naming) | Verbs and nouns as Markdown that a test parses |
@@ -82,7 +82,7 @@ UUIDv7. The UUID is the identity. The readable name (`scene.edit`,
 `panel.objects`, `staged-file-write`) is for people and may change, with a
 recorded rename (see [Stable IDs](#stable-ids)).
 
-A new UUID comes from `cargo dev mint-uuid`, a planned command that prints
+A new UUID comes from `cargo dev mint-uuid`, which prints
 `identity::Uuid::mint()`. Nobody types or derives one by hand.
 
 `identity` owns UUIDs, so the typed IDs wrap `identity::Uuid`. Step R1 adds
@@ -90,11 +90,17 @@ one constructor there:
 
 ```rust
 impl Uuid {
-    /// Parse a UUID written in source. A malformed one fails the build,
-    /// because this runs at compile time in a `const` or `static` item.
+    /// Parse a version 7 UUID written in source. A malformed, uppercase,
+    /// nil or non-version-7 UUID, or one with the wrong variant bits,
+    /// fails the build, because this runs at compile time in a `const` or
+    /// `static` item.
     pub const fn parse_const(text: &'static str) -> Self { /* uuid::Uuid::try_parse */ }
 }
 ```
+
+The label and UUID shape checks in `identity` (`valid_label` and the
+canonical-form check) are `const fn`s, so the typed IDs share identity's
+rules rather than copying them.
 
 Each registry has its own ID type, so an operation ID cannot be passed
 where a command ID belongs:
@@ -108,6 +114,8 @@ impl OperationId {
     pub const fn new(text: &'static str) -> Self {
         Self(Uuid::parse_const(text))
     }
+
+    pub const fn uuid(self) -> Uuid { self.0 }
 }
 ```
 
@@ -127,19 +135,36 @@ literal may appear only as a module-level constant.
 Kinds keep their string IDs. Step R1 makes them typed too:
 
 ```rust
+// steelgum/kinds/id.rs, used as `kinds::KindId`
 pub struct KindId(&'static str);
 
 impl KindId {
-    /// Fails the build unless the ID is `steelgum.NAME`.
-    pub const fn new(id: &'static str) -> Self { /* const check of the prefix */ }
+    /// Fails the build unless the ID is `steelgum.NAME`, where NAME is a
+    /// label (`identity::valid_label`).
+    pub const fn new(id: &'static str) -> Self { /* const check */ }
+    /// The ID as files store it.
+    pub const fn as_str(self) -> &'static str { self.0 }
 }
 
+// steelgum/lib.rs, beside SCENE_VERSION
+pub const SCENE_KIND: KindId = KindId::new("steelgum.scene");
+
 // steelgum/scene_kind.rs
-pub const SCENE: KindId = KindId::new("steelgum.scene");
+impl EngineKind for SceneDocument {
+    const ID: KindId = crate::SCENE_KIND;
+    // …
+}
 ```
 
-Each kind's existing `ID` constant becomes a `KindId`. Kind history (the
-snapshots in `schemas/`) keeps kind IDs stable, so they need no UUID.
+`KindId` lives in `kinds`, beside `ENGINE_NAMESPACE`, because `kinds` owns
+the kind ID rule. Every `EngineKind::ID` is a `KindId` (built in R1), as
+are the named kind constants (`SOUND_BANK_KIND`, `RECIPE_KIND`,
+`CAMERA_PROFILE_KIND`, `CHARACTER_PROFILE_KIND`, `SCENE_KIND`). Code that
+compares with or stores the text calls `as_str()`. `KindRegistry::register`
+no longer checks the namespace at run time, because no unchecked ID can
+reach it. A game's own kinds are declared in `steelgum.json` without a
+Rust type, so they stay strings. Kind history (the snapshots in
+`schemas/`) keeps kind IDs stable, so they need no UUID.
 
 ## Operations
 
@@ -157,7 +182,7 @@ pub struct Operation {
     pub name: &'static str,
     /// One or two sentences for agents and the generated tables.
     pub description: &'static str,
-    /// The code that owns it, from `registry::here!()`.
+    /// The code that owns it, from `steelgum::here!()`.
     pub owner: Owner,
     pub reads: &'static [Data],
     pub writes: &'static [Data],
@@ -174,8 +199,10 @@ pub struct Operation {
     pub renamed_from: &'static [&'static str],
 }
 
-/// The package and module of a definition. `here!()` fills it in at the
-/// definition, so it cannot drift when code moves.
+/// The package and module of a definition. `steelgum::here!()` fills it
+/// in at the definition, so it cannot drift when code moves. The macro is
+/// exported at the crate root, as `#[macro_export]` requires; it expands
+/// `env!("CARGO_PKG_NAME")` in the calling crate.
 pub struct Owner {
     pub package: &'static str, // env!("CARGO_PKG_NAME")
     pub module: &'static str,  // module_path!()
@@ -220,12 +247,28 @@ pub enum Reach {
     PeopleOnly(&'static str),
 }
 
-/// A heading on a page in `docs/`, as its GitHub anchor.
-pub struct DocsAnchor {
-    pub page: &'static str,
-    pub anchor: &'static str,
+/// A heading on a page in `docs/`, as its GitHub anchor. `new` is a
+/// `const fn` that fails the build unless the page is labels separated by
+/// `/` ending in `.md` and the anchor is a label without `#`. The hygiene
+/// rule `docs-anchor` checks that the heading exists.
+pub struct DocsAnchor { page: &'static str, anchor: &'static str }
+
+/// A day written in source. `new` is a `const fn` that fails the build
+/// for a day that does not exist or a year outside 2025 to 9999.
+pub struct Date { year: u16, month: u8, day: u8 }
+
+/// A removed item of any registry, so its ID is never reused.
+pub struct Retired<Id> {
+    pub id: Id,
+    pub name: &'static str,
+    pub on: Date,
+    pub reason: &'static str,
 }
 ```
+
+R1 builds these types in `steelgum/registry.rs`, with the IDs in
+`registry/ids.rs`, `Date` in `registry/date.rs` and `DocsAnchor` in
+`registry/docs_anchor.rs`.
 
 `Owner` holds the package and module rather than `file!()`, because
 `file!()` gives paths relative to whichever workspace compiled the crate.
@@ -243,16 +286,18 @@ this on 2026-12-05: see [decision 2](#decisions).
 ```rust
 // steelgum/references.rs
 pub mod operations {
-    use crate::registry::{Access, Data, DocsAnchor, Foreign, Operation, OperationId, Reach, here};
-    use crate::{materials, scene_kind};
+    use crate::kinds::EngineKind;
+    use crate::materials::MaterialLibrary;
+    use crate::registry::{Access, Data, DocsAnchor, Foreign, Operation, OperationId, Reach};
+    use crate::{SCENE_KIND, here};
 
     pub static RENAME: Operation = Operation {
         id: OperationId::new("01938a5e-0000-7000-8000-000000000000"),
         name: "references.rename",
         description: "Rename an object, group or material and every typed reference to it in one validated edit.",
         owner: here!(),
-        reads: &[Data::Kind(scene_kind::SCENE), Data::Kind(materials::KIND), Data::Foreign(Foreign::GameSource)],
-        writes: &[Data::Kind(scene_kind::SCENE), Data::Kind(materials::KIND)],
+        reads: &[Data::Kind(SCENE_KIND), Data::Kind(MaterialLibrary::ID), Data::Foreign(Foreign::GameSource)],
+        writes: &[Data::Kind(SCENE_KIND), Data::Kind(MaterialLibrary::ID)],
         access: Access::AuthoredWrite,
         needs: &[],
         idempotent: false,
@@ -326,7 +371,7 @@ pub enum WindowOnly {
 ```
 
 The `WindowOnly` variants are today's reason constants in
-`capability_coverage/table.rs` (`NAVIGATION`, `VIEW`, `PLAY_SESSION`,
+`capability_coverage/exemptions.rs` (`NAVIGATION`, `VIEW`, `PLAY_SESSION`,
 `PLAYBACK`, `STUDIO`, `SWITCH_PROJECT`, `UNDO`), plus `ReviewRequest` for
 `review.save_flag`.
 
@@ -723,7 +768,7 @@ A removed item moves to its registry's retired list, with its UUID, last
 name, the date and the reason:
 
 ```rust
-pub static RETIRED: &[Retired] = &[Retired {
+pub static RETIRED: &[Retired<OperationId>] = &[Retired {
     id: OperationId::new("…"),
     name: "look.read",
     on: Date::new(2026, 12, 20),
@@ -740,12 +785,12 @@ Each list today becomes a registry, then the list is deleted.
 
 | Today | Becomes | Step |
 | --- | --- | --- |
-| `capability_coverage/table.rs` `OPERATIONS` | `Operation` statics in the owning modules. The free-text owner becomes `here!()` | R2, R5 |
+| `capabilities/table.rs` `OPERATIONS` | `Operation` statics in the owning modules. The free-text owner becomes `here!()` | R2, R5 |
 | `MISSING_SURFACES`, `Gap:` reasons | `operation-surface-gap` ledger counts, with their Tool requests rows | R7, R8 |
 | `MISSING_SURFACES`, `app.update` | `Reach::PeopleOnly` on the operation | R2 |
 | `SURFACES_WITHOUT_OPERATION` | `Purpose::WindowOnly`, `Purpose::Internal` and `Purpose::Help` on each command and command line | R5, R6 |
 | `NAMING_EXEMPTIONS` | `naming_exemption` on `steelgum_server` | R5 |
-| `capability_coverage.rs` tests | compile-time types, the `registry::*` tests and the hygiene rules above | R7 |
+| `capability_coverage.rs` and `capability_coverage/` tests | compile-time types, the `registry::*` tests and the hygiene rules above | R7 |
 | Parsing `cargo dev` usage text | `cargo dev describe --json` and `cargo-dev.json` | R6 |
 | `steelgum --live` `match` in `parse_cli` | `LIVE_COMMANDS` | R6 |
 | Hand-set MCP `annotations` and "Needs a running Steelgum window." | generated from operations | R5 |
@@ -781,13 +826,13 @@ the same time in separate worktrees.
 
 | Step | Needs | Runs with | Does | Files |
 | --- | --- | --- | --- | --- |
-| R1 | none | none | Registry types: `Uuid::parse_const`, `OperationId`, `CommandId`, `KindId`, `Operation`, `Access`, `Need`, `Data`, `Foreign`, `Reach`, `Owner` and `here!()`, `DocsAnchor`, `Retired`, `Date`. Every kind's `ID` becomes a `KindId`. `cargo dev mint-uuid`. Unit tests of the const checks | `steelgum/identity.rs`, `steelgum/registry.rs` and `registry/ids.rs` (new), `steelgum/lib.rs`, `steelgum/kinds.rs` and each kind's module, `gpui/local_kinds.rs`, `tools/steelgum-dev/src/main.rs` |
+| R1 (in progress) | none | none | Registry types: `Uuid::parse_const`, `OperationId`, `CommandId`, `KindId`, `Operation`, `Access`, `Need`, `Data`, `Foreign`, `Reach`, `Owner` and `here!()`, `DocsAnchor`, `Retired`, `Date`. Every kind's `ID` becomes a `KindId`. `cargo dev mint-uuid`. Unit tests of the const checks | `steelgum/identity.rs`, `steelgum/registry.rs` and `registry/ids.rs`, `registry/date.rs`, `registry/docs_anchor.rs` (new), `steelgum/kinds/id.rs` (new), `steelgum/lib.rs`, `steelgum/kinds.rs`, `kinds/registry.rs` and each kind's module in every workspace, `gpui/capabilities/table.rs`, `tools/steelgum-dev/src/main.rs` and `mint_uuid.rs` (new) |
 | R2 | R1 | R3 | Operation definitions in the engine crates, one `OPERATIONS` per owning module and one `operations()` per crate: `project`, `references`, `scene_links`, `scene_ops`, `documents`, `materials`, `assets`, `look`, `compatibility`, `verify_game`, `playtest`, `job`, `identity::files`, `steelgum_model`, `steelgum_update` | those modules in `crates/steelgum/src`, `crates/steelgum-model/src/lib.rs`, `crates/steelgum-update/src/lib.rs` |
 | R3 | none | R1, R2 | `docs/registry/ownership.json` from today's page with minted UUIDs; `scripts/registry_data.py` loader with validation; `scripts/registry_docs.py` writing [Ownership](ownership.md)'s generated sections and `scripts/concerns.py`; rules `owner-path`, `split-ownership` and `generated-out-of-date`, with tests | `docs/registry/ownership.json`, `docs/ownership.md`, `scripts/registry_data.py`, `scripts/registry_docs.py`, `scripts/concerns.py`, `scripts/hygiene_registry.py`, `scripts/hygiene.py`, `scripts/hygiene_ledger.json`, `scripts/test_registry_*.py` |
 | R4 | R3 | R2 | `scripts/hygiene_rules.py` with every rule's UUID, `catches`, `fix`, `ledgered` and `enforces`; `hygiene.py` reads it; rules take owner paths from concerns; `hygiene-rules.json` and [Hygiene](hygiene.md)'s rules table generated; rules `rule-enforces-unknown` and `owner-unenforced` | `scripts/hygiene_rules.py`, `scripts/hygiene.py`, `scripts/hygiene_owners.py`, `scripts/hygiene_rust.py`, `scripts/hygiene_output.py`, `scripts/registry_docs.py`, `docs/hygiene.md`, `docs/generated/hygiene-rules.json`, `scripts/hygiene_ledger.json`, tests |
 | R5 | R2 | R6 | MCP: `McpTool`, `ToolName`, the vocabulary in `naming.rs`, every tool group as `McpTool` statics with table dispatch, generated annotations; desktop-crate operations (`studio`, `game_capture`, `review_flags`, `live_bridge`, `mcp_supervisor`, `editor::project_changes`, `editor::workspace::commands`) and `gpui/registry.rs` `operations()` | `gpui/live_bridge/tool.rs` and `naming.rs` (new), `gpui/live_bridge/mcp.rs`, `project_tools.rs`, `project_tools/*.rs`, `authoring_tools.rs`, `editor_tools.rs`, `gpui/mcp_supervisor.rs` and its relay, `gpui/studio.rs`, `gpui/review_flags.rs`, `gpui/registry.rs` (new) |
 | R6 | R2 | R5 | Editor commands get `CommandId` and `Purpose`, callers use the constants, `LazyLock` goes; `CliCommand` gets `Purpose`; `LIVE_COMMANDS`; the `cargo dev` command table and `cargo dev describe --json [--write | --check]` with `docs/generated/cargo-dev.json`; `verify.py` runs its check | `gpui/editor/workspace/commands.rs`, `commands/*.rs`, every `invoke_command` caller, `gpui/cli.rs`, `gpui/live_bridge.rs`, `tools/steelgum-dev/src/*.rs`, `scripts/verify.py`, `docs/generated/cargo-dev.json` |
-| R7 | R4, R5, R6 | none | `steelgum --describe --json [--write PATH | --check PATH]`; the `registry::*` tests; commit `docs/generated/registries.json`; `verify.py` runs the check; delete `capability_coverage.rs` and its folder | `gpui/registry.rs`, `gpui/registry/describe.rs` (new), `gpui/cli.rs`, `gpui/editor/workspace.rs`, `gpui/editor/workspace/capability_coverage*` (deleted), `scripts/verify.py`, `docs/generated/registries.json` |
+| R7 | R4, R5, R6 | none | `steelgum --describe --json [--write PATH | --check PATH]`; the `registry::*` tests; commit `docs/generated/registries.json`; `verify.py` runs the check; delete `capability_coverage.rs` and its folder, and the hand-kept `OPERATIONS` in `capabilities/table.rs` (`steelgum_list_capabilities` reads the registry instead) | `gpui/registry.rs`, `gpui/registry/describe.rs` (new), `gpui/cli.rs`, `gpui/editor/workspace.rs`, `gpui/editor/workspace/capability_coverage*` (deleted), `gpui/capabilities.rs`, `gpui/capabilities/table.rs`, `scripts/verify.py`, `docs/generated/registries.json` |
 | R8 | R7 | R9 | Hygiene over the dumps: `uuid-literal`, `registry-unlisted`, `registry-ids-stable`, `command-name-literal`, `operation-surface-gap` with its starting ledger, `operation-gap-request`, `operation-reach-stale`, `write-without-dry-run` with its ledger, `operation-owner-unregistered`, `docs-anchor`, `tool-vocabulary`, with tests | `scripts/hygiene_registry.py`, `scripts/hygiene_ids.py` (new), `scripts/hygiene_rules.py`, `scripts/hygiene.py`, `scripts/hygiene_ledger.json`, `scripts/test_hygiene_registry.py`, `scripts/test_hygiene_ids.py` |
 | R9 | R7 | R8 | Generated sections in [Agent interface](agent-interface.md): Available tools, Verbs, Nouns, Not verbs, Capability coverage, Editor commands, Command lines; rewrite the prose around them for the new checks | `scripts/registry_docs.py`, `docs/agent-interface.md`, `apps/steelgum-gpui/README.md` |
 | R10 | R8, R9 | none | Bring [Agent guidelines](../AGENTS.md), [Ownership](ownership.md) and this page up to date as built; record the rules in [Hygiene](hygiene.md) | `AGENTS.md`, `docs/registries.md`, `docs/ownership.md`, `docs/hygiene.md` |
@@ -795,7 +840,7 @@ the same time in separate worktrees.
 Parallel groups: R1 with R3; then R2 with R4; then R5 with R6; then R8
 with R9. R7 and R10 run alone.
 
-The capability coverage test keeps running on `table.rs` until R7 deletes
+The capability coverage test keeps running on `capabilities/table.rs` until R7 deletes
 it, so R2, R5 and R6 add definitions beside the old table without removing
 it. R7 removes the coverage test and R8 adds its replacement rules, so R7
 and R8 reach `dev` in the same push.

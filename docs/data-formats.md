@@ -1016,7 +1016,9 @@ from Groundsector `365ac68`.
 | Character profiles | `steelgum/character.rs` (porting item 8) | `steelgum.character-profile` | 3 (headed) | 3 | `None` | 0 | version 2 adds tier `directions`, `controls.tier_locks` and `drains`; the step from 1 gives every tier `any` direction, no locks and no drains. Version 3 adds `look.free_look`; the step from 2 writes `none` on a free look. No format step changes it |
 | Recipes | `steelgum/recipe.rs` | `steelgum.recipe` | 1 (headed) | 1 | `None` | 0 | built |
 | Locomotion profiles | `steelgum/animation/locomotion.rs` (porting item 11) | `steelgum.locomotion-profile` | 1 (headed) | 1 | `None` | 0 | built |
-| Rig maps | `steelgum/animation/retarget.rs` (porting item 11) | `steelgum.rig-map` | 1 (headed) | 1 | `None` | 0 | built |
+| Rig maps | `steelgum/animation/retarget.rs` (porting item 11) | `steelgum.rig-map` | 2 (headed) | 2 | `None` | 0 | version 2 adds the `hand`, `forearm` and `finger` drivers; a version 1 map upgrades unchanged |
+| Hold profiles | `steelgum/animation/hold.rs` (porting item 11) | `steelgum.hold-profile` | 1 (headed) | 1 | `None` | 0 | built |
+| Hold frames | `steelgum/animation/hold.rs` (porting item 11) | `steelgum.hold-frames` | 1 (headed) | 1 | `None` | 0 | built; names each item's model |
 | `steelgum-game-ledger.json` | `scripts/game_ledger_versions.py` | `steelgum.game-ledger` | 2 | 3 | `VersionOnly { through: 2 }` | 1 | F4 |
 | `examples/door-game/input.json` | `examples/door-game/src/lib.rs` | none: moves into the example's `steelgum.json` `input` block and is deleted | none | removed | n/a | 0 | F2 |
 

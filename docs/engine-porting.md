@@ -40,8 +40,9 @@ first. Line counts include tests.
 
 Item 11 is partly built in Steelgum: locomotion (gaits per stance,
 postures per motion phase and the blend between them), limb IK and foot
-fitting on uneven ground, and retargeting through rig maps. Holds, the hand
-and finger drivers and the runner plugin come next (see
+fitting on uneven ground, and retargeting through rig maps, holds (hold
+frames on items and hold styles) with hand, forearm and finger drivers. The
+runner plugin comes next (see
 [Switching Groundsector to procedural animation](#switching-groundsector-to-procedural-animation)).
 
 Item 11 also rebuilds the skeletons of Groundsector's flat body and
@@ -828,13 +829,29 @@ What switches now. In one change set, Groundsector:
    clip source (a `gait` at speed 0 is the idle stance). The walk strips in
    `body_previews/walk_strips.rs` become those calls.
 
-What stays until the next cut: `training/infantry/hold*.rs` (aim and hold
-poses), `body_rig/{thumbs, trigger}.rs`, and the hand, finger and forearm
-twist drivers. These wait for `steelgum::animation::hold` (hold frames on
-items) and for hand drivers in the rig map. Until then the game applies
-its hold on top of the engine's figure, which is game code on the ledger
-under porting item 11. The runner plugin that advances `Locomotion` for
-every character is a Tool request.
+Holds are ported too (`steelgum::animation::hold`, rig map version 2).
+In the same change set Groundsector:
+
+5. **Holds.** Adds `profiles/hold.json` and `profiles/hold-frames.json`
+   from the `steelgum.hold-profile` and `steelgum.hold-frames` examples,
+   which carry `training/infantry/hold.rs`'s constants and the arsenal
+   catalogue's `hands`, `trigger`, `stock` and `sight` for each weapon.
+   Grasps replace `body_rig.rs`'s `RELAXED`, `GRIPPING`, `TRIGGER`,
+   `CUPPED` and `THUMB_SHARE`; a two-handed pistol's thumb contacts replace
+   `thumbs.rs`'s tip offsets. Until the arsenal catalogue moves into
+   Steelgum (porting item 12) the hold frames are their own document; the
+   catalogue keeps its other fields.
+6. **Code.** Calls `hold::hold(&mut figure, &HoldRequest { .. })` after
+   `Locomotion::advance` and passes `held.detail` to `RigSolver::pose`,
+   placing the weapon model at `held.item`. That deletes
+   `training/infantry/hold.rs`, `hold/head.rs`, `body_rig.rs` and
+   `body_rig/{thumbs, trigger}.rs`. The arsenal's `hands` block and
+   `HAND_HALF_*` constants go once the catalogue stops reading them.
+
+The trigger finger now reaches its contact with the same tip-first turn
+as the thumbs, rather than `trigger.rs`'s bend-and-spread limits; compare
+the hands in the demo strips before deleting the game copy. The runner
+plugin that advances `Locomotion` for every character is a Tool request.
 
 ## Game code audit
 

@@ -2394,10 +2394,29 @@ holds still; nothing in it knows about weapons or soldiers.
   skeleton its map fits. `RigSolver::pose` gives the skeleton's local pose;
   undriven joints, such as fingers, keep their rest pose under their
   parent.
+- **Holds.** A `steelgum.hold-frames` document says where each item is
+  held, in the item's model space (+X right, +Y up, -Z ahead): the primary
+  and support hands' palm frames and the grasp each takes, an optional
+  brace point, the sight point and points digits rest on, such as a
+  trigger. A `steelgum.hold-profile` says how one body holds anything: its
+  primary side, hand size, named grasps (a curl per digit), where its eye
+  sits, and hold styles, the posture presets for a held item (shoulder
+  lift, lean, blade turn, brace point on the shoulder, cheek weld and
+  sight relief, the ready carry and elbow poles). `hold::hold` changes a
+  posed figure to aim or carry an item, and returns the item's placement
+  and a `retarget::Detail`: each hand's frame, digit curls and contacts,
+  and the face's direction.
+- **Hands.** Rig map version 2 adds `hand`, `forearm` and `finger`
+  drivers. A held hand turns to its item frame, its forearm takes `twist`
+  of that roll, its digits curl by their grasp, and a digit with a
+  contact reaches for it, tip first. A free hand stays rigid with its
+  forearm. `RigSolver::pose(figure, feet, detail)` takes the detail;
+  `Detail::open()` is free hands with straight digits.
 - **Bakes.** `locomotion::bake` bakes a steady gait (stance, speed,
   heading, cycles, frame rate) or a held posture into a `Clip` with root
-  motion. `steelgum_render` and `steelgum_animation_strip` accept it as a
-  clip source `{"locomotion": {"profile", "rig_map", "bake"}}`, so agents
+  motion, optionally holding an item, whose model rides along as an
+  attachment. `steelgum_render` and `steelgum_animation_strip` accept it as a
+  clip source `{"locomotion": {"profile", "rig_map", "bake", "hold"}}`, so agents
   and the Asset Studio view procedural motion through the same path as any
   clip.
 
@@ -2407,9 +2426,8 @@ Cost, measured in release on a 53-joint skeleton
 a character and the rig solve about 5 to 8 µs, so one character costs
 about 10 µs a frame and 100 cost about 0.8 ms a frame on one core.
 
-Not yet built: holds (hold frames on items, posture presets for a held
-item), the hand, finger, thumb and forearm-twist drivers, and the runner
-plugin that advances `Locomotion` for every character each frame.
+Not yet built: the runner plugin that advances `Locomotion` for every
+character each frame.
 
 ### Bevy upgrades
 

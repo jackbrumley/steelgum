@@ -3184,9 +3184,74 @@
         {
           "kind": "symbol",
           "name": "RigSolver::world"
+        },
+        {
+          "kind": "symbol",
+          "name": "Detail"
+        },
+        {
+          "kind": "symbol",
+          "name": "hand_basis"
         }
       ],
       "never": "Map figure segments onto joints by name in a game, or keep a second world-space rig solve.",
+      "tests": []
+    },
+    {
+      "uuid": "01a24a87-2653-76d7-a082-933aa9fe670e",
+      "name": "holds",
+      "group": "engine-systems",
+      "concern": "Holds: hold profiles, hold frames on items, placing a held item and the hand detail it gives the rig solver",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "crates/steelgum/src/animation/hold.rs"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "kind-id",
+          "name": "steelgum.hold-profile",
+          "detail": "in the kind registry"
+        },
+        {
+          "kind": "kind-id",
+          "name": "steelgum.hold-frames",
+          "detail": "in the kind registry"
+        },
+        {
+          "kind": "symbol",
+          "name": "HoldProfile"
+        },
+        {
+          "kind": "symbol",
+          "name": "HoldFrames"
+        },
+        {
+          "kind": "symbol",
+          "name": "hold"
+        },
+        {
+          "kind": "symbol",
+          "name": "HoldRequest"
+        },
+        {
+          "kind": "symbol",
+          "name": "check_grasps"
+        },
+        {
+          "kind": "symbol",
+          "name": "load_profile"
+        },
+        {
+          "kind": "symbol",
+          "name": "load_frames"
+        }
+      ],
+      "never": "Place a held item, aim it, or curl digits around it in a game or runner, or keep hand frames or grasp curls outside these documents.",
       "tests": []
     },
     {

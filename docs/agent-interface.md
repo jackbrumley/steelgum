@@ -885,13 +885,19 @@ A procedural gait or posture is baked on the fly from a locomotion
 profile and a rig map, so tuning a profile with `steelgum_edit_document`
 and drawing a strip is the whole loop. `bake` is a `gait` (`stance`,
 `speed` in m/s, `heading_degrees` off the facing, `steady` for a body
-steadying a held item, `cycles`, `fps`) or a `posture` (`id`, `seconds`):
+steadying a held item, `cycles`, `fps`) or a `posture` (`id`, `seconds`).
+An optional `hold` makes the body hold an item throughout: `profile` (a
+`steelgum.hold-profile`), `frames` (a `steelgum.hold-frames`), `item`,
+`style`, `mode` (`aim` or `ready`) and `aim_degrees` (turn left, lift).
+The item's model is drawn in the hands:
 
 ```json
 {"assets": [{"path": "assets/base-male.glb"}],
  "clip": {"locomotion": {"profile": "locomotion", "rig_map": "body-rig",
    "bake": {"kind": "gait", "stance": "crouch", "speed": 2.34,
-            "heading_degrees": 0, "steady": false, "cycles": 1, "fps": 30}}},
+            "heading_degrees": 0, "steady": true, "cycles": 1, "fps": 30},
+   "hold": {"profile": "body-hold", "frames": "item-holds", "item": "m4a1",
+            "style": "shouldered", "mode": "ready", "aim_degrees": [0, 0]}}},
  "times": {"count": 6},
  "views": [{"name": "side", "ortho": "left"}],
  "overlays": {"contacts": {"joints": ["foot_l", "foot_r"]}}}

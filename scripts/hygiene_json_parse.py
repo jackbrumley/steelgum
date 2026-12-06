@@ -32,7 +32,7 @@ NOT_KIND_FILES = {
     "crates/steelgum/src/verify_game/dependency.rs":
         "reads the output of cargo metadata.",
     "crates/steelgum/src/kinds/upgrade/ledger.rs":
-        "reads the JSON report the game's own ledger script prints on stdout.",
+        "reads the JSON report the built-in ledger versions module prints on stdout.",
     "crates/steelgum/src/playtest.rs":
         "reads the JSON report a playtest child process prints on stdout.",
     "crates/steelgum/src/capture.rs":

@@ -4,7 +4,7 @@ use super::*;
 use crate::{CollisionLayer, CollisionLayers};
 
 fn blocks(folder: &tempfile::TempDir, id: &str) -> CollisionLayers {
-    let text = std::fs::read_to_string(folder.path().join("room.json")).unwrap();
+    let text = std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap();
     Scene::from_json(&text).unwrap().object(id).unwrap().blocks
 }
 
@@ -27,7 +27,7 @@ fn set_object_replaces_the_layers_and_create_object_blocks_every_layer_by_defaul
     );
     assert_eq!(blocks(&folder, "crate"), CollisionLayers::ALL);
     assert!(blocks(&folder, "marker").is_empty());
-    let text = std::fs::read_to_string(folder.path().join("room.json")).unwrap();
+    let text = std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap();
     assert!(
         text.contains(r#""blocks": ["camera", "projectiles"]"#)
             || text.contains(r#""blocks":["camera","projectiles"]"#),

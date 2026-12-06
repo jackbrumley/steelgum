@@ -84,7 +84,7 @@ learning from the first game.
 ## First milestone
 
 The first example is a room that opens a door when the player steps on a
-pressure plate. Its authored file is `examples/door-game/scenes/room.json`.
+pressure plate. Its authored file is `scenes/room.json`.
 The game runs a fixed 20 ms simulation step. The headless CLI can load an
 edited scene, run a scripted playthrough and report its final state as JSON.
 The Bevy runner consumes the same scene and game logic, with an interactive

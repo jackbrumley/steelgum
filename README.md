@@ -104,6 +104,7 @@ then in the places its installers use.
 | ALSA development files | Game builds | Optional | build games that play sound | Any |
 | Blender | Assets | Optional | run asset recipes | 4.2 |
 | sccache | Development speed | Recommended | compile Steelgum from source quickly, sharing one cache across worktrees | 0.21.0 |
+| Python 3 | Projects | Optional | upgrade the game ledger of a project that has one | 3.8 |
 
 **Git.** The Changes panel reads `git status --porcelain=v1`, which Git 2.11 introduced.
 
@@ -180,6 +181,16 @@ then in the places its installers use.
 - Windows, make Cargo use it (PowerShell): `` Add-Content "$env:USERPROFILE\.cargo\config.toml" "`n[build]`nrustc-wrapper = `"sccache`"" ``
 - Windows: [sccache prebuilt releases](https://github.com/mozilla/sccache/releases)
 - Windows: Installed editors do not need it. Run `sccache --show-stats` during a build: cache hits should rise.
+
+**Python 3.** The game ledger's versions module (`scripts/game_ledger_versions.py`), which a project upgrade runs, uses assignment expressions and positional-only parameters from Python 3.8.
+
+- Linux, apt (Debian, Ubuntu): `sudo apt install python3`
+- Linux, dnf (Fedora): `sudo dnf install python3`
+- Linux, pacman (Arch): `sudo pacman -S python`
+- Linux: [Python](https://www.python.org/downloads/)
+- Windows, winget: `winget install --id Python.Python.3.12 -e`
+- Windows: [Python](https://www.python.org/downloads/windows/)
+- Windows: Restart Steelgum afterwards so it sees the new PATH.
 <!-- end setup-table -->
 
 ## Open the workspace
@@ -339,7 +350,7 @@ cargo test --workspace
 
 The demo prints the final game state as JSON and exits with an error if the
 player fails to reach the goal. Inspect a room file with
-`cargo run -p door-game -- --inspect examples/door-game/scenes/room.json`.
+`cargo run -p door-game -- --inspect scenes/room.json`.
 
 The Bevy runner pins Rust 1.99.1. Interactive play requires a
 working graphical session and graphics adapter.

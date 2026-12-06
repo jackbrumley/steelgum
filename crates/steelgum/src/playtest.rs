@@ -199,7 +199,7 @@ pub fn project_runner(worktree: &Path) -> Result<Executable, PlaytestError> {
 /// named by `expected_transitions` are searched too, with their own links.
 pub fn validate_route(root: &Path, route: &Path, text: &str) -> Result<(), PlaytestError> {
     let info = RouteInfo::parse(route, text)?;
-    let scenes = crate::scene_directory::SceneDirectory::load(root, &[])?;
+    let scenes = crate::scene_directory::SceneDirectory::load(root)?;
     let reachable =
         crate::scene_links::LinkedScenes::reachable(root, &info.seeds(route, &scenes)?)?;
     for uuid in [info.expected_trigger, info.expected_door]
@@ -285,7 +285,7 @@ pub fn run(
     let expects_door_event = info.expected_trigger.is_some();
     let original_route_sha256 = fingerprint(&route_bytes);
     drop(route_bytes);
-    let scenes = crate::scene_directory::SceneDirectory::load(worktree, &[])?;
+    let scenes = crate::scene_directory::SceneDirectory::load(worktree)?;
     let scene = info.start(route, &scenes)?;
     let traced = trace_state || info.trace_state;
     let scene_file = resolve_project_path(worktree, &scene)?;

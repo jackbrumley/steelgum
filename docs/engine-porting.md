@@ -87,7 +87,7 @@ draws lenses, and gives the rig and lens cameras the displayed scene's
 `far_clip`. A capture shot's `rig` names the rig to show. The door game's
 camera is now a profile with an overview, a first-person view and a
 shoulder view with fallback spots; its scene
-`examples/door-game/scenes/camera-walls.json` puts the player against a
+`scenes/camera-walls.json` puts the player against a
 wall and in corners to show them, with shots such as
 `{"name": "corner", "position": [1.45, 4.3], "rig": "shoulder"}`. See
 [Camera rigs](architecture.md#camera-rigs).
@@ -676,6 +676,47 @@ Groundsector takes this Steelgum, it:
    missing file is an error naming the file that names it.
 6. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
    --update-baseline`; the game shrinks by about 100 lines.
+
+## Switching Groundsector's body preview export
+
+`groundsector --export-body-previews DIR` (`src/training_view/body_previews.rs`)
+serialises `StaticModel` itself, which no longer has a serde form, and
+`tools/bake_body_previews.py` replaces `assets/base-body/previews/` with a
+fresh folder. Under preview model version 2 each file has its own `uuid`,
+so recreating the folder would give every preview a new identity. Steelgum
+now writes preview models; the game switches in one change set:
+
+1. Delete `write` in `body_previews.rs`, and its `serde_json::to_vec` of
+   `StaticModel` and the re-read with `StaticModel::read`. Where `export`
+   called it, write each look in place in the project instead of in `DIR`:
+
+   ```rust
+   let name = format!("assets/base-body/previews/{key}.json");
+   let current = match steelgum::documents::read(root, &name) {
+       Ok(read) => Some(read.sha256),
+       Err(steelgum::documents::DocumentError::Missing { .. }) => None,
+       Err(error) => return Err(error.into()),
+   };
+   steelgum::rendering::model::save_preview_model(root, &name, &parts, current.as_deref())?;
+   ```
+
+   A new look gets a minted UUID; an existing one keeps its UUID and only
+   its `parts` change. The whole document is checked as
+   `steelgum.preview-model` and refused over 4 MiB before anything is
+   written, so the read-back check goes too.
+2. Drop the `DIR` argument and the temporary folder, `rmtree` and
+   `copytree` in `tools/bake_body_previews.py`: the export writes in place.
+3. Write the `preview_models` bindings with
+   `steelgum --edit-document --sha256 SHA steelgum.json PATCH.json` (a
+   `replace` of the Training Lane profile's `preview_models`) instead of
+   splicing the manifest text in Python.
+4. A look the bake no longer produces leaves its old file behind until
+   Steelgum has a document delete (logged in **Tool requests**); delete it
+   by hand meanwhile, with its binding.
+
+The posing and CPU skinning in `body_previews.rs` stay game code until
+porting item 11 (procedural animation) moves rig solving and holds into
+Steelgum; then the export becomes a render of the scene's posed looks.
 
 ## Game code audit
 

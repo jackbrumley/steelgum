@@ -36,10 +36,6 @@ pub(super) const MISSING_SURFACES: &[Exemption] = &[
         "Gap: no editor command or CLI lists documents, reads one or describes a registered kind's schema",
     ),
     exempt(
-        "document.edit",
-        "Gap: no CLI patches or creates a document; the Game Settings page edits only game settings, outside the command registry",
-    ),
-    exempt(
         "input.edit",
         "Gap: no editor command or CLI edits an input action's bindings or mode; agents patch the manifest's /input/actions with steelgum_edit_document",
     ),

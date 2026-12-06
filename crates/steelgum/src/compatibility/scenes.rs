@@ -20,12 +20,10 @@ use steelgum_platform::error_chain::ErrorChain;
 pub(super) fn check(
     root: &Path,
     manifest: Option<&ProjectManifest>,
-    start: Option<&Path>,
     materials: Option<&Option<MaterialLibrary>>,
     report: &mut CompatibilityReport,
 ) {
-    let seeds: Vec<PathBuf> = start.into_iter().map(Path::to_owned).collect();
-    let paths = match scene_paths(root, &seeds) {
+    let mut paths = match scene_paths(root) {
         Ok(paths) => paths,
         Err(error) => {
             report.error(Problem::new(
@@ -36,6 +34,14 @@ pub(super) fn check(
             return;
         }
     };
+    // The starting scene is read even when its file is missing, so a
+    // missing one is reported as unreadable rather than skipped.
+    if let Some(manifest) = manifest
+        && !paths.contains(&manifest.scene)
+    {
+        paths.push(manifest.scene.clone());
+        paths.sort();
+    }
     let hidden = |id: &str| {
         manifest
             .and_then(|manifest| manifest.rendering.as_deref())

@@ -411,7 +411,7 @@ fn scene(
     let named = route.and_then(|route| route.scene);
     match (named, project) {
         (Some(scene), Some(project)) => {
-            let scenes = steelgum::scene_links::SceneDirectory::load(&project.root, &[])
+            let scenes = steelgum::scene_links::SceneDirectory::load(&project.root)
                 .map_err(|error| ErrorChain(&error).to_string())?;
             let path = scenes
                 .resolve(scene)

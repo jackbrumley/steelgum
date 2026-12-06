@@ -185,7 +185,7 @@ pub(crate) const OPERATIONS: &[Operation] = &[
         Action::Authors,
         &["steelgum_edit_document"],
         &[],
-        &[],
+        &["steelgum --edit-document"],
     )
     .every_kind(),
     op(

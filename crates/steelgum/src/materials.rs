@@ -181,6 +181,14 @@ pub enum MaterialError {
     UnknownMaterial { object: String, material: String },
     #[error("{MATERIALS_FILE} defines no material {0:?}")]
     Undefined(String),
+    #[error(
+        "{MATERIALS_FILE} defines no material with the UUID {0}. Omit \"uuid\" to add a new material"
+    )]
+    UnknownUuid(Uuid),
+    #[error(
+        "{MATERIALS_FILE} already has a material {id:?}. To replace it, give its \"uuid\" {uuid}; to add a new material, choose another id"
+    )]
+    ReplacedWithoutUuid { id: String, uuid: Uuid },
     #[error("{MATERIALS_FILE} changed on disk. Read it again before editing")]
     Stale,
     #[error("could not save {path}")]

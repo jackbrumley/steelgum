@@ -53,7 +53,7 @@ pub const EDITOR_KINDS: &[&str] = &[
     "steelgum.review-flags",
 ];
 /// Kinds a script owns, with no Rust type: `steelgum.game-ledger` belongs
-/// to `scripts/game_audit_ledger.py`, whose tests run its migration steps.
+/// to `scripts/game_ledger_versions.py`, whose tests run its migration steps.
 /// [`check_files`] checks their snapshots, fixtures and example here.
 pub const SCRIPT_KINDS: &[&str] = &["steelgum.game-ledger"];
 
@@ -256,7 +256,7 @@ fn check_example_rules(kind: &Kind, example: &Value) -> Vec<String> {
 
 /// A project-relative path where a kind at `location` keeps a file named
 /// after the example, as a kind's rules may read the document's path.
-fn example_document(location: super::Location) -> PathBuf {
+pub(crate) fn example_document(location: super::Location) -> PathBuf {
     use super::Location;
     const STEM: &str = "example";
     match location {

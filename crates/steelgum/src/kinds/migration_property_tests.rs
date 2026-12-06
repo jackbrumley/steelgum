@@ -143,9 +143,10 @@ proptest! {
         check_upgrade(kind, &older)?;
         if let Ok(upgraded) = kind.upgrade(older, &fuzz::migration_context()) {
             let root = tempfile::tempdir().expect("a temporary folder");
+            let document = history::example_document(kind.location());
             let context = KindContext {
                 root: root.path(),
-                document: std::path::Path::new(history::FIXTURE_DOCUMENT),
+                document: &document,
                 named_files: NamedFiles::Skip,
             };
             if let Err(error) = kind.load(upgraded.value, &context) {

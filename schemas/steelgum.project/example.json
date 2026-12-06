@@ -3,7 +3,7 @@
   "version": 2,
   "uuid": "01a2421a-f69e-7bb3-8c0e-fffa05de1c49",
   "name": "Door Game",
-  "scene": "examples/door-game/scenes/room.json",
+  "scene": "scenes/room.json",
   "runner": {
     "manifest": "apps/door-game-bevy/Cargo.toml",
     "binary": "steelgum"
@@ -106,13 +106,13 @@
   },
   "gameplay_bindings": [
     {
-      "scene": "examples/door-game/scenes/room.json",
+      "scene": "scenes/room.json",
       "role": "exit-door",
       "object": "door",
       "requirement": {"blocks": "movement"}
     },
     {
-      "scene": "examples/door-game/scenes/room.json",
+      "scene": "scenes/room.json",
       "role": "door-plate",
       "object": "plate",
       "requirement": {"passes": "movement"}

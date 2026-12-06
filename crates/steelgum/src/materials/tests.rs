@@ -63,6 +63,7 @@ fn uuid(text: &str) -> Uuid {
 /// The concrete material as a tool would send it back to be saved.
 fn concrete_input() -> MaterialInput {
     MaterialInput {
+        uuid: Some(uuid(CONCRETE)),
         id: "concrete".into(),
         name: "Concrete".into(),
         base_color: [255; 3],
@@ -235,6 +236,7 @@ fn saves_new_and_changed_materials_and_rejects_stale_text() {
         Err(MaterialError::Stale)
     ));
 
+    material.uuid = None;
     material.id = "slab".into();
     material.textures.normal = Some("textures/missing.png".into());
     let error = save_material(root, Some(&receipt.after), material.clone()).unwrap_err();
@@ -276,6 +278,7 @@ fn saves_new_and_changed_materials_and_rejects_stale_text() {
 
     let empty = tempfile::tempdir().unwrap();
     let mut first = concrete_input();
+    first.uuid = None;
     first.textures = TextureInput::default();
     assert!(
         save_material(empty.path(), None, first.clone())
@@ -286,6 +289,50 @@ fn saves_new_and_changed_materials_and_rejects_stale_text() {
         save_material(empty.path(), None, first),
         Err(MaterialError::Stale)
     ));
+}
+
+#[test]
+fn replacing_a_material_needs_its_uuid() {
+    let folder = project();
+    let root = folder.path();
+    let mut material = concrete_input();
+    material.uuid = None;
+    let error = save_material(root, Some(LIBRARY), material.clone()).unwrap_err();
+    assert!(
+        matches!(&error, MaterialError::ReplacedWithoutUuid { id, uuid: found }
+            if id == "concrete" && *found == uuid(CONCRETE)),
+        "{error}"
+    );
+    assert!(error.to_string().contains(CONCRETE), "{error}");
+    let unknown = uuid("01a2421a-2bcd-7f3c-b60b-49c1773f6c99");
+    material.uuid = Some(unknown);
+    assert!(matches!(
+        save_material(root, Some(LIBRARY), material),
+        Err(MaterialError::UnknownUuid(found)) if found == unknown
+    ));
+    assert_eq!(
+        std::fs::read_to_string(root.join(MATERIALS_FILE)).unwrap(),
+        LIBRARY,
+        "a refused edit writes nothing"
+    );
+}
+
+#[test]
+fn a_replacement_named_by_uuid_keeps_it_under_a_new_id() {
+    let folder = project();
+    let root = folder.path();
+    let mut material = concrete_input();
+    material.id = "slab".into();
+    let receipt = save_material(root, Some(LIBRARY), material).unwrap();
+    assert!(!receipt.created);
+    assert_eq!(receipt.material.uuid, uuid(CONCRETE));
+    let library = MaterialLibrary::load(root).unwrap().unwrap();
+    let ids: Vec<_> = library
+        .materials
+        .iter()
+        .map(|found| found.id.as_str())
+        .collect();
+    assert_eq!(ids, ["slab", "paint"]);
 }
 
 #[test]

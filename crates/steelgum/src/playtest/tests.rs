@@ -5,7 +5,7 @@ use super::*;
 fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(), PlaytestError> {
     use std::process::Command;
 
-    const DEMO: &str = include_str!("../../../../examples/door-game/scenes/room.json");
+    const DEMO: &str = include_str!("../../../../scenes/room.json");
 
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
@@ -32,6 +32,7 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
         "Test",
     ]);
     std::fs::create_dir(root.join("playtests")).unwrap();
+    std::fs::create_dir(root.join("scenes")).unwrap();
     // The route names the demo scene and its objects by the UUIDs it holds.
     let demo: serde_json::Value = serde_json::from_str(DEMO).unwrap();
     let object = |label: &str| {
@@ -51,12 +52,12 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
     write(
         "steelgum.json",
         format!(
-            r#"{{{},"name":"Test","scene":"test.json","runner":null,"assets":null}}"#,
+            r#"{{{},"name":"Test","scene":"scenes/test.json","runner":null,"assets":null}}"#,
             crate::project::test_manifest::HEADER
         )
         .as_bytes(),
     );
-    write("test.json", DEMO.as_bytes());
+    write("scenes/test.json", DEMO.as_bytes());
     let executable = root.join("runner");
     steelgum_platform::test_support::write_executable(
         &executable,
@@ -96,7 +97,7 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
         "scene_sha256": scene_sha256, "ticks": 5, "goal_reached": false, "events": [],
         "assertions": [{
             "id": "target", "label": "Hit the target", "passed": false,
-            "detail": "Expected a hit", "scene": "test.json", "object": "plate"
+            "detail": "Expected a hit", "scene": "scenes/test.json", "object": "plate"
         }]
     });
     write("report.json", &serde_json::to_vec(&report).unwrap());

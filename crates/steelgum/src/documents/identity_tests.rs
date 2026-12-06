@@ -246,3 +246,13 @@ fn a_texture_path_resolves_through_its_sidecar() {
     );
     assert_eq!(planned.identity[1].id(), "textures/paint.png");
 }
+
+#[test]
+fn the_manifest_keeps_its_project_uuid() {
+    let folder = project();
+    let message = refused(
+        folder.path(),
+        json!([{"op": "replace", "path": "/uuid", "value": "01900000-0000-7000-8000-0000000000ff"}]),
+    );
+    assert!(message.contains("A file's UUID never changes"), "{message}");
+}

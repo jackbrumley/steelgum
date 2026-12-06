@@ -42,6 +42,7 @@ use steelgum_platform::error_chain::ErrorChain;
 pub mod header;
 pub mod history;
 mod migration;
+pub mod pattern;
 pub mod per_user;
 mod registry;
 pub mod upgrade;
@@ -51,7 +52,7 @@ pub use crate::json_schema::identity::{IdentitySite, SiteRole};
 pub use header::{FileHeader, HeaderError, Scope, UPGRADE_COMMAND, Unheaded};
 pub use migration::{LabelIndex, Migration, MigrationContext};
 pub use registry::{EngineKindsError, KindRegistry, engine, engine_kind, load};
-pub use upgrade::{ProjectUpgrade, UpgradeError, UpgradedFile, upgrade_project};
+pub use upgrade::{LEDGER_FILE, ProjectUpgrade, UpgradeError, UpgradedFile, upgrade_project};
 
 /// The ID namespace of kinds the engine defines, as in `steelgum.surface-materials`.
 pub const ENGINE_NAMESPACE: &str = "steelgum";
@@ -77,6 +78,10 @@ pub trait EngineKind: Serialize + DeserializeOwned + JsonSchema {
     const SCOPE: Scope;
     /// Which shipped versions stored less than the full header.
     const UNHEADED: Unheaded;
+    /// How a tool lays out the text of a document it writes. Documents
+    /// people read and diff are indented; bulk data, such as baked
+    /// geometry, is compact.
+    const LAYOUT: TextLayout = TextLayout::Indented;
 
     /// Steps that raise older shipped versions to the next one.
     fn migrations() -> Vec<Migration> {
@@ -139,6 +144,21 @@ pub enum FileBase {
     /// game's renderer loads images from.
     Assets,
 }
+
+/// How a tool lays out the text of a document it writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextLayout {
+    /// Nested containers on their own lines, and an edit keeps every
+    /// unchanged span of text, so a Git diff shows only the edit.
+    Indented,
+    /// One line of JSON, rewritten whole on every edit. For bulk data that
+    /// nobody reads line by line, where indentation would multiply the size.
+    Compact,
+}
+
+/// The top-level member a kind whose files carry their own identity
+/// stores the file's UUID in, such as a preview model's or the manifest's.
+pub const FILE_UUID_FIELD: &str = "uuid";
 
 /// Where a project keeps documents of a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,6 +253,7 @@ pub struct Kind {
     location: Location,
     scope: Scope,
     unheaded: Unheaded,
+    layout: TextLayout,
     schema: Value,
     migrations: Vec<Migration>,
     check: Box<Checker>,
@@ -263,6 +284,20 @@ impl Kind {
 
     pub fn unheaded(&self) -> Unheaded {
         self.unheaded
+    }
+
+    pub fn layout(&self) -> TextLayout {
+        self.layout
+    }
+
+    /// Whether a document of this kind holds its own file UUID in a
+    /// required top-level `uuid` member, so a tool that creates the file
+    /// mints it and an edit never changes it.
+    pub fn carries_file_uuid(&self) -> bool {
+        let required = self.schema["required"]
+            .as_array()
+            .is_some_and(|names| names.iter().any(|name| name == FILE_UUID_FIELD));
+        required && self.schema["properties"].get(FILE_UUID_FIELD).is_some()
     }
 
     /// The migration steps, in the order registered.

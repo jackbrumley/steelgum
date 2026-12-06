@@ -17,6 +17,7 @@ use thiserror::Error;
 
 use crate::project::{ProjectError, resolve_project_path};
 
+pub(crate) mod moves;
 mod publish;
 pub use publish::{Publication, PublishError, publish_files};
 
@@ -165,6 +166,10 @@ pub enum ReplaceError {
     Read { path: PathBuf, source: io::Error },
     #[error("could not write {path}")]
     Write { path: PathBuf, source: io::Error },
+    #[error("{0} already exists, so no file can move there")]
+    Exists(PathBuf),
+    #[error("the moved files were written at their new paths, but these old copies could not be removed; delete them: {}", list(.0))]
+    NotRemoved(Vec<PathBuf>),
     #[error("{failure}. These files were changed and could not be put back: {}", list(.unrestored))]
     Unrestored {
         failure: Box<ReplaceError>,

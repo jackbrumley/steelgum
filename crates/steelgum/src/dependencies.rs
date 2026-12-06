@@ -72,6 +72,7 @@ pub enum DependencyId {
     Alsa,
     Blender,
     Sccache,
+    Python,
 }
 
 impl DependencyId {
@@ -85,6 +86,7 @@ impl DependencyId {
             Self::Alsa => "alsa",
             Self::Blender => "blender",
             Self::Sccache => "sccache",
+            Self::Python => "python",
         }
     }
 

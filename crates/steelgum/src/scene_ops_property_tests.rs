@@ -20,6 +20,7 @@ use crate::fuzz;
 
 fn project(scene: &str) -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("a temporary folder");
+    std::fs::create_dir(folder.path().join("scenes")).expect("the scene folder is made");
     std::fs::write(folder.path().join(SCENE_FILE), scene).expect("the scene is written");
     std::fs::write(folder.path().join("steelgum.json"), MANIFEST).expect("the manifest is written");
     folder

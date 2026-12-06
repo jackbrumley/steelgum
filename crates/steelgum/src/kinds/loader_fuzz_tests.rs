@@ -26,12 +26,16 @@ fn project_root() -> &'static Path {
         .path()
 }
 
-fn context(named_files: NamedFiles) -> KindContext<'static> {
-    KindContext {
+/// Load `value` as a document of `kind` at a path where the kind keeps its
+/// files, since a kind's rules may read the document's path.
+fn load(kind: &Kind, value: Value, named_files: NamedFiles) -> Result<Value, KindError> {
+    let document = history::example_document(kind.location());
+    let context = KindContext {
         root: project_root(),
-        document: Path::new(history::FIXTURE_DOCUMENT),
+        document: &document,
         named_files,
-    }
+    };
+    kind.load(value, &context)
 }
 
 /// A refusal names its kind and at least one problem, each with a message
@@ -71,7 +75,7 @@ fn exercise(kind: &Kind, value: &Value) -> Result<(), TestCaseError> {
         &kind.upgrade(value.clone(), &fuzz::migration_context()),
     )?;
     for named_files in [NamedFiles::Skip, NamedFiles::Check] {
-        let loaded = kind.load(value.clone(), &context(named_files));
+        let loaded = load(kind, value.clone(), named_files);
         typed(kind, &loaded)?;
         if let Ok(loaded) = loaded {
             prop_assert_eq!(&loaded, value, "loading never changes a document");
@@ -81,7 +85,13 @@ fn exercise(kind: &Kind, value: &Value) -> Result<(), TestCaseError> {
         }
     }
     if kind.scope() == Scope::PerUser {
-        let upgraded = kind.upgrade_per_user(value.clone(), &context(NamedFiles::Skip), None);
+        let document = history::example_document(kind.location());
+        let context = KindContext {
+            root: project_root(),
+            document: &document,
+            named_files: NamedFiles::Skip,
+        };
+        let upgraded = kind.upgrade_per_user(value.clone(), &context, None);
         typed(kind, &upgraded)?;
     }
     Ok(())
@@ -113,7 +123,7 @@ fn loaders_agree(bytes: &[u8]) -> Result<(), TestCaseError> {
         let kind = engine().expect("the engine kinds register").get(id);
         let kind = kind.expect("the kind is registered");
         crate::json_text::parse_value(bytes)
-            .is_ok_and(|value| kind.load(value, &context(NamedFiles::Skip)).is_ok())
+            .is_ok_and(|value| load(kind, value, NamedFiles::Skip).is_ok())
     };
     if let Ok(text) = std::str::from_utf8(bytes) {
         let scene = crate::Scene::from_json(text);

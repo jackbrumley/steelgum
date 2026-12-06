@@ -69,6 +69,8 @@ pub enum Feature {
     Recipes,
     /// Compiling Steelgum itself from a source checkout.
     SourceBuilds,
+    /// Raising a game repository's ledger in a project upgrade.
+    GameLedger,
 }
 
 impl Feature {
@@ -83,6 +85,7 @@ impl Feature {
             Self::SourceBuilds => {
                 "compile Steelgum from source quickly, sharing one cache across worktrees"
             }
+            Self::GameLedger => "upgrade the game ledger of a project that has one",
         }
     }
 }
@@ -201,6 +204,7 @@ pub(super) fn entry(id: DependencyId) -> &'static Dependency {
         DependencyId::Alsa => &REGISTRY[4],
         DependencyId::Blender => &REGISTRY[5],
         DependencyId::Sccache => &REGISTRY[6],
+        DependencyId::Python => &REGISTRY[7],
     }
 }
 
@@ -216,10 +220,16 @@ const APT: &str = "apt (Debian, Ubuntu)";
 const DNF: &str = "dnf (Fedora)";
 const PACMAN: &str = "pacman (Arch)";
 const WINGET: &str = "winget";
+/// Python's program name: Windows installers name it `python`, and its
+/// `python3` is often only a shortcut to the Microsoft Store.
+#[cfg(windows)]
+const PYTHON_PROGRAM: &str = "python";
+#[cfg(not(windows))]
+const PYTHON_PROGRAM: &str = "python3";
 const NEW_TERMINAL: &str = "Restart Steelgum afterwards so it sees the new PATH.";
 
 /// Every dependency, in the order reports list them.
-pub static REGISTRY: [Dependency; 7] = [
+pub static REGISTRY: [Dependency; 8] = [
     Dependency {
         id: DependencyId::Git,
         name: "Git",
@@ -588,6 +598,59 @@ pub static REGISTRY: [Dependency; 7] = [
                 note: Some(
                     "Installed editors do not need it. Run `sccache --show-stats` during a build: cache hits should rise.",
                 ),
+            },
+        ],
+    },
+    Dependency {
+        id: DependencyId::Python,
+        name: "Python 3",
+        requirement: Requirement::Optional,
+        category: Category::Projects,
+        features: &[Feature::GameLedger],
+        minimum: Minimum::Version("3.8"),
+        minimum_reason: "The game ledger's versions module (`scripts/game_ledger_versions.py`), which a project upgrade runs, uses assignment expressions and positional-only parameters from Python 3.8.",
+        probe: Probe::Executable {
+            program: PYTHON_PROGRAM,
+            version_arguments: &["--version"],
+            version_prefix: "Python ",
+            pinned_rust: false,
+            in_use: InUse::Always,
+            known: &[
+                (Os::Linux, KnownPath::at(Base::Root, "usr/bin/python3")),
+                (
+                    Os::Linux,
+                    KnownPath::at(Base::Root, "usr/local/bin/python3"),
+                ),
+                (
+                    Os::Windows,
+                    KnownPath::newest(
+                        Base::LocalAppData,
+                        "Programs/Python",
+                        "Python3",
+                        "python.exe",
+                    ),
+                ),
+            ],
+        },
+        guidance: &[
+            Guidance {
+                os: Os::Linux,
+                commands: &[
+                    command(APT, "sudo apt install python3"),
+                    command(DNF, "sudo dnf install python3"),
+                    command(PACMAN, "sudo pacman -S python"),
+                ],
+                downloads: &[download("Python", "https://www.python.org/downloads/")],
+                note: None,
+            },
+            Guidance {
+                os: Os::Windows,
+                commands: &[command(WINGET, "winget install --id Python.Python.3.12 -e")],
+                downloads: &[download(
+                    "Python",
+                    "https://www.python.org/downloads/windows/",
+                )],
+                note: Some(NEW_TERMINAL),
             },
         ],
     },

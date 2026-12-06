@@ -165,7 +165,7 @@ impl SearchedFiles {
         }
     }
 
-    /// The starting scene, every scene file in the scene folders, and every
+    /// The starting scene, every scene file under `scenes/`, and every
     /// scene the manifest or a scene exit names.
     fn load_scenes(&mut self, root: &Path, manifest: &ProjectManifest) {
         let mut named: Vec<PathBuf> = vec![manifest.scene.clone()];
@@ -174,28 +174,22 @@ impl SearchedFiles {
             named.extend(rendering.scenes.iter().map(|scene| scene.scene.clone()));
         }
         // Routes name scenes by UUID, so the scenes they reach are found in
-        // the scene folders below, like every other scene file.
-        let mut folders = vec![PathBuf::from(SCENE_FOLDER)];
-        if let Some(parent) = manifest.scene.parent()
-            && !parent.starts_with(SCENE_FOLDER)
-        {
-            folders.push(parent.to_owned());
-        }
+        // the scene folder below, like every other scene file. The manifest
+        // keeps its starting scene there too.
+        let folder = PathBuf::from(SCENE_FOLDER);
         // Named scenes first, so a named file is always checked as a scene.
         let mut seen = BTreeSet::new();
         self.add_named(root, &mut named, &mut seen);
-        for folder in folders {
-            let found = match scene_candidates(root, &folder) {
-                Ok(found) => found,
-                Err(message) => {
-                    self.problem(folder, message);
-                    continue;
-                }
-            };
-            for path in found {
-                if !self.known(&path) && seen.insert(path.clone()) {
-                    self.add_scene(root, path, false);
-                }
+        let found = match scene_candidates(root, &folder) {
+            Ok(found) => found,
+            Err(message) => {
+                self.problem(folder, message);
+                return;
+            }
+        };
+        for path in found {
+            if !self.known(&path) && seen.insert(path.clone()) {
+                self.add_scene(root, path, false);
             }
         }
     }

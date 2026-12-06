@@ -334,7 +334,7 @@ impl ReviewWindow {
             .project
             .source
             .as_ref()
-            .and_then(|(root, _)| steelgum::scene_links::SceneDirectory::load(root, &[]).ok());
+            .and_then(|(root, _)| steelgum::scene_links::SceneDirectory::load(root).ok());
         let forms = [
             schema_form::SchemaForm::new(
                 "Mover",

@@ -35,10 +35,6 @@ pub(crate) struct RecipeArgs {
 
 /// Where to look for Blender, with the paths from Settings → Setup read
 /// at every run so a changed setting applies at once.
-fn dependency_context() -> Result<dependencies::Context> {
-    crate::setup::context(&crate::setup::saved_overrides()?, None)
-}
-
 /// Plan or run a recipe. MCP, the command line and the editor call this.
 pub(crate) fn execute(
     root: &Path,
@@ -46,7 +42,7 @@ pub(crate) fn execute(
     args: &RecipeArgs,
     control: &JobControl,
 ) -> Result<Value> {
-    let context = dependency_context()?;
+    let context = crate::setup::saved_context()?;
     if args.dry_run {
         let planned = plan(root, &args.recipe, args.overwrite)?;
         let found = match dependencies::locate(DependencyId::Blender, &context) {

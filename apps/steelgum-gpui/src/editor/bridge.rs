@@ -335,7 +335,7 @@ impl ReviewWindow {
             return Value::Null;
         }
         let (worktree, scene) = self.project.source.as_ref().map_or_else(
-            || (None, PathBuf::from("examples/door-game/scenes/room.json")),
+            || (None, PathBuf::from("scenes/room.json")),
             |(worktree, scene)| (Some(worktree.as_path()), scene.clone()),
         );
         json!({

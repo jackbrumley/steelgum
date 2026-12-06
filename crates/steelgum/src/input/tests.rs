@@ -29,7 +29,8 @@ const INPUT: &str = r#"{
 /// An `input` section written with labels, with the UUIDs the format
 /// migration gives its records and references.
 fn upgraded(labels: &str) -> String {
-    let manifest = format!(r#"{{"version":1,"name":"Game","scene":"room.json","input":{labels}}}"#);
+    let manifest =
+        format!(r#"{{"version":1,"name":"Game","scene":"scenes/room.json","input":{labels}}}"#);
     let manifest: serde_json::Value =
         serde_json::from_str(&upgrade(&manifest)).expect("an upgraded manifest");
     manifest["input"].to_string()
@@ -207,7 +208,7 @@ fn shared_keys_are_allowed_in_contexts_that_are_never_live_together() {
 fn manifest_reports_input_errors_with_the_file() {
     let manifest = |input: &str| {
         format!(
-            r#"{{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Game","scene":"room.json","runner":null,"assets":null,"input":{input}}}"#
+            r#"{{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Game","scene":"scenes/room.json","runner":null,"assets":null,"input":{input}}}"#
         )
     };
     let input = upgraded(INPUT);
@@ -521,7 +522,7 @@ fn editing_default_bindings_checks_revision_and_conflicts() {
     let folder = tempfile::tempdir().expect("temporary folder");
     let input = upgraded(INPUT);
     let manifest = format!(
-        r#"{{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Game", "scene": "room.json", "runner": null, "assets": null, "input": {input}}}"#
+        r#"{{"kind": "steelgum.project", "version": 2, "uuid": "01900000-0000-7000-8000-000000000000", "name": "Game", "scene": "scenes/room.json", "runner": null, "assets": null, "input": {input}}}"#
     );
     std::fs::write(folder.path().join("steelgum.json"), manifest).expect("write");
     let root = folder.path();

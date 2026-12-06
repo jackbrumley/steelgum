@@ -511,13 +511,15 @@ impl ReviewWindow {
         let root = path.or(failed).or(open).ok_or_else(|| {
             anyhow!("No project is open or failed to load. Name the project folder with path.")
         })?;
-        let upgrade = steelgum::kinds::upgrade_project(&root, dry_run).map_err(|error| {
-            anyhow!(
-                "Could not upgrade {}: {}",
-                root.display(),
-                ErrorChain(&error)
-            )
-        })?;
+        let dependencies = crate::setup::saved_context()?;
+        let upgrade =
+            steelgum::kinds::upgrade_project(&root, dry_run, &dependencies).map_err(|error| {
+                anyhow!(
+                    "Could not upgrade {}: {}",
+                    root.display(),
+                    ErrorChain(&error)
+                )
+            })?;
         self.status = Some(crate::upgrade_cli::text(&upgrade));
         cx.notify();
         if dry_run || upgrade.is_current() {
@@ -585,8 +587,12 @@ struct LoadFailure {
 impl LoadFailure {
     fn new(folder: Option<&Path>, error: anyhow::Error) -> Self {
         // A dry run finds out whether older files are why it failed.
+        let dependencies = crate::setup::saved_context().ok();
         let upgradable = folder
-            .and_then(|folder| steelgum::kinds::upgrade_project(folder, true).ok())
+            .zip(dependencies.as_ref())
+            .and_then(|(folder, dependencies)| {
+                steelgum::kinds::upgrade_project(folder, true, dependencies).ok()
+            })
             .filter(|plan| !plan.is_current())
             .map(|plan| plan.files.len());
         Self {

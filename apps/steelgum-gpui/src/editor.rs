@@ -52,7 +52,8 @@ pub(crate) fn command_titles() -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-const ROOM_PATHS: [&str; 2] = ["scenes/room.json", "examples/door-game/scenes/room.json"];
+/// The scene a folder without `steelgum.json` opens.
+const ROOM_PATH: &str = "scenes/room.json";
 pub(crate) struct Project {
     pub(crate) name: String,
     manifest: Option<ProjectManifest>,
@@ -116,12 +117,7 @@ impl LoadedProject {
         let materials = read_materials(&repo)?;
         let path = path
             .or_else(|| manifest.as_ref().map(|manifest| manifest.scene.clone()))
-            .or_else(|| {
-                ROOM_PATHS
-                    .iter()
-                    .map(PathBuf::from)
-                    .find(|path| repo.join(path).is_file())
-            })
+            .or_else(|| Some(PathBuf::from(ROOM_PATH)).filter(|path| repo.join(path).is_file()))
             .ok_or_else(|| anyhow!("No steelgum.json or supported scene in {}", repo.display()))?;
         // Follow before reading so an edit during the read is still eligible
         // for the next live refresh.

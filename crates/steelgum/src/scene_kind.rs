@@ -40,7 +40,13 @@ impl EngineKind for SceneDocument {
             .collect()
     }
 
-    fn check(&self, _context: &KindContext<'_>) -> Vec<Problem> {
+    fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
+        if let Err(error) = crate::scene_directory::require_scene_folder(context.document) {
+            return vec![Problem {
+                pointer: String::new(),
+                message: ErrorChain(&error).to_string(),
+            }];
+        }
         match Scene::checked(self.clone()) {
             Ok(_) => Vec::new(),
             Err(SceneError::Problems(problems)) => problems,

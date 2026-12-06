@@ -58,6 +58,56 @@ pub fn array<S: Serializer, const N: usize>(
     values.map(Stored).serialize(serializer)
 }
 
+/// A list of stored `f32` tuples, such as a mesh's vertex positions.
+#[expect(
+    clippy::ptr_arg,
+    reason = "serde's serialize_with passes the field's own type, a Vec"
+)]
+pub fn arrays<S: Serializer, const N: usize>(
+    values: &Vec<[f32; N]>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(values.iter().map(|values| StoredTuple(values)))
+}
+
+/// Several lists of stored `f32` tuples, such as a mesh's UV sets.
+#[expect(
+    clippy::ptr_arg,
+    reason = "serde's serialize_with passes the field's own type, a Vec"
+)]
+pub fn array_lists<S: Serializer, const N: usize>(
+    lists: &Vec<Vec<[f32; N]>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(lists.iter().map(|list| StoredTuples(list)))
+}
+
+/// An optional list of stored `f32` tuples, such as a mesh's tangents.
+pub fn optional_arrays<S: Serializer, const N: usize>(
+    values: &Option<Vec<[f32; N]>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    values.as_deref().map(StoredTuples).serialize(serializer)
+}
+
+/// A list of tuples of stored `f32`s.
+struct StoredTuples<'a, const N: usize>(&'a [[f32; N]]);
+
+impl<const N: usize> Serialize for StoredTuples<'_, N> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|values| StoredTuple(values)))
+    }
+}
+
+/// One tuple of stored `f32`s, such as a vertex position.
+struct StoredTuple<'a>(&'a [f32]);
+
+impl Serialize for StoredTuple<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|value| Stored(*value)))
+    }
+}
+
 pub fn optional_array<S: Serializer>(
     values: &Option<[f32; 3]>,
     serializer: S,

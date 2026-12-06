@@ -162,15 +162,9 @@ pub fn check_project(root: &Path) -> CompatibilityReport {
         errors: Vec::new(),
         warnings: Vec::new(),
     };
-    let (manifest, start) = check_manifest(root, &mut report);
+    let manifest = check_manifest(root, &mut report);
     let materials = check_materials(root, &mut report);
-    scenes::check(
-        root,
-        manifest.as_ref(),
-        start.as_deref(),
-        materials.as_ref(),
-        &mut report,
-    );
+    scenes::check(root, manifest.as_ref(), materials.as_ref(), &mut report);
     if let Some(manifest) = &manifest {
         files::check_documents(root, manifest, &mut report);
         provenance::check(root, &mut report);
@@ -285,12 +279,8 @@ fn check_header<T: crate::kinds::EngineKind>(
     false
 }
 
-/// Check `steelgum.json`. Returns the manifest when it loads, and the
-/// starting scene path when one can be read even from an invalid manifest.
-fn check_manifest(
-    root: &Path,
-    report: &mut CompatibilityReport,
-) -> (Option<ProjectManifest>, Option<PathBuf>) {
+/// Check `steelgum.json`. Returns the manifest when it loads.
+fn check_manifest(root: &Path, report: &mut CompatibilityReport) -> Option<ProjectManifest> {
     let file = Path::new(MANIFEST_FILE);
     if !root.join(file).exists() {
         report.error(Problem::new(
@@ -298,32 +288,26 @@ fn check_manifest(
             ProblemKind::Missing,
             "the folder has no steelgum.json, so it is not a Steelgum project",
         ));
-        return (None, None);
+        return None;
     }
-    let Some((text, value)) = read_json(root, file, report) else {
-        return (None, None);
-    };
-    let start = value
-        .get("scene")
-        .and_then(Value::as_str)
-        .map(PathBuf::from);
+    let (text, value) = read_json(root, file, report)?;
     let version_ok = check_version(file, &value, "project", PROJECT_VERSION, report)
         && check_header::<ProjectManifest>(file, &value, report);
     let fields = field_problems(&text, |text| {
         serde_json::from_str::<ProjectManifest>(text).map(drop)
     });
     if !report.fields(file, fields) || !version_ok {
-        return (None, start);
+        return None;
     }
     match ProjectManifest::parse(&root.join(file), text.as_bytes()) {
-        Ok(manifest) => (Some(manifest), start),
+        Ok(manifest) => Some(manifest),
         Err(error) => {
             report.error(Problem::new(
                 file,
                 ProblemKind::Invalid,
                 ErrorChain(&error).to_string(),
             ));
-            (None, start)
+            None
         }
     }
 }

@@ -16,12 +16,17 @@ use super::{
 };
 use steelgum_platform::error_chain::ErrorChain;
 
-/// A material to add, or to replace the one with the same `id`, as a tool
-/// or the editor gives it. It carries no UUID: saving keeps the UUID of the
-/// material it replaces, or mints one for a new material.
+/// A material to add or replace, as a tool or the editor gives it.
+///
+/// A replacement names the material by its `uuid`, which it keeps; its `id`
+/// may change. A new material has no `uuid` yet: saving mints one, and
+/// refuses one whose `id` a material already has, so a label never silently
+/// stands in for the identity of the material it replaces.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MaterialInput {
+    #[serde(default)]
+    pub uuid: Option<Uuid>,
     pub id: String,
     pub name: String,
     #[serde(default = "super::white")]
@@ -62,7 +67,34 @@ pub struct MaterialEditReceipt {
     pub texture_files: TextureFiles,
 }
 
-/// Add a material, or replace the one with the same ID, in the library text the caller read.
+/// The index of the material `input` replaces, or `None` for a new one.
+fn replaced(
+    library: &MaterialLibrary,
+    input: &MaterialInput,
+) -> Result<Option<usize>, MaterialError> {
+    match input.uuid {
+        Some(uuid) => library
+            .materials
+            .iter()
+            .position(|material| material.uuid == uuid)
+            .map(Some)
+            .ok_or(MaterialError::UnknownUuid(uuid)),
+        None => match library
+            .materials
+            .iter()
+            .find(|material| material.id == input.id)
+        {
+            Some(material) => Err(MaterialError::ReplacedWithoutUuid {
+                id: input.id.clone(),
+                uuid: material.uuid,
+            }),
+            None => Ok(None),
+        },
+    }
+}
+
+/// Add a material, or replace the one its `uuid` names, in the library text
+/// the caller read.
 ///
 /// `expected` is the library text the caller saw, or `None` when the project
 /// had no library. The whole library, including every texture file, is
@@ -82,10 +114,7 @@ pub fn save_material(
         Some(text) => MaterialLibrary::parse(text)?,
         None => MaterialLibrary::empty(),
     };
-    let existing = library
-        .materials
-        .iter()
-        .position(|material| material.id == input.id);
+    let existing = replaced(&library, &input)?;
     let uuid = existing.map_or_else(Uuid::mint, |at| library.materials[at].uuid);
     let textures = resolve_textures(root, &input.id, &input.textures)?;
     let mut material = SurfaceMaterial {

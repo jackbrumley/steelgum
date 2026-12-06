@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 import game_audit_ledger as ledgers
+import game_ledger_versions as versions
 from test_game_audit import GameFixture
 
 SCHEMAS = Path(__file__).resolve().parent.parent / "schemas"
@@ -29,7 +30,7 @@ class LedgerVersionTest(GameFixture, unittest.TestCase):
                 self.save(older)
                 code, report = self.report()
                 self.assertEqual(code, 1)
-                self.assertIn(ledgers.UPGRADE_COMMAND, report["ledger"]["errors"][0])
+                self.assertIn(versions.UPGRADE_COMMAND, report["ledger"]["errors"][0])
                 # Loading never rewrites the file.
                 self.assertEqual(json.loads(self.ledger.read_text(encoding="utf-8")), older)
 
@@ -52,8 +53,8 @@ class LedgerVersionTest(GameFixture, unittest.TestCase):
     def test_init_writes_the_header_first(self):
         ledger = self.init()
         self.assertEqual(list(ledger)[:2], ["kind", "version"])
-        self.assertEqual(ledger["kind"], ledgers.LEDGER_KIND)
-        self.assertEqual(ledger["version"], ledgers.LEDGER_VERSION)
+        self.assertEqual(ledger["kind"], versions.LEDGER_KIND)
+        self.assertEqual(ledger["version"], versions.LEDGER_VERSION)
         self.assertEqual(ledger["rules_version"], ledgers.RULES_VERSION)
         self.assertEqual(ledger["rebaselines"], [])
 
@@ -65,26 +66,26 @@ class LedgerHistoryTest(unittest.TestCase):
     files against the schema snapshots.
     """
 
-    folder = SCHEMAS / ledgers.LEDGER_KIND
+    folder = SCHEMAS / versions.LEDGER_KIND
 
     def read(self, name):
         return json.loads((self.folder / name).read_text(encoding="utf-8"))
 
     def test_each_step_makes_exactly_its_after_fixture(self):
-        for start in range(1, ledgers.LEDGER_VERSION):
+        for start in range(1, versions.LEDGER_VERSION):
             with self.subTest(step=start):
                 before = self.read(f"v{start}-to-v{start + 1}.before.json")
                 after = self.read(f"v{start}-to-v{start + 1}.after.json")
-                self.assertEqual(ledgers.stored_version(before), start)
-                stepped = ledgers.step(before, start)
+                self.assertEqual(versions.stored_version(before), start)
+                stepped = versions.step(before, start)
                 self.assertEqual(stepped, after)
                 self.assertEqual(list(stepped), list(after), "the header comes first")
 
     def test_the_example_is_current_and_upgrading_it_changes_nothing(self):
         example = self.read("example.json")
-        ledgers.require_current(example)
-        self.assertEqual(ledgers.upgrade(example), example)
-        self.assertEqual(ledgers.upgrade(self.read("v1-to-v2.before.json")),
+        versions.require_current(example)
+        self.assertEqual(versions.upgrade(example), example)
+        self.assertEqual(versions.upgrade(self.read("v1-to-v2.before.json")),
                          self.read("v2-to-v3.after.json"))
 
     def test_the_upgrade_command_prints_the_raised_ledger_and_writes_nothing(self):
@@ -95,19 +96,32 @@ class LedgerHistoryTest(unittest.TestCase):
             path.write_text(before_path.read_text(encoding="utf-8"), encoding="utf-8")
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
-                self.assertEqual(ledgers.main(["--upgrade", str(path)]), 0)
+                self.assertEqual(versions.main(["--upgrade", str(path)]), 0)
             result = json.loads(printed.getvalue())
-            self.assertEqual((result["from"], result["to"]), (1, ledgers.LEDGER_VERSION))
+            self.assertEqual((result["from"], result["to"]), (1, versions.LEDGER_VERSION))
             self.assertEqual(result["ledger"], self.read("v2-to-v3.after.json"))
             self.assertEqual(path.read_text(encoding="utf-8"),
                              before_path.read_text(encoding="utf-8"))
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(ledgers.main(["--upgrade"]), 2)
+            self.assertEqual(versions.main(["--upgrade"]), 2)
+
+    def test_the_upgrade_runs_from_standard_input_with_no_other_script(self):
+        # The Steelgum binary carries the module and runs it this way, with
+        # no checkout beside it, so it must not import any other script.
+        import subprocess, sys, tempfile
+        source = Path(versions.__file__).read_text(encoding="utf-8")
+        ledger = self.folder / "v2-to-v3.before.json"
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run([sys.executable, "-I", "-", "--upgrade", str(ledger)],
+                                  input=source, capture_output=True, text=True, cwd=folder,
+                                  check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout)["ledger"], self.read("v2-to-v3.after.json"))
 
     def test_every_version_has_a_snapshot(self):
-        for version in range(1, ledgers.LEDGER_VERSION + 1):
+        for version in range(1, versions.LEDGER_VERSION + 1):
             self.assertTrue((self.folder / f"v{version}.json").is_file(), version)
-        self.assertFalse((self.folder / f"v{ledgers.LEDGER_VERSION + 1}.json").exists())
+        self.assertFalse((self.folder / f"v{versions.LEDGER_VERSION + 1}.json").exists())
 
 
 class MixedFileTest(GameFixture, unittest.TestCase):

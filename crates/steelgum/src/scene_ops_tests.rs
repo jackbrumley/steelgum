@@ -26,7 +26,7 @@ const SCENE_V2: &str = r#"{
 "#;
 
 static SCENE: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| crate::scene_fixture::upgrade(SCENE_V2, "room.json"));
+    std::sync::LazyLock::new(|| crate::scene_fixture::upgrade(SCENE_V2, "scenes/room.json"));
 
 /// The scene with more objects, written in version 6 and raised.
 fn with_objects(extra: &str) -> String {
@@ -34,16 +34,16 @@ fn with_objects(extra: &str) -> String {
         .replacen("\n  ]\n}", extra, 1)
         .replace("\"version\": 2", "\"version\": 6");
     assert_ne!(legacy, SCENE_V2);
-    crate::scene_fixture::upgrade(&legacy, "room.json")
+    crate::scene_fixture::upgrade(&legacy, "scenes/room.json")
 }
 
 fn uuid(label: &str) -> String {
-    crate::scene_fixture::object("room.json", label).to_string()
+    crate::scene_fixture::object("scenes/room.json", label).to_string()
 }
 
 const NO_MATERIALS: Lookups<'static> = Lookups(None);
 
-const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"room.json","runner":null,"assets":null,
+const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
   "rendering":{"environment":{"background":[0,0,0],"ambient_brightness":100,"sun_illuminance":1000,"sun_from":[0,1,0],"sun_shadows":false},"editor_only_objects":["north-wall"]},
   "object_properties":[{"id":"role","label":"Role","kind":"choice","choices":["shack","target"]}]}"#;
 
@@ -53,7 +53,8 @@ fn ops(value: serde_json::Value) -> Vec<SceneOp> {
 
 fn project() -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::write(folder.path().join("room.json"), &*SCENE).unwrap();
+    std::fs::create_dir(folder.path().join("scenes")).unwrap();
+    std::fs::write(folder.path().join("scenes/room.json"), &*SCENE).unwrap();
     std::fs::write(folder.path().join("steelgum.json"), MANIFEST).unwrap();
     folder
 }
@@ -62,8 +63,13 @@ fn apply(
     folder: &tempfile::TempDir,
     value: serde_json::Value,
 ) -> Result<SceneOpsReceipt, SceneEditError> {
-    let current = std::fs::read_to_string(folder.path().join("room.json")).unwrap();
-    apply_scene_ops(folder.path(), Path::new("room.json"), &current, &ops(value))
+    let current = std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap();
+    apply_scene_ops(
+        folder.path(),
+        Path::new("scenes/room.json"),
+        &current,
+        &ops(value),
+    )
 }
 
 #[test]
@@ -73,14 +79,20 @@ fn plans_a_batch_without_writing() {
         {"op": "set_object", "id": "ground", "center": [0, -0.2, 0]},
         {"op": "set_object", "id": "north-wall", "properties": {"role": "wizard"}}
     ]);
-    let error = plan_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &ops(batch))
-        .unwrap_err()
-        .to_string();
+    let error = plan_scene_ops(
+        folder.path(),
+        Path::new("scenes/room.json"),
+        &SCENE,
+        &ops(batch),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(error.contains("wizard"), "{error}");
 
     let batch = ops(json!([{"op": "delete_object", "id": "north-wall"}]));
-    let planned = plan_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &batch).unwrap();
-    let on_disk = std::fs::read_to_string(folder.path().join("room.json")).unwrap();
+    let planned =
+        plan_scene_ops(folder.path(), Path::new("scenes/room.json"), &SCENE, &batch).unwrap();
+    let on_disk = std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap();
     assert_eq!(on_disk, *SCENE, "a plan never writes");
     assert_eq!(planned.deleted, ["north-wall"]);
     let left: Vec<_> = (planned.dangling.references.iter())
@@ -94,7 +106,7 @@ fn plans_a_batch_without_writing() {
         )],
         "a dry run lists what a delete leaves"
     );
-    let refused = apply_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &batch)
+    let refused = apply_scene_ops(folder.path(), Path::new("scenes/room.json"), &SCENE, &batch)
         .unwrap_err()
         .to_string();
     assert!(
@@ -103,14 +115,16 @@ fn plans_a_batch_without_writing() {
         "{refused}"
     );
     assert_eq!(
-        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap(),
         *SCENE
     );
 
     forget_editor_only(&folder);
-    let planned = plan_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &batch).unwrap();
+    let planned =
+        plan_scene_ops(folder.path(), Path::new("scenes/room.json"), &SCENE, &batch).unwrap();
     assert!(planned.dangling.is_clear(), "{:?}", planned.dangling);
-    let applied = apply_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &batch).unwrap();
+    let applied =
+        apply_scene_ops(folder.path(), Path::new("scenes/room.json"), &SCENE, &batch).unwrap();
     assert_eq!(applied.after, planned.after);
 }
 
@@ -162,7 +176,7 @@ fn builds_a_pitched_roof_and_groups_it_with_typed_properties() {
         PropertyValue::Text("shack".into())
     );
     assert_eq!(
-        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap(),
         receipt.after
     );
 }
@@ -201,7 +215,7 @@ fn a_failing_operation_names_itself_and_writes_nothing() {
     .to_string();
     assert!(undeclared.contains("one of shack, target"), "{undeclared}");
     assert_eq!(
-        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap(),
         *SCENE
     );
 }
@@ -211,7 +225,7 @@ fn rejects_a_stale_revision() {
     let folder = project();
     let error = apply_scene_ops(
         folder.path(),
-        Path::new("room.json"),
+        Path::new("scenes/room.json"),
         &SCENE.replace("Ground", "Floor"),
         &ops(json!([{"op": "delete_object", "id": "ground"}])),
     )
@@ -222,7 +236,14 @@ fn rejects_a_stale_revision() {
 #[test]
 fn a_dry_run_refuses_a_record_made_again_under_its_label() {
     let folder = project();
-    let plan = |batch| plan_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &ops(batch));
+    let plan = |batch| {
+        plan_scene_ops(
+            folder.path(),
+            Path::new("scenes/room.json"),
+            &SCENE,
+            &ops(batch),
+        )
+    };
     let ground = uuid("ground");
     let remade = plan(json!([
         {"op": "delete_object", "id": "ground"},

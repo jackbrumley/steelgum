@@ -2,6 +2,7 @@ mod agent_activity;
 mod asset_import;
 mod capabilities;
 mod cli;
+mod documents_cli;
 mod editor;
 mod files_cli;
 mod game_capture;
@@ -36,7 +37,7 @@ use steelgum::Scene;
 use steelgum::review::SceneReview;
 use steelgum_platform::error_chain::ErrorChain;
 
-const DEMO: &str = include_str!("../../../examples/door-game/scenes/room.json");
+const DEMO: &str = include_str!("../../../scenes/room.json");
 
 fn main() -> ExitCode {
     steelgum_platform::log::init("steelgum");

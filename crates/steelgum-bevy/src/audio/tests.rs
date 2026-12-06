@@ -15,7 +15,7 @@ fn project() -> tempfile::TempDir {
     std::fs::create_dir_all(root.join("sounds")).expect("a sounds folder");
     std::fs::write(
         root.join("steelgum.json"),
-        r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Sounds","scene":"room.json","data_documents":[
+        r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Sounds","scene":"2b07fb6b-87fe-5113-a764-17fb82174732","data_documents":[
             {"id":"sounds","label":"Sounds","path":"sounds.json","kind":"steelgum.sound-bank"}]}"#,
     )
     .expect("the manifest");

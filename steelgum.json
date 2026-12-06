@@ -3,7 +3,7 @@
   "version": 2,
   "uuid": "01a2421a-f69e-7bb3-8c0e-fffa05de1c49",
   "name": "Door Game",
-  "scene": "examples/door-game/scenes/room.json",
+  "scene": "scenes/room.json",
   "runner": {
     "manifest": "apps/door-game-bevy/Cargo.toml",
     "binary": "steelgum"
@@ -154,7 +154,7 @@
     },
     "scenes": [
       {
-        "scene": "examples/door-game/scenes/room.json",
+        "scene": "scenes/room.json",
         "preview_models": [
           {
             "asset": "examples/door-game/models/lever.preview.json",

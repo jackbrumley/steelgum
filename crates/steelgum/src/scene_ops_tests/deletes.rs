@@ -15,7 +15,7 @@ fn a_delete_refuses_to_leave_an_activate_trigger_without_its_mover() {
   ]
 }"#,
     );
-    std::fs::write(folder.path().join("room.json"), &scene).unwrap();
+    std::fs::write(folder.path().join("scenes/room.json"), &scene).unwrap();
     let error = apply(&folder, json!([{"op": "delete_object", "id": "gate"}]))
         .unwrap_err()
         .to_string();
@@ -41,7 +41,7 @@ fn a_refused_delete_names_what_still_needs_the_object() {
   ]
 }"#,
     );
-    std::fs::write(root.join("room.json"), &scene).unwrap();
+    std::fs::write(root.join("scenes/room.json"), &scene).unwrap();
     let error = apply(
         &folder,
         json!([{"op": "delete_object", "id": "south-wall"}]),
@@ -65,9 +65,9 @@ fn a_refused_delete_names_what_still_needs_the_object() {
     std::fs::write(
         root.join("playtests/open.json"),
         crate::scene_fixture::route(
-            r#"{"scene": "room.json", "expected_trigger": "switch-pad", "expected_door": "south-wall", "steps": [{"forward": 1, "ticks": 10}]}"#,
+            r#"{"scene": "scenes/room.json", "expected_trigger": "switch-pad", "expected_door": "south-wall", "steps": [{"forward": 1, "ticks": 10}]}"#,
             "playtests/open.json",
-            &[("room.json", &["switch-pad", "south-wall"])],
+            &[("scenes/room.json", &["switch-pad", "south-wall"])],
         ),
     )
     .unwrap();
@@ -75,8 +75,13 @@ fn a_refused_delete_names_what_still_needs_the_object() {
         {"op": "delete_object", "id": "switch-pad"},
         {"op": "delete_object", "id": "south-wall"}
     ]);
-    let planned =
-        plan_scene_ops(root, Path::new("room.json"), &scene, &ops(batch.clone())).unwrap();
+    let planned = plan_scene_ops(
+        root,
+        Path::new("scenes/room.json"),
+        &scene,
+        &ops(batch.clone()),
+    )
+    .unwrap();
     let left: Vec<_> = (planned.dangling.references.iter())
         .map(|reference| (reference.file.clone(), reference.pointer.clone()))
         .collect();
@@ -99,7 +104,7 @@ fn a_refused_delete_names_what_still_needs_the_object() {
         "{refused}"
     );
     assert_eq!(
-        std::fs::read_to_string(root.join("room.json")).unwrap(),
+        std::fs::read_to_string(root.join("scenes/room.json")).unwrap(),
         scene
     );
 
@@ -157,8 +162,15 @@ fn moves_ungroups_and_deletes_groups() {
 #[test]
 fn a_group_left_empty_is_reported_apart_from_named_deletes() {
     let folder = project();
-    let plan =
-        |batch| plan_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &ops(batch)).unwrap();
+    let plan = |batch| {
+        plan_scene_ops(
+            folder.path(),
+            Path::new("scenes/room.json"),
+            &SCENE,
+            &ops(batch),
+        )
+        .unwrap()
+    };
     let emptied = plan(json!([
         {"op": "delete_object", "id": "north-wall"},
         {"op": "delete_object", "id": "south-wall"}

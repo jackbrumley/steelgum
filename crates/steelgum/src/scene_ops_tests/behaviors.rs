@@ -64,7 +64,7 @@ fn door_scene(folder: &tempfile::TempDir) -> String {
   ]
 }"#,
     );
-    std::fs::write(folder.path().join("room.json"), &scene).unwrap();
+    std::fs::write(folder.path().join("scenes/room.json"), &scene).unwrap();
     scene
 }
 
@@ -103,7 +103,7 @@ fn swaps_a_door_behavior_for_a_mover_and_trigger_in_one_batch() {
     .unwrap();
     assert_swapped(&receipt);
     assert_eq!(
-        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap(),
         receipt.after
     );
 }
@@ -115,15 +115,17 @@ fn a_batch_may_pass_through_an_invalid_scene_on_the_way() {
     // After the first operation the pad lifts a door that has a mover, which
     // no scene allows. The second operation makes the result valid.
     let batch = ops(json!([give_the_door_a_mover(), activate_the_door()]));
-    let planned = plan_scene_ops(folder.path(), Path::new("room.json"), &scene, &batch).unwrap();
+    let planned =
+        plan_scene_ops(folder.path(), Path::new("scenes/room.json"), &scene, &batch).unwrap();
     assert_swapped(&planned);
-    let applied = apply_scene_ops(folder.path(), Path::new("room.json"), &scene, &batch).unwrap();
+    let applied =
+        apply_scene_ops(folder.path(), Path::new("scenes/room.json"), &scene, &batch).unwrap();
     assert_eq!(
         applied.after, planned.after,
         "a dry run plans the same write"
     );
     assert_eq!(
-        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap(),
         applied.after
     );
 
@@ -145,19 +147,19 @@ fn a_batch_with_an_invalid_final_scene_writes_nothing() {
     let scene = door_scene(&folder);
     // The pad still lifts the door, which now also has a mover.
     let batch = ops(json!([give_the_door_a_mover()]));
-    let error = plan_scene_ops(folder.path(), Path::new("room.json"), &scene, &batch)
+    let error = plan_scene_ops(folder.path(), Path::new("scenes/room.json"), &scene, &batch)
         .unwrap_err()
         .to_string();
     assert_eq!(
         error,
         "the scene after the batch is invalid at /objects/3, so nothing was written: trigger \"switch-pad\" must not block movement, and needs a different target that blocks movement, has no mover and a finite positive lift"
     );
-    let refused = apply_scene_ops(folder.path(), Path::new("room.json"), &scene, &batch)
+    let refused = apply_scene_ops(folder.path(), Path::new("scenes/room.json"), &scene, &batch)
         .unwrap_err()
         .to_string();
     assert_eq!(refused, error);
     assert_eq!(
-        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap(),
         scene
     );
 
@@ -174,7 +176,7 @@ fn a_batch_with_an_invalid_final_scene_writes_nothing() {
     .to_string();
     assert!(error.contains("/objects/2/mover/speed"), "{error}");
     assert_eq!(
-        std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
+        std::fs::read_to_string(folder.path().join("scenes/room.json")).unwrap(),
         scene
     );
 }

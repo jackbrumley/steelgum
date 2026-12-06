@@ -507,8 +507,9 @@ fn write(root: &Path, changes: &[FileChange]) -> Result<(), ReferenceError> {
         ReplaceError::Project(error) => ReferenceError::Project(error),
         ReplaceError::Stale(path) => ReferenceError::Stale(path),
         ReplaceError::Write { path, source } => ReferenceError::Write { path, source },
-        error @ (ReplaceError::Read { .. } | ReplaceError::Unrestored { .. }) => {
-            invalid(ErrorChain(&error).to_string())
-        }
+        error @ (ReplaceError::Read { .. }
+        | ReplaceError::Exists(_)
+        | ReplaceError::NotRemoved(_)
+        | ReplaceError::Unrestored { .. }) => invalid(ErrorChain(&error).to_string()),
     })
 }

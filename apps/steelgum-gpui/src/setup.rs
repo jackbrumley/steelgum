@@ -42,6 +42,12 @@ pub(crate) fn context(overrides: &Overrides, folder: Option<&Path>) -> Result<Co
     })
 }
 
+/// The dependency context with the paths saved in Settings → Setup, for
+/// features run from the command line, MCP or the editor.
+pub(crate) fn saved_context() -> Result<Context> {
+    context(&saved_overrides()?, None)
+}
+
 /// The paths set in Settings → Setup, read without moving an invalid file.
 pub(crate) fn saved_overrides() -> Result<Overrides> {
     Ok(saved_setup()?.paths)

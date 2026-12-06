@@ -204,7 +204,7 @@ fn routes_that_do_not_fit_the_game_are_refused_before_it_runs() {
 #[test]
 fn a_scene_whose_interactable_names_an_unknown_action_is_refused() {
     let folder = tempfile::tempdir().expect("temporary folder");
-    let scene = std::fs::read_to_string(root().join("examples/door-game/scenes/room.json"))
+    let scene = std::fs::read_to_string(root().join("scenes/room.json"))
         .expect("read the room")
         .replace(
             r#""action": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b""#,

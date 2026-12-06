@@ -22,7 +22,7 @@ use thiserror::Error;
 
 use crate::json_patch::{self, PatchOp};
 use crate::json_text::{Node, Numbers, rewrite};
-use crate::kinds::{self, KindError, KindRegistry, Location};
+use crate::kinds::{self, Kind, KindError, KindRegistry, Location, TextLayout};
 use crate::project::{MANIFEST_FILE, ProjectManifest};
 
 mod changes;
@@ -30,6 +30,7 @@ mod check;
 mod files;
 mod identity;
 mod rules;
+mod start;
 
 pub use changes::ValueChange;
 use check::run_check;
@@ -37,6 +38,7 @@ use files::{json_files, read_text, write};
 pub use identity::{IdentityAction, IdentityChange};
 pub use rules::validate_declarations;
 use rules::{check_engine_rules, check_kind, check_schema, load_schema, relative};
+use start::starting_point;
 
 /// The placeholder a check command uses for the candidate file's path.
 pub const FILE_PLACEHOLDER: &str = "{file}";
@@ -74,7 +76,7 @@ pub enum DocumentError {
     #[error(transparent)]
     EngineKinds(#[from] kinds::EngineKindsError),
     #[error(
-        "unknown document {0:?}. Use steelgum.json, a playtests/NAME.json route, a registered data document ID, a registered kind's file, or a file in a registered folder"
+        "unknown document {0:?}. Use steelgum.json, a playtests/NAME.json route, a registered data document ID, a registered kind's file (at its fixed path, or a path its name patterns match, such as assets/door.preview.json), or a file in a registered folder"
     )]
     Unknown(String),
     #[error("{path} changed since it was read. Read it again and retry with its sha256")]
@@ -315,10 +317,22 @@ fn resolve_in(kinds: &KindRegistry, root: &Path, name: &str) -> Result<Document,
         .file_name()
         .and_then(|file| file.to_str())
         .ok_or_else(unknown)?;
-    let stem_ok = file
-        .strip_suffix(".json")
-        .is_some_and(crate::identity::valid_label);
-    if !relative(&path) || !stem_ok {
+    let stem = file.strip_suffix(".json").ok_or_else(unknown)?;
+    if !relative(&path) {
+        return Err(unknown());
+    }
+    // A kind found by name, such as `door.preview.json`: each part of the
+    // name between dots is a label.
+    if let Some(kind) = kinds.patterned(&path) {
+        if !stem.split('.').all(crate::identity::valid_label) {
+            return Err(unknown());
+        }
+        return Ok(document(
+            path,
+            DocumentKind::Registered(kind.id().to_owned()),
+        ));
+    }
+    if !crate::identity::valid_label(stem) {
         return Err(unknown());
     }
     let parent = path.parent().ok_or_else(unknown)?;
@@ -410,9 +424,20 @@ pub fn edit(
     patch: &[PatchOp],
 ) -> Result<DocumentReceipt, DocumentError> {
     let receipt = plan(root, name, expected_sha256, initial, patch)?;
-    let expected = receipt.before.as_deref();
-    write(root, &receipt.path, expected, &receipt.after)?;
+    commit(root, &receipt)?;
     Ok(receipt)
+}
+
+/// Write a planned edit, if the file still holds the text it was planned
+/// against, for an owner that checks more before writing, such as a size
+/// limit its reader enforces.
+pub fn commit(root: &Path, receipt: &DocumentReceipt) -> Result<(), DocumentError> {
+    write(
+        root,
+        &receipt.path,
+        receipt.before.as_deref(),
+        &receipt.after,
+    )
 }
 
 /// Run every check of [`edit`] and return the result without writing.
@@ -471,10 +496,18 @@ fn plan_in(
         &mut node,
     )?;
     let value = check_kind(kinds, root, &document, node.to_value().map_err(json_error)?)?;
-    let after = if current.is_some() {
-        rewrite(&before, &node, Numbers::Exact).map_err(json_error)?
-    } else {
-        format!("{}\n", node.to_pretty())
+    // A document of no registered kind, such as game data checked by the
+    // game's own schema, is indented like every document people edit.
+    let layout = document
+        .kind_id()
+        .and_then(|id| kinds.get(id))
+        .map_or(TextLayout::Indented, Kind::layout);
+    let after = match (layout, current.is_some()) {
+        (TextLayout::Compact, _) => format!("{}\n", node.to_json()),
+        (TextLayout::Indented, true) => {
+            rewrite(&before, &node, Numbers::Exact).map_err(json_error)?
+        }
+        (TextLayout::Indented, false) => format!("{}\n", node.to_pretty()),
     };
     if current.as_deref() == Some(after.as_str()) {
         return Err(DocumentError::Invalid("the patch changes nothing".into()));
@@ -505,60 +538,6 @@ fn plan_in(
         before: current,
         after,
     })
-}
-
-/// The text and tree a patch applies to: the current revision, or a new
-/// document's starting content.
-fn starting_point(
-    kinds: &KindRegistry,
-    document: &Document,
-    expected_sha256: Option<&str>,
-    current: Option<&str>,
-    initial: Option<&Value>,
-) -> Result<(String, Node), DocumentError> {
-    let path = &document.path;
-    match (expected_sha256, current) {
-        (Some(_), None) => Err(DocumentError::Missing { path: path.clone() }),
-        (None, Some(_)) => Err(DocumentError::Exists { path: path.clone() }),
-        (Some(expected), Some(text)) => {
-            if fingerprint(text) != expected {
-                return Err(DocumentError::Stale { path: path.clone() });
-            }
-            let node = Node::parse(text).map_err(|source| DocumentError::Json {
-                path: path.clone(),
-                source,
-            })?;
-            Ok((text.to_owned(), node))
-        }
-        (None, None) => {
-            if document.kind == DocumentKind::Manifest {
-                return Err(DocumentError::Invalid(
-                    "steelgum.json cannot be created through a document edit".into(),
-                ));
-            }
-            // A registered kind starts with its header at the current
-            // version, so a patch only adds content.
-            let version = document.kind_id().and_then(|id| kinds.get(id)).map(|kind| {
-                let mut header = Vec::new();
-                if kind.unheaded().is_headed(kind.version()) {
-                    header.push((
-                        kinds::header::KIND_FIELD.into(),
-                        Node::String(kind.id().to_owned()),
-                    ));
-                }
-                header.push((
-                    kinds::header::VERSION_FIELD.into(),
-                    Node::Number(kind.version().to_string()),
-                ));
-                Node::Object(header)
-            });
-            let start = match initial {
-                Some(initial) => Node::from_value(initial),
-                None => version.unwrap_or(Node::Object(Vec::new())),
-            };
-            Ok((format!("{}\n", start.to_pretty()), start))
-        }
-    }
 }
 
 pub(super) fn document_rules(document: &Document) -> Option<&DataDocument> {

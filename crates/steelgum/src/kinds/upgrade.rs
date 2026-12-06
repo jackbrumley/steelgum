@@ -23,6 +23,7 @@ use thiserror::Error;
 use super::{
     Kind, KindContext, KindError, LabelIndex, Location, MigrationContext, NamedFiles, SiteRole,
 };
+use crate::file_edit::moves::{Move, replace_and_move};
 use crate::identity::Uuid;
 use crate::identity::files::{self, DerivedSidecar, FileIdentityError, FileIndex};
 use crate::references::IdKind;
@@ -52,10 +53,14 @@ impl ProjectUpgrade {
     }
 }
 
-/// One file the upgrade raises.
+/// One file the upgrade raises or moves.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct UpgradedFile {
+    /// Where the file is after the upgrade.
     pub path: PathBuf,
+    /// Where it was, for a scene the upgrade moves into `scenes/`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<PathBuf>,
     pub kind: String,
     pub from: u32,
     pub to: u32,
@@ -111,8 +116,20 @@ pub enum UpgradeError {
     BrokenSidecars { source: FileIdentityError },
     #[error("could not write a file identity sidecar")]
     Sidecar { source: FileIdentityError },
+    #[error(
+        "{path} moves to {destination}, where {other} already is. Rename one of them, then upgrade"
+    )]
+    SceneMove {
+        path: PathBuf,
+        destination: PathBuf,
+        other: PathBuf,
+    },
     #[error("the game ledger {LEDGER_FILE}: {reason}")]
     Ledger { reason: String },
+    #[error("the game ledger {LEDGER_FILE} needs Python 3 to upgrade")]
+    Python {
+        source: crate::dependencies::NeedsSetup,
+    },
     #[error("could not write the upgraded files")]
     Write {
         source: crate::file_edit::ReplaceError,
@@ -130,8 +147,13 @@ struct Planned {
 
 /// Raise every authored file of the project at `root` to its kind's
 /// current version. A dry run plans and checks everything and writes
-/// nothing. A second run finds nothing to do.
-pub fn upgrade_project(root: &Path, dry_run: bool) -> Result<ProjectUpgrade, UpgradeError> {
+/// nothing. A second run finds nothing to do. `dependencies` finds Python
+/// for a project with a game ledger.
+pub fn upgrade_project(
+    root: &Path,
+    dry_run: bool,
+    dependencies: &crate::dependencies::Context,
+) -> Result<ProjectUpgrade, UpgradeError> {
     let registry = super::engine()?;
     let manifest_path = Path::new(crate::project::MANIFEST_FILE);
     let Some(manifest_text) = read_optional(root, manifest_path)? else {
@@ -141,6 +163,9 @@ pub fn upgrade_project(root: &Path, dry_run: bool) -> Result<ProjectUpgrade, Upg
     };
     let manifest_value = parse(manifest_path, &manifest_text)?;
     let project = project_uuid(&manifest_value)?;
+    // Discovery reads the manifest as stored: an older one names a starting
+    // scene outside `scenes/` that moves.
+    let found = discover::authored_files(root, registry, &manifest_value)?;
     // A broken sidecar is refused before anything is planned: the upgrade
     // derives sidecars from this index, so it must hold every file. Sidecars
     // have one version so far; a second one must be migrated before this.
@@ -149,22 +174,28 @@ pub fn upgrade_project(root: &Path, dry_run: bool) -> Result<ProjectUpgrade, Upg
     let mut plan = Vec::new();
     let mut current = 0;
     let none = LabelIndex::default();
-    let manifest = upgrade_value(manifest_kind, manifest_path, manifest_value, project, &none)?;
-    let mut documents = vec![(manifest_kind, manifest_path.to_owned(), manifest.0.clone())];
+    let (mut manifest, from) =
+        upgrade_value(manifest_kind, manifest_path, manifest_value, project, &none)?;
+    let followed = discover::follow_scene_moves(&mut manifest, &found);
+    let mut documents = vec![Document {
+        kind: manifest_kind,
+        path: manifest_path.to_owned(),
+        destination: manifest_path.to_owned(),
+        value: manifest,
+    }];
+    let change = Change::of(from, &documents[0], followed);
     record(
         &mut plan,
         &mut current,
-        manifest_path,
+        &documents[0],
         manifest_text,
-        manifest_kind,
-        manifest,
+        change,
     )?;
     // Scenes go first: other files name their objects by label, and their
     // steps look each label up in the upgraded scenes.
-    let (scenes, others): (Vec<_>, Vec<_>) =
-        discover::authored_files(root, registry, &documents[0].2)?
-            .into_iter()
-            .partition(|found| found.kind.location() == Location::Scenes);
+    let (scenes, others): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        .partition(|found| found.kind.location() == Location::Scenes);
     let mut labels = LabelIndex::default();
     for (pass, files) in [scenes, others].into_iter().enumerate() {
         for found in files {
@@ -172,29 +203,33 @@ pub fn upgrade_project(root: &Path, dry_run: bool) -> Result<ProjectUpgrade, Upg
                 continue;
             };
             let value = parse(&found.path, &text)?;
-            let upgraded = upgrade_value(found.kind, &found.path, value, project, &labels)?;
-            documents.push((found.kind, found.path.clone(), upgraded.0.clone()));
-            record(
-                &mut plan,
-                &mut current,
-                &found.path,
-                text,
-                found.kind,
-                upgraded,
-            )?;
+            // Steps derive UUIDs from the path the file had, so a moved
+            // scene keeps the identity every reference to it derives.
+            let (value, from) = upgrade_value(found.kind, &found.path, value, project, &labels)?;
+            let document = Document {
+                kind: found.kind,
+                path: found.path,
+                destination: found.destination,
+                value,
+            };
+            let change = Change::of(from, &document, false);
+            record(&mut plan, &mut current, &document, text, change)?;
+            documents.push(document);
         }
         if pass == 0 {
             labels = scene_labels(&documents);
         }
     }
-    for (kind, path, value) in &documents {
-        check(root, kind, path, value)?;
+    for document in &documents {
+        check(root, document)?;
     }
     check_unique_records(&documents)?;
     let sidecars = files::needed_sidecars(root, &index, project, &file_references(&documents))
         .map_err(|source| UpgradeError::Sidecar { source })?;
-    if let Some(ledger) = ledger::plan(root)? {
-        plan.push(ledger);
+    match ledger::plan(root, dependencies)? {
+        ledger::LedgerPlan::Absent => {}
+        ledger::LedgerPlan::Current => current += 1,
+        ledger::LedgerPlan::Raised(ledger) => plan.push(ledger),
     }
     let upgrade = ProjectUpgrade {
         dry_run,
@@ -217,6 +252,15 @@ pub fn upgrade_project(root: &Path, dry_run: bool) -> Result<ProjectUpgrade, Upg
 /// A document raised to its current version, with the version it had.
 type Raised = (Value, u32);
 
+/// A document of the upgrade: its kind, the path it was read from, the path
+/// it is written to and its upgraded value.
+struct Document<'a> {
+    kind: &'a Kind,
+    path: PathBuf,
+    destination: PathBuf,
+    value: Value,
+}
+
 fn upgrade_value(
     kind: &Kind,
     path: &Path,
@@ -234,40 +278,74 @@ fn upgrade_value(
     Ok((upgraded.value, stored))
 }
 
-/// Add a raised document to the plan, or count it as current.
+/// What the upgrade does to one document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    /// Current, in place, and unchanged.
+    None,
+    /// Current and unchanged, but moved into `scenes/`.
+    Moved,
+    /// Raised from version `from`, or current with scene paths that follow
+    /// moved scenes, so its text is written again.
+    Rewritten { from: u32 },
+}
+
+impl Change {
+    /// The change to `document`, stored at version `from`, whose scene
+    /// paths were `followed` to moved scenes or not.
+    fn of(from: u32, document: &Document<'_>, followed: bool) -> Self {
+        let moved = document.destination != document.path;
+        match (from == document.kind.version() && !followed, moved) {
+            (true, false) => Self::None,
+            (true, true) => Self::Moved,
+            (false, _) => Self::Rewritten { from },
+        }
+    }
+}
+
+/// Add a raised, moved or rewritten document to the plan, or count it as
+/// current.
 fn record(
     plan: &mut Vec<Planned>,
     current: &mut usize,
-    path: &Path,
+    document: &Document<'_>,
     original: String,
-    kind: &Kind,
-    (value, from): Raised,
+    change: Change,
 ) -> Result<(), UpgradeError> {
-    if from == kind.version() {
-        *current += 1;
-        return Ok(());
-    }
-    let text = kind
-        .write_text(&original, &value)
-        .map_err(|source| UpgradeError::Kind {
-            path: path.to_owned(),
-            source,
-        })?;
+    let kind = document.kind;
+    let moved = document.destination != document.path;
+    let failed = |source| UpgradeError::Kind {
+        path: document.path.clone(),
+        source,
+    };
+    let (text, from) = match change {
+        Change::None => {
+            *current += 1;
+            return Ok(());
+        }
+        Change::Moved => (original.clone(), kind.version()),
+        Change::Rewritten { from } => (
+            kind.write_text(&original, &document.value)
+                .map_err(failed)?,
+            from,
+        ),
+    };
     let before = crate::json_text::parse_value(original.as_bytes()).map_err(|source| {
         UpgradeError::Parse {
-            path: path.to_owned(),
+            path: document.path.clone(),
             source,
         }
     })?;
     let new_uuids = kind
-        .identity_sites(&value)
+        .identity_sites(&document.value)
         .iter()
         .filter(|site| site.role == SiteRole::Record)
         .filter(|site| before.pointer(&format!("{}/uuid", site.pointer)).is_none())
         .count();
     plan.push(Planned {
         file: UpgradedFile {
-            path: path.to_owned(),
+            path: document.destination.clone(),
+            moved_from: moved.then(|| document.path.clone()),
             kind: kind.id().to_owned(),
             from,
             to: kind.version(),
@@ -281,24 +359,32 @@ fn record(
 
 /// The whole upgraded document must load. Files it names are not opened:
 /// the sidecars they need are written with the upgrade.
-fn check(root: &Path, kind: &Kind, path: &Path, value: &Value) -> Result<(), UpgradeError> {
+fn check(root: &Path, document: &Document<'_>) -> Result<(), UpgradeError> {
     let context = KindContext {
         root,
-        document: path,
+        document: &document.destination,
         named_files: NamedFiles::Skip,
     };
-    kind.load(value.clone(), &context)
+    document
+        .kind
+        .load(document.value.clone(), &context)
         .map(|_| ())
         .map_err(|source| UpgradeError::Invalid {
-            path: path.to_owned(),
+            path: document.destination.clone(),
             source,
         })
 }
 
 /// No UUID may name two records anywhere in the project.
-fn check_unique_records(documents: &[(&Kind, PathBuf, Value)]) -> Result<(), UpgradeError> {
+fn check_unique_records(documents: &[Document<'_>]) -> Result<(), UpgradeError> {
     let mut seen: BTreeMap<Uuid, String> = BTreeMap::new();
-    for (kind, path, value) in documents {
+    for Document {
+        kind,
+        destination: path,
+        value,
+        ..
+    } in documents
+    {
         for site in kind.identity_sites(value) {
             if site.role != SiteRole::Record {
                 continue;
@@ -325,9 +411,13 @@ fn check_unique_records(documents: &[(&Kind, PathBuf, Value)]) -> Result<(), Upg
 }
 
 /// The object and group labels of every upgraded scene.
-fn scene_labels(documents: &[(&Kind, PathBuf, Value)]) -> LabelIndex {
+fn scene_labels(documents: &[Document<'_>]) -> LabelIndex {
     let mut labels = LabelIndex::default();
-    for (kind, path, value) in documents {
+    // Older files name scenes by the path they had before any move.
+    for Document {
+        kind, path, value, ..
+    } in documents
+    {
         if kind.location() != Location::Scenes {
             continue;
         }
@@ -347,9 +437,9 @@ fn scene_labels(documents: &[(&Kind, PathBuf, Value)]) -> LabelIndex {
 }
 
 /// Every file UUID the documents reference.
-fn file_references(documents: &[(&Kind, PathBuf, Value)]) -> Vec<Uuid> {
+fn file_references(documents: &[Document<'_>]) -> Vec<Uuid> {
     let mut found = Vec::new();
-    for (kind, _, value) in documents {
+    for Document { kind, value, .. } in documents {
         for site in kind.identity_sites(value) {
             if site.role != SiteRole::Reference || site.kind != IdKind::Asset {
                 continue;
@@ -389,13 +479,26 @@ fn write(root: &Path, plan: &[Planned], sidecars: &[DerivedSidecar]) -> Result<(
     }
     let replacements: Vec<crate::file_edit::Replacement<'_>> = plan
         .iter()
+        .filter(|planned| planned.file.moved_from.is_none())
         .map(|planned| crate::file_edit::Replacement {
             path: &planned.file.path,
             expected: planned.original.as_bytes(),
             changed: planned.text.as_bytes(),
         })
         .collect();
-    crate::file_edit::replace_many(root, &replacements).map_err(|source| {
+    let moves: Vec<Move<'_>> = plan
+        .iter()
+        .filter_map(|planned| {
+            let from = planned.file.moved_from.as_deref()?;
+            Some(Move {
+                from,
+                to: &planned.file.path,
+                expected: planned.original.as_bytes(),
+                changed: planned.text.as_bytes(),
+            })
+        })
+        .collect();
+    replace_and_move(root, &replacements, &moves).map_err(|source| {
         undo(&written);
         UpgradeError::Write { source }
     })

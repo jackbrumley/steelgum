@@ -173,7 +173,9 @@ fn resolve(
 }
 
 /// The files each document in the closure names, by its kind: the
-/// manifest and the registered data documents.
+/// manifest, the registered data documents, and files a kind finds by name,
+/// such as a preview model's texture images. A newly added file of a
+/// patterned kind is read in turn.
 fn add_document_files(
     root: &Path,
     identified: &ProjectFiles,
@@ -196,6 +198,7 @@ fn add_document_files(
             pending.push((document, kind));
         }
     }
+    pending.extend((files.iter()).filter_map(|path| Some((path.clone(), engine.patterned(path)?))));
     let mut read: BTreeSet<PathBuf> = BTreeSet::new();
     while let Some((document, kind)) = pending.pop() {
         if !read.insert(document.clone()) {
@@ -242,7 +245,10 @@ fn add_document_files(
                     });
                 }
             };
-            add(root, files, path, &document, &named.pointer)?;
+            add(root, files, path.clone(), &document, &named.pointer)?;
+            if let Some(kind) = engine.patterned(&path) {
+                pending.push((path, kind));
+            }
         }
     }
     Ok(())

@@ -80,6 +80,7 @@ impl KindRegistry {
             location: T::LOCATION,
             scope: T::SCOPE,
             unheaded: T::UNHEADED,
+            layout: T::LAYOUT,
             schema,
             migrations,
             check: Box::new(|value, context| match serde_json::from_value::<T>(value) {
@@ -121,6 +122,17 @@ impl KindRegistry {
         self.kinds.iter().find(
             |kind| matches!(kind.location, Location::Fixed(fixed) if Path::new(fixed) == path),
         )
+    }
+
+    /// The kind whose name patterns match a project path, such as a
+    /// preview model's `**/previews/*.json`.
+    pub fn patterned(&self, path: &Path) -> Option<&Kind> {
+        self.kinds.iter().find(|kind| match kind.location {
+            Location::Patterns(patterns) => patterns
+                .iter()
+                .any(|pattern| super::pattern::matches(pattern, path)),
+            _ => false,
+        })
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Kind> {

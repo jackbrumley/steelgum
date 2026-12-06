@@ -4,6 +4,11 @@
 //!
 //! Version 2 of a preview model file adds the file header and the file's
 //! own `uuid`, its identity. Version 1 stored only `parts`.
+//!
+//! [`save_preview_model`] is how a tool writes one from its parts: it
+//! creates the file with a minted UUID or replaces the geometry of the
+//! revision the caller read, keeping the UUID, through the same checked
+//! document edit as `steelgum_edit_document`.
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -12,10 +17,12 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::documents::{self, DocumentError, DocumentReceipt};
 use crate::identity::Uuid;
+use crate::json_patch::PatchOp;
 use crate::kinds::{
     EngineKind, KindContext, Location, Migration, MigrationContext, NamedFile, Problem, Scope,
-    Unheaded,
+    TextLayout, Unheaded,
 };
 
 use super::material::{ImageRef, PbrMaterial};
@@ -122,6 +129,8 @@ impl EngineKind for PreviewModel {
     const SCOPE: Scope = Scope::Authored;
     // Version 1 stored neither `kind` nor `version`.
     const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
+    // Megabytes of vertex arrays: indented, each index would take a line.
+    const LAYOUT: TextLayout = TextLayout::Compact;
 
     fn migrations() -> Vec<Migration> {
         vec![Migration {
@@ -210,24 +219,77 @@ fn slash_path(path: &Path) -> Result<String, String> {
 #[derive(Clone, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MeshPart {
+    #[serde(serialize_with = "crate::json_text::stored_f32::arrays")]
     pub positions: Vec<[f32; 3]>,
+    #[serde(serialize_with = "crate::json_text::stored_f32::arrays")]
     pub normals: Vec<[f32; 3]>,
     /// Linear RGBA vertex colours.
+    #[serde(serialize_with = "crate::json_text::stored_f32::arrays")]
     pub colors: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
+    #[serde(serialize_with = "crate::json_text::stored_f32::value")]
     pub roughness: f32,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::json_text::stored_f32::value")]
     pub metallic: f32,
     /// Texture coordinates, one list per UV set with a pair per vertex.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "crate::json_text::stored_f32::array_lists"
+    )]
     pub uvs: Vec<Vec<[f32; 2]>>,
     /// Unit tangents with the bitangent sign in `w`, required with a normal map.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::json_text::stored_f32::optional_arrays"
+    )]
     pub tangents: Option<Vec<[f32; 4]>>,
     /// The full surface, for textured parts. Its `roughness` and `metallic`
     /// equal the part's own; vertex colours multiply its base colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<PbrMaterial>,
+}
+
+/// Create the preview model file `document`, a project-relative path its
+/// name patterns match such as `assets/door.preview.json`, from `parts`, or
+/// replace the parts of the revision with `expected_sha256`.
+///
+/// A new file gets its header and a minted UUIDv7; a replaced file keeps
+/// its UUID. The whole document is checked as `steelgum.preview-model`
+/// and must fit the 4 MiB [`StaticModel::read`] accepts. It is written
+/// only if the file is still absent, or still the revision the caller read.
+pub fn save_preview_model(
+    root: &Path,
+    document: &str,
+    parts: &[MeshPart],
+    expected_sha256: Option<&str>,
+) -> Result<DocumentReceipt, DocumentError> {
+    if documents::resolve(root, document)?.kind_id() != Some(PreviewModel::ID) {
+        return Err(DocumentError::Invalid(format!(
+            "{document} is not a preview model file. Name it NAME.preview.json, or put it in a previews folder"
+        )));
+    }
+    let parts = serde_json::to_value(parts).map_err(|error| {
+        DocumentError::Invalid(format!(
+            "could not write the preview model's parts: {}",
+            steelgum_platform::error_chain::ErrorChain(&error)
+        ))
+    })?;
+    let path = "/parts".to_owned();
+    let operation = match expected_sha256 {
+        Some(_) => PatchOp::Replace { path, value: parts },
+        None => PatchOp::Add { path, value: parts },
+    };
+    let receipt = documents::plan(root, document, expected_sha256, None, &[operation])?;
+    if receipt.after.len() as u64 > MAX_MODEL_BYTES {
+        return Err(DocumentError::Invalid(format!(
+            "{document} would be {} bytes, over the 4 MiB a preview model may hold. Split the geometry across several files or simplify it",
+            receipt.after.len()
+        )));
+    }
+    documents::commit(root, &receipt)?;
+    Ok(receipt)
 }
 
 impl StaticModel {
@@ -258,7 +320,7 @@ impl StaticModel {
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         // Geometry is large, so the header check above replaces a schema
         // check, and the typed rules below check the rest.
-        let model: PreviewModel = serde_json::from_slice(bytes)?;
+        let model: PreviewModel = serde_json::from_value(value)?;
         model.validate().map_err(invalid)?;
         Ok(Self { parts: model.parts })
     }
@@ -364,6 +426,10 @@ impl MeshPart {
             && (0. ..=1.).contains(&self.metallic)
     }
 }
+
+#[cfg(test)]
+#[path = "model_save_tests.rs"]
+mod save_tests;
 
 #[cfg(test)]
 #[path = "model_texture_tests.rs"]

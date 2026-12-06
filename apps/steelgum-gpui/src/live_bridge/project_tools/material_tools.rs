@@ -233,7 +233,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": EDIT_MATERIAL_TOOL,
-            "description": "Add a surface material to materials.json, or replace the one with the same id. Never send a uuid: a replaced material keeps its own and a new one gets a minted one. The whole library, including every texture file, is validated before writing. Pass working_sha256 from steelgum_materials as expected_sha256, or null when the project has no materials.json yet. Check the result with steelgum_render's materials swatches.",
+            "description": "Add a surface material to materials.json, or replace one. To replace a material, send the uuid steelgum_materials lists for it: the material keeps it, and its id may change. To add one, omit uuid and the tool mints it; an id another material already has is refused. The whole library, including every texture file, is validated before writing. Pass working_sha256 from steelgum_materials as expected_sha256, or null when the project has no materials.json yet. Check the result with steelgum_render's materials swatches.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["expected_sha256", "material"],
@@ -243,6 +243,7 @@ pub(super) fn definitions() -> Vec<Value> {
                         "type": "object", "additionalProperties": false,
                         "required": ["id", "name", "roughness", "uv"],
                         "properties": {
+                            "uuid": {"type": "string", "minLength": 36, "maxLength": 36, "description": "The material to replace. Omit it to add a new material."},
                             "id": {"type": "string", "pattern": "^[a-z0-9_-]+$"},
                             "name": {"type": "string", "minLength": 1, "maxLength": 128},
                             "base_color": {"description": "sRGB factor multiplied with the base colour texture. Default white.", "allOf": [rgb]},

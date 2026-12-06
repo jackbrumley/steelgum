@@ -25,7 +25,7 @@ pub const GOAL_ID: &str = "goal";
 /// The `data_documents` ID of the player's character profile.
 pub const CHARACTER_PROFILE_ID: &str = "door-player";
 /// The scene the game plays when it runs outside a project.
-pub const DEMO_SCENE: &str = include_str!("../scenes/room.json");
+pub const DEMO_SCENE: &str = include_str!("../../../scenes/room.json");
 
 const DEMO_STEPS: usize = 200;
 

@@ -1,5 +1,7 @@
 {
-  "scene": "examples/door-game/scenes/room.json",
+  "kind": "steelgum.playtest-route",
+  "version": 2,
+  "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
   "steps": [
     {
       "ticks": 10,

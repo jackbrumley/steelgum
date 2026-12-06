@@ -131,7 +131,7 @@ fn play_tracing(
         .playtest(Path::new(&path), None, trace_state)
 }
 
-/// The UUID of the door game's room, `examples/door-game/scenes/room.json`.
+/// The UUID of the door game's room, `scenes/room.json`.
 const SCENE: &str = "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2";
 
 #[test]

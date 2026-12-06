@@ -66,7 +66,8 @@ pub(super) fn summary(name: &str, value: &Value) -> Option<String> {
 }
 
 fn upgrade(root: &Path, args: &UpgradeArgs) -> Result<Value> {
-    let upgrade = upgrade_project(root, args.dry_run)
+    let dependencies = crate::setup::saved_context()?;
+    let upgrade = upgrade_project(root, args.dry_run, &dependencies)
         .with_context(|| format!("Could not upgrade {}", root.display()))?;
     let mut value = serde_json::to_value(&upgrade)?;
     value["note"] = json!(if args.dry_run {

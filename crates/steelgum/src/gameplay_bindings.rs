@@ -167,12 +167,12 @@ mod tests {
         let parse = |text: &str| {
             crate::project::ProjectManifest::parse(Path::new("steelgum.json"), text.as_bytes())
         };
-        let legacy = parse(r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json"}"#).unwrap();
+        let legacy = parse(r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"scenes/room.json"}"#).unwrap();
         assert!(legacy.gameplay_bindings.is_empty());
         let duplicate = parse(
-            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json","gameplay_bindings":[
-            {"scene":"room.json","role":"switch","object":"first"},
-            {"scene":"room.json","role":"switch","object":"second"}]}"#,
+            r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"scenes/room.json","gameplay_bindings":[
+            {"scene":"scenes/room.json","role":"switch","object":"first"},
+            {"scene":"scenes/room.json","role":"switch","object":"second"}]}"#,
         )
         .unwrap_err();
         assert!(duplicate.to_string().contains("unique within each scene"));
@@ -182,13 +182,14 @@ mod tests {
     fn reports_missing_and_incompatible_bindings_in_other_scenes() {
         let worktree = tempfile::tempdir().unwrap();
         let root = worktree.path();
+        std::fs::create_dir(root.join("scenes")).unwrap();
         let scene = r#"{"version":1,"objects":[{"id":"switch","center":[0,0,0],"size":[1,1,1],"color":[7,7,7],"solid":false}]}"#;
-        for path in ["room.json", "other.json"] {
+        for path in ["scenes/room.json", "scenes/other.json"] {
             std::fs::write(root.join(path), crate::scene_fixture::upgrade(scene, path)).unwrap();
         }
-        let linked = LinkedScenes::load(root, Path::new("room.json")).unwrap();
+        let linked = LinkedScenes::load(root, Path::new("scenes/room.json")).unwrap();
         let mut binding = GameplayBinding {
-            scene: "other.json".into(),
+            scene: "scenes/other.json".into(),
             role: "door-switch".into(),
             object: "switch".into(),
             requirement: Some(ObjectRequirement::Passes(CollisionLayer::Movement)),
@@ -210,7 +211,7 @@ mod tests {
                 ..
             })
         ));
-        binding.scene = "deleted.json".into();
+        binding.scene = "scenes/deleted.json".into();
         assert!(matches!(
             validate_gameplay_bindings(root, &[binding], &linked),
             Err(GameplayBindingError::Scene { .. })

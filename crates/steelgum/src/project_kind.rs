@@ -85,6 +85,11 @@ impl ProjectManifest {
             return Err(invalid("the project name must be a single nonempty line"));
         }
         super::validate_relative(&self.scene)?;
+        if crate::scene_directory::require_scene_folder(&self.scene).is_err() {
+            return Err(invalid(
+                "the starting scene must be under scenes/, where every scene file lives. Run `steelgum --upgrade-project` to move the project's scenes there",
+            ));
+        }
         if self.runner.is_some() && self.bundled_runner.is_some() {
             return Err(invalid("choose one project runner"));
         }

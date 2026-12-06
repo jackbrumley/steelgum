@@ -264,12 +264,13 @@ mod tests {
     fn live_refresh_preserves_the_scene_on_failure_and_recovers() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let repo = directory.path();
-        let relative = Path::new("room.json");
+        let relative = Path::new("scenes/room.json");
         let path = repo.join(relative);
+        std::fs::create_dir(repo.join("scenes"))?;
         let sample = crate::demo()?;
         std::fs::write(&path, sample.before().to_json()?)?;
         git(repo, &["init", "-q"])?;
-        git(repo, &["add", "room.json"])?;
+        git(repo, &["add", "scenes/room.json"])?;
         git(repo, &["commit", "-qm", "Initial scene"])?;
         let project = Project::open(repo.to_owned(), relative.to_owned())?;
         let mut app = HeadlessAppContext::new(Arc::new(CosmicTextSystem::new("sans-serif")));
@@ -323,7 +324,7 @@ mod tests {
             view.project.review.base_revision().unwrap().to_owned()
         });
 
-        git(repo, &["add", "room.json"])?;
+        git(repo, &["add", "scenes/room.json"])?;
         git(repo, &["commit", "-qm", "Updated scene"])?;
         tick(&app);
         tick(&app);
@@ -343,7 +344,7 @@ mod tests {
                 "version": 2,
                 "uuid": "01900000-0000-7000-8000-000000000000",
                 "name": "Live runner",
-                "scene": "room.json",
+                "scene": "scenes/room.json",
                 "runner": {"manifest": "Cargo.toml", "binary": "live-runner"}
             }"#,
         )?;

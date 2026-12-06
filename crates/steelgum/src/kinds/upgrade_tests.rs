@@ -49,6 +49,15 @@ const ROUTE: &str = r#"{
 }
 "#;
 
+/// This computer's dependencies, found on `PATH` and in the usual places.
+fn dependencies() -> crate::dependencies::Context {
+    crate::dependencies::Context {
+        environment: crate::dependencies::Environment::current(),
+        overrides: crate::dependencies::Overrides::new(),
+        rust: crate::dependencies::RustPin::steelgum(),
+    }
+}
+
 fn project(manifest: &str) -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("a temporary folder");
     let root = folder.path();
@@ -74,7 +83,7 @@ fn read(root: &Path, path: &str) -> Value {
 fn a_dry_run_plans_every_file_and_writes_nothing() {
     let folder = project(MANIFEST);
     let root = folder.path();
-    let plan = upgrade_project(root, true).expect("the plan");
+    let plan = upgrade_project(root, true, &dependencies()).expect("the plan");
     let planned: Vec<(&str, u32, u32)> = plan
         .files
         .iter()
@@ -103,7 +112,7 @@ fn a_dry_run_plans_every_file_and_writes_nothing() {
 fn the_upgrade_writes_every_file_and_a_second_run_changes_nothing() {
     let folder = project(MANIFEST);
     let root = folder.path();
-    let done = upgrade_project(root, false).expect("the upgrade");
+    let done = upgrade_project(root, false, &dependencies()).expect("the upgrade");
     assert_eq!(done.files.len(), 4);
     assert!(root.join("assets/concrete.png.uid").is_file());
     let manifest = read(root, "steelgum.json");
@@ -126,7 +135,7 @@ fn the_upgrade_writes_every_file_and_a_second_run_changes_nothing() {
         .iter()
         .map(|path| fs::read(root.join(path)).expect("read"))
         .collect();
-    let again = upgrade_project(root, false).expect("the second run");
+    let again = upgrade_project(root, false, &dependencies()).expect("the second run");
     assert!(again.is_current(), "{again:?}");
     // The four files and the new sidecar.
     assert_eq!(again.current, 5);
@@ -141,8 +150,8 @@ fn the_upgrade_writes_every_file_and_a_second_run_changes_nothing() {
 fn two_runs_at_different_paths_write_the_same_bytes() {
     let first = project(MANIFEST);
     let second = project(MANIFEST);
-    upgrade_project(first.path(), false).expect("the first upgrade");
-    upgrade_project(second.path(), false).expect("the second upgrade");
+    upgrade_project(first.path(), false, &dependencies()).expect("the first upgrade");
+    upgrade_project(second.path(), false, &dependencies()).expect("the second upgrade");
     for path in [
         "steelgum.json",
         "scenes/room.json",
@@ -161,7 +170,8 @@ fn two_runs_at_different_paths_write_the_same_bytes() {
 fn a_project_without_a_uuid_is_refused_and_left_alone() {
     let manifest = MANIFEST.replace(&format!("  \"uuid\": \"{FIXTURE_PROJECT}\",\n"), "");
     let folder = project(&manifest);
-    let error = upgrade_project(folder.path(), false).expect_err("no project UUID");
+    let error =
+        upgrade_project(folder.path(), false, &dependencies()).expect_err("no project UUID");
     assert!(matches!(error, UpgradeError::NoProjectUuid), "{error}");
     assert_eq!(
         fs::read_to_string(folder.path().join("scenes/room.json")).expect("read"),
@@ -179,7 +189,7 @@ fn a_project_with_broken_sidecars_is_refused_and_left_alone() {
     fs::write(root.join("assets/gone.png.uid"), orphan).expect("the orphan is written");
     fs::write(root.join("assets/concrete.png.uid"), r#"{"version": 1}"#)
         .expect("the broken sidecar is written");
-    let error = upgrade_project(root, false).expect_err("broken sidecars");
+    let error = upgrade_project(root, false, &dependencies()).expect_err("broken sidecars");
     assert!(
         matches!(error, UpgradeError::BrokenSidecars { .. }),
         "{error}"
@@ -202,13 +212,13 @@ fn a_project_with_broken_sidecars_is_refused_and_left_alone() {
 #[test]
 fn a_folder_without_a_manifest_is_not_a_project() {
     let folder = tempfile::tempdir().expect("a folder");
-    let error = upgrade_project(folder.path(), true).expect_err("no manifest");
+    let error = upgrade_project(folder.path(), true, &dependencies()).expect_err("no manifest");
     assert!(matches!(error, UpgradeError::NotAProject { .. }), "{error}");
 }
 
 #[test]
 fn location_patterns_match_folders_and_names() {
-    use super::discover::matches;
+    use crate::kinds::pattern::matches;
     assert!(matches("**/*.clip.json", Path::new("a/b/walk.clip.json")));
     assert!(matches("**/*.clip.json", Path::new("walk.clip.json")));
     assert!(matches(
@@ -229,14 +239,14 @@ fn the_game_ledger_is_raised_by_its_own_script_in_the_same_batch() {
     let schemas = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/steelgum.game-ledger");
     let before = fs::read_to_string(schemas.join("v2-to-v3.before.json")).expect("the fixture");
     fs::write(root.join(LEDGER_FILE), &before).expect("the ledger is written");
-    let plan = upgrade_project(root, true).expect("the plan");
+    let plan = upgrade_project(root, true, &dependencies()).expect("the plan");
     let ledger = plan
         .files
         .iter()
         .find(|file| file.path == Path::new(LEDGER_FILE))
         .expect("the ledger is planned");
     assert_eq!((ledger.from, ledger.to), (2, 3));
-    upgrade_project(root, false).expect("the upgrade");
+    upgrade_project(root, false, &dependencies()).expect("the upgrade");
     let after: Value = serde_json::from_str(
         &fs::read_to_string(schemas.join("v2-to-v3.after.json")).expect("read"),
     )
@@ -247,4 +257,182 @@ fn the_game_ledger_is_raised_by_its_own_script_in_the_same_batch() {
         text.starts_with("{\n  \"kind\""),
         "the header comes first: {text}"
     );
+}
+
+#[test]
+fn a_second_run_counts_every_current_file_including_the_ledger() {
+    let folder = project(MANIFEST);
+    let root = folder.path();
+    let schemas = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/steelgum.game-ledger");
+    let before = fs::read_to_string(schemas.join("v2-to-v3.before.json")).expect("the fixture");
+    fs::write(root.join(LEDGER_FILE), &before).expect("the ledger is written");
+    let done = upgrade_project(root, false, &dependencies()).expect("the upgrade");
+    // The manifest, scene, materials, route and ledger.
+    assert_eq!(done.files.len(), 5);
+    let again = upgrade_project(root, false, &dependencies()).expect("the second run");
+    assert!(again.is_current(), "{again:?}");
+    // The four files, the new sidecar and the ledger.
+    assert_eq!(again.current, 6);
+}
+
+/// An older project that keeps its scenes in `levels/`: the manifest names
+/// the starting scene there, and a second scene beside it is reached
+/// through an exit.
+const LEVELS_MANIFEST: &str = r#"{
+  "version": 1,
+  "uuid": "01900000-0000-7000-8000-000000000000",
+  "name": "Levels",
+  "scene": "levels/room.json",
+  "runner": null,
+  "assets": null,
+  "gameplay_bindings": [{"scene": "levels/hall.json", "role": "arrival", "object": "arrival"}]
+}
+"#;
+
+const LEVELS_ROOM: &str = r#"{"version": 6,
+  "objects": [
+    {"id": "exit", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false,
+     "behavior": {"kind": "enter_scene", "scene": "levels/hall.json", "arrival": "arrival"}}
+  ]}
+"#;
+
+const LEVELS_HALL: &str = r#"{"version": 6,
+  "objects": [
+    {"id": "arrival", "center": [0, 0.05, 0], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false}
+  ]}
+"#;
+
+/// JSON beside the scenes that is not a scene, and so stays where it is.
+const LEVELS_NOTES: &str = "{\"title\": \"Not a scene\"}\n";
+
+fn levels_project() -> tempfile::TempDir {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let root = folder.path();
+    for (path, text) in [
+        ("steelgum.json", LEVELS_MANIFEST),
+        ("levels/room.json", LEVELS_ROOM),
+        ("levels/hall.json", LEVELS_HALL),
+        ("levels/notes.json", LEVELS_NOTES),
+    ] {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
+        fs::write(path, text).expect("the fixture is written");
+    }
+    folder
+}
+
+/// The UUID the migration derives for the scene that was at `path`.
+fn derived_scene(path: &str) -> String {
+    crate::scene_fixture::scene(path).to_string()
+}
+
+#[test]
+fn a_dry_run_plans_the_scene_moves_and_writes_nothing() {
+    let folder = levels_project();
+    let root = folder.path();
+    let plan = upgrade_project(root, true, &dependencies()).expect("the plan");
+    let moves: Vec<(&Path, Option<&Path>)> = plan
+        .files
+        .iter()
+        .map(|file| (file.path.as_path(), file.moved_from.as_deref()))
+        .collect();
+    assert_eq!(
+        moves,
+        [
+            (Path::new("steelgum.json"), None),
+            (
+                Path::new("scenes/hall.json"),
+                Some(Path::new("levels/hall.json"))
+            ),
+            (
+                Path::new("scenes/room.json"),
+                Some(Path::new("levels/room.json"))
+            ),
+        ]
+    );
+    assert!(!root.join("scenes").exists());
+    for (path, text) in [
+        ("steelgum.json", LEVELS_MANIFEST),
+        ("levels/room.json", LEVELS_ROOM),
+        ("levels/hall.json", LEVELS_HALL),
+    ] {
+        assert_eq!(fs::read_to_string(root.join(path)).expect("read"), text);
+    }
+}
+
+#[test]
+fn the_upgrade_moves_older_scenes_into_the_scene_folder_with_their_uuids() {
+    let folder = levels_project();
+    let root = folder.path();
+    let done = upgrade_project(root, false, &dependencies()).expect("the upgrade");
+    let room = done
+        .files
+        .iter()
+        .find(|file| file.path == Path::new("scenes/room.json"))
+        .expect("the starting scene is planned");
+    assert_eq!(
+        room.moved_from.as_deref(),
+        Some(Path::new("levels/room.json"))
+    );
+    assert_eq!((room.from, room.to), (6, crate::SCENE_VERSION));
+    for gone in ["levels/room.json", "levels/hall.json"] {
+        assert!(!root.join(gone).exists(), "{gone} was left behind");
+    }
+    assert_eq!(
+        fs::read_to_string(root.join("levels/notes.json")).expect("read"),
+        LEVELS_NOTES
+    );
+    // Each scene keeps the UUID derived from the path it had, so the exit
+    // between them still names its destination and arrival.
+    let room = read(root, "scenes/room.json");
+    let hall = read(root, "scenes/hall.json");
+    assert_eq!(room["uuid"], derived_scene("levels/room.json"));
+    assert_eq!(hall["uuid"], derived_scene("levels/hall.json"));
+    let exit = &room["objects"][0]["behavior"];
+    assert_eq!(exit["scene"], hall["uuid"]);
+    assert_eq!(exit["arrival"], hall["objects"][0]["uuid"]);
+    let linked = crate::scene_links::LinkedScenes::load(root, Path::new("scenes/room.json"))
+        .expect("the exit resolves");
+    assert_eq!(linked.iter().count(), 2);
+    // The manifest follows the moves.
+    let manifest = crate::project::ProjectManifest::discover(root)
+        .expect("the manifest loads")
+        .expect("a manifest");
+    assert_eq!(manifest.scene, Path::new("scenes/room.json"));
+    assert_eq!(
+        manifest.gameplay_bindings[0].scene,
+        Path::new("scenes/hall.json")
+    );
+
+    let again = upgrade_project(root, false, &dependencies()).expect("the second run");
+    assert!(again.is_current(), "{again:?}");
+    assert_eq!(again.current, 3);
+}
+
+#[test]
+fn a_scene_that_would_move_onto_another_is_refused_and_nothing_is_written() {
+    let folder = levels_project();
+    let root = folder.path();
+    fs::create_dir(root.join("scenes")).expect("the scene folder");
+    fs::write(root.join("scenes/hall.json"), LEVELS_HALL).expect("the other scene");
+    let error = upgrade_project(root, false, &dependencies()).expect_err("a collision");
+    assert!(
+        matches!(
+            &error,
+            UpgradeError::SceneMove { path, destination, other }
+                if path == Path::new("levels/hall.json")
+                    && destination == Path::new("scenes/hall.json")
+                    && other == Path::new("scenes/hall.json")
+        ),
+        "{error}"
+    );
+    for (path, text) in [
+        ("steelgum.json", LEVELS_MANIFEST),
+        ("levels/room.json", LEVELS_ROOM),
+        ("levels/hall.json", LEVELS_HALL),
+        ("scenes/hall.json", LEVELS_HALL),
+    ] {
+        assert_eq!(fs::read_to_string(root.join(path)).expect("read"), text);
+    }
+    assert!(!root.join("scenes/room.json").exists());
 }

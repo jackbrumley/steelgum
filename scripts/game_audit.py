@@ -19,6 +19,7 @@ from pathlib import Path
 import sys
 
 import game_audit_ledger as ledgers
+from game_ledger_versions import LedgerError
 from game_audit_scan import CATEGORIES, scan
 
 
@@ -235,7 +236,7 @@ def rebaseline(args, inventory, ledger, game):
         raise SystemExit("--rebaseline-rules-changed never adds a file; it wrote nothing.")
     try:
         updated = ledgers.rebaselined(ledger, inventory, args.reason)
-    except ledgers.LedgerError as error:
+    except LedgerError as error:
         raise SystemExit(f"{error} It wrote nothing.") from None
     output = args.output or args.ledger_path
     ledgers.write(output, updated)
@@ -267,7 +268,7 @@ def main(argv=None):
     else:
         try:
             ledger = ledgers.load(ledger_path, items)
-        except ledgers.LedgerError as error:
+        except LedgerError as error:
             check = ledgers.Check(errors=[f"{ledger_path} is malformed: {error}"])
         else:
             ledgers.apply_hints(inventory, ledger["files"])
@@ -288,6 +289,6 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, UnicodeDecodeError, ledgers.LedgerError) as error:
+    except (OSError, UnicodeDecodeError, LedgerError) as error:
         print(f"Could not run the game audit: {error}", file=sys.stderr)
         sys.exit(1)

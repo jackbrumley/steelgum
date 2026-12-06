@@ -46,6 +46,10 @@ pub enum LinkError {
     },
     #[error("arrival {0} must name a pass-through object without behavior in its scene")]
     Arrival(Uuid),
+    #[error(
+        "{path} is not under scenes/, where every scene file lives. Run `steelgum --upgrade-project` to move the project's scenes there"
+    )]
+    OutsideSceneFolder { path: PathBuf },
 }
 
 pub struct SceneFile {
@@ -54,6 +58,7 @@ pub struct SceneFile {
 }
 
 pub fn read_scene(root: &Path, path: &Path) -> Result<SceneFile, LinkError> {
+    crate::scene_directory::require_scene_folder(path)?;
     let path = resolve_project_path(root, path)?;
     let text = std::fs::read_to_string(&path).map_err(|source| LinkError::Read {
         path: path.clone(),
@@ -88,7 +93,7 @@ pub fn check_exit(
     if destination == here.uuid() {
         return arrival(here, arrival_uuid).map(drop);
     }
-    let directory = SceneDirectory::load(root, &[])?;
+    let directory = SceneDirectory::load(root)?;
     let file = read_scene(root, directory.resolve(destination)?)?;
     arrival(&file.scene, arrival_uuid).map(drop)
 }
@@ -102,7 +107,7 @@ impl LinkedScenes {
     /// exit names a valid arrival in its destination.
     pub fn load(root: &Path, start: &Path) -> Result<Self, LinkError> {
         let seeds = [start.to_owned()];
-        let directory = SceneDirectory::load(root, &seeds)?;
+        let directory = SceneDirectory::load(root)?;
         walk(&seeds, &directory, true, |path| read_scene(root, path)).map(|scenes| Self { scenes })
     }
 
@@ -110,7 +115,7 @@ impl LinkedScenes {
     /// can reach them. Arrivals are not checked, so a broken arrival does not
     /// hide which scenes exist.
     pub fn reachable(root: &Path, seeds: &[PathBuf]) -> Result<Self, LinkError> {
-        let directory = SceneDirectory::load(root, seeds)?;
+        let directory = SceneDirectory::load(root)?;
         Self::reachable_with(seeds, &directory, |path| read_scene(root, path))
     }
 
@@ -195,6 +200,7 @@ mod tests {
     fn validates_cyclic_links_and_reports_missing_arrivals()
     -> Result<(), Box<dyn std::error::Error>> {
         let root = tempfile::tempdir()?;
+        std::fs::create_dir(root.path().join("scenes"))?;
         let room = |next: &str, arrival: &str| {
             format!(
                 r#"{{"version":1,"objects":[
@@ -210,17 +216,38 @@ mod tests {
                 crate::scene_fixture::upgrade(&text, path),
             )
         };
-        write("a.json", room("b.json", "entry"))?;
-        write("b.json", room("a.json", "entry"))?;
-        let level = LinkedScenes::load(root.path(), Path::new("a.json"))?;
+        write("scenes/a.json", room("scenes/b.json", "entry"))?;
+        write("scenes/b.json", room("scenes/a.json", "entry"))?;
+        let level = LinkedScenes::load(root.path(), Path::new("scenes/a.json"))?;
         assert_eq!(level.iter().count(), 2);
-        write("b.json", room("a.json", "missing"))?;
-        let error = LinkedScenes::load(root.path(), Path::new("a.json"))
+        write("scenes/b.json", room("scenes/a.json", "missing"))?;
+        let error = LinkedScenes::load(root.path(), Path::new("scenes/a.json"))
             .err()
             .unwrap();
-        let missing = crate::scene_fixture::object("a.json", "missing").to_string();
+        let missing = crate::scene_fixture::object("scenes/a.json", "missing").to_string();
         let message = steelgum_platform::error_chain::ErrorChain(&error).to_string();
         assert!(message.contains(&missing), "{message}");
         Ok(())
+    }
+
+    #[test]
+    fn reading_a_scene_outside_the_scene_folder_names_the_upgrade() {
+        let root = tempfile::tempdir().unwrap();
+        let scene = crate::scene_fixture::upgrade(r#"{"version":1,"objects":[]}"#, "room.json");
+        std::fs::write(root.path().join("room.json"), &scene).unwrap();
+        std::fs::create_dir(root.path().join("scenes")).unwrap();
+        std::fs::write(root.path().join("scenes/room.json"), &scene).unwrap();
+        assert!(read_scene(root.path(), Path::new("scenes/room.json")).is_ok());
+        for outside in ["room.json", "levels/room.json", "scenes/../room.json"] {
+            let error = read_scene(root.path(), Path::new(outside))
+                .err()
+                .expect("a scene outside scenes/ is refused");
+            assert!(
+                matches!(&error, LinkError::OutsideSceneFolder { path } if path == Path::new(outside)),
+                "{error}"
+            );
+            let message = steelgum_platform::error_chain::ErrorChain(&error).to_string();
+            assert!(message.contains(crate::kinds::UPGRADE_COMMAND), "{message}");
+        }
     }
 }

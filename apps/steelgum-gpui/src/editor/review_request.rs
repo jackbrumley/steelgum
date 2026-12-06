@@ -341,7 +341,7 @@ impl Project {
                 path.display()
             );
         } else {
-            request.push_str("\nScene: examples/door-game/scenes/room.json (built-in example)\n");
+            request.push_str("\nScene: scenes/room.json (built-in example)\n");
         }
         let _ = writeln!(request, "Object ID: {id}");
         if let Some(base) = self.review.base_revision() {

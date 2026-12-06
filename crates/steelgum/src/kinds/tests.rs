@@ -524,3 +524,32 @@ fn rejects_a_kind_that_marks_an_unknown_record_kind() {
         "{error}"
     );
 }
+
+#[test]
+fn the_scene_kind_refuses_a_scene_outside_the_scene_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let kind = engine_kind::<crate::SceneDocument>().unwrap();
+    let scene: Value = serde_json::from_str(&crate::scene_fixture::upgrade(
+        r#"{"version": 1, "objects": []}"#,
+        "scenes/room.json",
+    ))
+    .unwrap();
+    let load = |document: &str| {
+        let context = KindContext {
+            root: folder.path(),
+            document: Path::new(document),
+            named_files: crate::kinds::NamedFiles::Skip,
+        };
+        kind.load(scene.clone(), &context)
+    };
+    assert!(load("scenes/room.json").is_ok());
+    assert!(load("scenes/a/b/room.json").is_ok());
+    for outside in ["room.json", "levels/room.json", "scenes/../room.json"] {
+        let error = load(outside).unwrap_err();
+        let message = &error.problems[0].message;
+        assert!(
+            message.contains("not under scenes/") && message.contains(UPGRADE_COMMAND),
+            "{outside}: {message}"
+        );
+    }
+}

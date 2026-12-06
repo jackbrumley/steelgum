@@ -25,7 +25,7 @@ use crate::json_patch;
 use crate::json_schema::identity::{IdentitySite, SiteRole, defines_records, unsettled_sites};
 use crate::json_text::Node;
 use crate::kinds::header::{KIND_FIELD, VERSION_FIELD};
-use crate::kinds::{EngineKind, Kind, KindRegistry};
+use crate::kinds::{EngineKind, FILE_UUID_FIELD, Kind, KindRegistry};
 use crate::playtest::RouteInfo;
 use crate::references::IdKind;
 use steelgum_platform::error_chain::ErrorChain;
@@ -82,6 +82,9 @@ pub(super) struct Edited<'a> {
     pub headed: bool,
     /// The document before the patch, or `None` when the edit creates it.
     pub before: Option<&'a Value>,
+    /// Whether the document's kind stores the file's own UUID at the top
+    /// level, which a create mints and an edit never changes.
+    pub file_uuid: bool,
 }
 
 /// One record in a document: its kind, label and UUID.
@@ -99,13 +102,14 @@ impl Edited<'_> {
     pub(super) fn settle(&self, node: &mut Node) -> Result<Vec<IdentityChange>, DocumentError> {
         let after = self.value(node)?;
         self.check_header(&after)?;
+        let mut changes: Vec<IdentityChange> =
+            self.settle_file_uuid(node, &after)?.into_iter().collect();
         let before = match self.before {
             Some(before) => self.records(before)?,
             None => Vec::new(),
         };
         let found = self.records(&after)?;
         self.check_kept(&before, &found)?;
-        let mut changes = Vec::new();
         let mut labels: HashMap<(IdKind, String), Uuid> = HashMap::new();
         for record in found {
             let uuid = match record.uuid {
@@ -168,6 +172,48 @@ impl Edited<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The file's own UUID, for a kind that stores one: a new file gets a
+    /// minted UUIDv7 after its header and must not bring one, and an edit
+    /// keeps the UUID the file had.
+    fn settle_file_uuid(
+        &self,
+        node: &mut Node,
+        after: &Value,
+    ) -> Result<Option<IdentityChange>, DocumentError> {
+        if !self.file_uuid {
+            return Ok(None);
+        }
+        let at = format!("/{FILE_UUID_FIELD}");
+        let stored = after.get(FILE_UUID_FIELD);
+        let Some(before) = self.before else {
+            if let Some(brought) = stored {
+                return Err(self.invalid(&at, format!(
+                    "a new file brings its own uuid {brought}. Omit it: the tool mints the file's UUID"
+                )));
+            }
+            let uuid = Uuid::mint();
+            insert_file_uuid(node, uuid).map_err(|problem| {
+                self.invalid(&at, format!("cannot add the file's uuid: {problem}"))
+            })?;
+            return Ok(Some(IdentityChange {
+                pointer: String::new(),
+                action: IdentityAction::Minted,
+                kind: IdKind::Asset,
+                id: self.path.to_string_lossy().replace('\\', "/"),
+                uuid,
+            }));
+        };
+        let kept = before.get(FILE_UUID_FIELD);
+        if kept != stored {
+            let kept = kept.map_or_else(|| "none".to_owned(), Value::to_string);
+            let stored = stored.map_or_else(|| "none".to_owned(), Value::to_string);
+            return Err(self.invalid(&at, format!(
+                "the edit changes the file's uuid from {kept} to {stored}. A file's UUID never changes; leave {FILE_UUID_FIELD:?} out of the patch"
+            )));
+        }
+        Ok(None)
     }
 
     /// Every identity site any of the document's schemas marks, once.
@@ -389,6 +435,7 @@ pub(super) fn settle(
         schemas: &schemas,
         headed: engine.or(declared).is_some(),
         before: before.as_ref(),
+        file_uuid: engine.or(declared).is_some_and(Kind::carries_file_uuid),
     }
     .settle(node)
 }
@@ -443,6 +490,22 @@ fn insert_uuid(node: &mut Node, pointer: &str, uuid: Uuid) -> Result<(), String>
         .position(|(name, _)| name == LABEL_FIELD)
         .map_or(0, |label| label + 1);
     members.insert(at, (UUID_FIELD.to_owned(), Node::String(uuid.to_string())));
+    Ok(())
+}
+
+/// Put the file's `uuid` into the document, directly after its header.
+fn insert_file_uuid(node: &mut Node, uuid: Uuid) -> Result<(), String> {
+    let Node::Object(members) = node else {
+        return Err("the document is not an object".into());
+    };
+    let at = members
+        .iter()
+        .rposition(|(name, _)| name == KIND_FIELD || name == VERSION_FIELD)
+        .map_or(0, |header| header + 1);
+    members.insert(
+        at,
+        (FILE_UUID_FIELD.to_owned(), Node::String(uuid.to_string())),
+    );
     Ok(())
 }
 

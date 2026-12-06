@@ -141,6 +141,12 @@ impl ReviewWindow {
         if self.recipes.has_recipes() {
             features.push(Feature::Recipes);
         }
+        // A game repository's ledger needs Python to upgrade with the project.
+        if let Some((root, _)) = &self.project.source
+            && root.join(steelgum::kinds::LEDGER_FILE).is_file()
+        {
+            features.push(Feature::GameLedger);
+        }
         features
     }
 

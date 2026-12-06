@@ -51,7 +51,8 @@ fn upgrade(arguments: &[OsString]) -> Result<String> {
     let root = root
         .canonicalize()
         .with_context(|| format!("Could not open {}", root.display()))?;
-    let upgrade = upgrade_project(&root, dry_run)
+    let dependencies = crate::setup::saved_context()?;
+    let upgrade = upgrade_project(&root, dry_run, &dependencies)
         .with_context(|| format!("Could not upgrade {}", root.display()))?;
     if json {
         return Ok(serde_json::to_string_pretty(&upgrade)?);

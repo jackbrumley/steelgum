@@ -46,6 +46,7 @@ OUTPUT_MODULES = {
         {"println"}, "steelgum --version and --check-updates"),
     "apps/steelgum-gpui/src/references_cli.rs": (
         {"println"}, "steelgum --find-references and --rename-id results"),
+    "apps/steelgum-gpui/src/documents_cli.rs": ({"println"}, "steelgum --edit-document results"),
     "apps/steelgum-gpui/src/files_cli.rs": ({"println"}, "steelgum --adopt-files results"),
     "apps/steelgum-gpui/src/live_bridge/cli.rs": ({"println"}, "steelgum --live results and help"),
     "apps/steelgum-gpui/src/editor/agent.rs": ({"println"}, "the agent command's results and help"),

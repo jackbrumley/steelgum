@@ -46,9 +46,8 @@ The plan below called the scene step version 6. Scene version 6 shipped
 first, with movers, interactables, `activate` triggers, the environment and
 lights, so the identity change is version 7.
 
-- `steelgum.scene` is registered with `Location::Scenes` (the starting
-  scene, every JSON file under `scenes/`, and scene files beside the
-  starting scene) and `Unheaded::VersionOnly { through: 6 }`.
+- `steelgum.scene` is registered with `Location::Scenes` (every JSON file
+  under `scenes/`, and only there) and `Unheaded::VersionOnly { through: 6 }`.
   `scene_kind.rs` owns the kind, `scene_migration.rs` the step to 7,
   `scene_identity.rs` the identity rules and `scene_directory.rs` the
   lookup of a scene file by its UUID.
@@ -107,7 +106,7 @@ lights, so the identity change is version 7.
   reference with the UUID it stores and its target's label as `id`. The
   project index therefore resolves scenes, objects and groups by UUID.
   A rename changes only the label and references by label.
-- `examples/door-game/scenes/room.json` was raised by running the
+- `scenes/room.json` was raised by running the
   migration. Test scenes are written in older versions and raised by
   `scene_fixture::upgrade` (feature `test-support`), which runs the
   registered steps with the fixture project UUID; no test scene carries a
@@ -257,12 +256,27 @@ Surfaces, all calling `upgrade_project`:
   it. When a project fails to open, the editor runs a dry run and, if older
   files are the cause, says so in the status line and names the command.
 
-**The game ledger** stays owned by `scripts/game_audit_ledger.py`. The
-audit that reads and checks the ledger is Python, so porting the format
-to Rust would give it a second owner. The upgrade runs the script's new
-`--upgrade LEDGER`, which prints `{from, to, ledger}` and writes nothing,
-and writes the result in the same batch. It needs Python 3 and a Steelgum
-checkout; the error names the install command and the reason.
+**The game ledger** stays owned by Python.
+`scripts/game_ledger_versions.py` owns its header, versions and migration
+steps; `scripts/game_audit_ledger.py` owns what a current ledger holds and
+imports the versions from it. The audit that reads, checks and writes the
+ledger is Python, so porting the format to Rust would give it a second
+owner, or make every audit run go through the Steelgum binary.
+
+The upgrade must work from an installed Steelgum, which has no checkout.
+So the versions module uses the standard library alone and imports no
+other script, and the binary carries it with `include_str!`. The upgrade
+pipes it to `python3 -I - --upgrade LEDGER` on standard input: no copy is
+written to disk, so there is no temporary file to clean up or to execute
+while it is still open. The module prints `{from, to, ledger}` and writes
+nothing, and the upgrade writes the result in the same batch. A Python
+test runs the module the same way, from standard input in an empty folder,
+so an import of another script fails the tests.
+
+Upgrading a project that has a ledger needs Python 3.8 or newer as
+`python3`. The error names the install command for each OS. Registering
+Python with the dependency owner, `steelgum::dependencies`, waits for
+that module to reach this branch from `dev`.
 
 **References.** The unshipped versions now store UUIDs:
 
@@ -313,12 +327,19 @@ Open in F6:
 - **The manifest's references** to scenes, objects and files still hold
   paths and labels: the starting `scene`, gameplay bindings,
   `rendering.scenes`, `editor_only_objects`, the enclosure grid, the camera
-  anchor, and preview model `objects` and `asset`. The starting scene is
-  the blocker: scene discovery (`Location::Scenes`, `SceneDirectory`)
-  starts from its path, and Steelgum's own starting scene lives outside
-  `scenes/`, so a UUID there needs a project-wide scene search first.
-  Jack decides whether scenes must live under `scenes/` (or any folder
-  named `scenes`), which makes the rest mechanical.
+  anchor, and preview model `objects` and `asset`.
+- **Scenes live only under `scenes/`** (Jack, 2026-12-05). Scene discovery
+  (`Location::Scenes`, `SceneDirectory`, `scene_paths`) lists that folder
+  alone and never reads the manifest. `scene_directory::require_scene_folder`
+  is the one rule: `read_scene`, the scene kind's check and the manifest's
+  starting scene refuse a path anywhere else, naming
+  `steelgum --upgrade-project`. The upgrade finds an older project's
+  starting scene outside `scenes/` and the scene files beside it, moves
+  each to `scenes/` under the same file name (`moved_from` in its report),
+  points the manifest's scene paths at the new place, and refuses a move
+  onto an existing file. Migration steps derive UUIDs from the path a file
+  had, so a moved scene keeps the identity every reference derives.
+  Steelgum's own example scenes now live in `scenes/`.
 - Steelgum's own `playtests/` were raised by running the upgrade.
 
 ### Step F4 status
@@ -332,7 +353,7 @@ Open in F6:
 | `steelgum.editor-settings` | 2 | `gpui/settings.rs` | Header | none |
 | `steelgum.recent-projects` | 2 | `gpui/editor/recent.rs` | Header; `last-project.json` becomes version 1 of `projects.json` | none |
 | `steelgum.agent-activity` | 2 | `gpui/agent_activity.rs` | Header line; the log is one document `{kind, version, entries}` | none |
-| `steelgum.game-ledger` | 3 | `scripts/game_audit_ledger.py` | Header; `load` refuses versions 1 and 2; `--upgrade-project` runs its `--upgrade` (F6) | none |
+| `steelgum.game-ledger` | 3 | `scripts/game_ledger_versions.py` | Header; `load` refuses versions 1 and 2; `--upgrade-project` runs its built-in copy's `--upgrade` (F6) | none |
 | Telemetry packets | none | `steelgum/telemetry.rs` | Optional `object_uuid` beside `object` | F1: the runner fills it |
 
 Notes on the plan above:
@@ -784,7 +805,7 @@ from Groundsector `365ac68`.
 | Camera profiles | the camera port (`steelgum/camera.rs`) | `steelgum.camera-profile` | new | 4 (version 2 gave shoulder rigs `fallback`, and version 1 shoulder rigs upgrade to `{"kind": "pull_in"}`; version 3 gave shoulder rigs `converge_seconds` and `hide_subject_metres` and joint eyes `when_missing`, and version 2 files upgrade to 0, 0 and `error`, which keep their behaviour; version 3 also added `mount` eyes and `facing` and `eye` orbit centres, and gave orbit rigs `framing_offset`, `distance_limits_metres` and `pull_in`, which version 2 files get as 0, the distance at both ends and `none`; and gave overlay lenses `eyepiece`, which version 2 files get as `square`; version 4 gave shoulder rigs a `pivot` eye point, which version 3 files get as `{"kind": "subject"}`, and added `midpoint` and `subject_point` eyes) | `None` | 0 | born headed at version 1, with `schemas/steelgum.camera-profile/` |
 | Character profiles | `steelgum/character.rs` (porting item 8) | `steelgum.character-profile` | 3 (headed) | 3 | `None` | 0 | version 2 adds tier `directions`, `controls.tier_locks` and `drains`; the step from 1 gives every tier `any` direction, no locks and no drains. Version 3 adds `look.free_look`; the step from 2 writes `none` on a free look. No format step changes it |
 | Recipes | `steelgum/recipe.rs` | `steelgum.recipe` | 1 (headed) | 1 | `None` | 0 | built |
-| `steelgum-game-ledger.json` | `scripts/game_audit_ledger.py` | `steelgum.game-ledger` | 2 | 3 | `VersionOnly { through: 2 }` | 1 | F4 |
+| `steelgum-game-ledger.json` | `scripts/game_ledger_versions.py` | `steelgum.game-ledger` | 2 | 3 | `VersionOnly { through: 2 }` | 1 | F4 |
 | `examples/door-game/input.json` | `examples/door-game/src/lib.rs` | none: moves into the example's `steelgum.json` `input` block and is deleted | none | removed | n/a | 0 | F2 |
 
 Preview models and clip files are Steelgum's own JSON formats, so they
@@ -1305,7 +1326,7 @@ from F1 on, so `formats` merges to `dev` only as a whole, followed by M1.
 | F3 | Files and materials: `identity/files.rs` with `steelgum.file-identity` sidecars; materials version 2 (removes it from `NOT_YET_HEADED`); clip version 2 | `identity/files.rs`, `identity.rs`, `materials.rs`, `materials/edit.rs`, `materials/assign.rs`, `materials/kind.rs`, `materials/tests.rs`, `animation/file.rs`, `kinds/history_tests.rs`, `crates/steelgum-model/fixtures/*.clip.json`, `schemas/steelgum.surface-materials/`, `schemas/steelgum.file-identity/`, `schemas/steelgum.animation-clip/` | P1 | F1, F2, F4 |
 | F4 | Playtest and per-user files: routes version 2, observed routes, run history, player bindings version 2, telemetry object UUID, review flags, desktop settings, recent projects, agent activity log, game ledger version 3 | `playtest.rs`, `playtest/observed_route.rs`, `playtest/history.rs`, `input/player.rs`, `telemetry.rs`, `gpui/review_flags.rs`, `gpui/settings.rs`, `gpui/editor/recent.rs`, `gpui/agent_activity.rs`, `scripts/game_audit_ledger.py`, its tests, `schemas/steelgum.playtest-route/`, `schemas/steelgum.playtest-run/`, the per-user `schemas/` folders, `schemas/steelgum.game-ledger/` | P1 | F1, F2, F3 |
 | F5 | Edit operations: copy remapping, rejecting `uuid`, `kind` and `version` edits, resolving labels in reference fields, label edits in `rename_id` | `scene_ops.rs`, `scene_ops/apply.rs`, `scene_edit.rs`, `documents.rs`, `documents/check.rs`, `json_patch.rs`, `references/rename.rs`, tests | F1 to F4 | F6 |
-| F6 | The upgrade: `kinds::upgrade_project` with the identity migration (`identity/migrate.rs`), its fixture project test, `--upgrade-project`, `--adopt-files`; migrate Steelgum's own fixtures | `kinds/upgrade.rs`, `identity/migrate.rs`, `identity/migration_tests.rs`, `gpui/main.rs`, a new `gpui/upgrade_cli.rs`, `steelgum.json`, `examples/door-game/scenes/room.json` | F1 to F4, G3 | F5 |
+| F6 | The upgrade: `kinds::upgrade_project` with the identity migration (`identity/migrate.rs`), its fixture project test, `--upgrade-project`, `--adopt-files`; migrate Steelgum's own fixtures | `kinds/upgrade.rs`, `identity/migrate.rs`, `identity/migration_tests.rs`, `gpui/main.rs`, a new `gpui/upgrade_cli.rs`, `steelgum.json`, `scenes/room.json` | F1 to F4, G3 | F5 |
 | T1 | MCP and editor surfaces: input resolution, `id` plus `uuid` output, the upgrade MCP tool (after the verb is approved) and `project.upgrade` command, Properties UUID display, asset sidecars on import and delete | `gpui/live_bridge/*`, `gpui/editor/assets.rs`, `gpui/editor/object_rename.rs`, `gpui/editor/object_references.rs`, `gpui/editor/deletion.rs`, `gpui/editor/workspace/commands/project.rs`, `docs/agent-interface.md` | F5, F6 | none |
 | M1 | Groundsector upgrade and its game code switch to UUID lookups | Groundsector `scenes/`, `steelgum.json`, `materials.json`, `playtests/`, `assets/**/*.preview.json`, `assets/**/previews/*.json`, `assets/**/*.uid`, `steelgum-game-ledger.json`, `src/campaign.rs`, `src/logic.rs`, `src/scene_telemetry.rs`, `src/playtest.rs` | F1 to F6 on `dev` | none |
 | E1 | Hygiene rules for `uuid::` and orphan sidecars, `validate --against`, CI against the merge base | `scripts/hygiene.py`, `steelgum_validate` code, CI workflow | F6 | T1, M1 |
@@ -1351,6 +1372,12 @@ Left to other steps, with the reason:
   `uuid` (P1).
 - **Minting in `steelgum_edit_document`** (done in F5): a material added
   by a document patch gets a minted `uuid`, and must not bring one.
+- **File UUIDs in `steelgum_edit_document`** (done on
+  `preview-model-write`): a new file of a kind whose schema requires a
+  top-level `uuid` (preview models, clips) gets a minted UUIDv7 after its
+  header and must not bring one, and an edit never changes or removes an
+  existing file's `uuid`. Files of a kind found by name patterns are
+  documents by path, and a kind's `TextLayout` keeps bulk geometry compact.
 - **The `adopt` MCP tool**: `steelgum_adopt_assets`, built in F6 after Jack
   approved the verb.
 

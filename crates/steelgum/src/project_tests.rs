@@ -6,7 +6,8 @@ fn creates_multiple_screens_and_preserves_existing_definitions() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let path = root.join(MANIFEST_FILE);
-    let original = format!("{{{HEADER},\"name\":\"Keep this formatting\",\"scene\":\"room.json\"");
+    let original =
+        format!("{{{HEADER},\"name\":\"Keep this formatting\",\"scene\":\"scenes/room.json\"");
     std::fs::write(&path, format!("{original}}}\n")).unwrap();
     let (main, _) = create_screen(root).unwrap();
     let (other, _) = create_screen(root).unwrap();
@@ -38,7 +39,7 @@ fn pause_menu_edits_validate_and_preserve_other_manifest_text() {
     let path = root.join(MANIFEST_FILE);
     let existing = PauseMenuConfig::default();
     let manifest = format!(
-        "{{{HEADER}, \"name\":\"Edited by another agent\", \"scene\":\"room.json\", \"pause_menu\":{}}}\n",
+        "{{{HEADER}, \"name\":\"Edited by another agent\", \"scene\":\"scenes/room.json\", \"pause_menu\":{}}}\n",
         serde_json::to_string(&existing).unwrap(),
     );
     std::fs::write(&path, &manifest).unwrap();
@@ -56,7 +57,7 @@ fn pause_menu_edits_validate_and_preserve_other_manifest_text() {
     edited.sensitivity_default = 35;
     save_pause_menu(root, &existing, &edited).unwrap();
     assert!(std::fs::read_to_string(path).unwrap().starts_with(&format!(
-        "{{{HEADER}, \"name\":\"Edited by another agent\", \"scene\":\"room.json\", \"pause_menu\":"
+        "{{{HEADER}, \"name\":\"Edited by another agent\", \"scene\":\"scenes/room.json\", \"pause_menu\":"
     )));
     let loaded = ProjectManifest::discover(root).unwrap().unwrap();
     assert_eq!(loaded.pause_menu.as_ref(), Some(&edited));
@@ -116,7 +117,7 @@ fn screen_edits_preserve_siblings_validate_actions_and_reject_stale_drafts() {
       "buttons": [{"id": "done", "uuid": "01900000-0000-7000-8000-000000000004", "label": "Done"}] }"#;
     let input = format!(
         r#"{{{HEADER},
-      "name":"Example","scene":"room.json",
+      "name":"Example","scene":"scenes/room.json",
       "screen_actions":[{{"id":"play","label":"Start game"}}],
       "screens":[{{"id":"main-menu","uuid":"01900000-0000-7000-8000-000000000001","title":"Main Menu",
         "buttons":[{{"id":"primary","uuid":"01900000-0000-7000-8000-000000000002","label":"Play"}}]}},{unrelated}]
@@ -185,7 +186,7 @@ fn screens_validate_ordered_controls_and_transitions() {
         r#"{
         "version": 1,
         "name": "Menu test",
-        "scene": "room.json",
+        "scene": "scenes/room.json",
         "screen_actions": [{"id":"play","label":"Play"}],
         "screens": [
             {"id":"main-menu","title":"Main Menu","buttons":[
@@ -237,7 +238,7 @@ fn restores_manifest_snapshots_and_preserves_an_external_edit() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let path = root.join(MANIFEST_FILE);
-    let initial = format!("{{{HEADER}, \"name\":\"Example\", \"scene\":\"room.json\"}}\n");
+    let initial = format!("{{{HEADER}, \"name\":\"Example\", \"scene\":\"scenes/room.json\"}}\n");
     std::fs::write(&path, &initial).unwrap();
     let (mut screen, create) = create_screen(root).unwrap();
     let original = screen.clone();
@@ -267,10 +268,11 @@ fn restores_starting_scene_and_refuses_to_restore_a_missing_room() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let manifest_path = root.join(MANIFEST_FILE);
-    let original = format!(r#"{{{HEADER},"name":"Example","scene":"first.json"}}"#);
+    let original = format!(r#"{{{HEADER},"name":"Example","scene":"scenes/first.json"}}"#);
     let original = original.as_str();
     std::fs::write(&manifest_path, original).unwrap();
-    for name in ["first.json", "second.json"] {
+    std::fs::create_dir(root.join("scenes")).unwrap();
+    for name in ["scenes/first.json", "scenes/second.json"] {
         let scene = crate::scene_fixture::upgrade(r#"{"version":1,"objects":[]}"#, name);
         std::fs::write(root.join(name), scene).unwrap();
     }
@@ -300,18 +302,18 @@ fn restores_starting_scene_and_refuses_to_restore_a_missing_room() {
 
     let changes = ProjectSettings {
         name: "Example".into(),
-        scene: PathBuf::from("second.json"),
+        scene: PathBuf::from("scenes/second.json"),
         assets: None,
     };
     let (starting_scene, receipt) = save_project_settings(root, original, &changes).unwrap();
     assert!(starting_scene.is_some());
 
     let restored = restore_project_manifest(root, &receipt.after, &receipt.before).unwrap();
-    assert_eq!(restored.manifest.scene, Path::new("first.json"));
+    assert_eq!(restored.manifest.scene, Path::new("scenes/first.json"));
     assert!(restored.starting_scene.is_some());
     assert_eq!(std::fs::read_to_string(&manifest_path).unwrap(), original);
 
-    std::fs::remove_file(root.join("second.json")).unwrap();
+    std::fs::remove_file(root.join("scenes/second.json")).unwrap();
     assert!(matches!(
         restore_project_manifest(root, &receipt.before, &receipt.after),
         Err(ProjectError::StartingScene(_)),
@@ -329,7 +331,7 @@ fn discovers_shared_rendering_and_rejects_duplicate_scene_profiles() {
         "version": 2,
         "uuid": super::test_manifest::UUID,
         "name": "Render fixture",
-        "scene": "room.json",
+        "scene": "scenes/room.json",
         "rendering": {
             "environment": {
                 "background": [111, 143, 162],
@@ -340,7 +342,7 @@ fn discovers_shared_rendering_and_rejects_duplicate_scene_profiles() {
             },
             "editor_only_objects": ["player-start"],
             "scenes": [{
-                "scene": "room.json",
+                "scene": "scenes/room.json",
                 "far_clip": 1500.0,
                 "editor_camera_start": {
                     "anchor": "player-start", "offset": [0.0, 2.0, 0.0],
@@ -384,7 +386,7 @@ fn discovers_shared_rendering_and_rejects_duplicate_scene_profiles() {
         serde_json::json!(5.0);
 
     let scenes = project["rendering"]["scenes"].as_array_mut().unwrap();
-    scenes.push(serde_json::json!({"scene": "room.json"}));
+    scenes.push(serde_json::json!({"scene": "scenes/room.json"}));
     std::fs::write(&path, project.to_string()).unwrap();
     assert!(matches!(
         ProjectManifest::discover(root),
@@ -446,7 +448,7 @@ fn model_bindings_need_a_model_format_and_objects_in_their_scene() {
 fn the_project_uuid_must_be_a_canonical_record_uuid() {
     let parse = |uuid: &str| {
         let text = format!(
-            r#"{{"kind":"steelgum.project","version":2,"uuid":"{uuid}","name":"Room","scene":"room.json"}}"#
+            r#"{{"kind":"steelgum.project","version":2,"uuid":"{uuid}","name":"Room","scene":"scenes/room.json"}}"#
         );
         ProjectManifest::parse(Path::new(MANIFEST_FILE), text.as_bytes())
     };
@@ -458,12 +460,12 @@ fn the_project_uuid_must_be_a_canonical_record_uuid() {
 
 #[test]
 fn an_older_manifest_is_refused_with_the_upgrade_command() {
-    let older = r#"{"version":1,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json"}"#;
+    let older = r#"{"version":1,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"scenes/room.json"}"#;
     let error = ProjectManifest::parse(Path::new(MANIFEST_FILE), older.as_bytes()).unwrap_err();
     let message = steelgum_platform::error_chain::ErrorChain(&error).to_string();
     assert!(message.contains(crate::kinds::UPGRADE_COMMAND), "{message}");
     let unheaded = format!(
-        r#"{{"version":2,"uuid":"{}","name":"Room","scene":"room.json"}}"#,
+        r#"{{"version":2,"uuid":"{}","name":"Room","scene":"scenes/room.json"}}"#,
         super::test_manifest::UUID
     );
     assert!(ProjectManifest::parse(Path::new(MANIFEST_FILE), unheaded.as_bytes()).is_err());
@@ -474,9 +476,9 @@ fn the_migration_needs_the_project_uuid_and_declared_labels() {
     let kind = crate::kinds::engine_kind::<ProjectManifest>().unwrap();
     let context = crate::kinds::MigrationContext::without_project(Path::new(MANIFEST_FILE));
     let upgrade = |text: &str| kind.upgrade(serde_json::from_str(text).unwrap(), &context);
-    let error = upgrade(r#"{"version":1,"name":"Room","scene":"room.json"}"#).unwrap_err();
+    let error = upgrade(r#"{"version":1,"name":"Room","scene":"scenes/room.json"}"#).unwrap_err();
     assert!(error.to_string().contains("P1"), "{error}");
-    let dangling = r#"{"version":1,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json",
+    let dangling = r#"{"version":1,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"scenes/room.json",
         "input":{"contexts":[{"id":"play","label":"Play"}],
         "actions":[{"id":"jump","label":"Jump","context":"swim","bindings":["Space"]}]}}"#;
     let error = upgrade(dangling).unwrap_err();
@@ -490,8 +492,8 @@ fn the_migration_needs_the_project_uuid_and_declared_labels() {
 fn the_migration_refuses_a_binding_requirement_it_cannot_name_as_a_layer() {
     let kind = crate::kinds::engine_kind::<ProjectManifest>().unwrap();
     let context = crate::kinds::MigrationContext::without_project(Path::new(MANIFEST_FILE));
-    let glass = r#"{"version":1,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json",
-        "gameplay_bindings":[{"scene":"room.json","role":"pane","object":"pane","requirement":"glass"}]}"#;
+    let glass = r#"{"version":1,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"scenes/room.json",
+        "gameplay_bindings":[{"scene":"scenes/room.json","role":"pane","object":"pane","requirement":"glass"}]}"#;
     let error = kind
         .upgrade(serde_json::from_str(glass).unwrap(), &context)
         .unwrap_err();
@@ -511,4 +513,23 @@ fn steelgum_json_is_a_current_manifest() {
         manifest.input.is_some(),
         "the door game's input lives in steelgum.json"
     );
+}
+
+#[test]
+fn the_starting_scene_must_be_under_the_scene_folder() {
+    let parse = |scene: &str| {
+        let text = format!(r#"{{{HEADER},"name":"Room","scene":"{scene}"}}"#);
+        ProjectManifest::parse(Path::new(MANIFEST_FILE), text.as_bytes())
+    };
+    assert!(parse("scenes/room.json").is_ok());
+    assert!(parse("scenes/levels/room.json").is_ok());
+    for outside in ["room.json", "levels/room.json", "scenes.json"] {
+        let error = parse(outside).expect_err("a starting scene outside scenes/");
+        let message = steelgum_platform::error_chain::ErrorChain(&error).to_string();
+        assert!(
+            message.contains("must be under scenes/")
+                && message.contains(crate::kinds::UPGRADE_COMMAND),
+            "{outside}: {message}"
+        );
+    }
 }

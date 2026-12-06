@@ -1,9 +1,10 @@
 //! The project's scene files and the UUID inside each one.
 //!
-//! Scenes live in the starting scene's file, every JSON file under
-//! `scenes/`, and scene files beside the starting scene. A scene exit names
-//! its destination by UUID, and running games still load scenes by path, so
-//! [`SceneDirectory`] turns a scene UUID into its path.
+//! Every scene lives under `scenes/`, and only there: discovery lists that
+//! folder alone, and a scene path anywhere else is refused with the command
+//! that moves it. A scene exit names its destination by UUID, and running
+//! games still load scenes by path, so [`SceneDirectory`] turns a scene UUID
+//! into its path.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::identity::Uuid;
-use crate::project::{ProjectManifest, validate_relative};
+use crate::project::validate_relative;
 use crate::scene_links::LinkError;
 
 /// The folder every project keeps its scenes in.
@@ -25,16 +26,11 @@ pub struct SceneDirectory {
 }
 
 impl SceneDirectory {
-    /// Read the UUID of every scene file: those [`scene_paths`] finds from
-    /// `seeds` and the project's starting scene. A file that is not a
-    /// current scene is left out; loading it reports why.
-    pub fn load(root: &Path, seeds: &[PathBuf]) -> Result<Self, LinkError> {
-        let mut seeds = seeds.to_vec();
-        if let Some(manifest) = ProjectManifest::discover(root)? {
-            seeds.push(manifest.scene);
-        }
+    /// Read the UUID of every scene file under `scenes/`. A file that is
+    /// not a current scene is left out; loading it reports why.
+    pub fn load(root: &Path) -> Result<Self, LinkError> {
         let mut directory = Self::default();
-        for path in scene_paths(root, &seeds)? {
+        for path in scene_paths(root)? {
             let Ok(text) = std::fs::read_to_string(root.join(&path)) else {
                 continue;
             };
@@ -110,28 +106,22 @@ fn stored_uuid(text: &str) -> Option<Uuid> {
         .flatten()
 }
 
-/// The seeds, every JSON file under `scenes/`, and scene files beside each
-/// seed when it lives elsewhere.
-///
-/// Files under `scenes/` are all listed, so a scene a newer engine wrote is
-/// reported rather than skipped. Elsewhere only files with an `objects` list
-/// count, because that folder may hold other JSON.
-pub fn scene_paths(root: &Path, seeds: &[PathBuf]) -> Result<Vec<PathBuf>, LinkError> {
-    let seeds: Vec<&PathBuf> = seeds
-        .iter()
-        .filter(|path| validate_relative(path).is_ok())
-        .collect();
-    let mut paths: Vec<PathBuf> = seeds.iter().map(|path| (*path).clone()).collect();
-    let mut folders = vec![(PathBuf::from(SCENE_FOLDER), true)];
-    for folder in seeds
-        .iter()
-        .filter_map(|seed| seed.parent())
-        .filter(|folder| !folder.starts_with(SCENE_FOLDER))
-    {
-        if !folders.iter().any(|(listed, _)| listed == folder) {
-            folders.push((folder.to_owned(), false));
-        }
+/// Refuse a scene path outside `scenes/`: scenes live there and nowhere else.
+pub fn require_scene_folder(path: &Path) -> Result<(), LinkError> {
+    if path.starts_with(SCENE_FOLDER) && validate_relative(path).is_ok() {
+        Ok(())
+    } else {
+        Err(LinkError::OutsideSceneFolder {
+            path: path.to_owned(),
+        })
     }
+}
+
+/// Every JSON file under `scenes/`, in path order.
+///
+/// Every file is listed, so a scene a newer engine wrote is reported rather
+/// than skipped.
+pub fn scene_paths(root: &Path) -> Result<Vec<PathBuf>, LinkError> {
     let unreadable = |folder: &Path, source: std::io::Error| LinkError::List {
         folder: folder.to_owned(),
         source,
@@ -139,7 +129,9 @@ pub fn scene_paths(root: &Path, seeds: &[PathBuf]) -> Result<Vec<PathBuf>, LinkE
     let resolved_root = root
         .canonicalize()
         .map_err(|error| unreadable(Path::new(""), error))?;
-    while let Some((folder, all_json)) = folders.pop() {
+    let mut paths = Vec::new();
+    let mut folders = vec![PathBuf::from(SCENE_FOLDER)];
+    while let Some(folder) = folders.pop() {
         let absolute = root.join(&folder);
         if !absolute.is_dir() {
             continue;
@@ -160,24 +152,66 @@ pub fn scene_paths(root: &Path, seeds: &[PathBuf]) -> Result<Vec<PathBuf>, LinkE
                 .file_type()
                 .map_err(|error| unreadable(&folder, error))?;
             let path = folder.join(entry.file_name());
-            if kind.is_dir() && all_json {
-                folders.push((path, true));
-            } else if kind.is_file()
-                && path.extension().is_some_and(|value| value == "json")
-                && (all_json || has_objects(&entry.path()))
-            {
+            if kind.is_dir() {
+                folders.push(path);
+            } else if kind.is_file() && path.extension().is_some_and(|value| value == "json") {
                 paths.push(path);
             }
         }
     }
     paths.sort();
-    paths.dedup();
     Ok(paths)
 }
 
-fn has_objects(path: &Path) -> bool {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| crate::json_text::parse_value(text.as_bytes()).ok())
-        .is_some_and(|value| value.get("objects").is_some_and(Value::is_array))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_scenes_in_nested_folders_and_ignores_scene_files_elsewhere() {
+        let root = tempfile::tempdir().unwrap();
+        let empty = r#"{"version":1,"objects":[]}"#;
+        for path in [
+            "scenes/room.json",
+            "scenes/levels/hall.json",
+            "scenes/levels/deep/cellar.json",
+            "room.json",
+            "levels/yard.json",
+        ] {
+            let file = root.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, crate::scene_fixture::upgrade(empty, path)).unwrap();
+        }
+        std::fs::write(root.path().join("scenes/notes.txt"), "not JSON").unwrap();
+        assert_eq!(
+            scene_paths(root.path()).unwrap(),
+            [
+                PathBuf::from("scenes/levels/deep/cellar.json"),
+                PathBuf::from("scenes/levels/hall.json"),
+                PathBuf::from("scenes/room.json"),
+            ]
+        );
+        let directory = SceneDirectory::load(root.path()).unwrap();
+        for path in [
+            "scenes/room.json",
+            "scenes/levels/hall.json",
+            "scenes/levels/deep/cellar.json",
+        ] {
+            let uuid = crate::scene_fixture::scene(path);
+            assert_eq!(directory.path(uuid), Some(Path::new(path)));
+        }
+        for elsewhere in ["room.json", "levels/yard.json"] {
+            let uuid = crate::scene_fixture::scene(elsewhere);
+            assert!(
+                directory.path(uuid).is_none(),
+                "{elsewhere} is outside scenes/"
+            );
+        }
+    }
+
+    #[test]
+    fn a_project_without_a_scene_folder_has_no_scenes() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(scene_paths(root.path()).unwrap().is_empty());
+    }
 }

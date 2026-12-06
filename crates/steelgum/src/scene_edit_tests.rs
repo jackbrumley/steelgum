@@ -1,7 +1,7 @@
 use super::*;
 
 static ORIGINAL: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| crate::scene_fixture::upgrade(ORIGINAL_V1, "room.json"));
+    std::sync::LazyLock::new(|| crate::scene_fixture::upgrade(ORIGINAL_V1, "scenes/room.json"));
 
 /// Authored in version 1; [`ORIGINAL`] is it at the current version.
 const ORIGINAL_V1: &str = "{\"version\":1,\"objects\":[\n  {\"id\":\"plate\",\"center\":[0,0,1],\"size\":[2,3,4],\"color\":[3,2,1],\"solid\":false}\n]}\n";
@@ -10,7 +10,8 @@ const ORIGINAL_V1: &str = "{\"version\":1,\"objects\":[\n  {\"id\":\"plate\",\"c
 fn edits_duplicates_and_restores_objects_without_overwriting_external_changes() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    let path = Path::new("room.json");
+    let path = Path::new("scenes/room.json");
+    std::fs::create_dir(root.join("scenes")).unwrap();
     std::fs::write(root.join(path), &*ORIGINAL).unwrap();
     let door = apply_scene_edit(
         root,
@@ -77,11 +78,12 @@ fn edits_duplicates_and_restores_objects_without_overwriting_external_changes() 
 fn typed_properties_must_match_the_declarations() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    let path = Path::new("room.json");
+    let path = Path::new("scenes/room.json");
+    std::fs::create_dir(root.join("scenes")).unwrap();
     std::fs::write(root.join(path), &*ORIGINAL).unwrap();
     std::fs::write(
         root.join("steelgum.json"),
-        r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"room.json","runner":null,"assets":null,
+        r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null,
             "object_properties":[{"id":"cover","label":"Cover","kind":"choice","choices":["screen","shield"]}]}"#,
     )
     .unwrap();

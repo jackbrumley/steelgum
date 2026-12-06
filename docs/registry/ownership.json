@@ -5130,7 +5130,7 @@
       "uuid": "01a249dc-a4cd-7d17-99cf-ce169e784633",
       "name": "paired-games",
       "group": "agent-and-tool-surfaces",
-      "concern": "The paired games every landing and check verifies: the list, finding their checkouts, the clone instructions, `--with-game` branches, and moving a game's `main` after `dev`",
+      "concern": "The paired games every landing and check verifies: the list, finding their checkouts, the clone instructions, `--with-game` branches, running the candidate's game audit on each, and moving a game's `main` after `dev`",
       "owners": [
         {
           "files": [
@@ -5139,6 +5139,9 @@
             },
             {
               "path": "tools/steelgum-dev/src/land/game_advance.rs"
+            },
+            {
+              "path": "tools/steelgum-dev/src/land/game_audit.rs"
             }
           ]
         }
@@ -5165,11 +5168,15 @@
           "name": "game_advance::push"
         },
         {
+          "kind": "symbol",
+          "name": "game_audit::audit"
+        },
+        {
           "kind": "command-line",
           "name": "verify.py --game"
         }
       ],
-      "never": "Keep a second list of games to verify, verify a game against a candidate another way, or move a game's branch for a landing by hand.",
+      "never": "Keep a second list of games to verify, verify a game against a candidate another way, audit a paired game with the main checkout's audit script instead of the candidate's, or move a game's branch for a landing by hand.",
       "tests": []
     },
     {

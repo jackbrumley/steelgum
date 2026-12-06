@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::land::conflicts::{ConflictFile, ConflictKind};
 use crate::land::game_advance::Advance;
+use crate::land::game_audit::AuditResult;
 
 /// A repository as plain data. Commits are strings; ancestry is a set of
 /// (ancestor, descendant) pairs.
@@ -103,6 +104,8 @@ impl Git for FakeGit {
 }
 
 struct FakeChecks {
+    /// What `audit_games` reports.
+    audits: Vec<GameAudit>,
     verify_passes: bool,
     build_passes: bool,
     calls: Vec<String>,
@@ -111,6 +114,9 @@ struct FakeChecks {
 impl FakeChecks {
     fn passing() -> Self {
         Self {
+            audits: vec![audit(AuditResult::Passed {
+                summary: "Game code: 10 lines · ledger OK".into(),
+            })],
             verify_passes: true,
             build_passes: true,
             calls: Vec::new(),
@@ -119,6 +125,10 @@ impl FakeChecks {
 }
 
 impl Checks for FakeChecks {
+    fn audit_games(&mut self) -> Result<Vec<GameAudit>, Failure> {
+        self.calls.push("audit_games".into());
+        Ok(self.audits.clone())
+    }
     fn verify(&mut self, tip: &str) -> Result<VerifyRun, Failure> {
         self.calls.push(format!("verify {tip}"));
         Ok(VerifyRun {
@@ -129,6 +139,15 @@ impl Checks for FakeChecks {
     fn build(&mut self) -> Result<bool, Failure> {
         self.calls.push("build".into());
         Ok(self.build_passes)
+    }
+}
+
+fn audit(result: AuditResult) -> GameAudit {
+    GameAudit {
+        folder: "some-game".into(),
+        branch: "main".into(),
+        own_branch: "main".into(),
+        result,
     }
 }
 
@@ -163,6 +182,7 @@ fn lands_through_every_state_in_order() {
             State::Start => "start",
             State::Synced { .. } => "synced",
             State::Rebased { .. } => "rebased",
+            State::Audited { .. } => "audited",
             State::Verified { .. } => "verified",
             State::FastForwarded { .. } => "fast-forwarded",
             State::Finished(_) => "finished",
@@ -173,6 +193,7 @@ fn lands_through_every_state_in_order() {
         [
             "synced",
             "rebased",
+            "audited",
             "verified",
             "fast-forwarded",
             "finished"
@@ -183,6 +204,7 @@ fn lands_through_every_state_in_order() {
         State::Finished(Outcome::Landed {
             commits: vec!["d1..r2 commit".into()],
             dev: "r2".into(),
+            audits: FakeChecks::passing().audits,
             verification: passed(),
             built: true,
             pushed: true,
@@ -202,7 +224,7 @@ fn lands_through_every_state_in_order() {
             "push_games"
         ]
     );
-    assert_eq!(checks.calls, ["verify r2", "build"]);
+    assert_eq!(checks.calls, ["audit_games", "verify r2", "build"]);
 }
 
 #[test]
@@ -245,6 +267,7 @@ fn check_mode_ignores_the_main_checkout_and_never_moves_dev() {
         Outcome::Checked {
             commits: vec!["d1..r2 commit".into()],
             tip: "r2".into(),
+            audits: FakeChecks::passing().audits,
             verification: passed(),
         }
     );
@@ -253,7 +276,7 @@ fn check_mode_ignores_the_main_checkout_and_never_moves_dev() {
             .iter()
             .all(|call| !call.starts_with("fast_forward"))
     );
-    assert_eq!(checks.calls, ["verify r2"]);
+    assert_eq!(checks.calls, ["audit_games", "verify r2"]);
 }
 
 #[test]
@@ -323,7 +346,7 @@ fn skip_verify_goes_straight_to_the_fast_forward() {
             ..
         }
     ));
-    assert_eq!(checks.calls, ["build"]);
+    assert_eq!(checks.calls, ["audit_games", "build"]);
 }
 
 #[test]
@@ -334,8 +357,9 @@ fn dev_moving_during_verification_refuses_the_fast_forward() {
     let mut state = step(State::Start, &request, &mut git, &mut checks).unwrap();
     state = step(state, &request, &mut git, &mut checks).unwrap();
     git.moved_dev = Some("d2".into());
-    state = step(state, &request, &mut git, &mut checks).unwrap();
-    state = step(state, &request, &mut git, &mut checks).unwrap();
+    for _ in ["audit", "verify", "fast-forward"] {
+        state = step(state, &request, &mut git, &mut checks).unwrap();
+    }
     let State::Finished(Outcome::Refused(reason)) = state else {
         panic!("expected a refusal")
     };
@@ -460,4 +484,57 @@ fn a_check_never_moves_a_game() {
     git.games = vec![moved_game()];
     run(&request(Mode::Check), &mut git, &mut FakeChecks::passing()).unwrap();
     assert!(!git.calls.contains(&"advance_games".to_owned()));
+}
+
+fn failed_audit() -> GameAudit {
+    audit(AuditResult::Failed {
+        summary: "Game code: 10 lines · ledger FAILED (1 errors)".into(),
+        problems: vec!["The ledger was measured with audit rules version 2".into()],
+    })
+}
+
+#[test]
+fn a_failed_game_audit_refuses_before_verification_and_keeps_dev() {
+    for mode in [Mode::Land { push: true }, Mode::Check] {
+        let mut git = FakeGit::new();
+        let mut checks = FakeChecks {
+            audits: vec![failed_audit()],
+            ..FakeChecks::passing()
+        };
+        let outcome = run(&request(mode), &mut git, &mut checks).unwrap();
+        assert_eq!(
+            outcome,
+            Outcome::AuditFailed {
+                commits: vec!["d1..r2 commit".into()],
+                audits: vec![failed_audit()],
+            }
+        );
+        assert!(!outcome.succeeded());
+        assert_eq!(checks.calls, ["audit_games"]);
+        assert_eq!(git.refs["dev"], "d1");
+        assert!(
+            git.calls
+                .iter()
+                .all(|call| !call.starts_with("fast_forward"))
+        );
+    }
+}
+
+#[test]
+fn skip_verify_still_runs_the_game_audit() {
+    let mut git = FakeGit::new();
+    let mut checks = FakeChecks {
+        audits: vec![failed_audit()],
+        ..FakeChecks::passing()
+    };
+    let request = Request {
+        verify: false,
+        ..land(false)
+    };
+    let outcome = run(&request, &mut git, &mut checks).unwrap();
+    assert!(
+        matches!(outcome, Outcome::AuditFailed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(git.refs["dev"], "d1");
 }

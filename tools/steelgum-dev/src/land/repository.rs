@@ -7,10 +7,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::conflicts::{ConflictReport, unmerged_files};
 use super::flow::{Checks, Failure, Git, MainCheckout, Rebase, VerifyRun};
 use super::game_advance::{self, GameAdvance};
+use super::game_audit::{self, GameAudit};
 use super::session::{Session, folder_name, git_output};
 
 const REMOTE: &str = "origin";
 const DESKTOP_APP: &str = "apps/steelgum-gpui";
+/// Python's program name: Windows installers name it `python`.
+pub const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 
 pub struct Repository<'session> {
     pub session: &'session Session<'session>,
@@ -148,6 +151,16 @@ pub struct Verifier<'session> {
 }
 
 impl Checks for Verifier<'_> {
+    fn audit_games(&mut self) -> Result<Vec<GameAudit>, Failure> {
+        let candidate = &self.session.workspace.steelgum.path;
+        self.session
+            .workspace
+            .games
+            .iter()
+            .map(|game| game_audit::audit(candidate, &game.checkout, &game.worktree.path))
+            .collect()
+    }
+
     fn verify(&mut self, tip: &str) -> Result<VerifyRun, Failure> {
         let log = log_path(&self.branch, tip)?;
         steelgum_platform::log::info(format!(
@@ -155,7 +168,7 @@ impl Checks for Verifier<'_> {
             short(tip),
             self.session.workspace.steelgum.path.display()
         ));
-        let python = if cfg!(windows) { "python" } else { "python3" };
+        let python = PYTHON;
         let mut command = Command::new(python);
         for (name, _) in std::env::vars_os() {
             if is_cargo_run_variable(&name.to_string_lossy()) {

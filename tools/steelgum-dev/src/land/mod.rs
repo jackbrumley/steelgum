@@ -14,6 +14,7 @@ pub(crate) mod claim;
 mod conflicts;
 pub(crate) mod flow;
 mod game_advance;
+mod game_audit;
 pub(crate) mod games;
 pub(crate) mod lock;
 pub(crate) mod process;
@@ -29,6 +30,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use flow::{Mode, Outcome, Request, Verification};
+use game_audit::GameAudit;
 use games::GameBranch;
 use lock::Wait;
 use repository::{Repository, Verifier, short};
@@ -162,6 +164,12 @@ fn print_commits(commits: &[String]) {
     }
 }
 
+fn print_audits(audits: &[GameAudit]) {
+    for audit in audits {
+        println!("{}", audit.describe());
+    }
+}
+
 fn verification_line(verification: &Verification) -> String {
     match verification {
         Verification::Passed { log } => format!("Verify: passed. Log: {}", log.display()),
@@ -181,6 +189,14 @@ fn print_summary(request: &Request, outcome: &Outcome) {
             );
         }
         Outcome::Conflict(report) => println!("Did not land {branch}.\n{report}"),
+        Outcome::AuditFailed { commits, audits } => {
+            println!(
+                "Did not land {branch}: a paired game fails this branch's game audit. \
+                 dev is unchanged."
+            );
+            print_commits(commits);
+            print_audits(audits);
+        }
         Outcome::VerifyFailed { commits, log } => {
             println!("Did not land {branch}: verification failed. dev is unchanged.");
             print_commits(commits);
@@ -189,6 +205,7 @@ fn print_summary(request: &Request, outcome: &Outcome) {
         Outcome::Checked {
             commits,
             tip,
+            audits,
             verification,
         } => {
             println!(
@@ -197,12 +214,14 @@ fn print_summary(request: &Request, outcome: &Outcome) {
                 commits.len()
             );
             print_commits(commits);
+            print_audits(audits);
             println!("{}", verification_line(verification));
             println!("dev was not moved (--check).");
         }
         Outcome::Landed {
             commits,
             dev,
+            audits,
             verification,
             built,
             pushed,
@@ -210,6 +229,7 @@ fn print_summary(request: &Request, outcome: &Outcome) {
         } => {
             println!("Landed {branch} on dev ({} commits):", commits.len());
             print_commits(commits);
+            print_audits(audits);
             println!("{}", verification_line(verification));
             if *built {
                 println!("Desktop build: passed.");

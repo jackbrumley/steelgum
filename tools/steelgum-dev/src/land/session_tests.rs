@@ -1,5 +1,5 @@
 //! Sessions against temporary repositories: a Steelgum stand-in with a fake
-//! `scripts/verify.py`, and a paired game beside it.
+//! `scripts/verify.py` and `scripts/game_audit.py`, and a paired game beside it.
 
 use std::process::Command;
 
@@ -34,6 +34,21 @@ log = sys.argv[sys.argv.index("--log") + 1]
 os.makedirs(os.path.dirname(log), exist_ok=True)
 open(log, "w").write("\n".join(sys.argv[1:]))
 sys.exit(EXIT)
+"#;
+
+/// The fake game audit passes every game. A branch that needs a stricter
+/// audit commits [`STRICT_AUDIT`] over it.
+const FAKE_AUDIT: &str = r#"import json
+print(json.dumps({"summary": "Game code: 1 lines · ledger OK", "ledger": {"ok": True, "errors": []}}))
+"#;
+
+/// Fails a game that holds `over-ledger.txt`, as a real audit fails a game
+/// whose ledger the new rules no longer match.
+const STRICT_AUDIT: &str = r#"import json, os, sys
+over = os.path.exists(os.path.join(sys.argv[1], "over-ledger.txt"))
+errors = ["The ledger was measured with audit rules version 1"] if over else []
+print(json.dumps({"summary": "Game code: 1 lines", "ledger": {"ok": not over, "errors": errors}}))
+sys.exit(1 if over else 0)
 "#;
 
 /// `ROOT/repo`, with `dev` and a `feature` branch one commit ahead, and
@@ -89,6 +104,7 @@ impl TempRepo {
             FAKE_VERIFY.replace("EXIT", &verify_exit.to_string()),
         )
         .unwrap();
+        fs::write(repo.main.join("scripts/game_audit.py"), FAKE_AUDIT).unwrap();
         fs::write(repo.main.join(".gitignore"), "target/\n").unwrap();
         commit(&repo.main, "base");
         git(&repo.main, &["checkout", "--quiet", "-b", "feature"]);
@@ -386,4 +402,62 @@ fn a_game_branch_that_does_not_fast_forward_is_refused_before_the_lock() {
     assert!(problem.contains("rebase main upgrade"), "{problem}");
     assert!(!repo.main.join(".git").join(LOCK_FILE).exists());
     assert!(!repo.main.join(".git").join(QUEUE_FOLDER).exists());
+}
+
+fn check_outcome(repo: &TempRepo, game_branches: &[GameBranch]) -> Outcome {
+    let processes = Ended(Vec::new());
+    let session = repo
+        .open_with(
+            Mode::Check,
+            Wait::Queue,
+            &processes,
+            &NOT_INTERRUPTED,
+            game_branches,
+        )
+        .unwrap();
+    let request = Request {
+        branch: "feature".into(),
+        mode: Mode::Check,
+        verify: true,
+    };
+    flow::run(
+        &request,
+        &mut Repository { session: &session },
+        &mut Verifier {
+            session: &session,
+            branch: "feature".into(),
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_candidates_game_audit_refuses_a_game_until_a_game_branch_fixes_it() {
+    let repo = TempRepo::new("audit", 0);
+    // The game passes dev's audit; the candidate brings a stricter one.
+    fs::write(repo.game.join("over-ledger.txt"), "over\n").unwrap();
+    commit(&repo.game, "over the new ledger");
+    git(&repo.main, &["checkout", "--quiet", "feature"]);
+    fs::write(repo.main.join("scripts/game_audit.py"), STRICT_AUDIT).unwrap();
+    commit(&repo.main, "stricter audit");
+    git(&repo.main, &["checkout", "--quiet", "dev"]);
+
+    let Outcome::AuditFailed { audits, .. } = check_outcome(&repo, &[]) else {
+        panic!("the candidate's audit did not refuse the game");
+    };
+    let text = audits[0].describe();
+    assert!(text.contains("Game audit game main: FAILED"), "{text}");
+    assert!(text.contains("audit rules version 1"), "{text}");
+    assert!(text.contains("--with-game game=GAME_BRANCH"), "{text}");
+
+    git(&repo.game, &["checkout", "--quiet", "-b", "upgrade"]);
+    fs::remove_file(repo.game.join("over-ledger.txt")).unwrap();
+    commit(&repo.game, "rebaseline");
+    git(&repo.game, &["checkout", "--quiet", "main"]);
+    let outcome = check_outcome(&repo, &[upgrade()]);
+    let Outcome::Checked { audits, .. } = &outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(!audits[0].failed(), "{audits:?}");
+    assert_eq!(audits[0].branch, "upgrade");
 }

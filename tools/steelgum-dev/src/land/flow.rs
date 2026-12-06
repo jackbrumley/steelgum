@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use super::conflicts::ConflictReport;
 use super::game_advance::GameAdvance;
+use super::game_audit::GameAudit;
 
 pub type Failure = Box<dyn Error>;
 
@@ -66,6 +67,8 @@ pub struct VerifyRun {
 }
 
 pub trait Checks {
+    /// Run the candidate's game audit on each paired game beside it.
+    fn audit_games(&mut self) -> Result<Vec<GameAudit>, Failure>;
     /// Run the full verification on the rebased commit in the temporary worktree.
     fn verify(&mut self, tip: &str) -> Result<VerifyRun, Failure>;
     /// Build the desktop app in the main checkout; `true` when it built.
@@ -86,6 +89,11 @@ pub enum Outcome {
         dev: String,
     },
     Conflict(ConflictReport),
+    /// A paired game fails the candidate's audit; `audits` holds every game's.
+    AuditFailed {
+        commits: Vec<String>,
+        audits: Vec<GameAudit>,
+    },
     VerifyFailed {
         commits: Vec<String>,
         log: PathBuf,
@@ -93,11 +101,13 @@ pub enum Outcome {
     Checked {
         commits: Vec<String>,
         tip: String,
+        audits: Vec<GameAudit>,
         verification: Verification,
     },
     Landed {
         commits: Vec<String>,
         dev: String,
+        audits: Vec<GameAudit>,
         verification: Verification,
         built: bool,
         pushed: bool,
@@ -111,7 +121,10 @@ impl Outcome {
         match self {
             Self::NothingToLand { .. } | Self::Checked { .. } => true,
             Self::Landed { built, games, .. } => *built && !games.iter().any(GameAdvance::failed),
-            Self::Refused(_) | Self::Conflict(_) | Self::VerifyFailed { .. } => false,
+            Self::Refused(_)
+            | Self::Conflict(_)
+            | Self::AuditFailed { .. }
+            | Self::VerifyFailed { .. } => false,
         }
     }
 }
@@ -130,15 +143,24 @@ pub enum State {
         tip: String,
         commits: Vec<String>,
     },
+    /// Every paired game passed the candidate's audit.
+    Audited {
+        base: String,
+        tip: String,
+        commits: Vec<String>,
+        audits: Vec<GameAudit>,
+    },
     Verified {
         base: String,
         tip: String,
         commits: Vec<String>,
+        audits: Vec<GameAudit>,
         verification: Verification,
     },
     FastForwarded {
         tip: String,
         commits: Vec<String>,
+        audits: Vec<GameAudit>,
         verification: Verification,
     },
     Finished(Outcome),
@@ -167,16 +189,24 @@ pub fn step(
     match state {
         State::Start => sync(request, git),
         State::Synced { base, tip } => rebase(git, base, &tip),
-        State::Rebased { base, tip, commits } => verify(request, checks, base, tip, commits),
+        State::Rebased { base, tip, commits } => audit(checks, base, tip, commits),
+        State::Audited {
+            base,
+            tip,
+            commits,
+            audits,
+        } => verify(request, checks, base, tip, commits, audits),
         State::Verified {
             base,
             tip,
             commits,
+            audits,
             verification,
-        } => fast_forward(git, &base, tip, commits, verification),
+        } => fast_forward(git, &base, tip, commits, audits, verification),
         State::FastForwarded {
             tip,
             commits,
+            audits,
             verification,
         } => {
             // dev has moved: the games' own branches follow at once, so
@@ -191,6 +221,7 @@ pub fn step(
             Ok(State::Finished(Outcome::Landed {
                 commits,
                 dev: tip,
+                audits,
                 verification,
                 built,
                 pushed: push,
@@ -274,12 +305,33 @@ fn rebase(git: &mut dyn Git, base: String, tip: &str) -> Result<State, Failure> 
     }
 }
 
+/// The game audit runs even with `--skip-verify`: it takes seconds, and a
+/// game whose ledger the candidate fails goes red as soon as `dev` moves.
+fn audit(
+    checks: &mut dyn Checks,
+    base: String,
+    tip: String,
+    commits: Vec<String>,
+) -> Result<State, Failure> {
+    let audits = checks.audit_games()?;
+    if audits.iter().any(GameAudit::failed) {
+        return Ok(State::Finished(Outcome::AuditFailed { commits, audits }));
+    }
+    Ok(State::Audited {
+        base,
+        tip,
+        commits,
+        audits,
+    })
+}
+
 fn verify(
     request: &Request,
     checks: &mut dyn Checks,
     base: String,
     tip: String,
     commits: Vec<String>,
+    audits: Vec<GameAudit>,
 ) -> Result<State, Failure> {
     let verification = if request.verify {
         let run = checks.verify(&tip)?;
@@ -297,6 +349,7 @@ fn verify(
         return Ok(State::Finished(Outcome::Checked {
             commits,
             tip,
+            audits,
             verification,
         }));
     }
@@ -304,6 +357,7 @@ fn verify(
         base,
         tip,
         commits,
+        audits,
         verification,
     })
 }
@@ -313,6 +367,7 @@ fn fast_forward(
     base: &str,
     tip: String,
     commits: Vec<String>,
+    audits: Vec<GameAudit>,
     verification: Verification,
 ) -> Result<State, Failure> {
     // Verification can take a while: check nothing moved under it.
@@ -329,6 +384,7 @@ fn fast_forward(
     Ok(State::FastForwarded {
         tip,
         commits,
+        audits,
         verification,
     })
 }

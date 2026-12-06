@@ -2020,10 +2020,40 @@ as fractions of the object's size. The default is bottom center
 (`[0, -0.5, 0]`). The model keeps its authored scale and the box supplies
 picking, selection, and editing bounds.
 
-The Bevy viewport loads these baked meshes as indexed triangles with positions,
-normals, linear vertex colours, roughness, and metallic values, and
-optionally UV sets, tangents and a full `material` with textures, drawn
-through the preview material chain below. Groundsector bakes its
+An asset is a baked preview model `.json` or a `.glb` or `.gltf` file;
+`ModelFormat::of` decides by extension, and project validation refuses
+any other. `steelgum_model::static_model::read` is the one reader: a
+preview model gives its indexed triangles with positions, normals, linear
+vertex colours, roughness and metallic values, and optionally UV sets,
+tangents and a full `material` with textures; a glTF file gives its meshes
+at rest with their glTF materials and textures. `SceneModels::load`
+(`steelgum-bevy`) turns them into Bevy meshes through the preview material
+chain below, each asset once.
+
+The editor viewport and the game runner both draw from `SceneModels`. The
+model's origin sits at the anchor in the object's own axes and turns with
+the object. In the viewport, an asset that cannot be read is logged with
+its file and reason and its objects draw as boxes, so the author can keep
+working. The runner checks every binding before the game builds: a bound
+object missing from its scene, or a model that cannot be read, stops the
+run with the scene, the file and the reason, as a bad surface material
+does. A rules-only playtest checks that each bound object is in its
+scene but, as with textures and sound clips, needs no model file.
+
+In a running game, each time a scene box (`SceneMesh`) of the displayed
+scene is spawned or drawn again, `runner/scene_models.rs` removes the box's
+mesh and gives it the model as a `BoundModelRoot` child, with the box's
+scale undone so the model keeps its authored size. The box entity stays:
+movers move it, its transform keeps the object's place and size, and
+colliders and playtests read the scene data, so collision and routes do
+not change. A game draws its scene boxes with `scene_mesh` and needs no
+code for props. Bound models are drawn lit. Live reload follows scene and
+material edits, so a moved or resized bound object updates in place, but
+a re-baked model file or an edited binding in `steelgum.json` needs a
+restart (see Tool requests). The door game shows it with data alone: the
+repository's `steelgum.json` binds `examples/door-game/models/lever.preview.json`
+to the `lever` object, and a capture from beside the lever shows the
+model in place of the box. Groundsector bakes its
 Training Lane soldier uniforms, gear, and initial poses from the running game's
 mesh and pose code, and keeps animation and hit reactions in the game.
 
@@ -2040,9 +2070,9 @@ bindings, local light fixtures and spatial audio placement. Static model
 preview assets can show the shared geometry while these game-runner effects
 are reviewed in Play.
 Groundsector's imported Training Lane assets also have separate vertex-colour
-preview meshes. Let the Bevy viewport load the same glTF meshes and textures
-as the runner so artists can inspect imported materials and model placement
-after a save.
+preview meshes. A binding can now name the `.glb` itself, which the
+viewport and the runner both draw with its textures, so the preview copies
+can go once a binding can turn a model (see Tool requests).
 
 ### Skeletal animation
 
@@ -2152,9 +2182,7 @@ renders, strips and thumbnails do (see below).
    UV sets 0 and 1 and applies one UV transform, so a texture on another
    set, or transforms that differ within a material, are errors.
    `PreviewMaterials` makes each distinct material and image once per
-   Bevy world and reads pixels through the editor's
-   `studio::preview_images`, which decodes with `steelgum-model`'s
-   `ImageReader`. Surface materials (`SurfaceMaterials`) and flat-coloured
+   Bevy world and reads pixels with `steelgum-model`'s `ImageReader`. Surface materials (`SurfaceMaterials`) and flat-coloured
    objects go through the same builder.
 
 Isolated renders draw a glTF asset in its rest pose through this chain

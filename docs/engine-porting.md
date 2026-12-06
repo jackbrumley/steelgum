@@ -619,6 +619,30 @@ Still in the game afterwards, each with its porting item: rover driving
 scaling and snapping the head ahead on aiming (item 7), and the walk
 cycle (item 11), which reads `velocity()` and `stance()`.
 
+## Switching Groundsector to bound scene models
+
+The runner draws each scene object's bound model (`rendering.scenes[]
+.preview_models` in `steelgum.json`), so props need no game code. See
+"Fixed-pose preview models" in [Architecture](architecture.md). When
+Groundsector takes this Steelgum, it:
+
+1. Deletes `src/training_view/armory.rs` and its `configure` call. Until it
+   does, each armory item is drawn twice: the runner's preview model, and
+   the game's `.glb`. The `armory-item-*` boxes stop drawing; they stay as
+   the items' interaction volumes and colliders.
+2. Keeps the existing bindings of `assets/weapon-pack/<model>.preview.json`
+   to `armory-item-<model>`: the editor already draws them, and the runner
+   now draws the same ones. The previews carry the laid-flat orientation
+   the game's `laid_flat` applied. Binding the `.glb` files instead, to
+   draw their textures, waits for a binding rotation (Tool requests): an
+   object rotation would also turn the item's box.
+3. Deletes the module's tests with it. The runner's start check takes
+   over `every_training_lane_item_has_a_model_and_an_editor_preview`: a
+   binding to a missing object or file stops the run with the scene, the
+   file and the reason.
+4. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
+   --update-baseline`; the game shrinks by about 100 lines.
+
 ## Game code audit
 
 Every line of code in a game repository is a Steelgum gap. The audit lists

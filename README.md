@@ -58,7 +58,16 @@ check workspaces (`../steelgum-landing`, `../steelgum-checks/*`, the old
   rebuilds most of it.
 
 It never removes the main checkout, a dirty or locked worktree, or one with
-commits not on `dev`, and prints why it kept each. Run `cargo dev clean
+commits not on `dev`, and prints why it kept each. It also keeps any
+worktree, workspace or target folder that a running process uses, in the
+dry run as well, and names the process:
+`keep: in use by pid 2576689 (steelgum-gpui, runs from here)`. On Linux a
+process uses a folder when it runs a program from it, works in it, or has a
+file in it open or mapped (read from `/proc`). Processes of other users and
+kernel threads cannot be read; their count is added to the reason of each
+removal. On Windows the check renames the folder and back, which Windows
+refuses while a process uses it, so the reason cannot name the process.
+Other systems are not checked yet, and each removal says so. Run `cargo dev clean
 --apply` when disk runs low; never delete another session's worktree by
 hand.
 
@@ -259,8 +268,8 @@ with `--with-game GAME=BRANCH`; see
 [Landing engine and game changes together](docs/release.md#landing-engine-and-game-changes-together).
 
 After a successful landing (`dev` moved, and pushed with `--push`), land
-removes the landed branch's own worktree and its targets when it is clean
-and not locked, or says why it kept it, then wipes any land cache target
+removes the landed branch's own worktree and its targets when it is clean,
+not locked and not in use by a running process, or says why it kept it, then wipes any land cache target
 folder over the budget. Verification of the candidate runs with
 `CARGO_INCREMENTAL=0`, because a one-shot build never reuses incremental
 data; developer builds are unchanged.

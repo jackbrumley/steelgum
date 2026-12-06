@@ -48,7 +48,8 @@ implementation details do not apply.
 - Build output is cleaned only by `cargo dev clean`. Run
   `cargo dev clean --apply` when disk runs low: it removes landed, clean,
   unlocked worktrees, stale land and check workspaces and target folders
-  over the budget, and keeps everything else with its reason. Never delete
+  over the budget, and keeps everything else with its reason, including
+  any folder a running process uses. Never delete
   another session's worktree or target folder by hand. A successful
   `cargo dev land` removes the landed branch's clean worktree itself.
 - The weekly Dependency refresh pull request from `deps/weekly` is merged

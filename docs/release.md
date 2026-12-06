@@ -219,8 +219,8 @@ cargo dev land formats --with-game groundsector=formats-upgrade --push
 ## Cleaning up after landings
 
 A successful `cargo dev land` removes the landed branch's worktree and its
-target folders when the worktree is clean and not locked, prints why it
-kept one otherwise, and wipes any target folder in the land caches over the
+target folders when the worktree is clean, not locked and not in use by a
+running process, prints why it kept one otherwise, and wipes any target folder in the land caches over the
 25 GB budget. The candidate's verification runs with `CARGO_INCREMENTAL=0`.
 For everything else, run `cargo dev clean` (a dry run) and
 `cargo dev clean --apply`; the README's "Keep build output in check" lists

@@ -214,6 +214,13 @@ impl SceneColliders {
         self.ids.is_empty()
     }
 
+    /// Whether the object's collider is a sensor, which nothing touches.
+    #[cfg(test)]
+    fn is_sensor(&self, id: &str) -> Option<bool> {
+        let handle = self.handles.get(id)?;
+        Some(self.world.colliders[*handle].is_sensor())
+    }
+
     /// The first object that blocks `layer` along a ray within `max_distance`.
     ///
     /// `skip` names objects the ray passes through, such as the shooter's own

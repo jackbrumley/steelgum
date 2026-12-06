@@ -50,7 +50,7 @@ fn scene() -> Scene {
 /// Load a version 6 scene, one object per line, whose solid objects the
 /// migration gives every layer, then give the listed objects other layers.
 fn load(older: &str, layers: &[(&str, &str)]) -> Scene {
-    const EVERY: &str = r#""blocks": ["movement", "camera", "projectiles"]"#;
+    const EVERY: &str = r#""blocks": ["movement", "bodies", "camera", "projectiles"]"#;
     let text = steelgum::scene_fixture::upgrade(older, "scene.json");
     let lines: Vec<String> = text
         .lines()
@@ -206,22 +206,41 @@ fn opening_a_door_through_scene_logic_changes_what_it_blocks() {
 }
 
 #[test]
-fn a_loose_piece_falls_through_objects_that_do_not_block_movement() {
+fn a_loose_piece_falls_through_objects_that_do_not_block_bodies() {
     let scene = load(
         r#"{"version": 4, "groups": [{"id": "rock", "name": "Rock", "members": ["stone"],
             "structure": {"density": 600, "glue": 1}}], "objects": [
           {"id": "floor", "center": [0, -0.5, 0], "size": [40, 1, 40], "color": [1, 1, 1], "solid": true},
-          {"id": "awning", "center": [0, 2, 0], "size": [4, 0.2, 4], "color": [1, 1, 1], "solid": true},
-          {"id": "stone", "center": [0, 4, 0], "size": [0.5, 0.5, 0.5], "color": [1, 1, 1], "solid": true}
+          {"id": "awning", "center": [0, 3, 0], "size": [4, 0.2, 4], "color": [1, 1, 1], "solid": true},
+          {"id": "net", "center": [0, 1, 0], "size": [4, 0.2, 4], "color": [1, 1, 1], "solid": true},
+          {"id": "stone", "center": [0, 5, 0], "size": [0.5, 0.5, 0.5], "color": [1, 1, 1], "solid": true}
         ]}"#,
-        &[("awning", r#"["camera"]"#)],
+        &[
+            ("awning", r#"["movement", "camera"]"#),
+            ("net", r#"["bodies"]"#),
+        ],
     );
     let mut world = SceneColliders::with_structures(&scene);
-    for _ in 0..180 {
+    for _ in 0..240 {
         world.step();
     }
     let stone = world.piece("stone").unwrap();
     assert!(stone.loose);
-    // It rests on the floor, not on the awning that only blocks the camera.
-    assert!((stone.center[1] - 0.25).abs() < 0.05, "{:?}", stone.center);
+    // It passes the awning, which characters stand on, and rests on the
+    // net, which only simulated bodies collide with.
+    assert!((stone.center[1] - 1.35).abs() < 0.05, "{:?}", stone.center);
+}
+
+#[test]
+fn a_collider_is_a_sensor_only_when_it_blocks_nothing() {
+    let scene = load(
+        r#"{"version": 6, "objects": [
+          {"id": "marker", "center": [0, 1, 0], "size": [1, 1, 1], "color": [1, 1, 1], "solid": false},
+          {"id": "lens", "center": [5, 1, 0], "size": [1, 1, 1], "color": [1, 1, 1], "solid": true}
+        ]}"#,
+        &[("lens", r#"["camera"]"#)],
+    );
+    let colliders = SceneColliders::new(&scene);
+    assert_eq!(colliders.is_sensor("marker"), Some(true));
+    assert_eq!(colliders.is_sensor("lens"), Some(false));
 }

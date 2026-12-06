@@ -15,9 +15,9 @@
   },
   "objects": [
     {"id": "floor", "uuid": "c522c89a-aa48-5354-9972-280ed37dc7cc", "center": [0, -0.15, 0], "size": [12, 0.3, 12], "color": [96, 106, 113], "blocks": []},
-    {"id": "east-wall", "uuid": "413f6ae2-5cad-5b3d-ba91-365ce9de3384", "center": [2, 1.25, 0], "size": [0.3, 2.5, 10.6], "color": [196, 98, 52], "blocks": ["movement", "camera", "projectiles"]},
-    {"id": "south-wall", "uuid": "20fdcfaf-db81-5d41-876d-2a1524e0ca01", "center": [-1, 1.25, 5.15], "size": [6.3, 2.5, 0.3], "color": [52, 110, 176], "blocks": ["movement", "camera", "projectiles"]},
-    {"id": "marker", "uuid": "82bdf80a-b152-5b8c-8a3a-0eb75bd3f82f", "center": [-1, 0.5, -1], "size": [0.4, 1, 0.4], "color": [222, 196, 76], "blocks": ["movement", "camera", "projectiles"]},
+    {"id": "east-wall", "uuid": "413f6ae2-5cad-5b3d-ba91-365ce9de3384", "center": [2, 1.25, 0], "size": [0.3, 2.5, 10.6], "color": [196, 98, 52], "blocks": ["movement", "bodies", "camera", "projectiles"]},
+    {"id": "south-wall", "uuid": "20fdcfaf-db81-5d41-876d-2a1524e0ca01", "center": [-1, 1.25, 5.15], "size": [6.3, 2.5, 0.3], "color": [52, 110, 176], "blocks": ["movement", "bodies", "camera", "projectiles"]},
+    {"id": "marker", "uuid": "82bdf80a-b152-5b8c-8a3a-0eb75bd3f82f", "center": [-1, 0.5, -1], "size": [0.4, 1, 0.4], "color": [222, 196, 76], "blocks": ["movement", "bodies", "camera", "projectiles"]},
     {"id": "goal", "uuid": "960888d3-6538-5171-b1c3-b615ddec70d0", "center": [-4, 0.035, -4], "size": [1.2, 0.07, 1.2], "color": [66, 200, 132], "blocks": []},
     {"id": "player", "uuid": "2bbaa494-489c-5bff-95c2-718e920a10ee", "center": [-3, 0.3, 3], "size": [0.6, 0.6, 0.6], "color": [243, 231, 179], "blocks": []}
   ]

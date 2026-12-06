@@ -21,7 +21,7 @@
         106,
         113
       ],
-      "blocks": ["movement", "camera", "projectiles"],
+      "blocks": ["movement", "bodies", "camera", "projectiles"],
       "material": "726c44d5-cef1-523c-8a5d-c1ddfe8ccaba"
     },
     {
@@ -43,7 +43,7 @@
         129,
         47
       ],
-      "blocks": ["movement", "camera", "projectiles"],
+      "blocks": ["movement", "bodies", "camera", "projectiles"],
       "properties": {
         "health": 40,
         "locked": false,
@@ -138,7 +138,7 @@
         90,
         60
       ],
-      "blocks": ["movement", "camera", "projectiles"]
+      "blocks": ["movement", "bodies", "camera", "projectiles"]
     },
     {
       "id": "post-b",
@@ -158,7 +158,7 @@
         90,
         60
       ],
-      "blocks": ["movement", "camera", "projectiles"]
+      "blocks": ["movement", "bodies", "camera", "projectiles"]
     },
     {
       "id": "gate",
@@ -178,7 +178,7 @@
         100,
         50
       ],
-      "blocks": ["movement", "camera", "projectiles"],
+      "blocks": ["movement", "bodies", "camera", "projectiles"],
       "mover": {
         "kind": "door",
         "axis": "y",
@@ -206,7 +206,7 @@
         196,
         76
       ],
-      "blocks": ["movement", "camera", "projectiles"],
+      "blocks": ["movement", "bodies", "camera", "projectiles"],
       "interactable": {
         "action": "437046ed-38ef-5489-aa4b-68089a007c2f",
         "prompt": "Open the gate",

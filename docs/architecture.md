@@ -478,7 +478,7 @@ with the header and the scene's own `uuid`:
 {"kind": "steelgum.scene", "version": 7, "uuid": "…",
  "groups": [{"id": "entry", "uuid": "…", "name": "Entry", "members": ["<door uuid>", "<plate uuid>"]}],
  "objects": [
-   {"id": "door", "uuid": "<door uuid>", "center": [0, 1, 0], "size": [1, 2, 0.2], "color": [9, 9, 9], "blocks": ["movement", "camera", "projectiles"]},
+   {"id": "door", "uuid": "<door uuid>", "center": [0, 1, 0], "size": [1, 2, 0.2], "color": [9, 9, 9], "blocks": ["movement", "bodies", "camera", "projectiles"]},
    {"id": "plate", "uuid": "<plate uuid>", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "color": [9, 9, 9], "blocks": [],
     "behavior": {"kind": "open_door_on_enter", "target": "<door uuid>", "lift": 2}}]}
 ```
@@ -510,12 +510,13 @@ field, from a closed, genre-neutral set:
 
 | Layer | What stops at it |
 | --- | --- |
-| `movement` | Characters and simulated bodies collide with it. |
+| `movement` | Characters move against it. |
+| `bodies` | Simulated bodies, such as loose structure pieces, collide with it. |
 | `camera` | Camera probes stop at it. |
 | `projectiles` | Fired things and hit rays stop at it. |
 
 ```json
-{"id": "wall", "blocks": ["movement", "camera", "projectiles"], ...}
+{"id": "wall", "blocks": ["movement", "bodies", "camera", "projectiles"], ...}
 {"id": "ceiling", "blocks": ["camera", "projectiles"], ...}
 {"id": "mannequin", "blocks": ["camera", "projectiles"], ...}
 {"id": "plate", "blocks": [], ...}
@@ -523,7 +524,10 @@ field, from a closed, genre-neutral set:
 
 `[]` blocks nothing, as a trigger volume or an arrival marker. A ceiling
 that blocks `camera` but not `movement` stops a third-person camera while
-the player jumps through it. A file may list the layers in any order, each
+the player jumps through it, and a railing that blocks `movement` but not
+`bodies` stops the player while debris falls through it. A collider is a
+sensor only when it blocks nothing; simulated bodies touch only colliders
+that block `bodies`, through the collision groups. A file may list the layers in any order, each
 once; Steelgum writes them in the table's order. Version 6's `"solid": true`
 became every layer and `"solid": false` became `[]`.
 
@@ -1127,7 +1131,7 @@ runner kit runs it for every game.
 A **mover** sits on the object that moves:
 
 ```json
-{"id": "door", "blocks": ["movement", "camera", "projectiles"], "center": [0, 0.6, 0], "size": [1.7, 1.2, 0.32], "color": [239, 129, 47],
+{"id": "door", "blocks": ["movement", "bodies", "camera", "projectiles"], "center": [0, 0.6, 0], "size": [1.7, 1.2, 0.32], "color": [239, 129, 47],
  "mover": {"kind": "door", "axis": "y", "distance": 1.2, "speed": 6, "easing": "smooth", "wait": 3}}
 ```
 
@@ -1150,7 +1154,7 @@ references, renames and copies all use):
 
 ```json
 {"id": "plate", "blocks": [], "behavior": {"kind": "activate", "target": "door", "on": "enter"}}
-{"id": "lever", "blocks": ["movement", "camera", "projectiles"], "interactable": {...},
+{"id": "lever", "blocks": ["movement", "bodies", "camera", "projectiles"], "interactable": {...},
  "behavior": {"kind": "activate", "target": "door", "on": "interact"}}
 ```
 

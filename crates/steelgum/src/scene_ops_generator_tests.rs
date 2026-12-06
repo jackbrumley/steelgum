@@ -232,7 +232,7 @@ fn with(mut op: Value, key: &str, value: Option<Value>) -> Value {
 /// A set of collision layers as an agent writes it: any subset, in
 /// [`crate::CollisionLayer::ALL`] order.
 fn blocks() -> impl Strategy<Value = Value> {
-    prop::sample::subsequence(&["movement", "camera", "projectiles"][..], 0..=3)
+    prop::sample::subsequence(&["movement", "bodies", "camera", "projectiles"][..], 0..=4)
         .prop_map(|layers| json!(layers))
 }
 

@@ -91,6 +91,7 @@
       ],
       "blocks": [
         "movement",
+        "bodies",
         "camera",
         "projectiles"
       ]
@@ -115,6 +116,7 @@
       ],
       "blocks": [
         "movement",
+        "bodies",
         "camera",
         "projectiles"
       ]
@@ -139,6 +141,7 @@
       ],
       "blocks": [
         "movement",
+        "bodies",
         "camera",
         "projectiles"
       ]
@@ -163,6 +166,7 @@
       ],
       "blocks": [
         "movement",
+        "bodies",
         "camera",
         "projectiles"
       ]
@@ -187,6 +191,7 @@
       ],
       "blocks": [
         "movement",
+        "bodies",
         "camera",
         "projectiles"
       ]
@@ -211,6 +216,7 @@
       ],
       "blocks": [
         "movement",
+        "bodies",
         "camera",
         "projectiles"
       ]
@@ -235,6 +241,7 @@
       ],
       "blocks": [
         "movement",
+        "bodies",
         "camera",
         "projectiles"
       ],
@@ -293,6 +300,7 @@
       ],
       "blocks": [
         "movement",
+        "bodies",
         "camera",
         "projectiles"
       ],

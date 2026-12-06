@@ -102,7 +102,7 @@ lights, so the identity change is version 7.
   `steelgum/material/LABEL`, and an exit's scene and arrival from the
   destination's path and label. It refuses a reference to a label the scene
   does not define, as version 6 did. It replaces `"solid": true` with every
-  layer, `["movement", "camera", "projectiles"]`, and `"solid": false` with
+  layer, `["movement", "bodies", "camera", "projectiles"]`, and `"solid": false` with
   `[]`. An object without a true or false `solid` is left as it is, and the
   version 7 checks report it as a broken field.
 - The reference scanner reports each scene file as a `scene_file` record

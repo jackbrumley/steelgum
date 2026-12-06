@@ -9,7 +9,7 @@
 //! trigger to target links; [`crate::Behavior::target`] reads them.
 //!
 //! ```json
-//! {"id": "door", "blocks": ["movement", "camera", "projectiles"], ...,
+//! {"id": "door", "blocks": ["movement", "bodies", "camera", "projectiles"], ...,
 //!  "mover": {"kind": "door", "axis": "y", "distance": 1.2, "speed": 4,
 //!            "easing": "smooth", "wait": 3}}
 //! {"id": "plate", "blocks": [], ...,

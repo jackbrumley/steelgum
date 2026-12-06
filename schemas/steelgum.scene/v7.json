@@ -176,7 +176,12 @@
       "oneOf": [
         {
           "const": "movement",
-          "description": "Characters and simulated bodies collide with it.",
+          "description": "Characters move against it.",
+          "type": "string"
+        },
+        {
+          "const": "bodies",
+          "description": "Simulated bodies, such as loose structure pieces, collide with it.",
           "type": "string"
         },
         {

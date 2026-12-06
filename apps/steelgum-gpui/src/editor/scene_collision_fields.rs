@@ -15,6 +15,7 @@ use crate::ui::{action, note};
 fn checkbox_id(layer: CollisionLayer) -> &'static str {
     match layer {
         CollisionLayer::Movement => "blocks-movement",
+        CollisionLayer::Bodies => "blocks-bodies",
         CollisionLayer::Camera => "blocks-camera",
         CollisionLayer::Projectiles => "blocks-projectiles",
     }

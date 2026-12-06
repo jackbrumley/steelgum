@@ -7,7 +7,10 @@
 //! ```
 //!
 //! A ceiling the subject may jump through can still stop the camera and
-//! shots, and a mannequin can stop cameras and fired rays but not bodies.
+//! shots, and a mannequin can stop cameras and fired rays but not
+//! characters. `movement` is what characters move against and `bodies`
+//! what simulated bodies, such as loose structure pieces, collide with, so
+//! a railing can stop the player while debris tumbles through it.
 //! An empty list blocks nothing, as a trigger volume or a marker. The set
 //! of layers is closed and genre-neutral; [`CollisionLayer`] is its one
 //! owner. A file may list layers in any order, but never one twice, and
@@ -31,8 +34,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 )]
 #[serde(rename_all = "snake_case")]
 pub enum CollisionLayer {
-    /// Characters and simulated bodies collide with it.
+    /// Characters move against it.
     Movement,
+    /// Simulated bodies, such as loose structure pieces, collide with it.
+    Bodies,
     /// Camera probes stop at it.
     Camera,
     /// Fired things and hit rays stop at it.
@@ -41,12 +46,18 @@ pub enum CollisionLayer {
 
 impl CollisionLayer {
     /// Every layer, in the order files list them.
-    pub const ALL: [Self; 3] = [Self::Movement, Self::Camera, Self::Projectiles];
+    pub const ALL: [Self; 4] = [
+        Self::Movement,
+        Self::Bodies,
+        Self::Camera,
+        Self::Projectiles,
+    ];
 
     /// The layer's stable ID, as files store it.
     pub fn id(self) -> &'static str {
         match self {
             Self::Movement => "movement",
+            Self::Bodies => "bodies",
             Self::Camera => "camera",
             Self::Projectiles => "projectiles",
         }
@@ -56,6 +67,7 @@ impl CollisionLayer {
     pub fn label(self) -> &'static str {
         match self {
             Self::Movement => "Movement",
+            Self::Bodies => "Bodies",
             Self::Camera => "Camera",
             Self::Projectiles => "Projectiles",
         }
@@ -64,7 +76,8 @@ impl CollisionLayer {
     /// What blocking the layer means, as the editor explains it.
     pub fn description(self) -> &'static str {
         match self {
-            Self::Movement => "Characters and simulated bodies collide with it.",
+            Self::Movement => "Characters move against it.",
+            Self::Bodies => "Simulated bodies, such as loose structure pieces, collide with it.",
             Self::Camera => "Camera probes stop at it.",
             Self::Projectiles => "Fired things and hit rays stop at it.",
         }
@@ -73,8 +86,9 @@ impl CollisionLayer {
     fn bit(self) -> u8 {
         match self {
             Self::Movement => 1,
-            Self::Camera => 2,
-            Self::Projectiles => 4,
+            Self::Bodies => 2,
+            Self::Camera => 4,
+            Self::Projectiles => 8,
         }
     }
 }
@@ -87,7 +101,7 @@ impl CollisionLayers {
     /// Blocks nothing.
     pub const NONE: Self = Self(0);
     /// Blocks every layer, as a wall does.
-    pub const ALL: Self = Self(0b111);
+    pub const ALL: Self = Self(0b1111);
 
     /// The set holding exactly `layers`.
     pub fn of(layers: &[CollisionLayer]) -> Self {
@@ -201,7 +215,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&CollisionLayers::ALL).unwrap(),
-            r#"["movement","camera","projectiles"]"#
+            r#"["movement","bodies","camera","projectiles"]"#
         );
     }
 
@@ -211,6 +225,7 @@ mod tests {
         let camera = parse(r#"["camera"]"#).unwrap();
         assert!(camera.contains(CollisionLayer::Camera));
         assert!(!camera.contains(CollisionLayer::Movement));
+        assert!(!camera.contains(CollisionLayer::Bodies));
         assert!(!camera.contains(CollisionLayer::Projectiles));
     }
 
@@ -257,7 +272,11 @@ mod tests {
             .without(CollisionLayer::Camera);
         assert_eq!(set, CollisionLayers::of(&[CollisionLayer::Projectiles]));
         assert_eq!(CollisionLayers::from_bits(set.bits()), Some(set));
-        assert_eq!(CollisionLayers::from_bits(8), None);
+        assert_eq!(CollisionLayers::from_bits(16), None);
+        assert_eq!(
+            CollisionLayers::from_bits(2),
+            Some(CollisionLayers::of(&[CollisionLayer::Bodies]))
+        );
         assert_eq!(
             CollisionLayers::ALL.iter().collect::<Vec<_>>(),
             CollisionLayer::ALL

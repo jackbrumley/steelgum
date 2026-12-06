@@ -776,7 +776,7 @@ root for engine kinds, and in the game's project folder for game kinds:
 
 | File | Holds |
 | --- | --- |
-| `v<N>.json` | The JSON Schema of version N, as the registry derived it while N was current. Never edited after it is committed |
+| `v<N>.json` | The JSON Schema of version N, as the registry derived it while N was current. Never edited after it reaches `dev`; see [Frozen versions](#frozen-versions) |
 | `v<N>-to-v<N+1>.before.json` | A document of version N |
 | `v<N>-to-v<N+1>.after.json` | Exactly what the step to N+1 makes of it |
 | `example.json` | A document of the current version |
@@ -847,6 +847,59 @@ project.
 - Hygiene rule `kind-history` (`scripts/hygiene_schemas.py`) checks every
   folder's layout without building: contiguous snapshots, both fixtures of
   every step, an example, and no stray files.
+- Hygiene rule `frozen-version` (the same file) keeps every version that
+  is on `dev` as `dev` has it. See [Frozen versions](#frozen-versions).
+
+### Frozen versions
+
+Jack decided on 2026-12-06 that a format version is frozen once it
+reaches `dev`. Until then, the branch that introduces it may change its
+snapshot and fixtures in place. After that, a format change needs a new
+version with a migration step.
+
+The hygiene rule `frozen-version` (`hygiene_schemas.frozen_versions`)
+enforces it, so `scripts/verify.py`, `cargo dev land` and CI all run it.
+The details are the coordinator's defaults of 2026-12-06, not Jack's
+words:
+
+- **On dev** means the file is in the base commit's tree. The base is
+  `git merge-base HEAD dev`, or `origin/dev` when there is no local `dev`
+  (as in CI, whose verify job checks out with `fetch-depth: 0`). On a
+  `dev` commit the base is HEAD itself, so committed files pass.
+- If neither `dev` nor `origin/dev` exists, or HEAD shares no history
+  with it, the rule fails and says how to fetch it. It never skips.
+- **Frozen files:** every `v<N>.json` in the base, and every step fixture
+  `v<M>-to-v<N>.before.json` or `.after.json` whose target `v<N>.json` is
+  in the base. Each must stay byte-identical to the base copy, compared
+  as Git blobs, so the line-ending conversion of a checkout is not a
+  change. Byte identity is the strictest choice: snapshots and fixtures
+  are written by tools (`STEELGUM_WRITE_SCHEMAS=1`,
+  `cargo dev write-fixture`), so even a reformat is an edit of a version
+  other branches already rely on.
+- Deleting a frozen file fails too. `example.json` is exempt, since it
+  always holds the current version. New versions, steps and fixtures are
+  free until they reach `dev`.
+- **Exchange kinds** follow the same rule. They keep only their current
+  snapshot, so a frozen snapshot may be deleted once a higher one
+  replaces it, but never changed.
+- The check reads the working tree, so an uncommitted edit fails as well.
+
+A failure names every offending file in one hygiene report:
+
+```text
+frozen-version: schemas/steelgum.panel/v1.json: changed, but version 1 is already on dev and frozen. Add version 3 with a migration step instead.
+frozen-version: schemas/steelgum.panel/v2.json: was deleted, but version 2 is already on dev and frozen. Restore it: git checkout 31ef7c782d2e -- schemas/steelgum.panel/v2.json
+```
+
+To fix it, restore the frozen file from `dev`
+(`git checkout $(git merge-base HEAD dev) -- schemas/KIND/`), then make
+the change as a new version: raise the kind's version, add the migration
+step, write the new snapshot with `STEELGUM_WRITE_SCHEMAS=1`, add the
+before fixture and write the after fixture with `cargo dev write-fixture`.
+
+Game kinds follow the same rule in a game repository against its `main`.
+The rule takes the root and the branch, but no game check runs it yet:
+see **Tool requests** in [Agent interface](agent-interface.md).
 
 ## The upgrade command
 

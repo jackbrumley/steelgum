@@ -221,8 +221,8 @@ propose it and ask.
   that introduces it may change it in place. Changing a version that is on
   `dev` means a new version: bump it, add the migration step with its
   before and after fixtures, and commit the new schema snapshot in
-  `schemas/<kind id>/`. The kind history test fails otherwise (Jack,
-  2026-12-06).
+  `schemas/<kind id>/`. The kind history test and the `frozen-version`
+  hygiene rule fail otherwise (Jack, 2026-12-06).
 - Projects maintain themselves (Jack, 2026-12-06). Opening a project in
   the editor, an MCP session, the runner or the CLI upgrades every older
   file through the one upgrade operation before anything loads it. The

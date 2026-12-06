@@ -186,7 +186,7 @@ fn an_interactable_names_its_input_action_by_label_or_uuid() {
     let manifest = MANIFEST.replacen(
         r#""assets":null,"#,
         r#""assets":null,"input":{"contexts":[{"id":"gameplay","uuid":"01900000-0000-7000-8000-0000000000c1","label":"Gameplay"}],
-  "actions":[{"id":"use","uuid":"01900000-0000-7000-8000-0000000000a1","label":"Use","context":"01900000-0000-7000-8000-0000000000c1","bindings":["KeyE"]}]},"#,
+  "actions":[{"id":"use","uuid":"01900000-0000-7000-8000-0000000000a1","label":"Use","context":"01900000-0000-7000-8000-0000000000c1","bindings":["KeyE"],"mode":"hold"}]},"#,
         1,
     );
     std::fs::write(folder.path().join("steelgum.json"), manifest).unwrap();

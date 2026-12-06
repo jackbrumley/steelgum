@@ -197,7 +197,12 @@ impl GameSetup {
         self
     }
 
-    pub(crate) fn declaration(&self) -> Result<GameDeclaration, DeclarationError> {
+    /// The game's declaration with the runner's own commands added: the
+    /// `input-set-mode` command for a game with input.
+    pub(crate) fn declaration(&mut self) -> Result<GameDeclaration, DeclarationError> {
+        if self.default_input.is_some() || self.player_bindings.is_some() {
+            self.declaration.command(steelgum::input::SET_MODE_COMMAND);
+        }
         self.declaration.build()
     }
 

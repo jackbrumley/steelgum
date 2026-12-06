@@ -2,11 +2,17 @@
   "kind": "steelgum.player-bindings",
   "version": 2,
   "actions": {
-    "29ab0575-48ea-5c70-b2d9-4202ee7bbdb4": [
-      "Space"
-    ],
-    "437046ed-38ef-5489-aa4b-68089a007c2f": [
-      "KeyF"
-    ]
+    "29ab0575-48ea-5c70-b2d9-4202ee7bbdb4": {
+      "bindings": [
+        "Space"
+      ],
+      "mode": "hold"
+    },
+    "437046ed-38ef-5489-aa4b-68089a007c2f": {
+      "bindings": [
+        "KeyF"
+      ],
+      "mode": "toggle"
+    }
   }
 }

@@ -189,6 +189,15 @@ pub(crate) const OPERATIONS: &[Operation] = &[
     )
     .every_kind(),
     op(
+        "input.edit",
+        "steelgum::documents patch of the manifest's input, checked by steelgum::input::InputConfig::validate",
+        Action::Authors,
+        &["steelgum_edit_document"],
+        &[],
+        &[],
+    )
+    .kinds(&[<steelgum::project::ProjectManifest as EngineKind>::ID]),
+    op(
         "materials.read",
         "steelgum::materials library and its uses",
         Action::Reads,

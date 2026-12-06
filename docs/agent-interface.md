@@ -992,7 +992,22 @@ The report's assertions carry `state`, `observed` and, for a step's test,
 cost of the game's own systems. `goal_reached` is true when every
 expectation passed. `playtests/door-room.json` is the door game's route,
 `playtests/door-room-analog.json` walks it at part speed with analog
-holds, and `playtests/door-lever.json` opens the door with the lever.
+holds, `playtests/door-lever.json` opens the door with the lever, and
+`playtests/door-room-toggle.json` switches `move-forward` to toggle with the
+runner's `input-set-mode` command, walks to the goal from one press and
+stops with the next.
+
+An input action's default mode is its `mode` in `steelgum.json`; agents
+change it with `steelgum_edit_document`, for example
+`{"op": "replace", "path": "/input/actions/3/mode", "value": "toggle"}`,
+and the edit is refused unless the input still validates. No other tool is
+needed.
+
+The runner declares `input-set-mode {action, mode}` for every game with
+default input or player bindings. It sets an input action to `hold` or
+`toggle` for the session, as a player's bindings file does, so a route
+replays with a player's toggle and an agent tries one with
+`steelgum_run_command`. It writes no file.
 
 ### Runner capture interface, version 2
 
@@ -1380,6 +1395,8 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-05 | Switching Groundsector's movement to the character controller (porting item 8) | Groundsector holds the player still during its overview and cover cameras and while the drill knocks them down (`game.rs` `walk` and `player_input` return early). The runner moves the character whenever the cursor is captured; an input context can drop the movement keys but mouse look ignores contexts, and `suspend()` takes the body out of the world | Done: `Character::input_holds` (`InputHolds`, a set of named sources), the `character-hold-input` and `character-release-input` commands and the `character.input-holds` state. Mouse look stays outside input contexts, since it is not an action a context can list; an input hold stops it with the rest |
 | 2026-12-05 | Switching Groundsector's movement to the character controller (porting item 8) | The walk cycle needs the movement direction relative to the facing (`movement/gait.rs:95`), but the motor exposes only scalar `speed()` and `heading()` | Done: `CharacterMotor::velocity()`, world `[x, y, z]` per second over the last step, leaving out what a platform carried |
 | 2026-12-05 | Scene version 7 (step F1): references inside scenes store UUIDs | Agents would have to copy UUIDs into `steelgum_edit_scene` behaviors, and could not create a door and its trigger in one batch | Done: `BehaviorInput` takes a label or UUID for a target, exit scene and arrival, and `material` a label or UUID (F1). Step F5: `steelgum_edit_document` mints new records' UUIDs and resolves labels in reference fields, `steelgum_find_references` and `steelgum_rename_id` take a UUID, and the scene, batch, material and reference tools report `uuid` beside `id`. Still missing (step T1): `uuid` beside the selection and capture object IDs of the window tools |
+| 2026-12-05 | Moving Groundsector's toggle aim onto engine input | A player could only hold an action; the game latched aim itself | Done: a required `mode` (`hold` or `toggle`) on each input action in `steelgum.json`, the game's default, which agents set with `steelgum_edit_document` on `/input/actions/N/mode`; the same `mode` on each `steelgum.player-bindings` entry, which overrides it in `InputMap::apply_player_bindings`; `ActionState` latching a toggled action until the next press, context loss, focus loss or `end_toggles`; and the runner's `input-set-mode` command for routes and `steelgum_run_command` |
+| 2026-12-05 | Choosing hold or toggle for an input action without an agent | No editor command or CLI edits an input action; only `steelgum_edit_document` reaches the manifest's input (`input.edit`) | An editor input page over the manifest's actions, and the engine rebind screen (porting item 6) for players |
 | 2026-12-05 | Running nine builders and two other sessions at once | Each worktree compiled every dependency from scratch, 59 worktrees held about 137 GB of build output, and builds, `verify-game` and renders all started freely, pushing load past 90 on 16 threads with swap in use | A shared build queue for every heavy job (Cargo builds, `verify-game`, renders), on top of the `verify.py` slots, plus a shared `sccache` compile cache configured for every worktree |
 | 2026-12-05 | Switching Groundsector's movement to the character controller (porting item 8) | A tier applies whenever its action is held, in any direction. Groundsector sprints only while moving forward (`shift && forward > 0`), so the switch would let the player sprint sideways and backwards at 7.4 m/s | Done: each tier's `directions` is `any` or a `cone` of `max_degrees` from the facing; outside it the body moves at the base tier (character profile version 2) |
 | 2026-12-05 | Switching Groundsector's movement to the character controller (porting item 8) | Nothing can lock a tier: aiming must stop sprinting, and holding breath must stop it too (the switch list notes this) | Done: `controls.tier_locks` locks a tier while an action such as `aim` is held, and `Character::tier_locks` (a `TierLocks` set of tier and source) or the `character-lock-tier` and `character-unlock-tier` commands lock it from other sources. Still needed: item 12's aim state locking it when ADS is a toggle rather than a held action |

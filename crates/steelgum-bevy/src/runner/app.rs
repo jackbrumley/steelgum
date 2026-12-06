@@ -125,6 +125,7 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     if let Some((map, context)) = input_map(setup, project)? {
         app.add_plugins(InputActionsPlugin::new(map, context));
     }
+    super::input_modes::plugin(&mut app);
     app.add_plugins(cursor::CursorPlugin {
         play: session.mode() == RunMode::Play,
     });

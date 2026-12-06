@@ -43,6 +43,7 @@ mod commands;
 mod cursor;
 mod environment;
 mod events;
+mod input_modes;
 mod lockstep;
 mod logic;
 mod placement;

@@ -39,19 +39,19 @@ fn context_uuid(label: &str) -> crate::identity::Uuid {
     derived("input_context", None, label)
 }
 
-fn action_uuid(label: &str) -> crate::identity::Uuid {
+pub(super) fn action_uuid(label: &str) -> crate::identity::Uuid {
     derived("input_action", None, label)
 }
 
-fn project() -> crate::identity::Uuid {
+pub(super) fn project() -> crate::identity::Uuid {
     crate::identity::Uuid::parse(crate::kinds::history::FIXTURE_PROJECT).expect("a UUID")
 }
 
-fn config() -> InputConfig {
+pub(super) fn config() -> InputConfig {
     serde_json::from_str(&upgraded(INPUT)).expect("valid input JSON")
 }
 
-fn map() -> InputMap {
+pub(super) fn map() -> InputMap {
     InputMap::new(config()).expect("valid input map")
 }
 
@@ -60,24 +60,24 @@ fn binding(text: &str) -> Binding {
 }
 
 #[derive(Default)]
-struct Keys {
+pub(super) struct Keys {
     held: HashSet<Input>,
     pressed_now: HashSet<Input>,
 }
 
 impl Keys {
-    fn press(&mut self, name: &str) {
+    pub(super) fn press(&mut self, name: &str) {
         let input = Input::from_name(name).expect("known input");
         self.held.insert(input);
         self.pressed_now.insert(input);
     }
 
-    fn release(&mut self, name: &str) {
+    pub(super) fn release(&mut self, name: &str) {
         self.held
             .remove(&Input::from_name(name).expect("known input"));
     }
 
-    fn next_frame(&mut self) {
+    pub(super) fn next_frame(&mut self) {
         self.pressed_now.clear();
     }
 }
@@ -397,7 +397,10 @@ fn player_bindings_swap_keys_and_report_what_they_skip() {
     for (action, bindings) in saved {
         player.actions.insert(
             action_uuid(action),
-            bindings.into_iter().map(Into::into).collect(),
+            PlayerAction {
+                bindings: bindings.into_iter().map(Into::into).collect(),
+                mode: BindingMode::Hold,
+            },
         );
     }
     let issues = map.apply_player_bindings(&player);
@@ -456,7 +459,10 @@ fn player_bindings_save_and_load_outside_the_project() {
     assert!(loaded.notice.is_none());
     assert_eq!(
         loaded.document.actions[&action_uuid("jump")],
-        Vec::<String>::new()
+        PlayerAction {
+            bindings: Vec::new(),
+            mode: BindingMode::Hold
+        }
     );
 
     let newer = r#"{"kind":"steelgum.player-bindings","version":3,"actions":{}}"#;
@@ -475,7 +481,13 @@ fn version_one_player_bindings_are_upgraded_and_written_back() {
     let loaded = PlayerBindings::load(&path, project())
         .expect("load")
         .expect("saved");
-    assert_eq!(loaded.document.actions[&action_uuid("jump")], ["KeyJ"]);
+    assert_eq!(
+        loaded.document.actions[&action_uuid("jump")],
+        PlayerAction {
+            bindings: vec!["KeyJ".to_owned()],
+            mode: BindingMode::Hold
+        }
+    );
     assert!(
         loaded
             .notice

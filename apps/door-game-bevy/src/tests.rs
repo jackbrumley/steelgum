@@ -134,6 +134,13 @@ fn analog_holds_walk_at_part_speed_in_the_real_game() {
 }
 
 #[test]
+fn a_toggled_action_walks_from_one_press_to_the_next() {
+    let report = play("playtests/door-room-toggle.json");
+    assert!(report.goal_reached, "{:?}", report.assertions);
+    assert_eq!(report.ticks, 166);
+}
+
+#[test]
 fn the_lever_route_opens_the_door_by_interaction() {
     let report = play("playtests/door-lever.json");
     assert!(report.goal_reached);

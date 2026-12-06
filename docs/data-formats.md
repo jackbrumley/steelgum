@@ -261,7 +261,9 @@ checkout; the error names the install command and the reason.
   manifest's. The runtime works in action UUIDs: `Available.action`,
   `Interacted.action` and the published `interaction.available` state
   carry the UUID; `InputMap::action_by_uuid` finds the binding.
-- `steelgum.player-bindings` version 2 keys entries by input action UUID.
+- `steelgum.player-bindings` version 2 keys entries by input action UUID
+  and gives each its `bindings` and a required `mode`, `hold` or `toggle`;
+  the upgrade writes `hold`.
   Per-user files have no project, so the player's game passes its project
   UUID: `PlayerBindings::load(path, project)` calls
   `kinds::per_user::load_in_project`, and the step derives each key.
@@ -301,7 +303,7 @@ Open in F6:
 | --- | --- | --- | --- | --- |
 | `steelgum.playtest-route` | 2 | `steelgum/playtest/route.rs` | Header; `RouteInfo::parse` and `route_body` refuse other versions; scenes and objects by UUID (F6) | none |
 | `steelgum.playtest-run` | 2 | `steelgum/playtest/history.rs` | Header line; optional `result.inspect_uuid` | F1: the run fills `inspect_uuid` |
-| `steelgum.player-bindings` | 2 | `steelgum/input/player.rs` | Header; keyed by input action UUID (F6) | none |
+| `steelgum.player-bindings` | 2 | `steelgum/input/player.rs` | Header; keyed by input action UUID (F6); each entry's `bindings` and `mode` | none |
 | `steelgum.review-flags` | 2 | `gpui/review_flags.rs` | Header; optional `object_uuid` | F1: a new flag stores the object's UUID |
 | `steelgum.editor-settings` | 2 | `gpui/settings.rs` | Header | none |
 | `steelgum.recent-projects` | 2 | `gpui/editor/recent.rs` | Header; `last-project.json` becomes version 1 of `projects.json` | none |
@@ -771,7 +773,7 @@ previews with an inner `uuid` and 24 textures with sidecars.
 
 | File | Owner | Kind ID | Now | Target | `Unheaded` | Step |
 | --- | --- | --- | --- | --- | --- | --- |
-| Player bindings | `steelgum/input/player.rs` | `steelgum.player-bindings` | 1 | 2 (keyed by action UUID) | `VersionOnly { through: 1 }` | F4 |
+| Player bindings | `steelgum/input/player.rs` | `steelgum.player-bindings` | 1 | 2 (keyed by action UUID, with a binding mode) | `VersionOnly { through: 1 }` | F4 |
 | Playtest run history (`.run` header line) | `steelgum/playtest/history.rs` | `steelgum.playtest-run` | none | 2 (object UUIDs beside labels) | `Bare { through: 1 }` | F4 |
 | Review flags | `gpui/review_flags.rs` | `steelgum.review-flags` | 1 | 2 (object UUIDs beside labels) | `VersionOnly { through: 1 }` | F4 |
 | Desktop settings (`settings.json`) | `gpui/settings.rs` | `steelgum.editor-settings` | none | 2 | `Bare { through: 1 }` | F4 |
@@ -1119,7 +1121,7 @@ the header to each:
 | Kind | Now | After | Change |
 | --- | --- | --- | --- |
 | `steelgum.scene` | 6 | 7 | Header; top-level `uuid`; object and group `uuid`; members, door and `activate` targets, exit scene and arrival, structure density keys and bond ends, and `material` become UUIDs (built, F1) |
-| `steelgum.project` | 1 | 2 | Header; project `uuid`; `uuid` on input contexts and actions, screens, buttons and HUD labels; every object, scene and file reference becomes a UUID |
+| `steelgum.project` | 1 | 2 | Header; project `uuid`; `uuid` on input contexts and actions, screens, buttons and HUD labels; a required `mode` (`hold`) on every input action; every object, scene and file reference becomes a UUID |
 | `steelgum.surface-materials` | 1 | 2 | Header; material `uuid`; texture paths become file UUIDs; record and reference marks |
 | `steelgum.animation-clip` | 1 | 2 | Header; file `uuid`; `skeleton` and attachment `asset` become file UUIDs |
 | `steelgum.preview-model` | none | 2 | Header; file `uuid` |

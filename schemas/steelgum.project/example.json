@@ -36,7 +36,8 @@
         "bindings": [
           "KeyW",
           "ArrowUp"
-        ]
+        ],
+        "mode": "hold"
       },
       {
         "id": "move-back",
@@ -46,7 +47,8 @@
         "bindings": [
           "KeyS",
           "ArrowDown"
-        ]
+        ],
+        "mode": "hold"
       },
       {
         "id": "move-left",
@@ -56,7 +58,8 @@
         "bindings": [
           "KeyA",
           "ArrowLeft"
-        ]
+        ],
+        "mode": "hold"
       },
       {
         "id": "move-right",
@@ -66,7 +69,8 @@
         "bindings": [
           "KeyD",
           "ArrowRight"
-        ]
+        ],
+        "mode": "hold"
       },
       {
         "id": "interact",
@@ -75,7 +79,8 @@
         "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
         "bindings": [
           "KeyE"
-        ]
+        ],
+        "mode": "hold"
       },
       {
         "id": "restart",
@@ -84,7 +89,8 @@
         "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
         "bindings": [
           "KeyR"
-        ]
+        ],
+        "mode": "hold"
       },
       {
         "id": "quit",
@@ -93,7 +99,8 @@
         "context": "943e5cab-abf6-560c-ba32-eb35f48708b3",
         "bindings": [
           "Escape"
-        ]
+        ],
+        "mode": "hold"
       }
     ]
   }

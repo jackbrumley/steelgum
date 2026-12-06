@@ -128,11 +128,16 @@ mod tests {
     }
 
     fn app() -> App {
+        app_with_jump("hold")
+    }
+
+    /// The test game, with `jump` pressed in the authored `mode`.
+    fn app_with_jump(mode: &str) -> App {
         let input = serde_json::json!({
           "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
           "actions": [
-            {"id": "jump", "uuid": action("jump"), "label": "Jump", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["Space"]},
-            {"id": "use", "uuid": action("use"), "label": "Use", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}
+            {"id": "jump", "uuid": action("jump"), "label": "Jump", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["Space"], "mode": mode},
+            {"id": "use", "uuid": action("use"), "label": "Use", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"], "mode": "hold"}
           ]
         });
         let config: InputConfig = serde_json::from_value(input).expect("input");
@@ -163,6 +168,88 @@ mod tests {
         assert_eq!(first_binding(&app, "jump"), "KeyJ");
         assert_eq!(first_binding(&app, "use"), "KeyE");
         assert_eq!(issues.len(), 2, "{issues:?}");
+    }
+
+    #[test]
+    fn a_saved_toggle_presses_its_action_until_the_next_press() {
+        let folder = tempfile::tempdir().expect("temporary folder");
+        let path = folder.path().join("input.json");
+        let jump = action("jump");
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{"kind": "steelgum.player-bindings", "version": 2, "actions": {{"{jump}": {{"bindings": ["KeyJ"], "mode": "toggle"}}}}}}"#
+            ),
+        )
+        .expect("write");
+        let mut app = app();
+        app.add_plugins(bevy::input::InputPlugin);
+        let issues = apply(&mut app, &path, Some(project())).expect("a readable file");
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut input = app.world_mut().resource_mut::<InputActions>();
+        let jump = input.map().action("jump").expect("an action");
+        assert_eq!(
+            input.map().binding_mode(jump),
+            steelgum::input::BindingMode::Toggle
+        );
+        // A scripted press, as a playtest route's, switches it on.
+        input.hold(jump, 1.).expect("a valid strength");
+        app.update();
+        app.world_mut()
+            .resource_mut::<InputActions>()
+            .hold(jump, 0.)
+            .expect("a valid strength");
+        app.update();
+        assert!(app.world().resource::<InputActions>().pressed(jump));
+        app.world_mut().resource_mut::<InputActions>().end_toggles();
+        app.update();
+        assert!(!app.world().resource::<InputActions>().pressed(jump));
+    }
+
+    /// Whether `jump` stays pressed after a one-frame scripted press.
+    fn latches(app: &mut App) -> bool {
+        let jump = {
+            let input = app.world().resource::<InputActions>();
+            input.map().action("jump").expect("an action")
+        };
+        for strength in [1., 0.] {
+            app.world_mut()
+                .resource_mut::<InputActions>()
+                .hold(jump, strength)
+                .expect("a valid strength");
+            app.update();
+        }
+        app.world().resource::<InputActions>().pressed(jump)
+    }
+
+    #[test]
+    fn a_project_default_of_toggle_applies_with_no_player_file() {
+        let folder = tempfile::tempdir().expect("temporary folder");
+        let mut app = app_with_jump("toggle");
+        app.add_plugins(bevy::input::InputPlugin);
+        let issues = apply(&mut app, &folder.path().join("input.json"), Some(project()))
+            .expect("no file is fine");
+        assert!(issues.is_empty(), "{issues:?}");
+        assert!(latches(&mut app), "the authored toggle latches");
+    }
+
+    #[test]
+    fn the_player_file_overrides_a_toggle_default_back_to_hold() {
+        let folder = tempfile::tempdir().expect("temporary folder");
+        let path = folder.path().join("input.json");
+        let jump = action("jump");
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{"kind": "steelgum.player-bindings", "version": 2, "actions": {{"{jump}": {{"bindings": ["Space"], "mode": "hold"}}}}}}"#
+            ),
+        )
+        .expect("write");
+        let mut app = app_with_jump("toggle");
+        app.add_plugins(bevy::input::InputPlugin);
+        let issues = apply(&mut app, &path, Some(project())).expect("a readable file");
+        assert!(issues.is_empty(), "{issues:?}");
+        assert!(!latches(&mut app), "the player's hold wins");
     }
 
     #[test]

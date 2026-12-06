@@ -117,6 +117,12 @@ impl InputActions {
         self.state.end_holds();
     }
 
+    /// Switch off every toggled action from the next frame, for example when
+    /// the player's character is suspended or dies.
+    pub fn end_toggles(&mut self) {
+        self.state.end_toggles();
+    }
+
     /// Turn the view by `[yaw left, pitch up]` degrees in the next frame.
     pub fn turn(&mut self, degrees: [f32; 2]) {
         self.state.turn(degrees);
@@ -415,7 +421,7 @@ mod tests {
     fn plugin_resolves_actions_from_bevy_input() {
         let config: InputConfig = serde_json::from_str(
             r#"{"contexts":[{"id":"play","uuid":"01900000-0000-7000-8000-0000000000c1","label":"Play"}],
-                "actions":[{"id":"jump","uuid":"01900000-0000-7000-8000-000000000102","label":"Jump","context":"01900000-0000-7000-8000-0000000000c1","bindings":["Space","MouseRight"]}]}"#,
+                "actions":[{"id":"jump","uuid":"01900000-0000-7000-8000-000000000102","label":"Jump","context":"01900000-0000-7000-8000-0000000000c1","bindings":["Space","MouseRight"],"mode":"hold"}]}"#,
         )
         .expect("valid input");
         let map = InputMap::new(config).expect("valid map");
@@ -445,8 +451,8 @@ mod tests {
     fn plugin_fires_one_step_per_wheel_notch() {
         let config: InputConfig = serde_json::from_str(
             r#"{"contexts":[{"id":"play","uuid":"01900000-0000-7000-8000-0000000000c1","label":"Play"}],
-                "actions":[{"id":"next","uuid":"01900000-0000-7000-8000-000000000104","label":"Next","context":"01900000-0000-7000-8000-0000000000c1","bindings":["WheelDown"]},
-                           {"id":"previous","uuid":"01900000-0000-7000-8000-000000000105","label":"Previous","context":"01900000-0000-7000-8000-0000000000c1","bindings":["WheelUp"]}]}"#,
+                "actions":[{"id":"next","uuid":"01900000-0000-7000-8000-000000000104","label":"Next","context":"01900000-0000-7000-8000-0000000000c1","bindings":["WheelDown"],"mode":"hold"},
+                           {"id":"previous","uuid":"01900000-0000-7000-8000-000000000105","label":"Previous","context":"01900000-0000-7000-8000-0000000000c1","bindings":["WheelUp"],"mode":"hold"}]}"#,
         )
         .expect("valid input");
         let map = InputMap::new(config).expect("valid map");

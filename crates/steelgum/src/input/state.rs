@@ -7,10 +7,14 @@
 //! `[x, y]` is the values of four actions. A look turn is the view rotation
 //! asked for this frame in degrees, so the game applies scripted turns the
 //! way it applies a player's.
+//!
+//! An action in [`BindingMode::Toggle`] latches: a press, from a binding or
+//! a starting analog hold, switches it on at full value and the next press
+//! switches it off. It reads exactly as a held action meanwhile.
 
 use thiserror::Error;
 
-use super::{ActionId, Binding, ContextId, Input, InputMap};
+use super::{ActionId, Binding, BindingMode, ContextId, Input, InputMap};
 
 /// An analog hold outside 0 to 1, or not a number.
 #[derive(Clone, Copy, Debug, Error, PartialEq)]
@@ -20,6 +24,26 @@ pub struct StrengthOutOfRange(pub f32);
 /// Whether `strength` is a valid analog hold: finite and from 0 to 1.
 pub fn valid_strength(strength: f32) -> bool {
     strength.is_finite() && (0. ..=1.).contains(&strength)
+}
+
+/// Where a toggled action stands. A held action is always `Off`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Toggle {
+    Off,
+    On,
+}
+
+impl Toggle {
+    /// The state after this frame: a press switches it, and an action that
+    /// is not live, or not toggled, is off.
+    fn next(self, mode: BindingMode, live: bool, tapped: bool) -> Self {
+        match (mode, live, tapped, self) {
+            (BindingMode::Hold, ..) | (BindingMode::Toggle, false, ..) => Self::Off,
+            (BindingMode::Toggle, true, false, state) => state,
+            (BindingMode::Toggle, true, true, Self::Off) => Self::On,
+            (BindingMode::Toggle, true, true, Self::On) => Self::Off,
+        }
+    }
 }
 
 /// The physical input state a runner reports each frame.
@@ -44,6 +68,8 @@ pub struct ActionState {
     holds: Vec<f32>,
     /// Holds that started since the last update, which count as a press.
     holds_started: Vec<bool>,
+    /// Each toggled action's state, switched by presses.
+    toggles: Vec<Toggle>,
     /// Look turns asked for since the last update, `[yaw left, pitch up]` in degrees.
     pending_look: [f32; 2],
     /// This frame's look turn.
@@ -61,6 +87,7 @@ impl ActionState {
             values: vec![0.; count],
             holds: vec![0.; count],
             holds_started: vec![false; count],
+            toggles: vec![Toggle::Off; count],
             pending_look: [0.; 2],
             look: [0.; 2],
         }
@@ -88,6 +115,10 @@ impl ActionState {
     /// An analog hold presses its action at its strength while the action
     /// is live; a held binding still gives the full value. The look turns
     /// asked for since the last update become this frame's look.
+    ///
+    /// A toggled action is pressed at full value from the press that
+    /// switches it on until the press that switches it off, or until it
+    /// stops being live.
     pub fn update(&mut self, map: &InputMap, source: &impl InputSource) {
         let live = |action: ActionId| map.is_live(action, self.context);
         let held = |binding: &Binding| {
@@ -129,11 +160,21 @@ impl ActionState {
             } else {
                 (false, false, 0.)
             };
-            let pressed = held || hold > 0.;
+            let mode = map.binding_mode(action);
+            let toggle = self.toggles[index].next(mode, live(action), tapped);
+            self.toggles[index] = toggle;
+            let (pressed, value) = match (mode, toggle) {
+                (BindingMode::Toggle, Toggle::On) => (true, 1.),
+                (BindingMode::Toggle, Toggle::Off) => (false, 0.),
+                (BindingMode::Hold, _) => (held || hold > 0., if held { 1. } else { hold }),
+            };
             self.pressed[index] = pressed;
-            self.just_pressed[index] = !was_pressed && tapped;
+            // A held action's press and release within one frame still
+            // counts; a toggle only switches on from a press.
+            self.just_pressed[index] =
+                !was_pressed && (pressed || mode == BindingMode::Hold) && tapped;
             self.just_released[index] = was_pressed && !pressed;
-            self.values[index] = if held { 1. } else { hold };
+            self.values[index] = value;
             self.holds_started[index] = false;
         }
         self.look = std::mem::take(&mut self.pending_look);
@@ -164,9 +205,16 @@ impl ActionState {
         self.pending_look[1] += degrees[1];
     }
 
+    /// Switch off every toggled action from the next update, for example
+    /// when the player's character is suspended or dies. Held bindings are
+    /// unaffected.
+    pub fn end_toggles(&mut self) {
+        self.toggles.fill(Toggle::Off);
+    }
+
     /// Release every action, for example when the window loses focus.
     /// Held actions report `just_released` until the next update. Analog
-    /// holds and look turns end too.
+    /// holds, toggles and look turns end too.
     pub fn release_all(&mut self) {
         for index in 0..self.pressed.len() {
             self.just_released[index] = self.pressed[index];
@@ -175,6 +223,7 @@ impl ActionState {
             self.values[index] = 0.;
         }
         self.end_holds();
+        self.end_toggles();
         self.pending_look = [0.; 2];
         self.look = [0.; 2];
     }

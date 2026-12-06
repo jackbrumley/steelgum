@@ -32,7 +32,7 @@ const MANIFEST: &str = r#"{
   "input": {
     "contexts": [{"id": "menu", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Menu"},
       {"id": "on-foot", "uuid": "01900000-0000-7000-8000-0000000000c2", "label": "On foot", "parent": "01900000-0000-7000-8000-0000000000c1"}],
-    "actions": [{"id": "fire", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Fire", "context": "01900000-0000-7000-8000-0000000000c2", "bindings": ["MouseLeft"]}]
+    "actions": [{"id": "fire", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Fire", "context": "01900000-0000-7000-8000-0000000000c2", "bindings": ["MouseLeft"], "mode": "hold"}]
   },
   "rendering": {
     "environment": {"background": [1, 2, 3], "ambient_brightness": 100, "sun_illuminance": 1000, "sun_from": [1, 2, 3], "sun_shadows": false},

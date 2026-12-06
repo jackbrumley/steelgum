@@ -19,9 +19,10 @@ Steelgum validates the declarations when the manifest loads. The
   ],
   "actions": [
     {"id": "fire", "uuid": "41d81ca6-1221-5dbf-96a1-da7e659e91a2", "label": "Fire",
-     "context": "6b259fef-b23c-54ff-b560-382a9f7f7ec6", "bindings": ["MouseLeft"]},
+     "context": "6b259fef-b23c-54ff-b560-382a9f7f7ec6", "bindings": ["MouseLeft"], "mode": "hold"},
     {"id": "jump", "uuid": "c491fcc9-3b59-5ca9-8ffb-2fa74bbf016e", "label": "Jump",
-     "context": "a76b3c9c-f5d1-5088-afa2-e034a6f702ff", "bindings": ["Space", "Shift+KeyJ"]}
+     "context": "a76b3c9c-f5d1-5088-afa2-e034a6f702ff", "bindings": ["Space", "Shift+KeyJ"],
+     "mode": "hold"}
   ]
 }
 ```
@@ -44,6 +45,14 @@ Steelgum validates the declarations when the manifest loads. The
   `Shift+Tab`. `Ctrl`, `Alt`, `Shift` and `Super` each accept the left or
   right key. An action has up to four bindings. An empty list leaves the
   action unbound.
+- **Mode** is required: `hold` presses the action while a binding is held,
+  and `toggle` latches it from one press to the next (see
+  [Player bindings](#player-bindings)). It is the game's default; a player's
+  bindings file can override it per action. The `steelgum.project` version 2
+  migration wrote `hold` for every action. Agents change it with
+  `steelgum_edit_document` on `steelgum.json`, for example
+  `{"op": "replace", "path": "/input/actions/1/mode", "value": "toggle"}`;
+  no editor command or CLI edits it yet.
 - **Contexts** group actions that are live together. The game chooses one live
   context at a time. Actions in that context and in its parents are live. A
   context's parent must be declared before it.
@@ -160,17 +169,38 @@ the game repository:
   "kind": "steelgum.player-bindings",
   "version": 2,
   "actions": {
-    "29ab0575-48ea-5c70-b2d9-4202ee7bbdb4": ["KeyC"],
-    "9045b2ff-5731-5806-89ef-6d94323abdb0": ["Space"]
+    "29ab0575-48ea-5c70-b2d9-4202ee7bbdb4": {"bindings": ["KeyC"], "mode": "hold"},
+    "9045b2ff-5731-5806-89ef-6d94323abdb0": {"bindings": ["MouseRight"], "mode": "toggle"}
   }
 }
 ```
+
+Each entry gives the action's bindings and its required `mode`, which
+replace the project's for that action. `InputMap::apply_player_bindings`,
+in the bindings owner `input/player.rs`, is the one place a player's mode
+overrides the project's; an action the file does not list keeps its
+authored mode. The modes are:
+
+- `hold` presses the action while a binding is held.
+- `toggle` latches: a press switches the action on at full value and the
+  next press switches it off. A toggled action reads as held to every
+  reader of action state, so movement rules, routes and published state
+  need nothing extra. It also switches off when it stops being live in the
+  input context, on `release_all` (focus loss), and on `end_toggles`, which
+  a game or engine module calls when, for example, a character is suspended
+  or dies. A starting analog hold counts as a press, so a route step that
+  presses a toggled action for one step leaves it on.
+
+`InputMap::binding_mode(action)` and `set_binding_mode(action, mode)` read and change it;
+`reset` restores the authored mode, and `player_bindings()` lists an action
+whose bindings or mode differ from the project's.
 
 Entries are keyed by the input action's UUID, so a renamed action keeps the
 player's keys. `PlayerBindings::load(path, project)` takes the game's
 project UUID: a version 1 file, keyed by action label, is upgraded by
 deriving each action's UUID as the project upgrade did, written back and
-reported. Only changed actions are listed, and an empty list unbinds an action. On
+reported with every action held. Only changed actions are listed, and an
+empty list unbinds an action. On
 load, all changes apply together, so a player can swap two keys. A change
 that names an unknown action, has an unreadable binding, or still conflicts
 is skipped and returned as a `PlayerBindingIssue`, and that action keeps its

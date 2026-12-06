@@ -1,7 +1,9 @@
 //! The player's binding changes, stored in a settings file outside the project.
 //!
 //! The file is the per-user kind `steelgum.player-bindings`. Version 1
-//! stored `version` without `kind`; version 2 carries the full header.
+//! stored `version` without `kind` and only binding texts; version 2 carries
+//! the full header and gives each changed action its bindings and its
+//! [`BindingMode`].
 //! [`PlayerBindings::load`] upgrades an older file and writes it back.
 
 use std::collections::BTreeMap;
@@ -24,7 +26,7 @@ use crate::kinds::{
 const INPUT_ACTION_RECORD: &str = "input_action";
 
 /// Bindings the player changed, keyed by the action's UUID. Actions not
-/// listed use the project's defaults. An empty list unbinds the action.
+/// listed use the project's defaults: their authored bindings and mode.
 ///
 /// Bindings stay as text here so one unreadable entry, for example after a
 /// game update removed an action, does not discard the rest of the file.
@@ -33,9 +35,36 @@ const INPUT_ACTION_RECORD: &str = "input_action";
 pub struct PlayerBindings {
     kind: String,
     version: u32,
-    /// Binding texts such as `"Ctrl+Space"`, keyed by the action's `uuid`.
+    /// The player's choice for each changed action, keyed by its `uuid`.
     #[schemars(extend("propertyNames" = {"type": "string", "format": "uuid", "minLength": 36, "maxLength": 36, "x-steelgum-ref": "input_action"}))]
-    pub actions: BTreeMap<Uuid, Vec<String>>,
+    pub actions: BTreeMap<Uuid, PlayerAction>,
+}
+
+/// One action as the player set it up. It replaces the action's authored
+/// bindings and mode; this is the one place a player's mode overrides the
+/// project's, in [`InputMap::apply_player_bindings`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlayerAction {
+    /// Binding texts such as `"Ctrl+Space"`. An empty list unbinds the action.
+    #[schemars(length(max = 4))]
+    pub bindings: Vec<String>,
+    pub mode: BindingMode,
+}
+
+/// How an action's bindings press it.
+///
+/// A toggled action reads as held from one press until the next, so every
+/// reader of action state (movement rules, routes, published state) treats
+/// it as held. The input context losing the action, losing window focus or
+/// a game releasing it, for example on a suspend or a death, ends it too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum BindingMode {
+    /// Pressed while a binding is held.
+    Hold,
+    /// Each press switches the action on or off.
+    Toggle,
 }
 
 impl Default for PlayerBindings {
@@ -74,8 +103,27 @@ impl EngineKind for PlayerBindings {
     }
 }
 
+/// The arguments of [`SET_MODE_COMMAND`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetModeRequest {
+    /// The input action's ID, such as `"aim"`.
+    pub action: String,
+    pub mode: BindingMode,
+}
+
+/// The runner command that holds or toggles an input action for one
+/// session, so a playtest route or an agent can play with a player's
+/// choice. It changes no file.
+pub const SET_MODE_COMMAND: crate::declaration::CommandKey<SetModeRequest> =
+    crate::declaration::CommandKey::new(
+        "input-set-mode",
+        "Hold or toggle an input action for this session, as a player's bindings can.",
+    );
+
 /// Version 1 to 2: key each entry by the UUID the project upgrade gave the
-/// action its label named, `steelgum/input_action/LABEL`.
+/// action its label named, `steelgum/input_action/LABEL`, and hold it as
+/// version 1 always did.
 fn upgrade_from_v1(value: &mut Value, context: &MigrationContext<'_>) -> Result<(), String> {
     let project = context.project()?;
     let actions = value
@@ -86,7 +134,8 @@ fn upgrade_from_v1(value: &mut Value, context: &MigrationContext<'_>) -> Result<
         .into_iter()
         .map(|(label, texts)| {
             let uuid = Uuid::derive(project, INPUT_ACTION_RECORD, None, &label);
-            (uuid.to_string(), texts)
+            let entry = serde_json::json!({"bindings": texts, "mode": "hold"});
+            (uuid.to_string(), entry)
         })
         .collect();
     *actions = keyed;
@@ -225,6 +274,8 @@ impl PlayerBindings {
 
 impl InputMap {
     /// Start from the authored defaults and apply the player's changes.
+    /// A saved entry's mode replaces the project's for that action; an
+    /// action the file does not list keeps its authored mode.
     ///
     /// Changes are applied together, so a player can swap two keys. A change
     /// that names an unknown action, cannot be parsed or still conflicts is
@@ -235,15 +286,16 @@ impl InputMap {
         }
         let mut issues = Vec::new();
         let mut changed = Vec::new();
-        for (uuid, texts) in &player.actions {
+        for (uuid, saved) in &player.actions {
             let Ok(action) = self.action_by_uuid(*uuid) else {
                 issues.push(PlayerBindingIssue::UnknownAction(*uuid));
                 continue;
             };
             let id = self.authored.actions[action.0].id.clone();
-            match texts.iter().map(|text| text.parse()).collect() {
+            match saved.bindings.iter().map(|text| text.parse()).collect() {
                 Ok(bindings) => {
                     self.bindings[action.0] = bindings;
+                    self.modes[action.0] = saved.mode;
                     changed.push(action.0);
                 }
                 Err(error) => issues.push(PlayerBindingIssue::InvalidBinding { action: id, error }),
@@ -271,17 +323,29 @@ impl InputMap {
             .actions()
             .filter(|(action, _)| !self.is_default(*action))
             .map(|(action, authored)| {
-                let texts = self
+                let bindings = self
                     .bindings(action)
                     .iter()
                     .map(Binding::to_string)
                     .collect();
-                (authored.uuid, texts)
+                let mode = self.binding_mode(action);
+                (authored.uuid, PlayerAction { bindings, mode })
             })
             .collect();
         PlayerBindings {
             actions,
             ..PlayerBindings::default()
         }
+    }
+
+    /// How the action's bindings press it, including the player's choice.
+    pub fn binding_mode(&self, action: ActionId) -> BindingMode {
+        self.modes[action.0]
+    }
+
+    /// Choose how the action's bindings press it. It applies from the next
+    /// [`super::ActionState::update`].
+    pub fn set_binding_mode(&mut self, action: ActionId, mode: BindingMode) {
+        self.modes[action.0] = mode;
     }
 }

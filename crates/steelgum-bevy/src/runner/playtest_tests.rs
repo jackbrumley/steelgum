@@ -23,11 +23,11 @@ const EQUIP: CommandKey<String> = CommandKey::new("equip", "Equip the named item
 const INPUT: &str = r#"{
   "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
   "actions": [
-    {"id": "move-forward", "uuid": "01900000-0000-7000-8000-000000000102", "label": "Forward", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyW"]},
-    {"id": "move-back", "uuid": "01900000-0000-7000-8000-000000000103", "label": "Back", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyS"]},
-    {"id": "move-left", "uuid": "01900000-0000-7000-8000-000000000104", "label": "Left", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyA"]},
-    {"id": "move-right", "uuid": "01900000-0000-7000-8000-000000000105", "label": "Right", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyD"]},
-    {"id": "interact", "uuid": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b", "label": "Interact", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}
+    {"id": "move-forward", "uuid": "01900000-0000-7000-8000-000000000102", "label": "Forward", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyW"], "mode": "hold"},
+    {"id": "move-back", "uuid": "01900000-0000-7000-8000-000000000103", "label": "Back", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyS"], "mode": "hold"},
+    {"id": "move-left", "uuid": "01900000-0000-7000-8000-000000000104", "label": "Left", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyA"], "mode": "hold"},
+    {"id": "move-right", "uuid": "01900000-0000-7000-8000-000000000105", "label": "Right", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyD"], "mode": "hold"},
+    {"id": "interact", "uuid": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b", "label": "Interact", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"], "mode": "hold"}
   ]
 }"#;
 

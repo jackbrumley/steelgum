@@ -1,16 +1,52 @@
 {
+  "$defs": {
+    "BindingMode": {
+      "description": "How an action's bindings press it.\n\nA toggled action reads as held from one press until the next, so every\nreader of action state (movement rules, routes, published state) treats\nit as held. The input context losing the action, losing window focus or\na game releasing it, for example on a suspend or a death, ends it too.",
+      "oneOf": [
+        {
+          "const": "hold",
+          "description": "Pressed while a binding is held.",
+          "type": "string"
+        },
+        {
+          "const": "toggle",
+          "description": "Each press switches the action on or off.",
+          "type": "string"
+        }
+      ]
+    },
+    "PlayerAction": {
+      "additionalProperties": false,
+      "description": "One action as the player set it up. It replaces the action's authored\nbindings and mode; this is the one place a player's mode overrides the\nproject's, in [`InputMap::apply_player_bindings`].",
+      "properties": {
+        "bindings": {
+          "description": "Binding texts such as `\"Ctrl+Space\"`. An empty list unbinds the action.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/BindingMode"
+        }
+      },
+      "required": [
+        "bindings",
+        "mode"
+      ],
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Bindings the player changed, keyed by the action's UUID. Actions not\nlisted use the project's defaults. An empty list unbinds the action.\n\nBindings stay as text here so one unreadable entry, for example after a\ngame update removed an action, does not discard the rest of the file.",
+  "description": "Bindings the player changed, keyed by the action's UUID. Actions not\nlisted use the project's defaults: their authored bindings and mode.\n\nBindings stay as text here so one unreadable entry, for example after a\ngame update removed an action, does not discard the rest of the file.",
   "properties": {
     "actions": {
       "additionalProperties": {
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
+        "$ref": "#/$defs/PlayerAction"
       },
-      "description": "Binding texts such as `\"Ctrl+Space\"`, keyed by the action's `uuid`.",
+      "description": "The player's choice for each changed action, keyed by its `uuid`.",
       "propertyNames": {
         "format": "uuid",
         "maxLength": 36,

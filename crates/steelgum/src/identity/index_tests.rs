@@ -16,7 +16,7 @@ const MANIFEST: &str = r#"{
     "buttons": [{"id": "primary", "uuid": "01900000-0000-7000-8000-0000000000b1", "label": "Go", "action": "play"}]}],
   "input": {
     "contexts": [{"id": "on-foot", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "On foot"}],
-    "actions": [{"id": "fire", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Fire", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["MouseLeft"]}]
+    "actions": [{"id": "fire", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Fire", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["MouseLeft"], "mode": "hold"}]
   },
   "data_documents": [{"id": "loot", "label": "Loot", "path": "data/loot.json"}]
 }

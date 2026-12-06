@@ -227,7 +227,7 @@ fn actions_and_requirements_are_checked_against_the_game() {
     let input: crate::input::InputConfig = serde_json::from_value(json!({
         "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
         "actions": [{"id": "use", "uuid": action_uuid("use"), "label": "Use",
-            "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}]
+            "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"], "mode": "hold"}]
     }))
     .unwrap();
     let problems = check_actions(&scene, &input);

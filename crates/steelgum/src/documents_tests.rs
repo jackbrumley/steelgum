@@ -14,7 +14,7 @@ const MANIFEST: &str = r#"{
   "input": {
     "contexts": [{"id": "gameplay", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Gameplay"}],
     "actions": [
-      {"id":"fire","uuid":"01900000-0000-7000-8000-0000000000a1","label":"Fire","context":"01900000-0000-7000-8000-0000000000c1","bindings":["MouseLeft"]}
+      {"id":"fire","uuid":"01900000-0000-7000-8000-0000000000a1","label":"Fire","context":"01900000-0000-7000-8000-0000000000c1","bindings":["MouseLeft"],"mode":"hold"}
     ]
   },
   "data_documents": [
@@ -148,7 +148,7 @@ fn the_manifest_edit_must_parse_and_keep_input_bindings_unique() {
     let sha = read(root, "steelgum.json").unwrap().sha256;
     let conflict = ErrorChain(&edit(root, "steelgum.json", Some(&sha), None, &ops(json!([
         {"op": "add", "path": "/input/actions/-",
-         "value": {"id": "shoot", "label": "Shoot", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["MouseLeft"]}}
+         "value": {"id": "shoot", "label": "Shoot", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["MouseLeft"], "mode": "hold"}}
     ]))).unwrap_err()).to_string();
     assert!(
         conflict.contains("triggers both \"fire\" and \"shoot\""),
@@ -161,14 +161,14 @@ fn the_manifest_edit_must_parse_and_keep_input_bindings_unique() {
         None,
         &ops(json!([
             {"op": "add", "path": "/input/actions/-",
-             "value": {"id": "crouch", "label": "Crouch", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyC"]}}
+             "value": {"id": "crouch", "label": "Crouch", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyC"], "mode": "hold"}}
         ])),
     )
     .unwrap();
     // The new action joins the list on its own compact line; the rest is untouched.
     let (head, tail) = added
         .after
-        .split_once("\"bindings\":[\"MouseLeft\"]},\n      {")
+        .split_once("\"bindings\":[\"MouseLeft\"],\"mode\":\"hold\"},\n      {")
         .unwrap();
     assert!(MANIFEST.starts_with(head), "{head}");
     let (line, rest) = tail.split_once('\n').unwrap();

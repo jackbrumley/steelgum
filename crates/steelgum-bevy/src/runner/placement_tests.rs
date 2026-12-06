@@ -13,7 +13,7 @@ use crate::scene::{authored_rotation, rotation_degrees};
 
 const INPUT: &str = r#"{
   "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
-  "actions": [{"id": "interact", "uuid": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b", "label": "Interact", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}]
+  "actions": [{"id": "interact", "uuid": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b", "label": "Interact", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"], "mode": "hold"}]
 }"#;
 
 struct CarryGame;

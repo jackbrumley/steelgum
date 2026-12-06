@@ -232,6 +232,9 @@ game in `apps/door-game-bevy` is the worked example. To switch a game:
      `LoadoutSpec` schema before the route plays.
    - `action`, `interact`, `aim`, `sprint` and `jump` become `actions` on
      the game's input actions. A one-tick `action` is a one-tick step.
+     Toggle aim is the engine's `toggle` binding mode: a route sets it with
+     `input-set-mode` and presses `aim` for one step to latch it, and a
+     player chooses it in the bindings file.
    - `expected_*` and `minimum_*` fields need the values declared as state
      (shots, hits, loaded rounds, loose pieces, rover travel and so on)
      and become `expect` entries.

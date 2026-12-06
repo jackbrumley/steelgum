@@ -3,7 +3,8 @@
 //!
 //! Version 2 adds the file header, requires the project `uuid` and gives a
 //! `uuid` to every input context and action, screen, screen button and HUD
-//! label. The references between them (a context's `parent`, an action's
+//! label, and a `mode` (`hold` or `toggle`) to every input action, which
+//! version 1 always held. The references between them (a context's `parent`, an action's
 //! `context` and a button's `target_screen`) store the target's UUID.
 //! References to scenes, scene objects and files keep their labels and
 //! paths until scenes carry UUIDs (step F1 of `docs/data-formats.md`).
@@ -259,6 +260,8 @@ fn upgrade_input(input: &mut Value, project: Uuid) -> Result<(), String> {
         let action = object(action, &format!("/input/actions/{at}"))?;
         let id = label(action, &format!("/input/actions/{at}"))?;
         action.insert("uuid".into(), derived(project, INPUT_ACTION, None, &id));
+        // Version 1 held every action.
+        action.insert("mode".into(), Value::from("hold"));
         let pointer = format!("/input/actions/{at}/context");
         let context = action
             .get_mut("context")

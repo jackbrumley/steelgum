@@ -1,0 +1,26 @@
+{
+  "kind": "steelgum.playtest-route",
+  "version": 2,
+  "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
+  "steps": [
+    {
+      "ticks": 1,
+      "commands": [
+        {"command": "input-set-mode", "arguments": {"action": "move-forward", "mode": "toggle"}}
+      ]
+    },
+    {"ticks": 1, "actions": ["move-forward"]},
+    {
+      "ticks": 133,
+      "expect": [
+        {"state": "logic.movers", "equals": {"door": "open"}, "label": "The toggled walk opens the door", "object": "56a4e247-4452-51d9-9e86-8984b2c54330"}
+      ]
+    },
+    {"ticks": 1, "actions": ["move-forward"]},
+    {"ticks": 30}
+  ],
+  "expect": [
+    {"state": "goal.reached", "equals": true, "label": "One press walks to the goal", "object": "40ee54ae-45d0-5cab-aa13-1dc14a6eb882"},
+    {"state": "player.position", "near": [0, 0.3, -3.86], "within": 0.2, "label": "A second press stops the walk"}
+  ]
+}

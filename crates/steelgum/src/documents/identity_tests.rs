@@ -17,7 +17,7 @@ const MANIFEST: &str = r#"{
   "input": {
     "contexts": [{"id": "gameplay", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Gameplay"}],
     "actions": [
-      {"id":"fire","uuid":"01900000-0000-7000-8000-0000000000a1","label":"Fire","context":"01900000-0000-7000-8000-0000000000c1","bindings":["MouseLeft"]}
+      {"id":"fire","uuid":"01900000-0000-7000-8000-0000000000a1","label":"Fire","context":"01900000-0000-7000-8000-0000000000c1","bindings":["MouseLeft"],"mode":"hold"}
     ]
   }
 }
@@ -64,7 +64,7 @@ fn a_new_record_gets_a_uuid_and_its_reference_labels_resolve() {
             {"op": "add", "path": "/input/contexts/-",
              "value": {"id": "menu", "label": "Menu", "parent": "gameplay"}},
             {"op": "add", "path": "/input/actions/-",
-             "value": {"id": "pause", "label": "Pause", "context": "menu", "bindings": ["Escape"]}}
+             "value": {"id": "pause", "label": "Pause", "context": "menu", "bindings": ["Escape"], "mode": "hold"}}
         ])),
     )
     .unwrap();
@@ -113,14 +113,14 @@ fn a_reference_takes_a_uuid_and_refuses_an_unknown_label() {
         Some(&sha),
         None,
         &ops(json!([{"op": "add", "path": "/input/actions/-",
-            "value": {"id": "jump", "label": "Jump", "context": GAMEPLAY, "bindings": ["Space"]}}])),
+            "value": {"id": "jump", "label": "Jump", "context": GAMEPLAY, "bindings": ["Space"], "mode": "hold"}}])),
     )
     .unwrap();
     assert_eq!(by_uuid.identity.len(), 1, "only the minted record");
     let unknown = refused(
         root,
         json!([{"op": "add", "path": "/input/actions/-",
-            "value": {"id": "jump", "label": "Jump", "context": "swimming", "bindings": ["Space"]}}]),
+            "value": {"id": "jump", "label": "Jump", "context": "swimming", "bindings": ["Space"], "mode": "hold"}}]),
     );
     assert!(
         unknown.contains(
@@ -157,13 +157,13 @@ fn an_edit_never_changes_a_uuid_kind_or_version() {
     let upserted = refused(
         root,
         json!([{"op": "upsert", "path": "/input/actions", "key": "id",
-            "value": {"id": "fire", "label": "Fire", "context": "gameplay", "bindings": ["MouseRight"]}}]),
+            "value": {"id": "fire", "label": "Fire", "context": "gameplay", "bindings": ["MouseRight"], "mode": "hold"}}]),
     );
     assert!(upserted.contains("named the record"), "{upserted}");
     let brought = refused(
         root,
         json!([{"op": "add", "path": "/input/actions/-",
-            "value": {"id": "jump", "uuid": other, "label": "Jump", "context": "gameplay", "bindings": ["Space"]}}]),
+            "value": {"id": "jump", "uuid": other, "label": "Jump", "context": "gameplay", "bindings": ["Space"], "mode": "hold"}}]),
     );
     assert!(brought.contains("brings its own uuid"), "{brought}");
     let copied = refused(

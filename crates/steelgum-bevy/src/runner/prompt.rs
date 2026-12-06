@@ -148,8 +148,8 @@ mod tests {
         let config: InputConfig = serde_json::from_value(serde_json::json!({
             "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
             "actions": [
-                {"id": "use", "uuid": "01900000-0000-7000-8000-000000000102", "label": "Use", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE", "KeyF"]},
-                {"id": "board", "uuid": "01900000-0000-7000-8000-000000000103", "label": "Board", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": []}
+                {"id": "use", "uuid": "01900000-0000-7000-8000-000000000102", "label": "Use", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE", "KeyF"], "mode": "hold"},
+                {"id": "board", "uuid": "01900000-0000-7000-8000-000000000103", "label": "Board", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": [], "mode": "hold"}
             ]
         }))
         .unwrap();

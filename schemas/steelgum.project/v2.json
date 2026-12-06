@@ -1,5 +1,20 @@
 {
   "$defs": {
+    "BindingMode": {
+      "description": "How an action's bindings press it.\n\nA toggled action reads as held from one press until the next, so every\nreader of action state (movement rules, routes, published state) treats\nit as held. The input context losing the action, losing window focus or\na game releasing it, for example on a suspend or a death, ends it too.",
+      "oneOf": [
+        {
+          "const": "hold",
+          "description": "Pressed while a binding is held.",
+          "type": "string"
+        },
+        {
+          "const": "toggle",
+          "description": "Each press switches the action on or off.",
+          "type": "string"
+        }
+      ]
+    },
     "BundledRunner": {
       "enum": [
         "door-game"
@@ -348,6 +363,10 @@
         "label": {
           "type": "string"
         },
+        "mode": {
+          "$ref": "#/$defs/BindingMode",
+          "description": "How the bindings press the action unless the player chose otherwise."
+        },
         "uuid": {
           "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
           "format": "uuid",
@@ -361,7 +380,8 @@
         "uuid",
         "label",
         "context",
-        "bindings"
+        "bindings",
+        "mode"
       ],
       "type": "object",
       "x-steelgum-record": "input_action"

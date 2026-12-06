@@ -10,7 +10,10 @@ mod player;
 mod state;
 
 pub use binding::{Binding, BindingError, Input, KEY_NAMES, Key, Modifiers, MouseButton, Wheel};
-pub use player::{PLAYER_BINDINGS_FILE, PlayerBindingIssue, PlayerBindings, PlayerBindingsError};
+pub use player::{
+    BindingMode, PLAYER_BINDINGS_FILE, PlayerAction, PlayerBindingIssue, PlayerBindings,
+    PlayerBindingsError, SET_MODE_COMMAND, SetModeRequest,
+};
 pub use state::{ActionState, InputSource, StrengthOutOfRange, valid_strength};
 
 use std::collections::HashSet;
@@ -63,6 +66,8 @@ pub struct InputAction {
     #[schemars(extend("x-steelgum-ref" = "input_context"))]
     pub context: Uuid,
     pub bindings: Vec<Binding>,
+    /// How the bindings press the action unless the player chose otherwise.
+    pub mode: BindingMode,
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -118,6 +123,8 @@ pub struct ContextId(usize);
 pub struct InputMap {
     authored: InputConfig,
     bindings: Vec<Vec<Binding>>,
+    /// How each action's bindings press it: the authored mode or the player's.
+    modes: Vec<BindingMode>,
     action_contexts: Vec<usize>,
     parents: Vec<Option<usize>>,
 }
@@ -185,9 +192,11 @@ impl InputMap {
             .iter()
             .map(|action| action.bindings.clone())
             .collect();
+        let modes = authored.actions.iter().map(|action| action.mode).collect();
         let map = Self {
             authored,
             bindings,
+            modes,
             action_contexts,
             parents,
         };
@@ -245,6 +254,7 @@ impl InputMap {
 
     pub fn is_default(&self, action: ActionId) -> bool {
         self.bindings[action.0] == self.authored.actions[action.0].bindings
+            && self.modes[action.0] == self.authored.actions[action.0].mode
     }
 
     /// Replace an action's bindings, rejecting a conflict with any action that
@@ -264,6 +274,7 @@ impl InputMap {
 
     pub fn reset(&mut self, action: ActionId) {
         self.bindings[action.0] = self.authored.actions[action.0].bindings.clone();
+        self.modes[action.0] = self.authored.actions[action.0].mode;
     }
 
     /// Whether an action belongs to the given context or one of its parents.
@@ -329,3 +340,5 @@ fn valid_label(label: &str) -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod toggle_tests;

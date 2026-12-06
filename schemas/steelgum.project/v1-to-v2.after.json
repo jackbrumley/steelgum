@@ -7,109 +7,30 @@
   "runner": null,
   "assets": "assets",
   "screen_actions": [
-    {
-      "id": "play",
-      "label": "Play"
-    },
-    {
-      "id": "quit",
-      "label": "Quit"
-    }
+    {"id": "play", "label": "Play"},
+    {"id": "quit", "label": "Quit"}
   ],
   "screens": [
-    {
-      "id": "main-menu",
-      "uuid": "a62018b4-71a9-5347-90a3-549f2efec93c",
-      "title": "Main Menu",
-      "buttons": [
-        {
-          "id": "primary",
-          "uuid": "faa12ee8-fb23-51d2-80e5-728856ef92f0",
-          "action": "play",
-          "label": "Play"
-        }
-      ]
-    },
-    {
-      "id": "options",
-      "uuid": "af3a3941-2844-5161-a1e7-898b3b0d881d",
-      "title": "Options",
-      "buttons": [
-        {
-          "id": "back",
-          "uuid": "c44878b1-741b-5403-a836-5471c64147cc",
-          "label": "Back",
-          "target_screen": "a62018b4-71a9-5347-90a3-549f2efec93c"
-        },
-        {
-          "id": "leave",
-          "uuid": "b384896d-a68d-54b4-9e2a-21a9835961a8",
-          "label": "Leave",
-          "action": "quit"
-        }
-      ]
-    },
-    {
-      "id": "play-hud",
-      "uuid": "e6234fcd-653d-54a1-8b38-d78067318c83",
-      "title": "Play HUD",
-      "kind": "hud",
-      "hud_labels": [
-        {
-          "id": "doors",
-          "uuid": "68226b22-985d-5581-a58d-c5912af7a65b",
-          "text": "Doors",
-          "binding": {
-            "key": "doors-opened",
-            "sample": 0
-          }
-        }
-      ],
-      "interaction_prompt": {
-        "anchor": "bottom-left"
-      }
-    }
+    {"id": "main-menu", "uuid": "a62018b4-71a9-5347-90a3-549f2efec93c", "title": "Main Menu", "buttons": [{"id": "primary", "uuid": "faa12ee8-fb23-51d2-80e5-728856ef92f0", "label": "Play", "action": "play"}]},
+    {"id": "options", "uuid": "af3a3941-2844-5161-a1e7-898b3b0d881d", "title": "Options", "buttons": [
+      {"id": "back", "uuid": "c44878b1-741b-5403-a836-5471c64147cc", "label": "Back", "target_screen": "a62018b4-71a9-5347-90a3-549f2efec93c"},
+      {"id": "leave", "uuid": "b384896d-a68d-54b4-9e2a-21a9835961a8", "label": "Leave", "action": "quit"}
+    ]},
+    {"id": "play-hud", "uuid": "e6234fcd-653d-54a1-8b38-d78067318c83", "title": "Play HUD", "kind": "hud",
+     "hud_labels": [{"id": "doors", "uuid": "68226b22-985d-5581-a58d-c5912af7a65b", "text": "Doors", "binding": {"key": "doors-opened", "sample": 0}}],
+     "interaction_prompt": {"anchor": "bottom-left"}}
   ],
   "input": {
     "contexts": [
-      {
-        "id": "gameplay",
-        "uuid": "6cd78fb1-8c59-5c0e-8b2b-0829020619b1",
-        "label": "Gameplay"
-      },
-      {
-        "id": "on-foot",
-        "uuid": "ce37ef08-f96a-54bd-9894-60e04db61fbf",
-        "label": "On foot",
-        "parent": "6cd78fb1-8c59-5c0e-8b2b-0829020619b1"
-      }
+      {"id": "gameplay", "uuid": "6cd78fb1-8c59-5c0e-8b2b-0829020619b1", "label": "Gameplay"},
+      {"id": "on-foot", "uuid": "ce37ef08-f96a-54bd-9894-60e04db61fbf", "label": "On foot", "parent": "6cd78fb1-8c59-5c0e-8b2b-0829020619b1"}
     ],
     "actions": [
-      {
-        "id": "fire",
-        "uuid": "3e8993bc-1826-5db1-8b41-66f7953707af",
-        "label": "Fire",
-        "context": "6cd78fb1-8c59-5c0e-8b2b-0829020619b1",
-        "bindings": [
-          "MouseLeft"
-        ]
-      },
-      {
-        "id": "jump",
-        "uuid": "29ab0575-48ea-5c70-b2d9-4202ee7bbdb4",
-        "label": "Jump",
-        "context": "ce37ef08-f96a-54bd-9894-60e04db61fbf",
-        "bindings": [
-          "Space"
-        ]
-      }
+      {"id": "fire", "uuid": "3e8993bc-1826-5db1-8b41-66f7953707af", "label": "Fire", "context": "6cd78fb1-8c59-5c0e-8b2b-0829020619b1", "bindings": ["MouseLeft"], "mode": "hold"},
+      {"id": "jump", "uuid": "29ab0575-48ea-5c70-b2d9-4202ee7bbdb4", "label": "Jump", "context": "ce37ef08-f96a-54bd-9894-60e04db61fbf", "bindings": ["Space"], "mode": "hold"}
     ]
   },
   "gameplay_bindings": [
-    {
-      "scene": "scenes/ground.json",
-      "role": "spawn",
-      "object": "start"
-    }
+    {"scene": "scenes/ground.json", "role": "spawn", "object": "start"}
   ]
 }

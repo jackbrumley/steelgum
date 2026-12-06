@@ -6,7 +6,8 @@
 //! - [`Model::skeleton`] and [`Model::clip`] turn its skins and animations
 //!   into `steelgum::animation` skeletons and clips, which do the posing.
 //! - [`images`] decodes the PNG and JPEG textures its materials name.
-//! - [`inspect`] reports what an asset contains, for `steelgum_inspect_asset`.
+//! - [`inspect`] reports what an asset contains, for `steelgum_inspect_asset`,
+//!   and [`import_check`] summarises a model for `steelgum_import_asset`.
 //! - [`pose`] lays explicit joint overrides over a sampled pose, and [`fit`]
 //!   recovers a pose from a mesh posed elsewhere.
 //! - [`skinning`] skins meshes on the CPU, binding every skinned asset to
@@ -26,6 +27,7 @@ pub mod clearance;
 pub mod fit;
 mod glb;
 pub mod images;
+pub mod import_check;
 pub mod inspect;
 mod load;
 mod material;

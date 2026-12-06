@@ -300,8 +300,7 @@ fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
         .with_context(|| format!("Could not write {}", path.display()))
 }
 
-/// The tool definitions the MCP worker lists, for the capability coverage test.
-#[cfg(test)]
+/// The tool definitions the MCP worker lists, for the capability index.
 pub(crate) fn tool_definitions() -> Vec<Value> {
     match mcp::tools() {
         Value::Array(tools) => tools,

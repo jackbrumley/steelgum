@@ -1,9 +1,11 @@
-//! Asset files in a project's assets folder: importing a file without
-//! overwriting one, and removing one.
+//! Asset files in a project's assets folder: importing a model, texture set
+//! or sound with its provenance ([`import`]), and removing a file.
 //!
-//! The editor's Assets panel calls these operations. A command line or MCP
-//! tool for importing must call them too. Writes go through `file_edit`,
-//! which owns creating authored files.
+//! The editor's Assets panel, its `assets.import` command,
+//! `steelgum --import-asset` and `steelgum_import_asset` all call these
+//! operations. Writes go through `file_edit`, which owns creating authored
+//! files, and provenance through `identity::files`, which owns the `.uid`
+//! sidecars.
 
 use std::fs;
 use std::io;
@@ -11,7 +13,15 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use crate::identity::files::FileIdentityError;
 use crate::project::{ProjectError, ProjectManifest, resolve_project_path};
+
+mod asset_type;
+pub mod import;
+mod provenance;
+
+pub use asset_type::{AssetType, TextureRole};
+pub use provenance::{ProvenanceChange, provenance, set_provenance};
 
 /// The assets folder a project uses when its manifest names none.
 pub const DEFAULT_FOLDER: &str = "assets";
@@ -26,6 +36,13 @@ pub enum AssetError {
     Exists(PathBuf),
     #[error("could not {action}")]
     Io { action: String, source: io::Error },
+    #[error("{path} does not load: {reason}")]
+    Broken { path: PathBuf, reason: String },
+    #[error("could not record the provenance of {file}")]
+    Provenance {
+        file: PathBuf,
+        source: Box<FileIdentityError>,
+    },
 }
 
 fn io_error(action: impl Into<String>) -> impl FnOnce(io::Error) -> AssetError {
@@ -64,32 +81,6 @@ pub fn directory(root: &Path) -> Result<PathBuf, AssetError> {
     Ok(resolve_project_path(root, &relative)?)
 }
 
-/// Copy the file at `source` into the project's assets folder under its own
-/// name, never replacing an existing asset. Returns the name relative to the
-/// assets folder.
-pub fn import(root: &Path, source: &Path) -> Result<PathBuf, AssetError> {
-    let name = source
-        .file_name()
-        .ok_or_else(|| AssetError::Invalid("The asset needs a file name.".into()))?;
-    if name.to_string_lossy().starts_with('.') {
-        return Err(AssetError::Invalid(
-            "Choose a file with a visible name.".into(),
-        ));
-    }
-    let reading = || io_error(format!("read {}", source.display()));
-    if !source.metadata().map_err(reading())?.is_file() {
-        return Err(AssetError::Invalid("Choose an asset file.".into()));
-    }
-    let folder = directory(root)?;
-    let file = fs::File::open(source).map_err(reading())?;
-    let created = crate::file_edit::create_new(&folder.join(name), file)
-        .map_err(io_error(format!("import {}", source.display())))?;
-    if !created {
-        return Err(AssetError::Exists(PathBuf::from(name)));
-    }
-    Ok(PathBuf::from(name))
-}
-
 /// Remove the regular file `relative` from the assets folder `folder` of
 /// the project at `root`.
 pub fn remove(root: &Path, folder: &Path, relative: &Path) -> Result<(), AssetError> {
@@ -118,36 +109,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn imports_and_removes_a_file_without_overwriting_an_existing_asset() {
-        let source = tempfile::tempdir().unwrap();
+    fn removes_a_file_from_the_assets_folder_only() {
         let project = tempfile::tempdir().unwrap();
-        let file = source.path().join("mesh.txt");
-        fs::write(&file, "original").unwrap();
-        let name = import(project.path(), &file).unwrap();
-        let assets = project.path().join(DEFAULT_FOLDER);
-        fs::write(&file, "replacement").unwrap();
+        let assets = directory(project.path()).unwrap();
+        fs::write(assets.join("mesh.txt"), "original").unwrap();
+        remove(project.path(), &assets, Path::new("mesh.txt")).unwrap();
+        assert!(!assets.join("mesh.txt").exists());
+        assert!(remove(project.path(), &assets, Path::new("../steelgum.json")).is_err());
+        fs::create_dir(assets.join("folder")).unwrap();
         assert!(matches!(
-            import(project.path(), &file),
-            Err(AssetError::Exists(_))
-        ));
-        assert_eq!(fs::read_to_string(assets.join(&name)).unwrap(), "original");
-        remove(project.path(), &assets, &name).unwrap();
-        assert!(!assets.join(&name).exists());
-        assert!(file.exists());
-    }
-
-    #[test]
-    fn refuses_hidden_files_and_folders() {
-        let source = tempfile::tempdir().unwrap();
-        let project = tempfile::tempdir().unwrap();
-        let hidden = source.path().join(".secret");
-        fs::write(&hidden, "x").unwrap();
-        assert!(matches!(
-            import(project.path(), &hidden),
-            Err(AssetError::Invalid(_))
-        ));
-        assert!(matches!(
-            import(project.path(), source.path()),
+            remove(project.path(), &assets, Path::new("folder")),
             Err(AssetError::Invalid(_))
         ));
     }

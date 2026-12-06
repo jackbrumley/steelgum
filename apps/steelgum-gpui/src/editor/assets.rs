@@ -16,8 +16,10 @@ use gpui::{
 };
 use image::{ImageReader, Limits};
 
+use super::asset_import_form::ImportDraft;
 use super::workspace::matches_entry;
 use super::{Project, ReviewWindow, Tool};
+use crate::asset_import::ImportArgs;
 use steelgum_platform::error_chain::ErrorChain;
 
 #[derive(Default)]
@@ -29,6 +31,8 @@ pub(super) struct AssetBrowser {
     selected: Option<PathBuf>,
     preview: Option<Result<Preview, String>>,
     error: Option<String>,
+    /// Picked files waiting for their provenance in the import form.
+    draft: Option<ImportDraft>,
 }
 
 struct AssetListing {
@@ -72,6 +76,7 @@ impl ReviewWindow {
         self.assets = AssetBrowser {
             generation: self.assets.generation.wrapping_add(1),
             importing: self.assets.importing,
+            draft: self.assets.draft.take(),
             ..AssetBrowser::default()
         };
         self.refresh_recipes();
@@ -267,7 +272,14 @@ impl ReviewWindow {
             .into_any_element()
     }
 
-    pub(super) fn asset_properties(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn asset_properties(
+        &self,
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(form) = self.import_form(window, cx) {
+            return form;
+        }
         let Some(path) = self.assets.selected.as_deref() else {
             return div().into_any_element();
         };
@@ -330,64 +342,115 @@ impl ReviewWindow {
         self.assets.importing
     }
 
+    pub(super) fn assets_draft(&self) -> Option<&ImportDraft> {
+        self.assets.draft.as_ref()
+    }
+
+    pub(super) fn assets_draft_mut(&mut self) -> Option<&mut ImportDraft> {
+        self.assets.draft.as_mut()
+    }
+
+    pub(super) fn clear_import_draft(&mut self) {
+        self.assets.draft = None;
+    }
+
+    /// Pick files to import, then ask for their provenance in the form.
     fn import_asset(&mut self, cx: &mut Context<Self>) {
         if self.loading || self.assets.importing {
             return;
         }
-        let Some((root, scene)) = self.project.source.clone() else {
-            return;
-        };
         let picker = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
             directories: false,
-            multiple: false,
-            prompt: Some("Import an asset".into()),
+            multiple: true,
+            prompt: Some("Import a model, a sound, or the PNG maps of a texture set".into()),
         });
-        self.assets.importing = true;
-        cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = match picker.await {
-                Ok(Ok(Some(mut paths))) => match paths.pop() {
-                    Some(path) => {
-                        let repo = root.clone();
-                        cx.background_executor()
-                            .spawn(async move {
-                                let name = steelgum::assets::import(&repo, &path)?;
-                                let directory = steelgum::assets::directory(&repo)?;
-                                Ok::<_, anyhow::Error>((
-                                    name,
-                                    AssetListing::read(&repo, &directory)?,
-                                ))
-                            })
-                            .await
-                            .map(Some)
-                    }
-                    None => Ok(None),
-                },
-                Ok(Ok(None)) => Ok(None),
-                Ok(Err(error)) => Err(error),
-                Err(error) => Err(error.into()),
+            let picked = match picker.await {
+                Ok(Ok(paths)) => Ok(paths),
+                Ok(Err(error)) => Err(ErrorChain(error.as_ref()).to_string()),
+                Err(error) => Err(ErrorChain(&error).to_string()),
             };
             let _ = this.update(cx, |view, cx| {
-                if view.project.source.as_ref() != Some(&(root, scene)) {
-                    return;
-                }
-                view.assets.importing = false;
-                match result {
-                    Ok(Some((path, listing))) => {
-                        view.assets.listing = Some(listing);
-                        if view.expanded_tool == Some(Tool::Assets) {
-                            view.show_tool(Tool::Assets);
-                            view.preview_asset(path, cx);
-                        }
+                match picked {
+                    Ok(Some(paths)) if !paths.is_empty() => {
+                        view.assets.draft = Some(ImportDraft::new(paths, cx));
+                        view.show_tool(Tool::Assets);
                     }
-                    Ok(None) => {}
-                    Err(error) => view.assets.error = Some(ErrorChain(error.as_ref()).to_string()),
+                    Ok(_) => {}
+                    Err(message) => view.assets.error = Some(message),
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Run an import in the background, as `assets.import` does, then list
+    /// the assets again and preview the first imported file.
+    pub(super) fn start_import(&mut self, args: ImportArgs, cx: &mut Context<Self>) -> Result<()> {
+        ensure!(
+            !self.assets.importing,
+            "An asset import is already running."
+        );
+        let (root, scene) = self.project.source.clone().context("No project is open")?;
+        self.assets.importing = true;
+        cx.spawn(async move |this, cx| {
+            let repo = root.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let report = crate::asset_import::run(&repo, args)?;
+                    let directory = steelgum::assets::directory(&repo)?;
+                    Ok::<_, anyhow::Error>((
+                        report,
+                        AssetListing::read(&repo, &directory)?,
+                        directory,
+                    ))
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.project.source.as_ref() != Some(&(root.clone(), scene)) {
+                    return;
+                }
+                view.assets.importing = false;
+                match result {
+                    Ok((report, listing, directory)) => {
+                        view.assets.draft = None;
+                        view.assets.listing = Some(listing);
+                        view.status = crate::asset_import::summary(&report);
+                        let first = report["files"][0]["path"]
+                            .as_str()
+                            .or_else(|| report["path"].as_str())
+                            .map(|path| root.join(path));
+                        let listed = first.and_then(|path| {
+                            let directory = directory.canonicalize().ok()?;
+                            Some(
+                                path.canonicalize()
+                                    .ok()?
+                                    .strip_prefix(directory)
+                                    .ok()?
+                                    .to_owned(),
+                            )
+                        });
+                        if let Some(path) = listed {
+                            view.show_tool(Tool::Assets);
+                            view.preview_asset(path, cx);
+                        }
+                    }
+                    Err(error) => {
+                        let message = ErrorChain(error.as_ref()).to_string();
+                        match view.assets.draft.as_mut() {
+                            Some(draft) => draft.set_issue(message),
+                            None => view.status = Some(message),
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
     }
 }
 

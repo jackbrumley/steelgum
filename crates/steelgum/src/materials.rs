@@ -415,6 +415,19 @@ pub fn check_references(
     Ok(())
 }
 
+/// The width and height a PNG's header records, or `None` when `bytes` do
+/// not start with a PNG signature and its `IHDR` chunk.
+pub fn png_dimensions(bytes: &[u8]) -> Option<[u32; 2]> {
+    let header = bytes.get(..24)?;
+    if header[..8] != *b"\x89PNG\r\n\x1a\n" || header[12..16] != *b"IHDR" {
+        return None;
+    }
+    let edge = |at: usize| {
+        u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
+    };
+    Some([edge(16), edge(20)])
+}
+
 /// Read a PNG's dimensions from its header and check the limits Steelgum renders.
 pub fn png_size(path: &Path) -> Result<[u32; 2], String> {
     let length = std::fs::metadata(path)
@@ -432,13 +445,7 @@ pub fn png_size(path: &Path) -> Result<[u32; 2], String> {
             io::ErrorKind::UnexpectedEof => "not a PNG file".to_owned(),
             _ => format!("could not read a PNG header: {}", ErrorChain(&error)),
         })?;
-    if header[..8] != *b"\x89PNG\r\n\x1a\n" || header[12..16] != *b"IHDR" {
-        return Err("not a PNG file".into());
-    }
-    let edge = |at: usize| {
-        u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
-    };
-    let size = [edge(16), edge(20)];
+    let size = png_dimensions(&header).ok_or("not a PNG file")?;
     if !size
         .into_iter()
         .all(|edge| (1..=MAX_TEXTURE_EDGE).contains(&edge))

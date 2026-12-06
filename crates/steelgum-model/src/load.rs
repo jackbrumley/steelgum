@@ -319,7 +319,7 @@ fn parse(bytes: &[u8], folder: &Path) -> Result<(gltf::Gltf, Vec<Vec<u8>>)> {
     Ok((gltf, buffers))
 }
 
-fn buffers(gltf: &gltf::Gltf, folder: &Path) -> Result<Vec<Vec<u8>>> {
+pub(crate) fn buffers(gltf: &gltf::Gltf, folder: &Path) -> Result<Vec<Vec<u8>>> {
     gltf.document
         .buffers()
         .map(|buffer| {

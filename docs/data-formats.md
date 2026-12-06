@@ -987,11 +987,30 @@ the most edited file, and Godot 4.4 (`.uid`) and Unity (`.meta`) chose
 sidecars for the same reasons.
 
 A file gets its sidecar when a tool first makes it referenceable:
-**Import Asset**, a tool that sets a texture (built: `steelgum_edit_material`
+**Import Asset** (built: `steelgum_import_asset`, which also records the
+file's provenance), a tool that sets a texture (built: `steelgum_edit_material`
 through `save_material`), or the migration.
 `steelgum --adopt-files [--project PATH] [--dry-run] [--json] FOLDER`
 (built in F3, calling `files::adopt_files`) mints sidecars for a whole
 folder. Its MCP tool waits for approval of the `adopt` verb.
+
+### Asset import and provenance
+
+Provenance lives in the `.uid` sidecar above, not in a second per-file
+record. A file's identity and its origin move, copy and delete together,
+and a separate `steelgum.asset-provenance` sidecar kind would double the
+files a move must carry and the rules that keep them in step, so that kind
+was considered and dropped.
+
+`steelgum::assets::import::import_asset` (`steelgum_import_asset`,
+`steelgum --import-asset`, the `assets.import` editor command) calls
+`files::set_provenance` for every file it copies, a model's buffers and
+images included, with today's UTC date as `imported`. A bought file uses a
+`LicenseRef-` licence, such as `LicenseRef-Fab-Standard`, with `purchase`
+naming the store and the order or receipt. `steelgum::assets::set_provenance`
+records or corrects the provenance of a file already in the assets folder
+(`steelgum_import_asset` with `asset` in place of `file`), keeping its UUID
+and reporting the provenance it replaced.
 
 Paths that tell Steelgum where to look are locations, not references, and
 stay paths: `assets`, `runner.manifest`, and `data_documents[].path`,

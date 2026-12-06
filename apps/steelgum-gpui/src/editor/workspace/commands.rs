@@ -11,6 +11,7 @@ use crate::editor::ReviewWindow;
 use steelgum_platform::error_chain::ErrorChain;
 
 mod asset_studio;
+mod assets;
 mod project;
 mod setup;
 mod table;
@@ -44,6 +45,7 @@ static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
         .chain(project::COMMANDS)
         .chain(asset_studio::COMMANDS)
         .chain(setup::COMMANDS)
+        .chain(assets::COMMANDS)
         .copied()
         .collect()
 });

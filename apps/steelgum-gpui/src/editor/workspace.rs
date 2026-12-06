@@ -421,7 +421,7 @@ impl ReviewWindow {
                 )
                 .child(match tool {
                     Tool::Objects => scroll(self.object_details(window, cx)),
-                    Tool::Assets => scroll(self.asset_properties(cx)),
+                    Tool::Assets => scroll(self.asset_properties(window, cx)),
                     Tool::Changes => scroll(self.change_properties(cx)),
                     Tool::Ui => scroll(self.screen_properties(window, cx)),
                     Tool::Project => scroll(self.project_settings(window, cx)),

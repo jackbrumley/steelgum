@@ -221,6 +221,15 @@ pub fn timestamp(now: SystemTime) -> String {
     }
 }
 
+/// The UTC calendar date of `now`, written `YYYY-MM-DD`, for records that
+/// keep a day, such as the date a file was imported.
+pub fn utc_date(now: SystemTime) -> Result<String, std::time::SystemTimeError> {
+    let millis = now.duration_since(UNIX_EPOCH)?.as_millis();
+    let mut date = utc_rfc3339(millis);
+    date.truncate("YYYY-MM-DD".len());
+    Ok(date)
+}
+
 /// UTC RFC 3339 time for milliseconds since the Unix epoch, using Howard
 /// Hinnant's `civil_from_days` so no time-zone dependency is needed.
 fn utc_rfc3339(millis: u128) -> String {
@@ -309,6 +318,12 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn dates_are_the_utc_day() {
+        let now = UNIX_EPOCH + Duration::from_millis(1_700_000_000_123);
+        assert_eq!(utc_date(now).unwrap(), "2023-11-14");
+    }
 
     #[test]
     fn timestamps_are_utc_rfc3339_with_milliseconds() {

@@ -2,6 +2,9 @@
 //! from a human surface (an editor command or a command line), and every
 //! surface runs an operation or says why it does not.
 //!
+//! The operations live in `capabilities::table`, which the capability
+//! index serves at run time; the exemptions live in `exemptions`.
+//!
 //! The test reads the real registries: the MCP worker's tool list and the
 //! supervisor's own tool, the editor command table, the `steelgum` command
 //! table and the `steelgum --live` parser. `cargo dev` keeps its dispatch in
@@ -18,10 +21,11 @@ use super::commands;
 use crate::{cli, live_bridge, mcp_supervisor};
 use steelgum_platform::error_chain::ErrorChain;
 
+mod exemptions;
 mod naming;
-mod table;
 
-use table::{Exemption, MISSING_SURFACES, OPERATIONS, SURFACES_WITHOUT_OPERATION};
+use crate::capabilities::table::{Kinds, OPERATIONS};
+use exemptions::{Exemption, MISSING_SURFACES, SURFACES_WITHOUT_OPERATION};
 
 struct Registries {
     tools: BTreeMap<String, Value>,
@@ -392,4 +396,60 @@ fn every_mcp_tool_is_documented() {
         undocumented.is_empty() && stale.is_empty(),
         "Available tools in docs/agent-interface.md: missing {undocumented:?}, not tools {stale:?}"
     );
+}
+
+#[test]
+fn operations_name_registered_document_kinds() {
+    let registry = steelgum::kinds::engine().expect("the engine kinds register");
+    let mut problems = Vec::new();
+    for operation in OPERATIONS {
+        if let Kinds::Listed(kinds) = operation.kinds {
+            for kind in kinds {
+                if registry.get(kind).is_none() {
+                    problems.push(format!("{}: {kind} is not a registered kind", operation.id));
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn the_capability_index_covers_every_registered_tool() {
+    let registries = Registries::load();
+    let index = crate::capabilities::index(&Default::default()).expect("the full index");
+    let indexed: BTreeSet<String> = index["operations"]
+        .as_array()
+        .expect("operations")
+        .iter()
+        .flat_map(|entry| entry["mcp"].as_array().into_iter().flatten())
+        .filter_map(|tool| Some(tool["tool"].as_str()?.to_owned()))
+        .collect();
+    let missing: Vec<_> = registries
+        .tools
+        .keys()
+        .filter(|tool| {
+            !indexed.contains(*tool) && exemption(SURFACES_WITHOUT_OPERATION, tool).is_none()
+        })
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "Tools missing from the capability index: {missing:?}"
+    );
+    for entry in index["operations"].as_array().expect("operations") {
+        for tool in entry["mcp"].as_array().into_iter().flatten() {
+            assert!(
+                tool["description"].is_string(),
+                "{} has no description",
+                tool["tool"]
+            );
+        }
+        for command in entry["editor"].as_array().into_iter().flatten() {
+            assert!(
+                command["title"].is_string(),
+                "{} has no title",
+                command["command"]
+            );
+        }
+    }
 }

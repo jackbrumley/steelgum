@@ -11,6 +11,7 @@ use crate::viewport::{View, Viewport};
 pub(crate) mod agent;
 mod agent_panel;
 mod agent_window;
+mod asset_import_form;
 mod asset_studio;
 mod assets;
 mod bridge;
@@ -43,6 +44,13 @@ pub(crate) use workspace::commands::OPEN_PROJECT_COMMAND;
 
 use runner::{Job, JobControl, RunState};
 use workspace::Tool;
+
+/// Every registered editor command's ID and title, for the capability index.
+pub(crate) fn command_titles() -> Vec<(&'static str, &'static str)> {
+    workspace::commands::all()
+        .map(|command| (command.id, command.title))
+        .collect()
+}
 
 const ROOM_PATHS: [&str; 2] = ["scenes/room.json", "examples/door-game/scenes/room.json"];
 pub(crate) struct Project {

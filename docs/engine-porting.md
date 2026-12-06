@@ -120,9 +120,21 @@ names one engine-owned step (`blockout`, `uv_unwrap`, `bake`, `decimate`,
 step scripts shipped inside Steelgum, checks every output and publishes it
 as a new project file. `steelgum_run_recipe`, `steelgum --run-recipe` and
 the editor's `recipe.run` run it (see [Recipes](data-formats.md#recipes) and
-[Recipes](agent-interface.md#recipes)). Import settings as documents, model
-conversion, rigging and retargeting, body generation and sound synthesis
-remain.
+[Recipes](agent-interface.md#recipes)).
+
+Asset import is built. `steelgum::assets::import::import_asset`, through
+`steelgum_import_asset`, `steelgum --import-asset`, the `assets.import`
+editor command and the Assets panel's import form, copies a GLB or glTF
+model with the buffers and images it names, a PBR texture set or a WAV
+sound into the assets folder. It refuses broken input before writing,
+checks the copy loads, and reports bounds, joints, materials with their
+texture maps, UV sets, texture sizes or the sound's format. It records the
+source, author, SPDX licence, an optional purchase note and the import
+date as provenance in each file's `.uid` sidecar (see
+[Data formats](data-formats.md#asset-import-and-provenance)). `steelgum_list_capabilities`
+lists what each tool, editor command and command line does. Import settings
+as documents, CC0 material import by asset ID, model conversion, rigging
+and retargeting, body generation and sound synthesis remain.
 
 Groundsector's `tools/*.py` against the recipe steps:
 
@@ -817,9 +829,11 @@ destruction 8; audio 3.
 7. Asset import and a DCC runner (porting item 15): GLB, audio and CC0
    materials, Blender generation and retargeting driven through MCP, model
    placement as scene objects, and prefabs or instancing. Rebuilding a flat
-   skinned GLB's skeleton from a reference skeleton is done, and so is the
+   skinned GLB's skeleton from a reference skeleton is done, and so are the
    recipe runner for Blender steps (blockout, UV unwrap, bake, decimate,
-   levels of detail, procedural textures, decals, preview renders).
+   levels of detail, procedural textures, decals, preview renders) and
+   importing a GLB, texture set or WAV with its provenance
+   (`steelgum_import_asset`).
 8. Projectile profiles, material resistance and effect presets.
 9. Destruction in engine physics, with data profiles.
 10. Comparison of a playtest with an earlier run. Assertions on declared

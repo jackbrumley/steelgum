@@ -22,6 +22,7 @@ fn checked_in_fixtures_match_the_generator() {
     for (name, bytes) in [
         ("column.glb", fixture::column()),
         ("sleeve.glb", fixture::sleeve()),
+        ("textured-panel.glb", fixture::textured_panel()),
     ] {
         let path = fixture_path(name);
         if std::env::var_os("STEELGUM_WRITE_FIXTURES").is_some() {

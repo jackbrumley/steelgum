@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 use steelgum::references::IdKind;
 
-use super::table::NAMING_EXEMPTIONS;
+use super::exemptions::NAMING_EXEMPTIONS;
 use super::{Registries, agent_interface, exemption, section_rows};
 
 const TOOL_PREFIX: &str = "steelgum_";
@@ -52,12 +52,11 @@ impl Vocabulary {
         Self { words }
     }
 
-    /// The listed word `noun` names, singular or with a plural `s`.
+    /// The listed word `noun` names, singular or plural.
     fn noun<'a>(&'a self, noun: &str) -> Option<&'a str> {
-        [Some(noun), noun.strip_suffix('s')]
+        singular_forms(noun)
             .into_iter()
-            .flatten()
-            .find_map(|word| self.words.get_key_value(word).map(|(key, _)| key.as_str()))
+            .find_map(|word| self.words.get_key_value(&word).map(|(key, _)| key.as_str()))
     }
 }
 
@@ -74,10 +73,18 @@ fn is_date(text: &str) -> bool {
 /// with a plural `s`. `IdKind`'s own names decide, so a new kind needs no
 /// table row.
 fn is_id_kind(noun: &str) -> bool {
-    [Some(noun), noun.strip_suffix('s')]
+    singular_forms(noun)
         .into_iter()
-        .flatten()
         .any(|word| serde_json::from_value::<IdKind>(json!(word)).is_ok())
+}
+
+/// `noun` and the singulars its plural ending allows: `materials` gives
+/// `material`, `capabilities` gives `capability`.
+fn singular_forms(noun: &str) -> Vec<String> {
+    let mut forms = vec![noun.to_owned()];
+    forms.extend(noun.strip_suffix('s').map(str::to_owned));
+    forms.extend(noun.strip_suffix("ies").map(|stem| format!("{stem}y")));
+    forms
 }
 
 /// What a tool name says: its verb, if it starts with one, and its noun.
@@ -214,6 +221,7 @@ fn names_split_into_a_verb_and_a_noun() {
     assert_eq!((read.verb, read.noun.as_str()), (None, "materials"));
     assert!(is_id_kind("materials") && is_id_kind("input_action"));
     assert!(!is_id_kind("skeleton"));
+    assert_eq!(singular_forms("capabilities")[2], "capability");
     assert!(is_date("2026-12-04") && !is_date("") && !is_date("soon"));
 
     Vocabulary::read(

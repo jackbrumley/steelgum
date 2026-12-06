@@ -50,6 +50,10 @@ OUTPUT_MODULES = {
     "apps/steelgum-gpui/src/live_bridge/cli.rs": ({"println"}, "steelgum --live results and help"),
     "apps/steelgum-gpui/src/editor/agent.rs": ({"println"}, "the agent command's results and help"),
     "apps/steelgum-gpui/src/studio/inspect.rs": ({"println"}, "asset inspection results and help"),
+    "apps/steelgum-gpui/src/asset_import.rs": (
+        {"println"}, "steelgum --import-asset results and help"),
+    "apps/steelgum-gpui/src/capabilities.rs": (
+        {"println"}, "steelgum --list-capabilities results and help"),
     "apps/steelgum-gpui/src/studio/animation.rs": ({"println"}, "animation strip results and help"),
     "apps/steelgum-gpui/src/studio/rebuild_skeleton.rs": (
         {"println"}, "skeleton rebuild results and help"),

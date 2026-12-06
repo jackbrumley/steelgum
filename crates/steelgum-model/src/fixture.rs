@@ -42,6 +42,42 @@ pub fn sleeve() -> Vec<u8> {
     })
 }
 
+/// A 1 × 1 RGBA PNG.
+const PIXEL_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+/// A 1 m square panel standing on the origin with one UV set and a base
+/// colour texture embedded as a PNG, for asset import.
+pub fn textured_panel() -> Vec<u8> {
+    use base64::Engine as _;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(PIXEL_PNG)
+        .expect("the fixture PNG is base64");
+    let positions = [-0.5, 0., 0., 0.5, 0., 0., 0.5, 1., 0., -0.5, 1., 0.];
+    let uvs = [0., 1., 1., 1., 1., 0., 0., 0.];
+    let mut buffer = Buffer::default();
+    let position = buffer.floats(&positions, "VEC3", 4, true);
+    let uv = buffer.floats(&uvs, "VEC2", 4, false);
+    let index = buffer.integers(&[0, 1, 2, 0, 2, 3], "SCALAR", 6);
+    let image = buffer.blob(&png);
+    let document = json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "Panel", "mesh": 0}],
+        "meshes": [{"name": "PanelMesh", "primitives": [{
+            "attributes": {"POSITION": position, "TEXCOORD_0": uv},
+            "indices": index, "material": 0,
+        }]}],
+        "materials": [{
+            "name": "Painted",
+            "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0},
+        }],
+        "textures": [{"source": 0}],
+        "images": [{"name": "pixel", "bufferView": image, "mimeType": "image/png"}],
+    });
+    pack(document, buffer)
+}
+
 struct Spec<'a> {
     half_width: f32,
     /// Height and bone of each ring of four vertices.
@@ -214,6 +250,11 @@ fn glb(spec: &Spec) -> Vec<u8> {
             "channels": [{"sampler": 0, "target": {"node": 2, "path": "rotation"}}],
         }]);
     }
+    pack(document, buffer)
+}
+
+/// Write `document` and `buffer` as a GLB file.
+fn pack(mut document: Value, buffer: Buffer) -> Vec<u8> {
     document["accessors"] = Value::Array(buffer.accessors);
     document["bufferViews"] = Value::Array(buffer.views);
     document["buffers"] = json!([{"byteLength": buffer.bytes.len()}]);

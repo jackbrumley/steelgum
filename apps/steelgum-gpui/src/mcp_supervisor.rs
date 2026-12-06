@@ -96,8 +96,7 @@ fn worktree_binary(worktree: &Path) -> Result<PathBuf> {
     Ok(binary)
 }
 
-/// The tool the supervisor answers itself, for the capability coverage test.
-#[cfg(test)]
+/// The tool the supervisor answers itself, for the capability index.
 pub(crate) fn server_tool_definition() -> Value {
     server_tool::definition()
 }

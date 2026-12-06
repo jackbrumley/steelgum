@@ -99,6 +99,8 @@ them: `tools/list` returns the current schema.
 | `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline, with each screenshot's declared state and frame times. Version 2 runners render offscreen with no window. `describe: true` returns the game declaration: shot fields, state keys and their schemas. `GAME --describe` and `GAME --capture` run the same from a shell |
 | `steelgum_render` | No | Still PNGs of one model asset, skinned assets posed on one skeleton, a few scene objects or material swatches in isolation, rendered offscreen, returned inline; optional clearance between posed assets |
 | `steelgum_inspect_asset` | No | A glTF model's meshes, materials, bounds, skeleton, skins, animation clips and morph targets, with warnings such as a flat rig. `steelgum --inspect-asset MODEL.glb` prints the same report |
+| `steelgum_import_asset` | No | Copy a GLB or glTF model with the buffers and images it names, a PBR texture set or a WAV sound into the assets folder, check it loads and record its provenance (source, author, SPDX licence, purchase note, date) in each file's `.uid` sidecar; reports bounds, joints, materials with texture maps, UV sets and texture sizes, or the sound's format. `asset` records or corrects the provenance of a file already there. `steelgum --import-asset` and the `assets.import` editor command run the same operation |
+| `steelgum_list_capabilities` | No | Every operation with the MCP tools, editor commands and command lines that run it, what it does and the document kinds and asset types it handles, generated from the registries; filters `kind`, `asset_type` and `text`. `steelgum --list-capabilities` prints the same |
 | `steelgum_rebuild_skeleton` | No | Rebuild a skinned GLB's joint hierarchy from a reference skeleton by joint name and write a new GLB inside the project, keeping mesh, weights, materials and bind pose; `dry_run` reports the matches and bind-pose error. `steelgum --rebuild-skeleton` runs it from a shell |
 | `steelgum_animation_strip` | No | Any clip on skinned assets at chosen times from several views, as one labelled PNG grid or separate frames, with ground, skeleton, joint trail and contact overlays; returns root positions, contact states and each contact joint's slide in metres. `steelgum --animation-strip` runs the same operation |
 | `steelgum_run_recipe` | No | Run a `steelgum.recipe` document in headless Blender: a blockout, UV unwrap, bake, decimate, levels of detail, procedural texture, decal or preview render. Outputs are checked (models load, images have their size) and written as new files; inputs never change. Returns the written files, preview images inline, the step's notes and the run's log folder. `dry_run` validates and lists the planned outputs and whether Blender was found. `steelgum --run-recipe` and the editor's `recipe.run` run the same operation |
@@ -254,7 +256,6 @@ These are plans, in rough order. Each one follows the principles above.
 | Tool | Purpose | Depends on |
 |---|---|---|
 | `apply_edits` | One all-or-nothing change across several files, such as a scene batch and the `steelgum.json` entries that name its objects | `steelgum_edit_scene` and `steelgum_edit_document`, which each cover one file |
-| `import_asset` | Copy a GLB, audio file or texture into the assets folder, check it loads, and report bounds, bones and clips | glTF loading in Steelgum |
 | Authoring CLI | `steelgum --edit-scene` and `steelgum --edit-document`, so scripts such as Groundsector's preview baker stop rewriting `steelgum.json` themselves | None. The commands exist in `steelgum::scene_ops` and `steelgum::documents` |
 | `describe` | Schemas for scenes, the manifest and game-registered object properties | Typed object properties |
 | `capture` (headless) | A whole scene or a game camera preset, rendered offscreen with the scene's own lighting | `steelgum_render`'s offscreen renderer, extended to scene lighting |
@@ -288,7 +289,7 @@ everything else through Steelgum. An audit of Groundsector's history on
 | Playtest routes | Created once, edited rarely | `steelgum_edit_document` (create `playtests/NAME.json`); a game can register a schema for the `playtests` folder |
 | Game data, such as Groundsector's arsenal catalogue | Hand-tuned hand frames, sight anchors and icons; checked only by `cargo test` | `steelgum_edit_document` once the game registers it under `data_documents`. Groundsector embeds the catalogue with `include_str!`, so it needs a `--check-catalogue FILE` command for the check to see the candidate |
 | Capture shot lists | Passed to `steelgum_play`, never saved | None needed |
-| Asset imports: GLBs, audio, textures | Made by Blender scripts and copied in | Planned: `import_asset` |
+| Asset imports: GLBs, audio, textures | Made by Blender scripts and copied in | `steelgum_import_asset` copies a model with the files it names, a texture set or a sound, checks it loads and records its provenance |
 | IDs repeated across files | Preview models, editor-only objects, gameplay bindings and catalogue IDs kept in step by hand | `steelgum_find_references` lists every place an ID appears; `steelgum_rename_id` renames objects, groups and materials everywhere. Deleting an object is refused while any document still names it. Catalogue IDs in game data are found as untyped matches but not renamed |
 
 Still missing from the editor: manifest and data document edits do not
@@ -1170,8 +1171,9 @@ fits in 64 characters.
 | `capture` | Take pixels from the open window | 2026-12-04 |
 | `edit` | Change or create project data, validated, with a stale check | 2026-12-04 |
 | `find` | Search the project for matches | 2026-12-04 |
+| `import` | Copy outside files into the project, check them and record their provenance | 2026-12-05 |
 | `inspect` | Report on one asset file | 2026-12-04 |
-| `list` | Return many entries from the open window | 2026-12-04 |
+| `list` | Return many entries of one kind, such as the open window's objects or Steelgum's capabilities | 2026-12-04 |
 | `play` | Build and run the game to take shots | 2026-12-04 |
 | `rebuild` | Write a new project file from an existing one with one structure replaced; the source is unchanged | 2026-12-04 |
 | `rename` | Change an ID and every reference to it | 2026-12-04 |
@@ -1189,6 +1191,7 @@ Nouns for things that are not an `IdKind` record.
 | Noun | Meaning | Approved |
 | --- | --- | --- |
 | `animation_strip` | Images of one clip on skinned assets at chosen times, with its measurements | 2026-12-04 |
+| `capability` | An operation Steelgum offers, with the surfaces that run it and what it handles | 2026-12-05 |
 | `command` | A registered editor command, listed with its arguments and whether it can run, or run by ID | 2026-12-04 |
 | `document` | A project data file of a registered document kind | 2026-12-04 |
 | `flag` | A review flag a person left for an agent | 2026-12-04 |
@@ -1234,9 +1237,11 @@ real registries. Run it with:
 cd apps/steelgum-gpui && cargo test --locked capability_coverage
 ```
 
-`apps/steelgum-gpui/src/editor/workspace/capability_coverage/table.rs`
-lists each operation with the MCP tools, editor command IDs and command lines
-that run it. The test loads the MCP worker's tool list and the supervisor's
+`apps/steelgum-gpui/src/capabilities/table.rs` lists each operation with
+the MCP tools, editor command IDs and command lines that run it, what it
+does and the document kinds and asset types it handles;
+`steelgum_list_capabilities` serves it. The exemptions below live in
+`apps/steelgum-gpui/src/editor/workspace/capability_coverage/exemptions.rs`. The test loads the MCP worker's tool list and the supervisor's
 `steelgum_server`, the editor command table, the `steelgum` command table in
 `src/cli.rs`, the `steelgum --live` parser and the `cargo dev` usage text.
 `cargo dev` is a separate binary, so its usage text is the only record the
@@ -1255,7 +1260,9 @@ desktop crate can read. The test fails when:
 - an MCP tool is missing from **Available tools**, or a row there names no
   tool;
 - a tool name breaks the rules in [Tool naming](#tool-naming), or a verb or
-  noun there has no tool, no meaning or no approval date.
+  noun there has no tool, no meaning or no approval date;
+- an operation names a document kind the engine does not register, or a
+  registered MCP tool is missing from the capability index.
 
 Editor commands that only change what the window shows (panels, settings
 pages, selection, the camera, the play session) are exempt with that reason.
@@ -1317,7 +1324,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-11-22 | Tuning Groundsector's breakable shack | Steelgum's `Blast` falls off linearly to zero and pushes every piece the same whatever its face or mass; support ignores a piece's weight, so a lone post stands on its floor glue; loose pieces feel no air drag; and touching pieces need a 4 mm authored gap so they do not snag. The game now does blast falloff, face and mass scaling, drag and post toppling itself | In `steelgum-physics`: a blast falloff curve and face-area and mass-limited pushes, air drag on loose bodies, a support rule that tips slender pieces with no lateral glue, and a contact skin or low friction between neighbouring pieces so authors can place them flush |
 | 2026-11-22 | Making Groundsector's player collide with fallen shack pieces | `character_fits` and `move_character` test every collider, with no filter, so the game wrote its own oriented-box test against loose pieces, and the player cannot stand on debris | Done: `ColliderFilter` (every collider, loose pieces only, or all but named objects) on `move_character`, `character_fits`, `cast_character` and the overlap query `character_overlaps`, and `move_character` steps onto loose pieces and stands on them. The runner carries a character with a moving lift or door it stands on. Still needed: carrying a character on a moving loose piece |
 | 2026-11-22 | Verifying Groundsector's shack fixes | Groundsector `main` already used the unmerged `materials` Steelgum branch, so `steelgum_play` could not build it, and the attached MCP server had no `worktree` field to point it at a checkout that builds | The attached MCP server rebuilt with `steelgum_play` `worktree`, and a game build check that names the engine branch a game needs |
-| 2026-11-22 | Adding surface materials and texturing Groundsector's training lane | Fetching CC0 sets meant scripting ambientCG and Poly Haven downloads, packing ORM maps by hand and writing the source record | A command that imports a CC0 material by asset ID into `materials.json`, with its colour, normal and ORM maps and a source entry |
+| 2026-11-22 | Adding surface materials and texturing Groundsector's training lane | Fetching CC0 sets meant scripting ambientCG and Poly Haven downloads, packing ORM maps by hand and writing the source record | Partly done: `steelgum_import_asset` imports downloaded colour, normal and ORM maps as a texture set with their source and licence. Still needed: downloading a CC0 material by asset ID, packing ORM maps, and adding the material to `materials.json` |
 | 2026-11-22 | Testing the new material MCP tools | The coding agent's MCP server runs the shared checkout's binary, so new tools on a branch needed a hand-written stdio client | Done: `steelgum --mcp --engine-worktree PATH`, and `steelgum_server` with `engine_worktree` |
 | 2026-11-22 | Checking the cost of textured scenes | Frame rate is only readable from the FPS overlay in a `steelgum_play` screenshot, and it is still settling after the player moves | Done for games on the runner kit: `frame_times` per screenshot in the `steelgum_play` result |
 | 2026-11-22 | Assigning materials to the training lane | Choosing objects meant matching ID prefixes in a script; the editor has no material picker | A material field in **Objects → Edit Properties** and selection by query in `steelgum_assign_material` |
@@ -1337,7 +1344,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-04 | Checking capability coverage | A review flag can be marked handled only through MCP: coverage gap `flags.resolve` | A **Resolve** action on each flag under **Settings → Agent Access**, registered as an editor command |
 | 2026-12-04 | Checking capability coverage | Building the game with diagnostics has no headless MCP tool: coverage gap `game.build` | The planned `build` tool over `steelgum::job::CargoBuild` |
 | 2026-12-04 | Checking capability coverage | Git changes grouped like the Changes panel have no MCP tool: coverage gap `project.changes` | The planned `changes` tool |
-| 2026-12-04 | Checking capability coverage | Only the Assets panel imports an asset file: coverage gap `asset.import` | The planned `import_asset` tool and a `steelgum --import-asset` command over `steelgum::assets::import`, which the Assets panel calls |
+| 2026-12-04 | Checking capability coverage | Only the Assets panel imported an asset file | Done: `steelgum_import_asset`, `steelgum --import-asset` and the `assets.import` command over `steelgum::assets::import::import_asset`, which the Assets panel's import form submits |
 | 2026-12-04 | Adding analog, turn and command steps to scripted routes | `steelgum_edit_document` cannot check a scripted route's actions, commands or state keys, because the declaration comes from the built game and nothing marks a route as scripted rather than game-specific, so a bad `equip` argument surfaces only when the route plays | A declaration the editor caches from the game's last `--describe`, and a format marker on scripted routes, so route edits run `ScriptedRoute::check` before writing |
 | 2026-12-04 | Adding view turns to scripted routes | Mouse motion is not an input, so games read raw mouse motion beside the input look turn that routes drive, and a game's look sensitivity stays game code | Partly done: the runner's character controller turns the player by mouse motion while the cursor is grabbed, at the character profile's `degrees_per_pixel` times `Character::look_scale`. Still needed: mouse motion and gamepad sticks as bindable inputs that feed the look turn and analog holds, with look sensitivity as a player setting |
 | 2026-12-05 | Porting interaction prompts and scene logic (items 2 and 3) | A playtest route cannot expect a state to be null, such as no interaction available, because it reads `"equals": null` as no test | A null test in scripted route expectations, such as `"equals": null` kept as a test or an `is_null` field |

@@ -443,6 +443,31 @@ Project tools, which need no window:
   `joints_only` or `joint` (one joint and those below it) to shorten the
   report. `steelgum --inspect-asset MODEL.glb [--joints-only] [--joint NAME]`
   prints the same report.
+- `steelgum_import_asset` for copying a `file` (a `.glb` or `.gltf` model
+  with the buffers and images it names, a `.png` texture or a `.wav`
+  sound) or a `texture_set` (`base_color`, `normal` and `orm` PNG maps)
+  into the assets folder, optionally below `folder`. It refuses broken
+  input, checks the copy loads and reports bounds, joints, materials with
+  their texture maps, UV sets, texture sizes or the sound's format. The
+  required `source`, `author` and SPDX `licence`, an optional `purchase`
+  note and today's date become each file's provenance. `asset`, a file
+  already in the assets folder, records or corrects its provenance
+  instead. The same runs from a shell, and from **Assets → Import Asset**
+  in the window:
+
+  ```sh
+  steelgum --import-asset --source https://ambientcg.com/view?id=Rock030 \
+    --author ambientCG --licence CC0-1.0 --folder textures/rock \
+    --map base_color=Rock030_Color.png --map normal=Rock030_NormalGL.png
+  steelgum --import-asset --source https://www.fab.com/listings/1234 --author "Example Studio" \
+    --licence LicenseRef-Fab-Standard --purchase "Fab, order 1234" crate.glb
+  ```
+- `steelgum_list_capabilities` for what Steelgum can do: each operation
+  with the MCP tools, editor commands and command lines that run it, what
+  it does and the document kinds and asset types it handles. Filter with
+  `kind`, `asset_type` and `text`.
+  `steelgum --list-capabilities [--kind KIND_ID] [--asset-type TYPE] [--text WORDS]`
+  prints the same index.
 - `steelgum_animation_strip` for viewing a clip on skinned `assets` at
   several `times` and from several `views`, with `travel` `root_motion`,
   `in_place` or `treadmill`. `mode` `strip` returns one labelled PNG grid,

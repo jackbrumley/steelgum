@@ -1,4 +1,6 @@
 mod agent_activity;
+mod asset_import;
+mod capabilities;
 mod cli;
 mod editor;
 mod files_cli;

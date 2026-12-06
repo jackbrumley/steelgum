@@ -228,7 +228,8 @@ fn a_playtest_exits_with_whether_the_route_passed_or_could_not_run() {
     let failing = folder.path().join("failing.json");
     std::fs::write(
         &failing,
-        r#"{"scene": "examples/door-game/scenes/room.json",
+        r#"{"kind": "steelgum.playtest-route", "version": 2,
+            "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
             "steps": [{"ticks": 10}],
             "expect": [{"state": "logic.movers", "equals": {"door": "open"}}]}"#,
     )

@@ -7,8 +7,8 @@ use std::ffi::OsString;
 use anyhow::{Context as _, Result, bail};
 
 use crate::{
-    editor, files_cli, live_bridge, mcp_supervisor, recipes, references_cli, setup, studio,
-    updates, upgrade_cli,
+    asset_import, capabilities, editor, files_cli, live_bridge, mcp_supervisor, recipes,
+    references_cli, setup, studio, updates, upgrade_cli,
 };
 
 pub(crate) const OPEN_USAGE: &str = "steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]";
@@ -23,10 +23,14 @@ pub(crate) struct CliCommand {
 }
 
 impl CliCommand {
-    /// The command's name, for the capability coverage test.
-    #[cfg(test)]
+    /// The command's name, for the capability index.
     pub(crate) fn name(&self) -> &'static str {
         self.flags[0]
+    }
+
+    /// The `--help` line, for the capability index.
+    pub(crate) fn usage(&self) -> Option<&'static str> {
+        self.usage
     }
 }
 
@@ -102,6 +106,16 @@ pub(crate) static COMMANDS: &[CliCommand] = &[
         flags: &[studio::inspect::CLI_FLAG],
         usage: Some("steelgum --inspect-asset MODEL.glb [--joints-only] [--joint NAME]"),
         run: |arguments| studio::inspect::run_cli(&arguments[1..]),
+    },
+    CliCommand {
+        flags: &[capabilities::CLI_FLAG],
+        usage: Some(capabilities::USAGE),
+        run: |arguments| capabilities::run_cli(&arguments[1..]),
+    },
+    CliCommand {
+        flags: &[asset_import::CLI_FLAG],
+        usage: Some(asset_import::USAGE),
+        run: |arguments| asset_import::run_cli(&arguments[1..]),
     },
     CliCommand {
         flags: &[studio::rebuild_skeleton::CLI_FLAG],

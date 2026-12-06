@@ -73,6 +73,8 @@ fn initializes_and_routes_calls_without_replying_to_notifications() {
             project_tools::PLAY_TOOL,
             project_tools::RENDER_TOOL,
             project_tools::INSPECT_ASSET_TOOL,
+            project_tools::IMPORT_ASSET_TOOL,
+            project_tools::LIST_CAPABILITIES_TOOL,
             project_tools::REBUILD_SKELETON_TOOL,
             project_tools::ANIMATION_STRIP_TOOL,
             project_tools::RUN_RECIPE_TOOL,

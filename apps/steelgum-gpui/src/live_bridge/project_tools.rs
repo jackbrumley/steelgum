@@ -45,6 +45,8 @@ pub(super) const INSPECT_ASSET_TOOL: &str = crate::studio::inspect::TOOL;
 pub(super) const REBUILD_SKELETON_TOOL: &str = crate::studio::rebuild_skeleton::TOOL;
 pub(super) const ANIMATION_STRIP_TOOL: &str = crate::studio::animation::TOOL;
 pub(super) const RUN_RECIPE_TOOL: &str = crate::recipes::TOOL;
+pub(super) const IMPORT_ASSET_TOOL: &str = crate::asset_import::TOOL;
+pub(super) const LIST_CAPABILITIES_TOOL: &str = crate::capabilities::TOOL;
 
 /// The project folder and local state that headless tools act on.
 pub(crate) struct ProjectContext {
@@ -133,6 +135,10 @@ pub(super) fn call(
             root().and_then(|root| crate::studio::render(root, context.state()?, arguments))
         }
         INSPECT_ASSET_TOOL => root().and_then(|root| crate::studio::inspect::call(root, arguments)),
+        IMPORT_ASSET_TOOL => {
+            parse(arguments).and_then(|args| crate::asset_import::run(root()?, args))
+        }
+        LIST_CAPABILITIES_TOOL => crate::capabilities::call(arguments),
         REBUILD_SKELETON_TOOL => {
             root().and_then(|root| crate::studio::rebuild_skeleton::call(root, arguments))
         }
@@ -161,6 +167,7 @@ pub(super) fn change_summary(name: &str, value: &Value) -> Option<String> {
         .or_else(|| format_tools::summary(name, value))
         .or_else(|| crate::studio::rebuild_skeleton::summary(name, value))
         .or_else(|| crate::recipes::summary(name, value))
+        .or_else(|| (name == IMPORT_ASSET_TOOL).then(|| crate::asset_import::summary(value))?)
 }
 
 #[derive(Deserialize)]
@@ -445,6 +452,8 @@ fn base_definitions() -> Vec<Value> {
         play_schema::definition(PLAY_TOOL),
         crate::studio::definition(),
         crate::studio::inspect::definition(),
+        crate::asset_import::definition(),
+        crate::capabilities::definition(),
         crate::studio::rebuild_skeleton::definition(),
         crate::studio::animation::definition(),
         crate::recipes::definition(),
@@ -517,6 +526,26 @@ mod tests {
 
         let report = run(&context, VALIDATE_TOOL, json!({}))?;
         assert_eq!(report["valid"], true);
+        Ok(())
+    }
+
+    #[test]
+    fn serves_the_import_and_capability_tools() -> Result<()> {
+        let (folder, context) = project_folder()?;
+        let index = run(
+            &context,
+            LIST_CAPABILITIES_TOOL,
+            json!({"asset_type": "audio"}),
+        )?;
+        assert!(index["count"].as_u64().is_some_and(|count| count > 0));
+        let sound = folder.path().join("door.wav");
+        std::fs::write(&sound, steelgum::audio::wav::tone(8_000, 0.1, 440.))?;
+        let imported = run(
+            &context,
+            IMPORT_ASSET_TOOL,
+            json!({"file": sound, "source": "https://example.com/door", "author": "A", "licence": "CC0-1.0"}),
+        )?;
+        assert_eq!(imported["files"][0]["path"], "assets/door.wav");
         Ok(())
     }
 

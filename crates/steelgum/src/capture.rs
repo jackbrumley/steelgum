@@ -21,6 +21,7 @@ use steelgum_platform::error_chain::ErrorChain;
 
 mod results;
 mod shot_list;
+pub mod visibility;
 
 pub use results::{CaptureResults, RESULTS_FILE, ScreenshotResult};
 pub use shot_list::{InputStep, Shot, ShotList, WARM_UP_FRAMES};

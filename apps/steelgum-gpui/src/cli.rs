@@ -44,7 +44,7 @@ pub(crate) static COMMANDS: &[CliCommand] = &[
     CliCommand {
         flags: &["--live"],
         usage: Some("steelgum --live --help"),
-        run: |arguments| live_bridge::run_cli(&arguments[1..]),
+        run: |arguments| live_bridge::cli::run_cli(&arguments[1..]),
     },
     CliCommand {
         flags: &["--mcp"],

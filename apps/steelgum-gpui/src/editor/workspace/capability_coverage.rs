@@ -60,7 +60,7 @@ impl Registries {
     fn cli_entry(&self, line: &str) -> Option<String> {
         if let Some(rest) = line.strip_prefix("steelgum --live ") {
             let arguments: Vec<OsString> = rest.split(' ').map(OsString::from).collect();
-            let parses = matches!(live_bridge::parse_cli(&arguments), Ok(Some(_)));
+            let parses = matches!(live_bridge::cli::parse_cli(&arguments), Ok(Some(_)));
             return parses.then(|| "steelgum --live".to_owned());
         }
         self.cli.contains(line).then(|| line.to_owned())

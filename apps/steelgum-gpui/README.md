@@ -333,10 +333,15 @@ rebuild or a crash, and never changes the person's settings.
 `{"project": null}` returns to the configured project. Both arguments can
 be given in one call.
 
-Agent Access and every per-call check still apply. Live window tools
+Agent Access and every per-call check still apply. Every live window
+request carries the session's project root (window protocol 4), and the
+window checks it in the same step that handles the query. Live window tools
 (`steelgum_list_objects`, `steelgum_capture`, `steelgum_run_command`) refuse
 while the open window shows another project than the session's, and name
-both folders. `steelgum_status` and `steelgum_list_commands` still answer
+both folders. A window from a build before protocol 4 cannot read these
+requests and answers with an invalid request error: restart it on the
+current build. `steelgum --live` sends no project, so it works with
+whichever project the window shows. `steelgum_status` and `steelgum_list_commands` still answer
 and report `session_project` and `project_mismatch`. `steelgum_run_command`
 `project.open` with the session's folder still runs, so the agent can open
 its project in the window. A person does the same from a shell by passing

@@ -67,8 +67,10 @@ the current project. The switch waits until the worker is idle, reports the
 through worker restarts after a rebuild or a crash. It never writes the
 person's settings, and `{"project": null}` returns to the configured
 project. With no arguments `steelgum_server` reports the current project
-root. Agent Access and every per-call check still apply. Live window tools
-refuse while the open window shows another project, naming both folders;
+root. Agent Access and every per-call check still apply. Every live window
+query carries the session's project root, and the window refuses, in the
+same step that handles the query, one that would act on another project,
+naming both folders;
 `steelgum_status` and `steelgum_list_commands` report `session_project` and
 `project_mismatch` instead, and `steelgum_run_command` `project.open` with
 the session's folder opens it in the window. A person without an agent

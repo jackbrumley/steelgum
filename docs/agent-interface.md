@@ -973,6 +973,20 @@ as no test.
   names is a UUID; the runner turns them into the paths and labels the game
   reports through `playtest::RouteNames`, and refuses a route naming a UUID
   no scene file has.
+- A route copied for a duplicated scene is pointed at the copy with
+  `steelgum::playtest::retarget(route_path, &mut route, &source, &copy)`.
+  It rewrites every reference field the route stores
+  (`RouteInfo::references`, the list the reference scan also reads): the
+  source scene's UUID becomes the copy's, and each object or group of the
+  source becomes the copy's record with the same label. References to other
+  scenes stay as they are, and game-owned fields are kept. A source object
+  the copy does not define is an error naming its pointer and label, and
+  nothing is rewritten. It returns each rewritten pointer with its UUID
+  before and after. A route without `scene` keeps the start its file name
+  gives. Creating or duplicating a scene returns no label-to-UUID map: a
+  copy keeps every label, so the two scenes already hold the map, and a
+  second copy of it could drift from them. No MCP or CLI tool reaches it
+  yet (see **Tool requests**).
 - A state test uses `equals` (numbers within one part in a million),
   `at_least` and `at_most`, or `near` with `within` (a number, or numbers
   compared by Euclidean distance). An event test counts events of a kind,
@@ -1326,6 +1340,7 @@ entry into **Planned tools** once it is scheduled.
 
 | Date | Task | Missing | Tool that would help |
 |---|---|---|---|
+| 2026-12-06 | Groundsector's scene authoring test: playing a route through a duplicated scene | Pointing a route at a duplicated scene meant rewriting its scene and object UUIDs by hand; `steelgum::playtest::retarget` now does it in Rust, but no tool reaches it | A `retarget` option on `steelgum_edit_document` for a playtest route (`{"retarget": {"from": SCENE, "to": SCENE}}`), or the same on `steelgum_create_scene` when it duplicates (copy the named routes onto the new scene), with `steelgum --edit-document` calling the same operation. Needs Jack's approval if it adds a verb or noun |
 | 2026-12-06 | Recording provenance on project files outside the assets folder, such as the door game's sound clips adopted with `steelgum --adopt-files` | `steelgum_edit_document` refuses a `.uid` sidecar (it reads only `.json` documents, and tools own sidecars), and `steelgum_import_asset` with `asset` records provenance only for files inside the assets folder, so these files can get no provenance through any tool | `steelgum_import_asset` with `asset` accepting any adopted project file, through `files::set_provenance` (the sidecar owner), with the same required source, author, licence and `imported` date |
 | 2026-12-06 | Running Groundsector's prop recipes with `steelgum_run_recipe` on the `props` branch in its worktree | The agent's MCP server was started with `--project ../groundsector`, so recipe outputs, document edits and validation went to the main checkout, and pointing it at the worktree needed a new agent session | Done: `steelgum_server` with `project` switches the session's project folder at runtime |
 | 2026-12-06 | Groundsector's armory weapons (logged on its `gs-scene-models` branch) | The runner ignored `preview_models` bindings, so the game drew its weapons with code in `training_view/armory.rs` | Done: the runner draws every bound model at its anchor, turned with its object, through the same loader as the editor viewport; a bad binding stops the run with the file and the reason |

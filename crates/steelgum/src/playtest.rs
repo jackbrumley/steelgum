@@ -30,14 +30,16 @@ pub mod report;
 mod route;
 mod route_migration;
 mod route_names;
+mod route_retarget;
 pub mod scripted;
 pub mod trace;
 
 pub use observed_route::ObservedRoute;
 pub use report::Report;
 pub use route::route_body;
-pub use route_names::RouteNames;
 pub(crate) use route::{RouteInfo, RouteTarget};
+pub use route_names::RouteNames;
+pub use route_retarget::{RetargetedReference, retarget};
 
 /// Register the playtest kinds: routes and run history.
 pub(crate) fn register_kinds(registry: &mut crate::kinds::KindRegistry) -> Result<(), String> {
@@ -91,6 +93,16 @@ pub enum PlaytestError {
     Kinds(#[from] crate::kinds::EngineKindsError),
     #[error(transparent)]
     History(Box<crate::kinds::per_user::PerUserError>),
+    #[error(
+        "{}: {pointer} names {label:?} in the source scene, but the target scene {scene} has no object or group with that label",
+        route.display()
+    )]
+    Unmatched {
+        route: PathBuf,
+        pointer: String,
+        label: String,
+        scene: Uuid,
+    },
     #[error("could not read the project's scenes and objects")]
     Index {
         source: crate::references::ReferenceError,

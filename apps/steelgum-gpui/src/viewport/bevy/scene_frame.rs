@@ -53,3 +53,14 @@ pub(super) fn visible_request<'a>(
         && displayed.view.covered_right == view.covered_right)
         .then_some(displayed)
 }
+
+/// Whether a drawn view shows what `expected` asks for.
+pub(super) fn shows(displayed: &View, expected: &View) -> bool {
+    displayed.same_transform_context(expected)
+        && displayed.same_rendering(expected)
+        && displayed.clock == expected.clock
+        && displayed.quality == expected.quality
+        && displayed.event_position == expected.event_position
+        && displayed.covered_right == expected.covered_right
+        && displayed.preview.is_none()
+}

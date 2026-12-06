@@ -36,11 +36,17 @@ pub(super) trait Painter: Sized {
 
     /// Draw `request` at `size` pixels and return the rendered texture.
     fn paint(&mut self, request: &Self::Request, size: [u32; 2]) -> Result<wgpu::TextureView>;
+
+    /// What the person should know about the last frame, such as content
+    /// drawn in a fallback form, each naming what and why.
+    fn notices(&self) -> Vec<String>;
 }
 
 pub(super) struct Frame<R> {
     pub request: R,
     pub image: presentation::Texture,
+    /// The painter's notices for this frame, shown over the view.
+    pub notices: Vec<String>,
 }
 
 type CaptureReply = mpsc::Sender<Result<screenshot::Readback>>;
@@ -277,8 +283,13 @@ fn render<P: Painter>(
         match work {
             Work::Draw(request) => {
                 let image = presentation.publish(&device, &queue, rendered.texture())?;
+                let notices = painter.notices();
                 let mut state = mailbox.lock();
-                state.latest = Some(Arc::new(Frame { request, image }));
+                state.latest = Some(Arc::new(Frame {
+                    request,
+                    image,
+                    notices,
+                }));
                 state.frames += 1;
                 let _ = wake.try_send(());
             }

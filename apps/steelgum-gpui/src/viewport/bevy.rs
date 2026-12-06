@@ -21,6 +21,7 @@ mod gizmo;
 mod grid;
 mod host;
 mod models;
+mod notices;
 mod presentation;
 mod room;
 mod scene_frame;
@@ -66,6 +67,8 @@ struct Renderer {
     /// The scene lighting last applied, so an edit to the scene's environment relights it.
     lit: Option<steelgum::environment::Lighting>,
     orbit: Orbit,
+    /// Bound models drawn as boxes because they could not be loaded.
+    notices: Vec<String>,
 }
 
 impl Painter for Renderer {
@@ -116,12 +119,17 @@ impl Painter for Renderer {
             displayed: None,
             lit: None,
             orbit: Orbit::default(),
+            notices: Vec::new(),
         })
     }
 
     fn paint(&mut self, request: &FrameRequest, size: [u32; 2]) -> Result<wgpu::TextureView> {
         self.render_frame(&request.view, size, request.orbit)?;
         self.host.texture()
+    }
+
+    fn notices(&self) -> Vec<String> {
+        self.notices.clone()
     }
 }
 
@@ -239,7 +247,7 @@ impl Renderer {
                 }
             }
             if scene_changed || appearance_changed || flat_changed || overlays_changed {
-                room::rebuild(world, view, &frame);
+                self.notices = room::rebuild(world, view, &frame);
             }
             if scene_changed || appearance_changed {
                 rebuild_game_grid(world, view);

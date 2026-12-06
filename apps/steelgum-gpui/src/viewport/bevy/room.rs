@@ -9,7 +9,9 @@ use super::{Cube, View, models};
 use crate::viewport::frame::FrameInput;
 use steelgum_platform::error_chain::ErrorChain;
 
-pub(super) fn rebuild(world: &mut World, view: &View, frame: &FrameInput<'_>) {
+/// Draw the scene again, and return a notice for each bound model drawn as
+/// a box instead.
+pub(super) fn rebuild(world: &mut World, view: &View, frame: &FrameInput<'_>) -> Vec<String> {
     let previous = world
         .query_filtered::<Entity, Or<(With<SceneMesh>, With<SceneLight>)>>()
         .iter(world)
@@ -18,7 +20,7 @@ pub(super) fn rebuild(world: &mut World, view: &View, frame: &FrameInput<'_>) {
         world.despawn(entity);
     }
     let cube = world.resource::<Cube>().0.clone();
-    let models = models::load(world, view, frame.flat_lighting());
+    let (models, notices) = models::load(world, view, frame.flat_lighting());
     sync(world, view);
     for object in frame.visible_objects() {
         // The same light the game casts from this object.
@@ -44,6 +46,7 @@ pub(super) fn rebuild(world: &mut World, view: &View, frame: &FrameInput<'_>) {
         });
         world.spawn(bundle);
     }
+    notices
 }
 
 /// Load the view's material library once, reusing its textures until the library changes.

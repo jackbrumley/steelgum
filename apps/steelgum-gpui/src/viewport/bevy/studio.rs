@@ -129,6 +129,11 @@ impl Painter for StudioPainter {
         }
         self.host.texture()
     }
+
+    fn notices(&self) -> Vec<String> {
+        // A subject that cannot be drawn fails its frame instead.
+        Vec::new()
+    }
 }
 
 fn draw_overlay(overlay: Res<LiveOverlay>, mut gizmos: Gizmos) {

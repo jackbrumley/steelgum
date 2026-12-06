@@ -13,8 +13,8 @@ use super::{
     Orbit,
     camera::{pick_object, pick_surface, world_pose},
     drag::{Drag, DragMotion},
-    gizmo,
-    scene_frame::{FrameRequest, SceneFrame, SceneWorker, visible_request},
+    gizmo, notices,
+    scene_frame::{FrameRequest, SceneFrame, SceneWorker, shows, visible_request},
 };
 use crate::settings::ViewportSettings;
 use crate::ui::tokens::{ERROR, SPACE_4, VIEWPORT_SURFACE};
@@ -566,7 +566,12 @@ impl Surface {
         }
         self.navigation
             .bind(
-                div().size_full().bg(VIEWPORT_SURFACE).child(interactive),
+                div()
+                    .size_full()
+                    .relative()
+                    .bg(VIEWPORT_SURFACE)
+                    .child(interactive)
+                    .children(notices::notice_bar(self.presented.borrow().as_deref())),
                 &self.orbit,
                 focus,
                 top_down,
@@ -585,15 +590,4 @@ fn set_inspection_zoom(orbit: &Cell<Orbit>, zoom: Option<Inspection>) -> bool {
 
 pub(super) fn physical_size(size: gpui::Size<gpui::Pixels>, scale: f32) -> [u32; 2] {
     [size.width, size.height].map(|dimension| (dimension.0 * scale).round().max(1.) as u32)
-}
-
-/// Whether a drawn view shows what `expected` asks for.
-fn shows(displayed: &View, expected: &View) -> bool {
-    displayed.same_transform_context(expected)
-        && displayed.same_rendering(expected)
-        && displayed.clock == expected.clock
-        && displayed.quality == expected.quality
-        && displayed.event_position == expected.event_position
-        && displayed.covered_right == expected.covered_right
-        && displayed.preview.is_none()
 }

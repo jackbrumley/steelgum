@@ -225,6 +225,8 @@ def main():
     checks = [
         (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                 "-p", "test_hygiene*.py"]),
+        (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
+                "-p", "test_registry*.py"]),
         (ROOT, [sys.executable, "scripts/hygiene.py"]),
         (ROOT, [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                 "-p", "test_game_audit*.py"]),

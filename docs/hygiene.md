@@ -2,7 +2,8 @@
 
 `python3 scripts/hygiene.py` checks the repository's mechanical rules.
 `python3 scripts/verify.py` runs it first, together with the rules' unit tests
-(`scripts/test_hygiene_*.py`), the dependency checks below, and the format,
+(`scripts/test_hygiene_*.py` and `scripts/test_registry_*.py`), the
+dependency checks below, and the format,
 Clippy and test checks of every Cargo workspace. `verify.py --coverage` also
 checks [coverage](#coverage).
 
@@ -33,6 +34,9 @@ so search this page for it.
 | `staged-file-write` | A temporary file published with `.persist(` or `.persist_noclobber(` outside `crates/steelgum/src/file_edit.rs`. Test code is exempt. | Write an authored file through `steelgum::file_edit`, and per-user state (settings, recent projects, logs, history) through `file_edit::replace_local_state` or `file_edit::create_local_state`. |
 | `name-character-rule` | A lowercase-letter test with a digit test in the same expression outside `crates/steelgum/src/identity.rs`: a second copy of the name character rule. | Call `identity::valid_label` for a record label or key, or `identity::valid_file_stem` for a file name a tool writes. |
 | `json-parse-owner` | Ledgered. `serde_json::from_str`, `from_slice` or `from_reader`, called or imported, in the engine crates (`crates/`) outside `crates/steelgum/src/json_text` and the modules listed in `NOT_KIND_FILES` in `scripts/hygiene_json_parse.py`. Test code and `apps/` are exempt. `serde_json` keeps the last of two object members with one name, so such a read can accept a file the kind loader refuses. | Parse Steelgum file text with `steelgum::json_text::parse_value` (then `serde_json::from_value` for a typed read) or `json_text::Node::parse`. If the text is not a Steelgum file (another tool's output, a third-party format, a wire message), list the module in `NOT_KIND_FILES` with the reason. |
+| `owner-path` | A concern in [`docs/registry/ownership.json`](registry/ownership.json) that names a path that does not exist (an owner file or folder, a `defined_in` file or a test), or a `symbol` entry point that no owner file defines as a `fn`, `struct`, `enum`, `trait`, `const`, `static`, `type` or `mod` (Python: `def`, `class` or a module-level assignment). The last name segment counts, so `Logic::step` looks for `step`; an enum variant such as `RunMode::Playtest` falls back to its type. An owner `name.rs` also searches its submodules in `name/`; `lib.rs` and `main.rs` search only themselves. | Fix the path or the name, or set the entry's `defined_in` to the file that defines it. |
+| `split-ownership` | Ledgered, counted against `docs/registry/ownership.json`. A concern with more than one owner. The count started at 3 on 2026-12-06 and only falls. | Move every caller to the first owner and delete the other copies, then lower the ledger. |
+| `generated-out-of-date` | A generated section of [Ownership](ownership.md), or `scripts/concerns.py`, that differs from what `scripts/registry_docs.py --write` produces from the registry, or generated-section markers that are missing, repeated or unbalanced. | Run `python3 scripts/registry_docs.py --write` and commit the result. Edit the registry, never a generated section. |
 | `hygiene-ledger` | A ledger count above a file's findings, or a raised count that kept the old reason. | See [The ledger](#the-ledger). |
 
 Rust rules read code with comments and string contents blanked, so a pattern

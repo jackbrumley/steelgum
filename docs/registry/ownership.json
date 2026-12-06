@@ -5085,6 +5085,59 @@
       "tests": []
     },
     {
+      "uuid": "01a249e0-a936-76b8-b5b0-e3e6b47deedc",
+      "name": "owner-concern-registry",
+      "group": "agent-and-tool-surfaces",
+      "concern": "Owner concerns: `docs/registry/ownership.json`, its validation, the ownership tables and concern constants generated from it, and the rules that check it",
+      "owners": [
+        {
+          "files": [
+            {
+              "path": "scripts/registry_data.py",
+              "detail": "reading and validation"
+            },
+            {
+              "path": "scripts/registry_docs.py",
+              "detail": "the generated outputs"
+            },
+            {
+              "path": "scripts/hygiene_registry.py",
+              "detail": "`owner-path`, `split-ownership`, `generated-out-of-date`"
+            }
+          ]
+        }
+      ],
+      "use": [
+        {
+          "kind": "symbol",
+          "name": "registry_data.load"
+        },
+        {
+          "kind": "symbol",
+          "name": "registry_data.read",
+          "detail": "without the path check"
+        },
+        {
+          "kind": "symbol",
+          "name": "Concern.owner_paths"
+        },
+        {
+          "kind": "command-line",
+          "name": "python3 scripts/registry_docs.py --write"
+        },
+        {
+          "kind": "command-line",
+          "name": "python3 scripts/registry_docs.py --check"
+        }
+      ],
+      "never": "Read `ownership.json` with `json.load` elsewhere, or edit a generated section or `scripts/concerns.py` by hand.",
+      "tests": [
+        "scripts/test_registry_data.py",
+        "scripts/test_registry_docs.py",
+        "scripts/test_registry_hygiene.py"
+      ]
+    },
+    {
       "uuid": "01a249dc-a4d5-7217-b08d-df424d06051b",
       "name": "test-executables",
       "group": "desktop-application-and-machine-state",

@@ -15,6 +15,7 @@ import hygiene_json_parse
 import hygiene_ledger
 import hygiene_output
 import hygiene_owners
+import hygiene_registry
 import hygiene_repo
 import hygiene_rust
 import hygiene_schemas
@@ -28,6 +29,7 @@ LEDGERED_RULES = (
     hygiene_rust.UNWRAP,
     hygiene_error_display.ERROR_SHOWN_WITHOUT_CHAIN,
     hygiene_json_parse.JSON_PARSE_OWNER,
+    hygiene_registry.SPLIT_OWNERSHIP,
 )
 RUST_RULES = (
     hygiene_rust.lint_bypasses,
@@ -53,6 +55,7 @@ def collect(root=ROOT):
     findings.extend(hygiene_schemas.kind_history(hygiene_schemas.schema_files(root), exchange))
     findings.extend(hygiene_schemas.frozen_versions(root, exchange=exchange))
     findings.extend(hygiene_output.stale_output_modules(paths))
+    findings.extend(hygiene_registry.check(root))
     rust = read_rust_sources(paths, root)
     for path in paths:
         text = rust[path].text if path in rust else (root / path).read_text(encoding="utf-8")

@@ -47,6 +47,12 @@
         "reason": "Typed read of a scene's kind and version header. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses."
       }
     },
+    "split-ownership": {
+      "docs/registry/ownership.json": {
+        "count": 3,
+        "reason": "The three splits recorded when the rule was added on 2026-12-06: edits of materials.json, which files are game code, and time-of-day lighting. Lower it as each split moves to one owner; never add one."
+      }
+    },
     "unwrap-ledger": {
       "crates/steelgum/src/scene_structures.rs": {
         "count": 1,

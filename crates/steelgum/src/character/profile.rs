@@ -7,11 +7,12 @@ use serde::{Deserialize, Serialize};
 
 use super::world::{BodyShape, MoveLimits};
 use crate::kinds::{
-    EngineKind, KindContext, Location, Migration, NamedFile, Problem, Scope, TextLayout, Unheaded,
+    EngineKind, KindContext, KindId, Location, Migration, NamedFile, Problem, Scope, TextLayout,
+    Unheaded,
 };
 
 /// The registered kind ID, also written at the top of every profile.
-pub const CHARACTER_PROFILE_KIND: &str = "steelgum.character-profile";
+pub const CHARACTER_PROFILE_KIND: KindId = KindId::new("steelgum.character-profile");
 const CHARACTER_PROFILE_VERSION: u32 = 3;
 /// The most stances or speed tiers one profile may hold.
 pub const MAX_STANCES: usize = 16;
@@ -423,7 +424,7 @@ impl CharacterProfile {
 }
 
 impl EngineKind for CharacterProfile {
-    const ID: &'static str = CHARACTER_PROFILE_KIND;
+    const ID: KindId = CHARACTER_PROFILE_KIND;
     const VERSION: u32 = CHARACTER_PROFILE_VERSION;
     const LABEL: &'static str = "Character profile";
     const DESCRIPTION: &'static str = "How a character moves: stances with a capsule or box shape, eye height, speeds per tier and acceleration; speed tiers such as walk and sprint with their stamina drain or recovery and the directions they apply in; input actions, including actions that lock a tier; timed stamina drains held by actions; gravity, step height, slope and reach; jump, climb and vault limits; a stamina pool with exhaustion lockout; and look limits, sensitivity and free look that turns only the head.";

@@ -18,14 +18,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::{
-    EngineKind, FileBase, KindContext, Location, NamedFile, NamedFiles, Problem, Scope, Unheaded,
+    EngineKind, FileBase, KindContext, KindId, Location, NamedFile, NamedFiles, Problem, Scope,
+    Unheaded,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
 pub mod wav;
 
 /// The registered kind ID, also written at the top of every bank.
-pub const SOUND_BANK_KIND: &str = "steelgum.sound-bank";
+pub const SOUND_BANK_KIND: KindId = KindId::new("steelgum.sound-bank");
 const SOUND_BANK_VERSION: u32 = 1;
 /// The most events one bank may hold.
 pub const MAX_EVENTS: usize = 1024;
@@ -102,7 +103,7 @@ pub enum Playback {
 const PITCH_RANGE: std::ops::RangeInclusive<f32> = 0.25..=4.;
 
 impl EngineKind for SoundBank {
-    const ID: &'static str = SOUND_BANK_KIND;
+    const ID: KindId = SOUND_BANK_KIND;
     const VERSION: u32 = SOUND_BANK_VERSION;
     const LABEL: &'static str = "Sound bank";
     const DESCRIPTION: &'static str = "Sound events a game emits by ID, each mapped to WAV clips with volume, pitch range, global or spatial playback with a maximum distance, a maximum clip length and random or sequential choice.";
@@ -250,7 +251,7 @@ pub fn load_banks(
     for (path, kind) in
         crate::documents::registered(root).map_err(|error| ErrorChain(&error).to_string())?
     {
-        if kind != SOUND_BANK_KIND {
+        if kind != SOUND_BANK_KIND.as_str() {
             continue;
         }
         banks.push((path.clone(), load_bank(root, &path, named_files)?));

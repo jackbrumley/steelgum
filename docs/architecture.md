@@ -726,7 +726,7 @@ pub struct CharacterProfile {
 }
 
 impl EngineKind for CharacterProfile {
-    const ID: &'static str = "steelgum.character-profile";
+    const ID: KindId = KindId::new("steelgum.character-profile");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Character profile";
     const DESCRIPTION: &'static str = "Stance shapes, speeds and jump for a character.";

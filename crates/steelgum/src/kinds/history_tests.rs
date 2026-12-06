@@ -1,7 +1,7 @@
 //! Every registered kind against its committed history in `schemas/`, and
 //! the history check itself on a kind made for the test.
 
-use crate::kinds::TextLayout;
+use crate::kinds::{KindId, TextLayout};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -89,7 +89,7 @@ struct Panel {
 }
 
 impl EngineKind for Panel {
-    const ID: &'static str = "steelgum.test-panel";
+    const ID: KindId = KindId::new("steelgum.test-panel");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Test panel";
     const DESCRIPTION: &'static str = "A kind for history tests.";
@@ -134,7 +134,7 @@ const VERSION_ONE: &str = r#"{"type": "object", "additionalProperties": false,
 fn panel_history() -> (tempfile::TempDir, KindRegistry) {
     let mut registry = KindRegistry::default();
     registry.register::<Panel>().unwrap();
-    let kind = registry.get(Panel::ID).unwrap();
+    let kind = registry.get(Panel::ID.as_str()).unwrap();
     let folder = tempfile::tempdir().unwrap();
     let schemas = folder.path().canonicalize().unwrap();
     assert!(history::write_missing_snapshot(kind, &schemas).unwrap());
@@ -143,20 +143,27 @@ fn panel_history() -> (tempfile::TempDir, KindRegistry) {
         "an existing snapshot is never replaced"
     );
     let write = |path: PathBuf, value: &Value| fs::write(path, value.to_string()).unwrap();
-    let panel = history::kind_folder(&schemas, Panel::ID);
-    fs::write(history::snapshot_path(&schemas, Panel::ID, 1), VERSION_ONE).unwrap();
-    let (before, after) = history::step_paths(&schemas, Panel::ID, 1);
+    let panel = history::kind_folder(&schemas, Panel::ID.as_str());
+    fs::write(
+        history::snapshot_path(&schemas, Panel::ID.as_str(), 1),
+        VERSION_ONE,
+    )
+    .unwrap();
+    let (before, after) = history::step_paths(&schemas, Panel::ID.as_str(), 1);
     write(before, &json!({"version": 1, "size": 2}));
-    write(after, &json!({"kind": Panel::ID, "version": 2, "width": 2}));
+    write(
+        after,
+        &json!({"kind": Panel::ID.as_str(), "version": 2, "width": 2}),
+    );
     write(
         panel.join(EXAMPLE_FILE),
-        &json!({"kind": Panel::ID, "version": 2, "width": 3}),
+        &json!({"kind": Panel::ID.as_str(), "version": 2, "width": 3}),
     );
     (folder, registry)
 }
 
 fn problems(folder: &Path, registry: &KindRegistry) -> Vec<String> {
-    history::check(registry.get(Panel::ID).unwrap(), folder)
+    history::check(registry.get(Panel::ID.as_str()).unwrap(), folder)
 }
 
 #[test]
@@ -168,7 +175,7 @@ fn a_complete_history_passes() {
 #[test]
 fn a_changed_schema_without_a_new_version_fails() {
     let (folder, registry) = panel_history();
-    let path = history::snapshot_path(folder.path(), Panel::ID, 2);
+    let path = history::snapshot_path(folder.path(), Panel::ID.as_str(), 2);
     let mut snapshot: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     snapshot["properties"]["width"]["maximum"] = json!(10);
     fs::write(&path, snapshot.to_string()).unwrap();
@@ -184,9 +191,10 @@ fn a_changed_schema_without_a_new_version_fails() {
 #[test]
 fn missing_snapshots_and_fixtures_fail() {
     let (folder, registry) = panel_history();
-    fs::remove_file(history::snapshot_path(folder.path(), Panel::ID, 1)).unwrap();
-    fs::remove_file(history::step_paths(folder.path(), Panel::ID, 1).1).unwrap();
-    fs::remove_file(history::kind_folder(folder.path(), Panel::ID).join(EXAMPLE_FILE)).unwrap();
+    fs::remove_file(history::snapshot_path(folder.path(), Panel::ID.as_str(), 1)).unwrap();
+    fs::remove_file(history::step_paths(folder.path(), Panel::ID.as_str(), 1).1).unwrap();
+    fs::remove_file(history::kind_folder(folder.path(), Panel::ID.as_str()).join(EXAMPLE_FILE))
+        .unwrap();
     let found = problems(folder.path(), &registry);
     for expected in [
         "no readable snapshot of version 1",
@@ -203,10 +211,10 @@ fn missing_snapshots_and_fixtures_fail() {
 #[test]
 fn a_step_that_does_not_produce_its_after_fixture_fails() {
     let (folder, registry) = panel_history();
-    let (_, after) = history::step_paths(folder.path(), Panel::ID, 1);
+    let (_, after) = history::step_paths(folder.path(), Panel::ID.as_str(), 1);
     fs::write(
         after,
-        json!({"kind": Panel::ID, "version": 2, "width": 5}).to_string(),
+        json!({"kind": Panel::ID.as_str(), "version": 2, "width": 5}).to_string(),
     )
     .unwrap();
     let found = problems(folder.path(), &registry);
@@ -221,7 +229,7 @@ fn a_step_that_does_not_produce_its_after_fixture_fails() {
 #[test]
 fn fixtures_must_match_the_schema_of_their_version() {
     let (folder, registry) = panel_history();
-    let (before, _) = history::step_paths(folder.path(), Panel::ID, 1);
+    let (before, _) = history::step_paths(folder.path(), Panel::ID.as_str(), 1);
     fs::write(
         before,
         json!({"version": 1, "size": 2, "colour": "red"}).to_string(),
@@ -243,8 +251,8 @@ fn fixtures_must_match_the_schema_of_their_version() {
 fn an_example_must_keep_the_kinds_rules() {
     let (folder, registry) = panel_history();
     fs::write(
-        history::kind_folder(folder.path(), Panel::ID).join(EXAMPLE_FILE),
-        json!({"kind": Panel::ID, "version": 2, "width": -3}).to_string(),
+        history::kind_folder(folder.path(), Panel::ID.as_str()).join(EXAMPLE_FILE),
+        json!({"kind": Panel::ID.as_str(), "version": 2, "width": -3}).to_string(),
     )
     .unwrap();
     let found = problems(folder.path(), &registry);
@@ -260,7 +268,7 @@ fn an_example_must_keep_the_kinds_rules() {
 fn a_snapshot_beyond_the_current_version_fails() {
     let (folder, registry) = panel_history();
     fs::write(
-        history::snapshot_path(folder.path(), Panel::ID, 3),
+        history::snapshot_path(folder.path(), Panel::ID.as_str(), 3),
         VERSION_ONE,
     )
     .unwrap();

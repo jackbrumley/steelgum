@@ -1,4 +1,4 @@
-use crate::kinds::TextLayout;
+use crate::kinds::{KindId, TextLayout};
 use std::path::Path;
 
 use schemars::JsonSchema;
@@ -22,7 +22,7 @@ struct Profile {
 }
 
 impl EngineKind for Profile {
-    const ID: &'static str = "steelgum.test-profile";
+    const ID: KindId = KindId::new("steelgum.test-profile");
     const VERSION: u32 = 3;
     const LABEL: &'static str = "Test profile";
     const DESCRIPTION: &'static str = "A kind for registry tests.";
@@ -90,14 +90,14 @@ fn context() -> KindContext<'static> {
 
 /// A current profile document.
 fn current(walk_speed: f64, stances: Value) -> Value {
-    json!({"kind": Profile::ID, "version": 3, "walk_speed": walk_speed, "stances": stances})
+    json!({"kind": Profile::ID.as_str(), "version": 3, "walk_speed": walk_speed, "stances": stances})
 }
 
 #[test]
 fn engine_kinds_register_with_checkable_schemas() {
     let kind = engine()
         .unwrap()
-        .get(MaterialLibrary::ID)
+        .get(MaterialLibrary::ID.as_str())
         .expect("materials are registered");
     assert_eq!(kind.version(), 2);
     assert_eq!(kind.location(), Location::Fixed("materials.json"));
@@ -107,7 +107,7 @@ fn engine_kinds_register_with_checkable_schemas() {
             .unwrap()
             .fixed(Path::new("materials.json"))
             .map(Kind::id),
-        Some(MaterialLibrary::ID)
+        Some(MaterialLibrary::ID.as_str())
     );
     let schema = kind.schema();
     crate::json_schema::check_schema(schema).unwrap();
@@ -127,8 +127,8 @@ fn engine_kinds_register_with_checkable_schemas() {
 #[test]
 fn a_headed_kind_requires_both_header_fields_as_constants() {
     let registry = registry();
-    let schema = registry.get(Profile::ID).unwrap().schema();
-    assert_eq!(schema["properties"]["kind"]["const"], Profile::ID);
+    let schema = registry.get(Profile::ID.as_str()).unwrap().schema();
+    assert_eq!(schema["properties"]["kind"]["const"], Profile::ID.as_str());
     assert_eq!(schema["properties"]["version"]["const"], 3);
 }
 
@@ -143,7 +143,7 @@ fn rejects_malformed_registrations() {
         name: String,
     }
     impl EngineKind for Unversioned {
-        const ID: &'static str = "steelgum.unversioned";
+        const ID: KindId = KindId::new("steelgum.unversioned");
         const VERSION: u32 = 1;
         const LABEL: &'static str = "Unversioned";
         const DESCRIPTION: &'static str = "";
@@ -169,7 +169,7 @@ fn rejects_malformed_registrations() {
         version: u32,
     }
     impl EngineKind for Gapped {
-        const ID: &'static str = "steelgum.gapped";
+        const ID: KindId = KindId::new("steelgum.gapped");
         const VERSION: u32 = 2;
         const LABEL: &'static str = "Gapped";
         const DESCRIPTION: &'static str = "";
@@ -192,7 +192,7 @@ fn rejects_malformed_registrations() {
 #[test]
 fn upgrades_each_shipped_version_to_the_current_one() {
     let registry = registry();
-    let kind = registry.get(Profile::ID).unwrap();
+    let kind = registry.get(Profile::ID.as_str()).unwrap();
     let upgraded = kind
         .upgrade(
             json!({"version": 1, "speed": 4.5, "stance": "stand"}),
@@ -232,7 +232,7 @@ fn upgrades_each_shipped_version_to_the_current_one() {
 #[test]
 fn loading_refuses_an_older_authored_document_and_names_the_upgrade() {
     let registry = registry();
-    let kind = registry.get(Profile::ID).unwrap();
+    let kind = registry.get(Profile::ID.as_str()).unwrap();
     let older = json!({"version": 2, "walk_speed": 1, "stance": "stand"});
     let error = kind.load(older.clone(), &context()).unwrap_err();
     assert_eq!(error.problems[0].pointer, "/version");
@@ -262,7 +262,7 @@ struct Preferences {
 }
 
 impl EngineKind for Preferences {
-    const ID: &'static str = "steelgum.test-preferences";
+    const ID: KindId = KindId::new("steelgum.test-preferences");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Test preferences";
     const DESCRIPTION: &'static str = "A per-user kind for registry tests.";
@@ -298,13 +298,13 @@ impl EngineKind for Preferences {
 fn a_per_user_kind_upgrades_on_load() {
     let mut registry = KindRegistry::default();
     registry.register::<Preferences>().unwrap();
-    let kind = registry.get(Preferences::ID).unwrap();
+    let kind = registry.get(Preferences::ID.as_str()).unwrap();
     let upgraded = kind
         .upgrade_per_user(json!({"dark": true}), &context(), None)
         .unwrap();
     assert_eq!(
         upgraded.value,
-        json!({"kind": Preferences::ID, "version": 2, "theme": "dark"})
+        json!({"kind": Preferences::ID.as_str(), "version": 2, "theme": "dark"})
     );
     assert_eq!(upgraded.migrated_from, Some(1));
     let error = kind.load(json!({"dark": true}), &context()).unwrap_err();
@@ -315,7 +315,7 @@ fn a_per_user_kind_upgrades_on_load() {
 fn identifies_a_document_by_its_header() {
     let registry = registry();
     let kind = registry.identify(&current(1.0, json!([]))).unwrap();
-    assert_eq!(kind.id(), Profile::ID);
+    assert_eq!(kind.id(), Profile::ID.as_str());
     assert_eq!(
         registry
             .identify(&json!({"kind": "steelgum.unknown", "version": 1}))
@@ -331,7 +331,7 @@ fn identifies_a_document_by_its_header() {
 #[test]
 fn reports_each_problem_at_its_pointer() {
     let registry = registry();
-    let kind = registry.get(Profile::ID).unwrap();
+    let kind = registry.get(Profile::ID.as_str()).unwrap();
     let pointers = |value| -> Vec<String> {
         kind.load(value, &context())
             .unwrap_err()
@@ -341,7 +341,7 @@ fn reports_each_problem_at_its_pointer() {
             .collect()
     };
     assert_eq!(
-        pointers(json!({"kind": Profile::ID, "version": 4})),
+        pointers(json!({"kind": Profile::ID.as_str(), "version": 4})),
         ["/version"]
     );
     assert_eq!(pointers(json!({"walk_speed": 1})), ["/version"]);
@@ -369,8 +369,7 @@ fn checks_material_rules_with_pointers() {
         named_files: crate::kinds::NamedFiles::Check,
     };
     let kind = engine_kind::<MaterialLibrary>().unwrap();
-    let library =
-        |materials| json!({"kind": MaterialLibrary::ID, "version": 2, "materials": materials});
+    let library = |materials| json!({"kind": MaterialLibrary::ID.as_str(), "version": 2, "materials": materials});
     let paint = json!({"id": "paint", "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c31", "name": "Paint", "roughness": 0.5,
                        "uv": {"projection": "world_box", "tile_size": 1}});
     let problem = |value| kind.load(value, &context).unwrap_err().problems[0].clone();
@@ -417,7 +416,7 @@ struct Light {
 }
 
 impl EngineKind for Lights {
-    const ID: &'static str = "steelgum.test-lights";
+    const ID: KindId = KindId::new("steelgum.test-lights");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Test lights";
     const DESCRIPTION: &'static str = "A kind for identity keyword tests.";
@@ -464,7 +463,7 @@ impl EngineKind for Lights {
 fn a_kind_marks_its_records_and_references() {
     let mut registry = KindRegistry::default();
     registry.register::<Lights>().unwrap();
-    let kind = registry.get(Lights::ID).unwrap();
+    let kind = registry.get(Lights::ID.as_str()).unwrap();
     let light = &kind.schema()["$defs"]["Light"];
     assert_eq!(light["x-steelgum-record"], "object");
     assert_eq!(light["properties"]["tints"]["x-steelgum-ref"], "material");
@@ -507,7 +506,7 @@ fn rejects_a_kind_that_marks_an_unknown_record_kind() {
         primary: String,
     }
     impl EngineKind for Arsenal {
-        const ID: &'static str = "steelgum.test-arsenal";
+        const ID: KindId = KindId::new("steelgum.test-arsenal");
         const VERSION: u32 = 1;
         const LABEL: &'static str = "Test arsenal";
         const DESCRIPTION: &'static str = "";

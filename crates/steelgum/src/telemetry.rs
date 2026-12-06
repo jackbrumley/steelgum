@@ -15,7 +15,9 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
+use crate::kinds::{
+    EngineKind, KindContext, KindId, Location, Problem, Scope, TextLayout, Unheaded,
+};
 use crate::project::{HudBinding, HudValue};
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -104,7 +106,7 @@ pub struct TelemetryPacket {
 }
 
 impl EngineKind for TelemetryPacket {
-    const ID: &'static str = "steelgum.telemetry-packet";
+    const ID: KindId = KindId::new("steelgum.telemetry-packet");
     const VERSION: u32 = 1;
     const LABEL: &'static str = "Telemetry packet";
     const DESCRIPTION: &'static str =
@@ -147,7 +149,7 @@ impl TelemetryPacket {
     /// write on standard error.
     pub fn line(packet: Packet) -> serde_json::Result<String> {
         let packet = Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             packet,
         };

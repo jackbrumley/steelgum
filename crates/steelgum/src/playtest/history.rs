@@ -19,7 +19,8 @@ use sha2::{Digest as _, Sha256};
 
 use super::{PlaytestError, RunResult, ensure};
 use crate::kinds::{
-    EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded, engine_kind, per_user,
+    EngineKind, KindContext, KindId, Location, Migration, Problem, Scope, Unheaded, engine_kind,
+    per_user,
 };
 
 const RUN_LIMIT: usize = 5;
@@ -46,7 +47,7 @@ pub struct Record {
 }
 
 impl EngineKind for Record {
-    const ID: &'static str = "steelgum.playtest-run";
+    const ID: KindId = KindId::new("steelgum.playtest-run");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Playtest run";
     const DESCRIPTION: &'static str = "The first line of a saved playtest run in the editor's history: when it finished, its evaluated result and its viewport capture.";
@@ -214,7 +215,7 @@ pub fn write_run(
         capture: Capture,
     }
     let header = serde_json::to_vec(&Header {
-        kind: Record::ID,
+        kind: Record::ID.as_str(),
         version: Record::VERSION,
         finished_at,
         result,
@@ -356,7 +357,7 @@ mod tests {
         let saved = fs::read(&path).unwrap();
         let line = saved.split(|byte| *byte == b'\n').next().unwrap();
         let header: serde_json::Value = serde_json::from_slice(line).unwrap();
-        assert_eq!(header["kind"], Record::ID);
+        assert_eq!(header["kind"], Record::ID.as_str());
         assert_eq!(header["version"], Record::VERSION);
         assert!(saved.ends_with(&capture));
         let runs = read_runs(temp.path())?;

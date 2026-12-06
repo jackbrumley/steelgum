@@ -32,7 +32,7 @@ pub fn save_preview_model(
     parts: &[MeshPart],
     expected_sha256: Option<&str>,
 ) -> Result<PreviewModelSave, DocumentError> {
-    if documents::resolve(root, document)?.kind_id() != Some(PreviewModel::ID) {
+    if documents::resolve(root, document)?.kind_id() != Some(PreviewModel::ID.as_str()) {
         return Err(DocumentError::Invalid(format!(
             "{document} is not a preview model file. Name it NAME.preview.json, or put it in a previews folder"
         )));

@@ -79,6 +79,8 @@ pub use identity::Uuid;
 /// each object's `solid` flag with the collision layers it `blocks`. Older
 /// scenes are refused with an error naming `steelgum --upgrade-project`.
 pub const SCENE_VERSION: u32 = 7;
+/// The registered kind ID of scene files.
+pub const SCENE_KIND: kinds::KindId = kinds::KindId::new("steelgum.scene");
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 128;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
@@ -354,7 +356,7 @@ impl Scene {
     /// A new empty scene with a minted UUID.
     fn empty() -> Self {
         Self::new(SceneDocument {
-            kind: <SceneDocument as kinds::EngineKind>::ID.to_owned(),
+            kind: SCENE_KIND.as_str().to_owned(),
             version: SCENE_VERSION,
             uuid: Uuid::mint(),
             environment: None,

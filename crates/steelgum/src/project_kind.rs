@@ -26,8 +26,8 @@ use serde_json::{Map, Value};
 
 use crate::identity::Uuid;
 use crate::kinds::{
-    EngineKind, KindContext, Location, Migration, MigrationContext, NamedFile, Problem, Scope,
-    Unheaded,
+    EngineKind, KindContext, KindId, Location, Migration, MigrationContext, NamedFile, Problem,
+    Scope, Unheaded,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -38,7 +38,7 @@ mod scene_references;
 use super::{MANIFEST_FILE, PROJECT_VERSION, ProjectError, ProjectManifest, ScreenKind};
 
 impl EngineKind for ProjectManifest {
-    const ID: &'static str = "steelgum.project";
+    const ID: KindId = KindId::new("steelgum.project");
     const VERSION: u32 = PROJECT_VERSION;
     const LABEL: &'static str = "Project manifest";
     const DESCRIPTION: &'static str = "The project: its name, starting scene, runner, screens, input actions, gameplay bindings, render settings and the data documents tools may edit.";

@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 
 use crate::identity::Uuid;
 use crate::kinds::{
-    EngineKind, KindContext, Location, Migration, MigrationContext, NamedFile, Problem, Scope,
-    Unheaded,
+    EngineKind, KindContext, KindId, Location, Migration, MigrationContext, NamedFile, Problem,
+    Scope, Unheaded,
 };
 
 use super::{LIBRARY_VERSION, MATERIALS_FILE, MaterialError, MaterialLibrary};
@@ -21,7 +21,7 @@ const DERIVED_KIND: &str = "material";
 const V1_TEXTURE_ROLES: [&str; 3] = ["base_color", "normal", "orm"];
 
 impl EngineKind for MaterialLibrary {
-    const ID: &'static str = "steelgum.surface-materials";
+    const ID: KindId = KindId::new("steelgum.surface-materials");
     const VERSION: u32 = LIBRARY_VERSION;
     const LABEL: &'static str = "Surface materials";
     const DESCRIPTION: &'static str = "The project's PBR surface materials: factors, optional 8-bit PNG texture maps named by their file UUIDs, and box-projected UVs. Scene objects name one with `material`.";

@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 use crate::declaration::StateKey;
 use crate::identity::valid_label;
 use crate::kinds::{
-    EngineKind, FileBase, KindContext, Location, Migration, NamedFile, NamedFiles, Problem, Scope,
-    TextLayout, Unheaded,
+    EngineKind, FileBase, KindContext, KindId, Location, Migration, NamedFile, NamedFiles, Problem,
+    Scope, TextLayout, Unheaded,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -59,7 +59,7 @@ pub use solve::{
 };
 
 /// The registered kind ID, also written at the top of every profile.
-pub const CAMERA_PROFILE_KIND: &str = "steelgum.camera-profile";
+pub const CAMERA_PROFILE_KIND: KindId = KindId::new("steelgum.camera-profile");
 const CAMERA_PROFILE_VERSION: u32 = 4;
 /// The most rigs one profile may hold.
 pub const MAX_RIGS: usize = 32;
@@ -112,7 +112,7 @@ pub struct CameraProfile {
 }
 
 impl EngineKind for CameraProfile {
-    const ID: &'static str = CAMERA_PROFILE_KIND;
+    const ID: KindId = CAMERA_PROFILE_KIND;
     const VERSION: u32 = CAMERA_PROFILE_VERSION;
     const LABEL: &'static str = "Camera profile";
     const DESCRIPTION: &'static str = "Named camera rigs a game switches between: first person at an eye point or joint with parts of the body hidden, a shoulder camera with collision pull-in and an aim offset, and an orbit or overview; each with default, aim and zoom fields of view and blend times. Also render-to-texture lenses such as optics, mirrors and screens.";
@@ -530,7 +530,7 @@ pub fn load_profile(root: &Path) -> Result<Option<(PathBuf, CameraProfile)>, Pro
     let listed: Vec<PathBuf> = crate::documents::registered(root)
         .map_err(|error| ProfileLoadError::Documents(Box::new(error)))?
         .into_iter()
-        .filter(|(_, kind)| kind == CAMERA_PROFILE_KIND)
+        .filter(|(_, kind)| kind == CAMERA_PROFILE_KIND.as_str())
         .map(|(path, _)| path)
         .collect();
     match listed.as_slice() {

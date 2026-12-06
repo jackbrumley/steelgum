@@ -188,7 +188,7 @@ impl Scene {
 
 /// The kind ID scene files store in their header.
 pub(crate) fn kind_id() -> &'static str {
-    <SceneDocument as EngineKind>::ID
+    <SceneDocument as EngineKind>::ID.as_str()
 }
 
 impl Scene {

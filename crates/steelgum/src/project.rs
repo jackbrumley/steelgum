@@ -207,7 +207,7 @@ impl ProjectManifest {
     /// A new manifest for a project a tool creates, with a minted UUID.
     pub fn new(name: String, scene: crate::identity::Uuid) -> Self {
         Self {
-            kind: <Self as crate::kinds::EngineKind>::ID.to_owned(),
+            kind: <Self as crate::kinds::EngineKind>::ID.as_str().to_owned(),
             version: PROJECT_VERSION,
             uuid: crate::identity::Uuid::mint(),
             name,

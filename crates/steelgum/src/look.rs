@@ -25,7 +25,8 @@ use crate::animation::Transform;
 use crate::documents::{self, DocumentError, DocumentReceipt};
 use crate::json_patch::PatchOp;
 use crate::kinds::{
-    EngineKind, FileBase, KindContext, Location, NamedFile, NamedFiles, Problem, Scope, Unheaded,
+    EngineKind, FileBase, KindContext, KindId, Location, NamedFile, NamedFiles, Problem, Scope,
+    Unheaded,
 };
 use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path};
 
@@ -158,7 +159,7 @@ impl AssetLook {
     /// A look of the base alone.
     pub fn of(name: impl Into<String>, base: PathBuf) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: LOOK_VERSION,
             name: name.into(),
             base,
@@ -286,7 +287,7 @@ fn model_file(
 }
 
 impl EngineKind for AssetLook {
-    const ID: &'static str = "steelgum.asset-look";
+    const ID: KindId = KindId::new("steelgum.asset-look");
     const VERSION: u32 = LOOK_VERSION;
     const LABEL: &'static str = "Asset look";
     const DESCRIPTION: &'static str = "A base model, skinned layers bound to its skeleton by joint name, and rigid attachments on its joints. The editor's Asset Studio shows, poses and saves looks.";
@@ -353,7 +354,7 @@ pub fn folder(root: &Path) -> Result<Option<PathBuf>, DocumentError> {
     Ok(manifest
         .data_documents
         .iter()
-        .find(|declared| declared.kind == AssetLook::ID)
+        .find(|declared| declared.kind == AssetLook::ID.as_str())
         .and_then(|declared| declared.folder.clone()))
 }
 
@@ -410,7 +411,7 @@ fn declare_folder(root: &Path) -> Result<PathBuf, DocumentError> {
         "id": DEFAULT_DECLARATION,
         "label": "Asset looks",
         "folder": DEFAULT_FOLDER,
-        "kind": AssetLook::ID,
+        "kind": AssetLook::ID.as_str(),
     });
     let operation = match manifest.node.get("data_documents") {
         Some(_) => PatchOp::Add {

@@ -15,7 +15,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use steelgum::kinds::per_user;
-use steelgum::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
+use steelgum::kinds::{
+    EngineKind, KindContext, KindId, Location, Migration, Problem, Scope, Unheaded,
+};
 use steelgum_platform::error_chain::ErrorChain;
 
 const LAYOUT_FILE: &str = "layout.json";
@@ -49,7 +51,7 @@ pub(crate) struct LayoutFile {
 impl Default for LayoutFile {
     fn default() -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             navigation_width: None,
             properties_width: None,
@@ -58,7 +60,7 @@ impl Default for LayoutFile {
 }
 
 impl EngineKind for LayoutFile {
-    const ID: &'static str = "steelgum.editor-layout";
+    const ID: KindId = KindId::new("steelgum.editor-layout");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Editor layout";
     const DESCRIPTION: &'static str = "The widths a person dragged the Steelgum editor's navigation and properties sidebars to, on this computer.";
@@ -185,7 +187,7 @@ mod tests {
         assert_eq!(layout.properties_width, Some(300.5));
         assert!(notice.is_some_and(|notice| notice.contains("version 1 to version 2")));
         let saved: Value = serde_json::from_slice(&std::fs::read(state.path().join(LAYOUT_FILE))?)?;
-        assert_eq!(saved["kind"], LayoutFile::ID);
+        assert_eq!(saved["kind"], LayoutFile::ID.as_str());
         assert_eq!(saved["navigation_width"].as_f64(), Some(240.));
         let (again, notice) = LayoutFile::read(state.path())?;
         assert_eq!(again, layout);

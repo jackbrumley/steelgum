@@ -23,8 +23,8 @@ use thiserror::Error;
 
 use super::Uuid;
 use crate::kinds::{
-    self, EngineKind, EngineKindsError, KindContext, KindError, Location, NamedFiles, Problem,
-    Scope, Unheaded,
+    self, EngineKind, EngineKindsError, KindContext, KindError, KindId, Location, NamedFiles,
+    Problem, Scope, Unheaded,
 };
 use crate::project::{ProjectError, resolve_project_path, validate_relative};
 use steelgum_platform::error_chain::ErrorChain;
@@ -71,7 +71,7 @@ pub struct FileIdentity {
 }
 
 impl EngineKind for FileIdentity {
-    const ID: &'static str = "steelgum.file-identity";
+    const ID: KindId = KindId::new("steelgum.file-identity");
     const VERSION: u32 = FILE_IDENTITY_VERSION;
     const LABEL: &'static str = "File identity";
     const DESCRIPTION: &'static str = "The UUID of the project file beside this `.uid` sidecar, such as a PNG texture or a GLB model, and optionally its provenance: source, author, SPDX licence, purchase and import date. Authored data refers to the file by this UUID. Tools write sidecars; never write, edit or copy one by hand.";
@@ -130,7 +130,7 @@ impl EngineKind for FileIdentity {
 impl FileIdentity {
     fn new(uuid: Uuid, provenance: Option<Provenance>) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             uuid,
             provenance,

@@ -77,7 +77,7 @@ impl ManifestTargets<'_> {
         let Some(files) = self.identified else {
             return;
         };
-        let kind = <PreviewModel as crate::kinds::EngineKind>::ID;
+        let kind = <PreviewModel as crate::kinds::EngineKind>::ID.as_str();
         for (uuid, path) in files.of_kind(kind) {
             out.file_definition(path, uuid, RefKind::PreviewModelFile, IdKind::PreviewModel);
         }

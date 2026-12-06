@@ -224,7 +224,7 @@ impl MaterialLibrary {
     /// An empty library at the current version.
     pub fn empty() -> Self {
         Self {
-            kind: <Self as crate::kinds::EngineKind>::ID.to_owned(),
+            kind: <Self as crate::kinds::EngineKind>::ID.as_str().to_owned(),
             version: LIBRARY_VERSION,
             materials: Vec::new(),
         }

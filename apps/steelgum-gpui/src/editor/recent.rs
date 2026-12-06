@@ -17,7 +17,9 @@ use serde_json::{Value, json};
 
 use super::Project;
 use steelgum::kinds::per_user;
-use steelgum::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
+use steelgum::kinds::{
+    EngineKind, KindContext, KindId, Location, Migration, Problem, Scope, Unheaded,
+};
 use steelgum_platform::error_chain::ErrorChain;
 
 const RECENT_LIMIT: usize = 8;
@@ -100,7 +102,7 @@ pub(crate) struct ProjectHistory {
 impl Default for ProjectHistory {
     fn default() -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             active: None,
             recent: Vec::new(),
@@ -109,7 +111,7 @@ impl Default for ProjectHistory {
 }
 
 impl EngineKind for ProjectHistory {
-    const ID: &'static str = "steelgum.recent-projects";
+    const ID: KindId = KindId::new("steelgum.recent-projects");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Recent projects";
     const DESCRIPTION: &'static str = "The project the Steelgum editor reopens at startup and the projects opened before it on this computer.";
@@ -317,7 +319,7 @@ mod tests {
         assert_eq!(read.recent.len(), 1);
         let saved: Value =
             serde_json::from_slice(&std::fs::read(state.path().join(HISTORY_FILE))?)?;
-        assert_eq!(saved["kind"], ProjectHistory::ID);
+        assert_eq!(saved["kind"], ProjectHistory::ID.as_str());
         assert_eq!(saved["version"], ProjectHistory::VERSION);
         assert_eq!(saved["active"]["worktree"], json!(project.path()));
         Ok(())

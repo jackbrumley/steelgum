@@ -10,7 +10,7 @@ use super::scripted::PlaytestMode;
 use super::trace::TraceEntry;
 use crate::frame_times::FrameTimes;
 use crate::kinds::{
-    EngineKind, KindContext, KindError, Location, Problem, Scope, TextLayout, Unheaded,
+    EngineKind, KindContext, KindError, KindId, Location, Problem, Scope, TextLayout, Unheaded,
 };
 use crate::telemetry::{MAX_SCENE_EVENTS, SceneEvent};
 use schemars::JsonSchema;
@@ -63,7 +63,7 @@ pub struct PrintedReport {
 }
 
 impl EngineKind for PrintedReport {
-    const ID: &'static str = "steelgum.playtest-report";
+    const ID: KindId = KindId::new("steelgum.playtest-report");
     const VERSION: u32 = 1;
     const LABEL: &'static str = "Playtest report";
     const DESCRIPTION: &'static str = "What a game runner observed while it played one playtest route: triggers, scene events, assertions, state and frame times.";
@@ -87,7 +87,7 @@ impl PrintedReport {
     /// The report with the header, for a runner to print.
     pub fn new(report: Report) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             report,
         }

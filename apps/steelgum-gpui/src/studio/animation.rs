@@ -16,7 +16,9 @@ use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use steelgum::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
+use steelgum::kinds::{
+    EngineKind, KindContext, KindId, Location, Problem, Scope, TextLayout, Unheaded,
+};
 
 mod font;
 mod layout;
@@ -56,7 +58,7 @@ pub(crate) struct Job {
 }
 
 impl EngineKind for Job {
-    const ID: &'static str = "steelgum.animation-strip-job";
+    const ID: KindId = KindId::new("steelgum.animation-strip-job");
     const VERSION: u32 = 1;
     const LABEL: &'static str = "Animation strip job";
     const DESCRIPTION: &'static str = "An animation strip the editor hands to its own render process: the project, the output folder and the request.";
@@ -92,7 +94,7 @@ pub(crate) fn strip(root: &Path, directory: &Path, arguments: Value) -> Result<V
     std::fs::create_dir_all(directory)
         .with_context(|| format!("Could not create {}", directory.display()))?;
     let job = Job {
-        kind: Job::ID.to_owned(),
+        kind: Job::ID.as_str().to_owned(),
         version: Job::VERSION,
         root: root.to_owned(),
         directory: directory.to_owned(),

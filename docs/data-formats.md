@@ -561,6 +561,8 @@ header:
 
 - `kind` is a registered kind ID: `steelgum.NAME` for engine kinds, and
   `GAME.NAME` for a game's own kinds (see [Game kinds](#game-kinds)).
+  Rust names an engine kind through a `kinds::KindId` constant, which
+  checks the `steelgum.NAME` form when the build evaluates it.
 - `version` is a whole number from 1.
 - Tools write both fields first, `kind` before `version`.
 - A `.uid` sidecar is a file of kind `steelgum.file-identity` too, so it

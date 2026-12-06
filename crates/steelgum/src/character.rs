@@ -120,7 +120,7 @@ pub fn load_profiles(root: &Path) -> Result<Vec<ListedProfile>, String> {
     let listings = crate::documents::list(root).map_err(|error| ErrorChain(&error).to_string())?;
     let mut profiles = Vec::new();
     for listing in listings {
-        if listing.kind != CHARACTER_PROFILE_KIND {
+        if listing.kind != CHARACTER_PROFILE_KIND.as_str() {
             continue;
         }
         let profile = load_profile(root, &listing.path)?;

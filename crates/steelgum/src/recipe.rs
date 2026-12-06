@@ -18,7 +18,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::{
-    EngineKind, FileBase, KindContext, Location, NamedFile, Problem, Scope, TextLayout, Unheaded,
+    EngineKind, FileBase, KindContext, KindId, Location, NamedFile, Problem, Scope, TextLayout,
+    Unheaded,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -38,7 +39,7 @@ pub use texture_steps::{
 };
 
 /// The registered kind ID, also written at the top of every recipe.
-pub const RECIPE_KIND: &str = "steelgum.recipe";
+pub const RECIPE_KIND: KindId = KindId::new("steelgum.recipe");
 /// The recipe format version. The step scripts shipped with Steelgum read
 /// exactly this version, so a script and the format change together.
 pub const RECIPE_VERSION: u32 = 1;
@@ -202,7 +203,7 @@ pub struct FileUse {
 }
 
 impl EngineKind for Recipe {
-    const ID: &'static str = RECIPE_KIND;
+    const ID: KindId = RECIPE_KIND;
     const VERSION: u32 = RECIPE_VERSION;
     const LABEL: &'static str = "Recipe";
     const DESCRIPTION: &'static str = "One content step Steelgum runs in Blender: blockout (a mesh from primitives with booleans and bevels), uv_unwrap, bake (PBR maps from a model's materials or a high-poly model), decimate, lods, procedural_texture (camo, metal, fabric or rubber with edge scuffs, scratches and dirt, baked to PBR maps), decal (text or an image on a model's base colour) or render_preview. Inputs and outputs are project files; outputs are written as new files and inputs are never changed. Run it with steelgum_run_recipe.";
@@ -272,7 +273,7 @@ pub fn list(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut recipes: Vec<PathBuf> = crate::documents::registered(root)
         .map_err(|error| ErrorChain(&error).to_string())?
         .into_iter()
-        .filter(|(_, kind)| kind == RECIPE_KIND)
+        .filter(|(_, kind)| kind == RECIPE_KIND.as_str())
         .map(|(path, _)| path)
         .collect();
     recipes.sort();

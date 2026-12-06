@@ -19,7 +19,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use steelgum::identity::Uuid;
 use steelgum::kinds::per_user;
-use steelgum::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
+use steelgum::kinds::{
+    EngineKind, KindContext, KindId, Location, Migration, Problem, Scope, Unheaded,
+};
 
 /// The folder keeps the name of the first store layout; the header now
 /// carries the version.
@@ -80,7 +82,7 @@ pub(crate) struct Store {
 }
 
 impl EngineKind for Store {
-    const ID: &'static str = "steelgum.review-flags";
+    const ID: KindId = KindId::new("steelgum.review-flags");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Review flags";
     const DESCRIPTION: &'static str =
@@ -112,7 +114,7 @@ impl EngineKind for Store {
 impl Store {
     fn empty(worktree: &Path) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             next: 0,
             worktree: worktree.to_owned(),
@@ -329,7 +331,7 @@ mod tests {
         let flags = list(state.path(), &worktree)?;
         assert_eq!(flags[0].object_id, "door");
         let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
-        assert_eq!(saved["kind"], Store::ID);
+        assert_eq!(saved["kind"], Store::ID.as_str());
         assert_eq!(saved["version"], Store::VERSION);
         Ok(())
     }

@@ -9,7 +9,7 @@
 //! own descriptions.
 
 use steelgum::assets::AssetType;
-use steelgum::kinds::EngineKind;
+use steelgum::kinds::{EngineKind, KindId};
 
 /// What an operation does to the project.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -36,7 +36,7 @@ pub(crate) enum Action {
 pub(crate) enum Kinds {
     None,
     /// These engine kinds, by kind ID.
-    Listed(&'static [&'static str]),
+    Listed(&'static [KindId]),
     /// Every registered kind, the engine's and the game's.
     Every,
 }
@@ -55,7 +55,7 @@ pub(crate) struct Operation {
 }
 
 impl Operation {
-    const fn kinds(mut self, kinds: &'static [&'static str]) -> Self {
+    const fn kinds(mut self, kinds: &'static [KindId]) -> Self {
         self.kinds = Kinds::Listed(kinds);
         self
     }
@@ -160,7 +160,7 @@ pub(crate) const OPERATIONS: &[Operation] = &[
         &["panel.objects"],
         &[],
     )
-    .kinds(&["steelgum.scene"]),
+    .kinds(&[steelgum::SCENE_KIND]),
     op(
         "scene.edit",
         "steelgum::scene_ops through live_bridge::authoring_tools::edit_scene",
@@ -169,7 +169,7 @@ pub(crate) const OPERATIONS: &[Operation] = &[
         &[],
         &[],
     )
-    .kinds(&["steelgum.scene"]),
+    .kinds(&[steelgum::SCENE_KIND]),
     op(
         "document.read",
         "steelgum::documents: the project's documents and the registered kinds",
@@ -288,7 +288,7 @@ pub(crate) const OPERATIONS: &[Operation] = &[
         &["recipe.run", "recipe.cancel"],
         &["steelgum --run-recipe"],
     )
-    .kinds(&["steelgum.recipe"]),
+    .kinds(&[steelgum::recipe::RECIPE_KIND]),
     op(
         "animation.strip",
         "studio::animation::strip",

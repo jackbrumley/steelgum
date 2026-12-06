@@ -57,7 +57,7 @@ fn dressed() -> AssetLook {
 }
 
 fn pointers(root: &Path, value: serde_json::Value) -> Vec<String> {
-    let kind = engine().unwrap().get(AssetLook::ID).unwrap();
+    let kind = engine().unwrap().get(AssetLook::ID.as_str()).unwrap();
     let context = KindContext {
         root,
         document: Path::new("looks/walker.json"),
@@ -77,7 +77,7 @@ fn pointers(root: &Path, value: serde_json::Value) -> Vec<String> {
 fn registers_with_a_checkable_schema() {
     let kind = engine()
         .unwrap()
-        .get(AssetLook::ID)
+        .get(AssetLook::ID.as_str())
         .expect("looks are registered");
     assert_eq!(kind.version(), LOOK_VERSION);
     assert_eq!(kind.location(), Location::Declared);
@@ -136,7 +136,7 @@ fn accepts_a_dressed_look_and_reports_each_problem_where_it_is() {
 #[test]
 fn checks_only_its_own_data_when_named_files_are_skipped() {
     let empty = tempfile::tempdir().unwrap();
-    let kind = engine().unwrap().get(AssetLook::ID).unwrap();
+    let kind = engine().unwrap().get(AssetLook::ID.as_str()).unwrap();
     let context = |named_files| KindContext {
         root: empty.path(),
         document: Path::new("looks/walker.json"),

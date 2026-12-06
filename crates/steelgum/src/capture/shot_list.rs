@@ -20,7 +20,9 @@ use serde_json::{Map, Value};
 use super::{CaptureError, CaptureInterface, check_shot};
 use crate::camera::OrbitView;
 use crate::identity;
-use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
+use crate::kinds::{
+    EngineKind, KindContext, KindId, Location, Problem, Scope, TextLayout, Unheaded,
+};
 
 /// Frames before the first shot, while models, textures and shaders load.
 pub const WARM_UP_FRAMES: u32 = 240;
@@ -41,7 +43,7 @@ pub struct ShotList {
 }
 
 impl EngineKind for ShotList {
-    const ID: &'static str = "steelgum.capture-shot-list";
+    const ID: KindId = KindId::new("steelgum.capture-shot-list");
     const VERSION: u32 = 1;
     const LABEL: &'static str = "Capture shot list";
     const DESCRIPTION: &'static str =
@@ -141,7 +143,7 @@ impl ShotList {
     /// A list of checked shots with the header, for the runner to read.
     pub fn new(offscreen: bool, shots: Vec<Shot>) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             offscreen,
             shots,

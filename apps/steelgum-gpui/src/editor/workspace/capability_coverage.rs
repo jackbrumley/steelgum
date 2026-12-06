@@ -405,7 +405,7 @@ fn operations_name_registered_document_kinds() {
     for operation in OPERATIONS {
         if let Kinds::Listed(kinds) = operation.kinds {
             for kind in kinds {
-                if registry.get(kind).is_none() {
+                if registry.get(kind.as_str()).is_none() {
                     problems.push(format!("{}: {kind} is not a registered kind", operation.id));
                 }
             }

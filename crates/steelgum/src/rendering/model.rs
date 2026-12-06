@@ -16,8 +16,8 @@ use serde_json::Value;
 
 use crate::identity::Uuid;
 use crate::kinds::{
-    EngineKind, KindContext, Location, Migration, MigrationContext, NamedFile, Problem, Scope,
-    TextLayout, Unheaded,
+    EngineKind, KindContext, KindId, Location, Migration, MigrationContext, NamedFile, Problem,
+    Scope, TextLayout, Unheaded,
 };
 
 use super::material::{ImageRef, PbrMaterial};
@@ -114,7 +114,7 @@ impl PreviewModel {
     /// A new preview model file a tool writes, with a minted UUID.
     pub fn new(parts: Vec<MeshPart>) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: PREVIEW_MODEL_VERSION,
             uuid: Uuid::mint(),
             parts,
@@ -134,7 +134,7 @@ impl PreviewModel {
 }
 
 impl EngineKind for PreviewModel {
-    const ID: &'static str = "steelgum.preview-model";
+    const ID: KindId = KindId::new("steelgum.preview-model");
     const VERSION: u32 = PREVIEW_MODEL_VERSION;
     const LABEL: &'static str = "Preview model";
     const DESCRIPTION: &'static str = "Static triangle geometry baked from a game's visual assets, drawn in place of scene objects that `rendering.scenes[].preview_models` name.";

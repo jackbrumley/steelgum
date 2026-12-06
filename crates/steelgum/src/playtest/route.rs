@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use super::{PlaytestError, ROUTE_DIRECTORY};
 use crate::identity::Uuid;
 use crate::kinds::{
-    EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded, engine_kind,
+    EngineKind, KindContext, KindId, Location, Migration, Problem, Scope, Unheaded, engine_kind,
 };
 use crate::references::RefKind;
 use crate::scene_directory::SceneDirectory;
@@ -100,7 +100,7 @@ pub(crate) struct RouteTransition {
 }
 
 impl EngineKind for RouteInfo {
-    const ID: &'static str = "steelgum.playtest-route";
+    const ID: KindId = KindId::new("steelgum.playtest-route");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Playtest route";
     const DESCRIPTION: &'static str = "A scripted playtest a game's runner plays headlessly: the scene it starts in, its steps and what it expects. The game's runner owns every field this schema does not list.";

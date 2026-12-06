@@ -251,7 +251,10 @@ fn dispatch<T: EngineKind + Send + Sync + 'static>(
     mut typed: MessageWriter<Reloaded<T>>,
     mut rejected: MessageWriter<ReloadRejected>,
 ) {
-    for changed in documents.read().filter(|changed| changed.kind == T::ID) {
+    for changed in documents
+        .read()
+        .filter(|changed| changed.kind == T::ID.as_str())
+    {
         // The watcher already checked the value against T's schema, so this
         // only fails if the schema and the type disagree: a Steelgum defect.
         match serde_json::from_value::<T>(Value::clone(&changed.value)) {
@@ -264,7 +267,7 @@ fn dispatch<T: EngineKind + Send + Sync + 'static>(
             Err(error) => {
                 let reason = format!(
                     "the checked document does not fit {}: {}",
-                    T::ID,
+                    T::ID.as_str(),
                     ErrorChain(&error)
                 );
                 steelgum_platform::log::error(format_args!(

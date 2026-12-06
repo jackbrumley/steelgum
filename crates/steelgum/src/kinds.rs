@@ -43,6 +43,7 @@ use steelgum_platform::error_chain::ErrorChain;
 pub mod game;
 pub mod header;
 pub mod history;
+mod id;
 mod migration;
 pub mod pattern;
 pub mod per_user;
@@ -54,6 +55,7 @@ pub use crate::json_schema::Problem;
 pub use crate::json_schema::identity::{IdentitySite, SiteRole};
 pub use game::{GameKindDeclaration, ProjectGame, ProjectKindsError};
 pub use header::{FileHeader, HeaderError, Scope, UPGRADE_COMMAND, Unheaded};
+pub use id::KindId;
 pub use migration::{LabelIndex, Migration, MigrationContext};
 pub use registry::{EngineKindsError, KindRegistry, engine, engine_kind, load, read_exchange};
 pub use upgrade::{LEDGER_FILE, ProjectUpgrade, UpgradeError, UpgradedFile, upgrade_project};
@@ -71,8 +73,9 @@ pub const ENGINE_NAMESPACE: &str = "steelgum";
 /// next version. Doc comments and `#[schemars(...)]` ranges on the type
 /// become the schema an agent reads to author the document.
 pub trait EngineKind: Serialize + DeserializeOwned + JsonSchema {
-    /// `steelgum.NAME`, where NAME uses lowercase letters, digits, `-` and `_`.
-    const ID: &'static str;
+    /// `steelgum.NAME`, where NAME uses lowercase letters, digits, `-` and
+    /// `_`. [`KindId::new`] checks it when the build evaluates the constant.
+    const ID: KindId;
     const VERSION: u32;
     const LABEL: &'static str;
     /// What the document configures, for agents choosing a kind.
@@ -448,6 +451,8 @@ mod exchange_tests;
 mod header_tests;
 #[cfg(test)]
 mod history_tests;
+#[cfg(test)]
+mod id_tests;
 #[cfg(test)]
 mod loader_fuzz_tests;
 #[cfg(test)]

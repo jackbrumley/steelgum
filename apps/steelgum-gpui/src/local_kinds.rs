@@ -42,9 +42,12 @@ fn registry() -> Result<&'static KindRegistry> {
 
 /// The registered kind of an editor file type.
 pub(crate) fn kind<T: EngineKind>() -> Result<&'static Kind> {
-    registry()?
-        .get(T::ID)
-        .with_context(|| format!("{} is not registered among the editor kinds", T::ID))
+    registry()?.get(T::ID.as_str()).with_context(|| {
+        format!(
+            "{} is not registered among the editor kinds",
+            T::ID.as_str()
+        )
+    })
 }
 
 #[cfg(test)]

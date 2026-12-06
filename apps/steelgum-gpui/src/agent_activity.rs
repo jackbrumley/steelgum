@@ -24,7 +24,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 use steelgum::kinds::per_user;
-use steelgum::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
+use steelgum::kinds::{
+    EngineKind, KindContext, KindId, Location, Migration, Problem, Scope, Unheaded,
+};
 
 mod images;
 pub(crate) mod sessions;
@@ -216,7 +218,7 @@ pub(crate) struct ActivityLog {
 }
 
 impl EngineKind for ActivityLog {
-    const ID: &'static str = "steelgum.agent-activity";
+    const ID: KindId = KindId::new("steelgum.agent-activity");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Agent activity log";
     const DESCRIPTION: &'static str = "What agents did through Steelgum's MCP tools in one worktree: a header line, then one JSON entry per tool call.";
@@ -257,7 +259,7 @@ impl EngineKind for ActivityLog {
 impl ActivityLog {
     fn new(entries: Vec<Entry>) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             entries,
         }

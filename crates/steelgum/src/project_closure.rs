@@ -191,7 +191,7 @@ fn add_document_files(
         .map_err(DocumentError::from)?
         .and_then(|manifest| manifest.assets);
     let mut pending: Vec<(PathBuf, &Kind)> = Vec::new();
-    if let Some(manifest) = engine.get(<ProjectManifest as kinds::EngineKind>::ID) {
+    if let Some(manifest) = engine.get(<ProjectManifest as kinds::EngineKind>::ID.as_str()) {
         pending.push((PathBuf::from(crate::project::MANIFEST_FILE), manifest));
     }
     for (document, kind_id) in documents::registered(root)? {

@@ -19,7 +19,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use steelgum::job::{JobControl, spawn, wait};
-use steelgum::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
+use steelgum::kinds::{
+    EngineKind, KindContext, KindId, Location, Problem, Scope, TextLayout, Unheaded,
+};
 use steelgum_platform::error_chain::ErrorChain;
 
 pub(crate) mod animation;
@@ -59,7 +61,7 @@ pub(crate) struct Outcome {
 }
 
 impl EngineKind for Outcome {
-    const ID: &'static str = "steelgum.render-result";
+    const ID: KindId = KindId::new("steelgum.render-result");
     const VERSION: u32 = 1;
     const LABEL: &'static str = "Render result";
     const DESCRIPTION: &'static str =
@@ -114,7 +116,7 @@ pub(crate) fn render_into(root: &Path, directory: &Path, arguments: Value) -> Re
         (pieces, materials, Default::default(), None)
     };
     let job = Job {
-        kind: Job::ID.to_owned(),
+        kind: Job::ID.as_str().to_owned(),
         version: Job::VERSION,
         root: root.to_owned(),
         directory: directory.clone(),
@@ -249,7 +251,7 @@ fn render_job(job: &Job) -> Result<()> {
             .with_context(|| format!("Could not write {}", path.display()))?;
     }
     let outcome = Outcome {
-        kind: Outcome::ID.to_owned(),
+        kind: Outcome::ID.as_str().to_owned(),
         version: Outcome::VERSION,
         bounds: rendered.bounds,
     };

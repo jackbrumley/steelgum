@@ -7,8 +7,8 @@ use std::sync::OnceLock;
 use serde_json::Value;
 
 use super::{
-    ENGINE_NAMESPACE, EngineKind, FileHeader, HeaderError, Kind, KindContext, KindError, Location,
-    Migration, Problem, Scope, header,
+    EngineKind, FileHeader, HeaderError, Kind, KindContext, KindError, Location, Migration,
+    Problem, Scope, header,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -28,15 +28,8 @@ impl KindRegistry {
     /// Register an engine kind, deriving its schema and checking that the
     /// schema uses only keywords Steelgum validates.
     pub fn register<T: EngineKind>(&mut self) -> Result<(), String> {
-        let id = T::ID;
-        let name = id
-            .strip_prefix(ENGINE_NAMESPACE)
-            .and_then(|name| name.strip_prefix('.'));
-        if !name.is_some_and(crate::identity::valid_label) {
-            return Err(format!(
-                "kind ID {id:?} must be {ENGINE_NAMESPACE}.NAME with a lowercase NAME"
-            ));
-        }
+        // `KindId::new` checked the namespace and name when it was built.
+        let id = T::ID.as_str();
         if self.get(id).is_some() {
             return Err(format!("kind {id:?} is registered twice"));
         }
@@ -227,8 +220,11 @@ pub fn engine() -> Result<&'static KindRegistry, EngineKindsError> {
 
 /// The engine kind a type registered, for typed loading.
 pub fn engine_kind<T: EngineKind>() -> Result<&'static Kind, EngineKindsError> {
-    engine()?.get(T::ID).ok_or_else(|| {
-        EngineKindsError(format!("{} is not listed in register_engine_kinds", T::ID))
+    engine()?.get(T::ID.as_str()).ok_or_else(|| {
+        EngineKindsError(format!(
+            "{} is not listed in register_engine_kinds",
+            T::ID.as_str()
+        ))
     })
 }
 
@@ -247,7 +243,7 @@ pub fn read_exchange<T: EngineKind>(text: &[u8]) -> Result<T, KindError> {
 
 fn typed_kind<T: EngineKind>() -> Result<&'static Kind, KindError> {
     engine_kind::<T>().map_err(|error| KindError {
-        kind: T::ID.to_owned(),
+        kind: T::ID.as_str().to_owned(),
         problems: vec![Problem {
             pointer: String::new(),
             message: ErrorChain(&error).to_string(),

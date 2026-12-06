@@ -302,7 +302,7 @@ mod tests {
             max: [0.5, 1.4, 0.1],
         };
         let job = Job {
-            kind: <Job as steelgum::kinds::EngineKind>::ID.to_owned(),
+            kind: <Job as steelgum::kinds::EngineKind>::ID.as_str().to_owned(),
             version: <Job as steelgum::kinds::EngineKind>::VERSION,
             root: "game".into(),
             directory: "captures".into(),

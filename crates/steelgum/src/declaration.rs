@@ -30,7 +30,7 @@ use serde_json::{Map, Value, json};
 use crate::capture::{CaptureInterface, engine_shot_field};
 use crate::identity::valid_label;
 use crate::json_schema::{Problem, check_schema, validate};
-use crate::kinds::{EngineKind, KindContext, Location, Scope, TextLayout, Unheaded};
+use crate::kinds::{EngineKind, KindContext, KindId, Location, Scope, TextLayout, Unheaded};
 use crate::object_properties::{PropertyDefinition, validate_definitions};
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -175,7 +175,7 @@ impl std::fmt::Display for DeclarationError {
 impl std::error::Error for DeclarationError {}
 
 impl EngineKind for GameDeclaration {
-    const ID: &'static str = "steelgum.game-declaration";
+    const ID: KindId = KindId::new("steelgum.game-declaration");
     const VERSION: u32 = 1;
     const LABEL: &'static str = "Game declaration";
     const DESCRIPTION: &'static str = "What a game publishes and accepts: capture shot fields, published state, route commands, sound events and reserved tools. A runner prints it for the editor.";
@@ -199,7 +199,7 @@ impl EngineKind for GameDeclaration {
 impl Default for GameDeclaration {
     fn default() -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             capture: CaptureDeclaration::default(),
             shot_fields: Vec::new(),

@@ -7,7 +7,9 @@ use anyhow::{Result, bail, ensure};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use steelgum::identity;
-use steelgum::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
+use steelgum::kinds::{
+    EngineKind, KindContext, KindId, Location, Problem, Scope, TextLayout, Unheaded,
+};
 
 pub(crate) use super::posed_request::{ClearanceArgs, PoseArgs, SkinnedAsset};
 
@@ -149,7 +151,7 @@ pub(crate) struct Job {
 }
 
 impl EngineKind for Job {
-    const ID: &'static str = "steelgum.render-job";
+    const ID: KindId = KindId::new("steelgum.render-job");
     const VERSION: u32 = 1;
     const LABEL: &'static str = "Render job";
     const DESCRIPTION: &'static str = "An isolated render the editor hands to its own render process: the resolved pieces, materials, views and image size.";

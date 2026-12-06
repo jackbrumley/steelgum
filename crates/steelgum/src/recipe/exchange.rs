@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Recipe;
 use crate::kinds::{
-    EngineKind, KindContext, KindError, Location, Problem, Scope, TextLayout, Unheaded,
+    EngineKind, KindContext, KindError, KindId, Location, Problem, Scope, TextLayout, Unheaded,
 };
 
 /// What a step script is asked to do.
@@ -42,7 +42,7 @@ impl Job {
         result: PathBuf,
     ) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             recipe,
             files,
@@ -53,7 +53,7 @@ impl Job {
 }
 
 impl EngineKind for Job {
-    const ID: &'static str = "steelgum.recipe-job";
+    const ID: KindId = KindId::new("steelgum.recipe-job");
     const VERSION: u32 = 1;
     const LABEL: &'static str = "Recipe job";
     const DESCRIPTION: &'static str = "What a recipe step script is asked to do: the recipe, the file each of its paths reads or writes, and where previews and the result go.";
@@ -84,7 +84,7 @@ pub struct StepResult {
 }
 
 impl EngineKind for StepResult {
-    const ID: &'static str = "steelgum.recipe-result";
+    const ID: KindId = KindId::new("steelgum.recipe-result");
     const VERSION: u32 = 1;
     const LABEL: &'static str = "Recipe result";
     const DESCRIPTION: &'static str = "How a recipe step script's run ended: the outputs, previews and notes it wrote, or why it failed.";

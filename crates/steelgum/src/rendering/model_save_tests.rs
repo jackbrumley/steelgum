@@ -83,13 +83,13 @@ fn a_new_file_gets_its_header_and_a_minted_uuid() {
     assert_eq!(minted.kind(), crate::references::IdKind::PreviewModel);
     assert_eq!(minted.id(), PREVIEW);
     let value = stored(root);
-    assert_eq!(value["kind"], PreviewModel::ID);
+    assert_eq!(value["kind"], PreviewModel::ID.as_str());
     assert_eq!(value["version"], PreviewModel::VERSION);
     assert_eq!(value["uuid"], minted.uuid().to_string());
     let text = std::fs::read_to_string(root.join(PREVIEW)).unwrap();
     let header = format!(
         r#"{{"kind":"{}","version":{},"uuid":"{}","parts":"#,
-        PreviewModel::ID,
+        PreviewModel::ID.as_str(),
         PreviewModel::VERSION,
         minted.uuid()
     );
@@ -192,11 +192,11 @@ fn edit_document_creates_a_preview_model_with_a_minted_uuid() {
         &patch(json!([{"op": "add", "path": "/parts", "value": parts}])),
     )
     .unwrap();
-    assert_eq!(receipt.kind.as_deref(), Some(PreviewModel::ID));
+    assert_eq!(receipt.kind.as_deref(), Some(PreviewModel::ID.as_str()));
     assert_eq!(receipt.identity[0].action(), IdentityAction::Minted);
     assert!(StaticModel::read(&root.join(name)).is_ok());
     // A new file never brings its own UUID.
-    let brought = json!({"kind": PreviewModel::ID, "version": PreviewModel::VERSION,
+    let brought = json!({"kind": PreviewModel::ID.as_str(), "version": PreviewModel::VERSION,
         "uuid": "01900000-0000-7000-8000-0000000000f3", "parts": parts});
     let error = documents::edit(
         root,

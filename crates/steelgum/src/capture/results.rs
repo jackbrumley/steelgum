@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::frame_times::FrameTimes;
-use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
+use crate::kinds::{
+    EngineKind, KindContext, KindId, Location, Problem, Scope, TextLayout, Unheaded,
+};
 use steelgum_platform::error_chain::ErrorChain;
 
 /// The results file in the capture directory.
@@ -28,7 +30,7 @@ pub struct CaptureResults {
 }
 
 impl EngineKind for CaptureResults {
-    const ID: &'static str = "steelgum.capture-results";
+    const ID: KindId = KindId::new("steelgum.capture-results");
     const VERSION: u32 = 1;
     const LABEL: &'static str = "Capture results";
     const DESCRIPTION: &'static str = "What a game runner measured for each screenshot of a capture run: published state and frame times.";
@@ -69,7 +71,7 @@ impl CaptureResults {
     /// The results of one run, with the header, for the runner to write.
     pub fn new(screenshots: Vec<ScreenshotResult>) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             screenshots,
         }

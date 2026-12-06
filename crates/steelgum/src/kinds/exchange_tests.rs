@@ -1,6 +1,7 @@
 //! Exchange kinds: headed from version 1, no migrations, and only the
 //! current version is read.
 
+use crate::kinds::KindId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -18,7 +19,7 @@ struct Packet {
 }
 
 impl EngineKind for Packet {
-    const ID: &'static str = "steelgum.test-packet";
+    const ID: KindId = KindId::new("steelgum.test-packet");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Test packet";
     const DESCRIPTION: &'static str = "An exchange kind for registry tests.";
@@ -38,7 +39,7 @@ impl EngineKind for Packet {
 
 fn packet_kind(registry: &mut KindRegistry) -> &Kind {
     registry.register::<Packet>().unwrap();
-    registry.get(Packet::ID).unwrap()
+    registry.get(Packet::ID.as_str()).unwrap()
 }
 
 #[test]
@@ -47,20 +48,20 @@ fn an_exchange_kind_reads_only_its_current_version() {
     let kind = packet_kind(&mut registry);
     let read = |value| kind.read_exchange::<Packet>(value);
     assert_eq!(
-        read(json!({"kind": Packet::ID, "version": 2, "tick": 4})).unwrap(),
+        read(json!({"kind": Packet::ID.as_str(), "version": 2, "tick": 4})).unwrap(),
         Packet {
-            kind: Packet::ID.into(),
+            kind: Packet::ID.as_str().into(),
             version: 2,
             tick: 4
         }
     );
     for (value, found) in [
         (
-            json!({"kind": Packet::ID, "version": 1, "tick": 4}),
+            json!({"kind": Packet::ID.as_str(), "version": 1, "tick": 4}),
             Some(1),
         ),
         (
-            json!({"kind": Packet::ID, "version": 3, "tick": 4}),
+            json!({"kind": Packet::ID.as_str(), "version": 3, "tick": 4}),
             Some(3),
         ),
         (json!({"version": 1, "tick": 4}), None),
@@ -68,7 +69,7 @@ fn an_exchange_kind_reads_only_its_current_version() {
     ] {
         let error = read(value).unwrap_err();
         let expected = HeaderError::OtherBuild {
-            kind: Packet::ID.into(),
+            kind: Packet::ID.as_str().into(),
             found,
             current: 2,
         };
@@ -83,7 +84,7 @@ fn an_exchange_kind_reads_only_its_current_version() {
     }
     let wrong = read(json!({"kind": "steelgum.other", "version": 2, "tick": 4})).unwrap_err();
     assert_eq!(wrong.problems[0].pointer, "/kind");
-    let invalid = read(json!({"kind": Packet::ID, "version": 2, "tick": -1})).unwrap_err();
+    let invalid = read(json!({"kind": Packet::ID.as_str(), "version": 2, "tick": -1})).unwrap_err();
     assert_eq!(invalid.problems[0].pointer, "/tick");
 }
 
@@ -120,7 +121,7 @@ macro_rules! exchange_variant {
         }
 
         impl EngineKind for $name {
-            const ID: &'static str = "steelgum.test-variant";
+            const ID: KindId = KindId::new("steelgum.test-variant");
             const VERSION: u32 = 2;
             const LABEL: &'static str = "Variant";
             const DESCRIPTION: &'static str = "A kind registration refuses.";
@@ -209,11 +210,15 @@ fn an_exchange_history_holds_only_the_current_snapshot_and_example() {
     let folder = tempfile::tempdir().unwrap();
     let schemas = folder.path().canonicalize().unwrap();
     assert!(history::write_missing_snapshot(kind, &schemas).unwrap());
-    let packet = history::kind_folder(&schemas, Packet::ID);
-    let example = json!({"kind": Packet::ID, "version": 2, "tick": 1});
+    let packet = history::kind_folder(&schemas, Packet::ID.as_str());
+    let example = json!({"kind": Packet::ID.as_str(), "version": 2, "tick": 1});
     std::fs::write(packet.join(history::EXAMPLE_FILE), example.to_string()).unwrap();
     assert_eq!(history::check(kind, &schemas), Vec::<String>::new());
-    std::fs::write(history::snapshot_path(&schemas, Packet::ID, 1), "{}").unwrap();
+    std::fs::write(
+        history::snapshot_path(&schemas, Packet::ID.as_str(), 1),
+        "{}",
+    )
+    .unwrap();
     let problems = history::check(kind, &schemas);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("not v1.json"), "{}", problems[0]);

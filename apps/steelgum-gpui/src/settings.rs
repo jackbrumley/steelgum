@@ -14,7 +14,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use steelgum::dependencies::{DependencyId, Overrides};
 use steelgum::kinds::per_user::{self, PerUserError};
-use steelgum::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
+use steelgum::kinds::{
+    EngineKind, KindContext, KindId, Location, Migration, Problem, Scope, Unheaded,
+};
 use steelgum_platform::error_chain::ErrorChain;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
@@ -211,7 +213,7 @@ pub(crate) struct SettingsFile {
 }
 
 impl EngineKind for SettingsFile {
-    const ID: &'static str = "steelgum.editor-settings";
+    const ID: KindId = KindId::new("steelgum.editor-settings");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Desktop settings";
     const DESCRIPTION: &'static str = "The Steelgum desktop app's settings on this computer: viewport quality, camera controls and what coding agents may do.";
@@ -257,7 +259,7 @@ impl SettingsFile {
 impl From<Settings> for SettingsFile {
     fn from(settings: Settings) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             viewport: settings.viewport,
             agents: settings.agents,
@@ -447,7 +449,7 @@ mod tests {
         assert!(!settings.viewport.show_fps);
         assert!(settings.agents.mcp_enabled);
         let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-        assert_eq!(saved["kind"], SettingsFile::ID);
+        assert_eq!(saved["kind"], SettingsFile::ID.as_str());
         assert_eq!(saved["version"], SettingsFile::VERSION);
         assert!(Settings::load(&path)?.1.is_none());
         Ok(())

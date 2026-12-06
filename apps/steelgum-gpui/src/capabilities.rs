@@ -70,7 +70,7 @@ impl Surfaces {
     fn entry(&self, operation: &Operation, engine_kinds: &[String]) -> Value {
         let kinds: Vec<&str> = match operation.kinds {
             Kinds::None => Vec::new(),
-            Kinds::Listed(kinds) => kinds.to_vec(),
+            Kinds::Listed(kinds) => kinds.iter().map(|kind| kind.as_str()).collect(),
             Kinds::Every => engine_kinds.iter().map(String::as_str).collect(),
         };
         let usage = |line: &str| {
@@ -135,7 +135,9 @@ pub(crate) fn index(filter: &Filter) -> Result<Value> {
         .filter(|operation| match (&filter.kind, operation.kinds) {
             (None, _) => true,
             (Some(_), Kinds::Every) => true,
-            (Some(kind), Kinds::Listed(kinds)) => kinds.contains(&kind.as_str()),
+            (Some(kind), Kinds::Listed(kinds)) => {
+                kinds.iter().any(|listed| listed.as_str() == kind)
+            }
             (Some(_), Kinds::None) => false,
         })
         .filter(|operation| asset_type.is_none_or(|kind| operation.asset_types.contains(&kind)))

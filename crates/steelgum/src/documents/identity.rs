@@ -445,9 +445,9 @@ pub(super) fn settle(
 /// or a scene by its own kind, any other file as an asset.
 fn file_id_kind(kind: &Kind) -> IdKind {
     let id = kind.id();
-    if id == crate::rendering::model::PreviewModel::ID {
+    if id == crate::rendering::model::PreviewModel::ID.as_str() {
         IdKind::PreviewModel
-    } else if id == crate::SceneDocument::ID {
+    } else if id == crate::SceneDocument::ID.as_str() {
         IdKind::Scene
     } else {
         IdKind::Asset
@@ -460,7 +460,7 @@ fn file_id_kind(kind: &Kind) -> IdKind {
 fn engine_kind<'a>(kinds: &'a KindRegistry, document: &Document) -> Option<&'a Kind> {
     match &document.kind {
         DocumentKind::Manifest => kinds.fixed(&document.path),
-        DocumentKind::Playtest => kinds.get(<RouteInfo as EngineKind>::ID),
+        DocumentKind::Playtest => kinds.get(<RouteInfo as EngineKind>::ID.as_str()),
         DocumentKind::Registered(id) => kinds.get(id),
         DocumentKind::Data(_) => None,
     }

@@ -27,7 +27,8 @@ use serde_json::{Value, json};
 use super::{AnimationError, Clip, Skeleton, invalid};
 use crate::identity::Uuid;
 use crate::kinds::{
-    EngineKind, KindContext, Location, Migration, MigrationContext, Problem, Scope, Unheaded,
+    EngineKind, KindContext, KindId, Location, Migration, MigrationContext, Problem, Scope,
+    Unheaded,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -51,7 +52,7 @@ pub struct ClipFile {
 }
 
 impl EngineKind for ClipFile {
-    const ID: &'static str = "steelgum.animation-clip";
+    const ID: KindId = KindId::new("steelgum.animation-clip");
     const VERSION: u32 = CLIP_VERSION;
     const LABEL: &'static str = "Animation clip";
     const DESCRIPTION: &'static str = "Keyframed local joint curves, root motion and attachment tracks for the skeleton of one GLB, in a `NAME.clip.json` file anywhere in the project. Joint names must be on the skeleton's skin.";
@@ -113,7 +114,7 @@ impl ClipFile {
     /// A new clip file with a new UUID.
     pub fn new(skeleton: PathBuf, clip: Clip) -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: CLIP_VERSION,
             uuid: Uuid::mint(),
             skeleton,

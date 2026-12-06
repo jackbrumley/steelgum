@@ -14,13 +14,14 @@ use crate::kinds::TextLayout;
 use serde_json::Value;
 
 use crate::kinds::{
-    EngineKind, KindContext, Location, Migration, MigrationContext, Problem, Scope, Unheaded,
+    EngineKind, KindContext, KindId, Location, Migration, MigrationContext, Problem, Scope,
+    Unheaded,
 };
 use crate::{SCENE_VERSION, Scene, SceneDocument, SceneError};
 use steelgum_platform::error_chain::ErrorChain;
 
 impl EngineKind for SceneDocument {
-    const ID: &'static str = "steelgum.scene";
+    const ID: KindId = crate::SCENE_KIND;
     const VERSION: u32 = SCENE_VERSION;
     const LABEL: &'static str = "Scene";
     const DESCRIPTION: &'static str = "A scene: boxes that block collision layers, with optional behaviors, movers, interactables, lights and materials, the groups that organise them, and the scene's environment.";

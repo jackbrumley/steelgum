@@ -19,8 +19,8 @@ use super::{ActionId, Binding, BindingError, InputMap, InputMapError};
 use crate::identity::Uuid;
 use crate::kinds::per_user::{self, PerUserError};
 use crate::kinds::{
-    EngineKind, EngineKindsError, KindContext, Location, Migration, MigrationContext, Problem,
-    Scope, Unheaded,
+    EngineKind, EngineKindsError, KindContext, KindId, Location, Migration, MigrationContext,
+    Problem, Scope, Unheaded,
 };
 
 /// The record kind input action UUIDs derive with, as `steelgum.json`'s.
@@ -71,7 +71,7 @@ pub enum BindingMode {
 impl Default for PlayerBindings {
     fn default() -> Self {
         Self {
-            kind: Self::ID.to_owned(),
+            kind: Self::ID.as_str().to_owned(),
             version: Self::VERSION,
             actions: BTreeMap::new(),
         }
@@ -79,7 +79,7 @@ impl Default for PlayerBindings {
 }
 
 impl EngineKind for PlayerBindings {
-    const ID: &'static str = "steelgum.player-bindings";
+    const ID: KindId = KindId::new("steelgum.player-bindings");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Player bindings";
     const DESCRIPTION: &'static str = "The keys and buttons a player rebound in a game, saved outside the project. Actions it does not list keep the project's defaults.";

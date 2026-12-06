@@ -159,7 +159,9 @@ fn own_uuid_kind<'a>(registry: &'a KindRegistry, path: &Path) -> Option<&'a str>
     registry
         .patterned(path)
         .filter(|kind| kind.carries_file_uuid())
-        .filter(|kind| kind.id() != <super::files::FileIdentity as crate::kinds::EngineKind>::ID)
+        .filter(|kind| {
+            kind.id() != <super::files::FileIdentity as crate::kinds::EngineKind>::ID.as_str()
+        })
         .map(|kind| kind.id())
 }
 

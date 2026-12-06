@@ -131,7 +131,7 @@ fn check_sound_events(root: &Path, report: &mut CompatibilityReport) {
     };
     let banks: Vec<_> = listed
         .into_iter()
-        .filter(|(_, kind)| kind == crate::audio::SOUND_BANK_KIND)
+        .filter(|(_, kind)| kind == crate::audio::SOUND_BANK_KIND.as_str())
         .map(|(path, _)| path)
         .collect();
     let reported = |path: &std::path::PathBuf| report.errors.iter().any(|item| item.file == *path);

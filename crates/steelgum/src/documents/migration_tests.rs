@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::*;
-use crate::kinds::{EngineKind, KindContext, Migration, Problem, Scope, UPGRADE_COMMAND, Unheaded};
+use crate::kinds::{
+    EngineKind, KindContext, KindId, Migration, Problem, Scope, UPGRADE_COMMAND, Unheaded,
+};
 use steelgum_platform::error_chain::ErrorChain;
 
 /// Shipped as version 1 with the sun's strength in `sun`, and no `kind`.
@@ -20,7 +22,7 @@ struct Lighting {
 }
 
 impl EngineKind for Lighting {
-    const ID: &'static str = "steelgum.test-lighting";
+    const ID: KindId = KindId::new("steelgum.test-lighting");
     const VERSION: u32 = 2;
     const LABEL: &'static str = "Test lighting";
     const DESCRIPTION: &'static str = "A kind for migration tests.";

@@ -24,7 +24,10 @@ working method, not a replacement for those rules.
 ## 2. Rules checklist (all mandatory)
 
 - **Games drive the engine.** Genre-neutral names and designs. Nothing a
-  game would need code for stays in a game.
+  game would need code for stays in a game. While changing a game, run
+  `python3 scripts/game_audit.py GAME --diff BASE_REF` (BASE_REF is the
+  game's branch point, such as `main`) to see the flags the change adds
+  and removes and its effect on the ledger, before you commit.
 - **One owner per concern.** Go through the owner in `docs/ownership.md`;
   a new concern gets an entry in the same change. Never edit the tables in
   `docs/ownership.md` by hand: add or change the concern in

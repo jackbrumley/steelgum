@@ -11,6 +11,7 @@ The scan heuristics are documented in game_audit_rules.py.
     python3 scripts/game_audit.py GAME_PATH --init --output ledger.json
     python3 scripts/game_audit.py GAME_PATH --update-baseline
     python3 scripts/game_audit.py GAME_PATH --rebaseline-rules-changed --reason "..."
+    python3 scripts/game_audit.py GAME_PATH --diff BASE_REF
 """
 
 import argparse
@@ -18,6 +19,7 @@ import json
 from pathlib import Path
 import sys
 
+import game_audit_diff as diffs
 import game_audit_ledger as ledgers
 from game_ledger_versions import LedgerError
 from game_audit_scan import CATEGORIES, scan
@@ -43,6 +45,10 @@ def parse_arguments(argv):
     action.add_argument("--rebaseline-rules-changed", action="store_true",
                         help="Measure the baseline again after the audit rules changed. "
                              "Needs --reason; refused when the rules have not changed.")
+    action.add_argument("--diff", metavar="BASE_REF",
+                        help="Dry run: list the flags the working tree adds and removes "
+                             "against a Git ref of the game, with the ledger effect. "
+                             "Writes nothing.")
     parser.add_argument("--reason",
                         help="Why --rebaseline-rules-changed is needed; kept in the ledger.")
     parser.add_argument("--json", action="store_true", help="Print the result as JSON.")
@@ -277,6 +283,13 @@ def main(argv=None):
             elif args.rebaseline_rules_changed:
                 ledger = rebaseline(args, inventory, ledger, game)
             check = ledgers.check(ledger, inventory, game)
+
+    if args.diff:
+        note = None if ledger else "the ledger did not load; see the errors"
+        current = diffs.Tree("working tree", inventory, ledger_path, ledger, note, game)
+        result = diffs.compare(game, args.diff, items, current, check)
+        print(diffs.json_report(result) if args.json else diffs.text_report(result))
+        return 0 if check.ok else 1
 
     rows = file_rows(inventory, ledger)
     if args.json:

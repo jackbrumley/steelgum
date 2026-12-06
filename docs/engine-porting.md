@@ -793,6 +793,7 @@ that code, flags what Steelgum should own and stops it from growing:
 python3 scripts/game_audit.py GAME_PATH
 python3 scripts/game_audit.py GAME_PATH --json
 python3 scripts/game_audit.py GAME_PATH --list-flags
+python3 scripts/game_audit.py GAME_PATH --diff BASE_REF
 ```
 
 It counts lines of code (non-blank, non-comment lines) in `src/`, `tests/`,
@@ -822,6 +823,46 @@ The rules are text heuristics, documented beside their patterns in
 `scripts/game_audit_rules.py`, which also holds the rules version. They
 over-report a little: an identifier such as `penetration` counts as physics
 even in a data struct.
+
+### Checking a change as you work
+
+`--diff BASE_REF` is a dry run for the change in progress. It scans the
+game's working tree and the game at `BASE_REF` (a branch, tag or commit of
+the game's repository) with the same rules, and writes nothing:
+
+```sh
+python3 scripts/game_audit.py ../groundsector --diff main
+python3 scripts/game_audit.py ../groundsector --diff main --json
+```
+
+It lists the flags the change adds and removes, grouped by file with their
+lines (removed flags at their lines in `BASE_REF`), then the ledger effect:
+each count before and after, and what the working tree's ledger allows.
+
+```text
+Added flags (1):
+    src/training/flight.rs
+          201  engine-domain: Engine-owned physics (collide)
+
+Removed flags (1), at their lines in main:
+    src/movement/traversal.rs
+            5  tuning-constant: numeric const JUMP_SPEED
+
+Ledger effect:
+    lines              17,695 ->  17,453 (-242)  ledger allows 17,695: within
+    test_lines          3,505 ->   3,618 (+113)  ledger allows 3,505: over by 113
+    engine-domain          99 ->      98 (-1)  ledger allows 109: within
+```
+
+A flag counts as the same in both trees when its file, category, reason
+and line text match, so code that only moved lines adds and removes
+nothing. Each tree applies its own ledger's mapping; when the base has no
+ledger, or one that does not load, the report says so in a note. The
+ledger errors and the exit code are those of the normal check on the
+working tree. `BASE_REF` is read with `git archive`, which leaves the game
+repository untouched, and a game kept in a subfolder of a larger repository
+works too. `--diff` cannot be combined with `--init`, `--update-baseline` or
+`--rebaseline-rules-changed`.
 
 ### The ledger
 

@@ -6,7 +6,7 @@
 //! GAME [--scene PATH] --playtest ROUTE.json [--trace-state]
 //!                                                     play a route headless, print a report
 //! GAME [--scene PATH] --capture SHOTS.json --capture-dir DIR
-//! GAME --describe | --capture-interface | --version | --help
+//! GAME --describe | --version | --help
 //! GAME GAME-COMMAND [VALUE]
 //! ```
 //!
@@ -20,7 +20,6 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use steelgum::capture::INTERFACE_FLAG;
 use steelgum::declaration::DESCRIBE_FLAG;
 use steelgum::playtest::TRACE_STATE_FLAG;
 
@@ -43,7 +42,6 @@ pub(crate) enum Command {
     Help,
     Version,
     Describe,
-    CaptureInterface,
     /// A game command, which runs instead of the game.
     Game {
         flag: String,
@@ -84,7 +82,6 @@ fn standalone(flag: &str) -> Option<Command> {
         "--help" | "-h" => Some(Command::Help),
         "--version" => Some(Command::Version),
         DESCRIBE_FLAG => Some(Command::Describe),
-        INTERFACE_FLAG => Some(Command::CaptureInterface),
         _ => None,
     }
 }
@@ -200,7 +197,7 @@ pub(crate) fn usage(program: &str, commands: &[FlagSpec], options: &[FlagSpec]) 
          \x20      {program} [--scene PATH] --headless\n\
          \x20      {program} [--scene PATH] --playtest ROUTE.json [{TRACE_STATE_FLAG}]\n\
          \x20      {program} [--scene PATH] --capture SHOTS.json --capture-dir DIRECTORY\n\
-         \x20      {program} {DESCRIBE_FLAG} | {INTERFACE_FLAG} | --version | --help\n"
+         \x20      {program} {DESCRIBE_FLAG} | --version | --help\n"
     );
     let line = |spec: &FlagSpec| match &spec.value {
         Some(value) => format!("  {} {value}\n      {}\n", spec.flag, spec.help),
@@ -282,10 +279,6 @@ mod tests {
     #[test]
     fn standalone_flags_and_game_commands_stand_alone() {
         assert_eq!(read(&["--describe"]), Ok(Command::Describe));
-        assert_eq!(
-            read(&["--capture-interface"]),
-            Ok(Command::CaptureInterface)
-        );
         assert_eq!(read(&["-h"]), Ok(Command::Help));
         assert_eq!(read(&["--version"]), Ok(Command::Version));
         assert_eq!(
@@ -385,7 +378,7 @@ mod tests {
             &specs(&[("--check-updates", None)]),
             &specs(&[("--difficulty", Some("LEVEL"))]),
         );
-        assert!(text.contains("door --describe | --capture-interface"));
+        assert!(text.contains("door --describe | --version"));
         assert!(text.contains("Commands:\n  --check-updates\n"));
         assert!(text.contains("Options:\n  --difficulty LEVEL\n"));
         assert!(text.contains("[--time-of-day HOUR]"));

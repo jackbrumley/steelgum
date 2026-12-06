@@ -1,0 +1,107 @@
+{
+  "$comment": "exchange: Steelgum programs pass this format to each other during one run and never store it, so only its current version exists",
+  "$defs": {
+    "Outcome": {
+      "description": "How a step script's run ended.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "notes": {
+              "description": "Facts about the outputs, such as triangle counts.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "outputs": {
+              "description": "The project-relative outputs the script wrote, as the recipe names them.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "previews": {
+              "description": "Images of the outputs, in the previews folder.",
+              "items": {
+                "$ref": "#/$defs/PreviewImage"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "succeeded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "outputs",
+            "previews",
+            "notes"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "error": {
+              "description": "Why the step failed, in the script's words.",
+              "type": "string"
+            },
+            "status": {
+              "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "error"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PreviewImage": {
+      "additionalProperties": false,
+      "description": "One preview image a script rendered.",
+      "properties": {
+        "file": {
+          "description": "A file name inside the previews folder.",
+          "type": "string"
+        },
+        "label": {
+          "description": "What the image shows, such as an output's path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "file"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What a step script reports.",
+  "properties": {
+    "kind": {
+      "const": "steelgum.recipe-result",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "outcome": {
+      "$ref": "#/$defs/Outcome"
+    },
+    "version": {
+      "const": 1,
+      "description": "The format version. Steelgum programs exchange only this version; a file of any other version came from a different Steelgum build."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "outcome"
+  ],
+  "title": "StepResult",
+  "type": "object"
+}

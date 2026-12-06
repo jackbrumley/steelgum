@@ -3,11 +3,12 @@
 //! Steelgum builds the project's Cargo runner, asks it for its game
 //! declaration, checks the request against the capture interface the
 //! declaration implies and runs the runner's capture mode with the
-//! resulting shot list. A runner that predates the declaration is asked for
-//! its capture interface instead. Version 2 renders offscreen, so no window
-//! opens. A declaring runner also writes each screenshot's published state
-//! and frame times, which the result carries. See "Runner capture interface"
-//! and "Game declaration" in docs/agent-interface.md.
+//! resulting shot list. A runner that declares offscreen capture opens no
+//! window. The runner writes each screenshot's published state and frame
+//! times, which the result carries. The declaration, the shot list and the
+//! results are exchange kinds, so the runner must come from this Steelgum
+//! build. See "Runner capture interface" and "Game declaration" in
+//! docs/agent-interface.md.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,9 +18,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use steelgum::capture::{
-    CaptureInterface, CaptureResults, INTERFACE_FLAG, PlannedImage, RESULTS_FILE, plan,
-};
+use steelgum::capture::{CaptureResults, PlannedImage, RESULTS_FILE, plan};
 use steelgum::declaration::{DESCRIBE_FLAG, GameDeclaration};
 use steelgum::job::{JobControl, spawn, wait};
 use steelgum::playtest::project_runner;
@@ -31,8 +30,8 @@ use steelgum_platform::error_chain::ErrorChain;
 mod source;
 mod strip;
 
-/// How long a runner may take to print its capture interface.
-const INTERFACE_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a runner may take to print its game declaration.
+const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a capture run may take once the game is built.
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -47,7 +46,7 @@ pub(crate) struct PlayArgs {
     release: bool,
     /// Build and run another Git worktree of this project instead.
     worktree: Option<PathBuf>,
-    /// Return the runner's capture interface without taking shots.
+    /// Return the runner's game declaration without taking shots.
     #[serde(default)]
     describe: bool,
 }
@@ -57,7 +56,7 @@ pub(crate) struct PlayArgs {
 pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value> {
     if args.describe != args.shots.is_empty() {
         bail!(
-            "Pass shots to capture, or describe: true without shots to read the capture interface"
+            "Pass shots to capture, or describe: true without shots to read the game declaration"
         );
     }
     let worktree = source::build_worktree(project, args.worktree.as_deref())?;
@@ -65,24 +64,22 @@ pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value
     let executable = project_runner(&worktree)?
         .prepare(args.release, &control)?
         .context("The build was cancelled")?;
-    let described = describe(&executable, &worktree)?;
-    let (mut interface, interface_note) = (described.interface, described.note);
-    // A shot's `rig` names a rig of the project's camera profile, which is
-    // project data rather than part of the runner's declaration.
-    interface.rigs = steelgum::camera::rig_names(&worktree)
-        .map_err(|message| anyhow::anyhow!("The camera profile: {message}"))?;
+    let declaration = describe(&executable, &worktree)?;
     if args.describe {
         return Ok(json!({
-            "declaration": described.declaration.as_ref().map(GameDeclaration::describe),
-            "interface": interface,
-            "interface_note": interface_note,
+            "declaration": declaration.describe(),
             "worktree": worktree,
             "build_log": control.output(),
         }));
     }
+    let mut interface = declaration.capture_interface();
+    // A shot's `rig` names a rig of the project's camera profile, which is
+    // project data rather than part of the runner's declaration.
+    interface.rigs = steelgum::camera::rig_names(&worktree)
+        .map_err(|message| anyhow::anyhow!("The camera profile: {message}"))?;
     let plan = plan(&interface, args.shots)?;
     let directory = capture_directory(state, project)?;
-    // A runner that declares itself writes fresh results; never read a previous run's.
+    // The runner writes fresh results; never read a previous run's.
     let results_file = directory.join(RESULTS_FILE);
     if results_file.exists() {
         std::fs::remove_file(&results_file)
@@ -111,10 +108,7 @@ pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value
             tail(&run.log, 40)
         );
     }
-    let results = match described.declaration {
-        Some(_) => Some(CaptureResults::read(&directory).map_err(anyhow::Error::msg)?),
-        None => None,
-    };
+    let results = CaptureResults::read(&directory).map_err(anyhow::Error::msg)?;
     let mut captures = Vec::new();
     for image in &plan.images {
         let mut capture = match image {
@@ -124,71 +118,34 @@ pub(crate) fn play(project: &Path, state: &Path, args: PlayArgs) -> Result<Value
             }
             PlannedImage::Strip { name, frames } => strip::join(&directory, name, frames)?,
         };
-        if let Some(results) = &results {
-            attach_results(&mut capture, image, results);
-        }
+        attach_results(&mut capture, image, &results);
         captures.push(capture);
     }
     Ok(json!({
         "captures": captures,
         "directory": directory,
         "window": if interface.offscreen { "offscreen" } else { "visible" },
-        "interface_version": interface.version,
-        "interface_note": interface_note,
         "worktree": worktree,
         "log": tail(&run.log, 20),
         "build_log": control.output(),
     }))
 }
 
-/// What the runner says it accepts and publishes.
-struct Described {
-    /// `None` for a runner that predates the game declaration.
-    declaration: Option<GameDeclaration>,
-    interface: CaptureInterface,
-    note: Option<String>,
-}
-
-/// Ask the runner for its game declaration. A runner that does not know
-/// the flag is asked for its version 2 capture interface; one that knows
-/// neither reads version 1 shot lists in a visible window. The note says so.
-fn describe(executable: &Path, worktree: &Path) -> Result<Described> {
-    let ask = |flag: &str| {
-        let mut command = Command::new(executable);
-        command.current_dir(worktree).arg(flag);
-        run(command, INTERFACE_TIMEOUT)
-            .with_context(|| format!("Could not ask the runner for {flag}"))
-    };
-    let described = ask(DESCRIBE_FLAG)?;
-    if described.success {
-        let declaration = GameDeclaration::parse(&described.stdout)?;
-        return Ok(Described {
-            interface: declaration.capture_interface(),
-            declaration: Some(declaration),
-            note: None,
-        });
+/// Ask the runner for its game declaration. A runner that cannot print one,
+/// or prints another version, comes from another Steelgum build.
+fn describe(executable: &Path, worktree: &Path) -> Result<GameDeclaration> {
+    let mut command = Command::new(executable);
+    command.current_dir(worktree).arg(DESCRIBE_FLAG);
+    let described = run(command, DESCRIBE_TIMEOUT)
+        .with_context(|| format!("Could not ask the runner for {DESCRIBE_FLAG}"))?;
+    if !described.success {
+        bail!(
+            "The runner exited with {} for {DESCRIBE_FLAG}, so it was not built against this Steelgum. Rebuild the game from the same Steelgum as the editor\n{}",
+            described.status,
+            tail(&described.log, 10)
+        );
     }
-    let interface = ask(INTERFACE_FLAG)?;
-    if interface.success {
-        // The capture interface is the declaration's predecessor: shot fields, no state.
-        return Ok(Described {
-            declaration: None,
-            interface: CaptureInterface::parse(&interface.stdout)?,
-            note: Some(format!(
-                "The runner predates the game declaration ({DESCRIBE_FLAG} exited with {}), so results carry no state or frame times.",
-                described.status
-            )),
-        });
-    }
-    Ok(Described {
-        declaration: None,
-        interface: CaptureInterface::version_1(),
-        note: Some(format!(
-            "The runner does not describe its capture interface ({INTERFACE_FLAG} exited with {}), so Steelgum wrote a version 1 shot list and the game showed a window. {}",
-            interface.status,
-            tail(&interface.log, 3)
-        )),
-    })
+    Ok(GameDeclaration::parse(&described.stdout)?)
 }
 
 /// Add each screenshot's published state and frame times to its capture.

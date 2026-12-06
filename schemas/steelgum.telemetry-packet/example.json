@@ -1,0 +1,14 @@
+{
+  "kind": "steelgum.telemetry-packet",
+  "version": 1,
+  "type": "scene",
+  "event": {
+    "tick": 120,
+    "scene": "scenes/room.json",
+    "kind": "door-opened",
+    "label": "Door opened",
+    "object": "exit-door",
+    "object_uuid": "01900000-0000-7000-8000-000000000010",
+    "position": [1.0, 0.0, -3.5]
+  }
+}

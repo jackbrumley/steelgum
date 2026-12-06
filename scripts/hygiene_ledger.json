@@ -2,10 +2,6 @@
   "version": 1,
   "rules": {
     "json-parse-owner": {
-      "crates/steelgum/src/capture/results.rs": {
-        "count": 1,
-        "reason": "Typed read of capture-results.json, which a runner writes beside its screenshots. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move to json_text::parse_value and serde_json::from_value when the results file becomes a registered kind."
-      },
       "crates/steelgum/src/compatibility.rs": {
         "count": 2,
         "reason": "Typed probes of the manifest and material library whose serde error positions become field paths in the compatibility report. The text was already parsed with json_text::parse_value, which refuses a member named twice."

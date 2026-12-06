@@ -1,0 +1,573 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "steelgum.render-job",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "version": {
+      "const": 1,
+      "description": "The format version. Steelgum programs exchange only this version; a file of any other version came from a different Steelgum build."
+    },
+    "root": {
+      "type": "string"
+    },
+    "directory": {
+      "type": "string"
+    },
+    "pieces": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Piece"
+      }
+    },
+    "materials": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MaterialLibrary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The project's material library when a piece uses a material.",
+      "default": null
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/View"
+      }
+    },
+    "focus": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "number",
+        "format": "float"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "size": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "background": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "format": "uint8",
+        "minimum": 0,
+        "maximum": 255
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "show_bounds": {
+      "type": "boolean"
+    },
+    "view_bounds": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Bounds"
+      },
+      "description": "Bounds a view fits instead of the whole subject's, by view name.",
+      "default": {}
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "root",
+    "directory",
+    "pieces",
+    "views",
+    "size",
+    "background",
+    "show_bounds"
+  ],
+  "description": "Everything the render process needs, written as JSON for it to read:\nthe exchange kind `steelgum.render-job`.",
+  "title": "Job",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Piece": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "gltf"
+            },
+            "path": {
+              "type": "string"
+            },
+            "origin": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "rotation": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "The bound object's authored rotation in degrees, as in the scene format."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "origin"
+          ],
+          "description": "A glTF model drawn in its rest pose, by path relative to the project root."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "preview"
+            },
+            "path": {
+              "type": "string"
+            },
+            "origin": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "rotation": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "The bound object's authored rotation in degrees, as in the scene format."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "origin"
+          ],
+          "description": "A Steelgum static preview model, by absolute path."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "posed"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "description": "Posed geometry written by the MCP server, by absolute path."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "box"
+            },
+            "center": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "color": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint8",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "rotation": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "The object's authored rotation in degrees, as in the scene format."
+            },
+            "material": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid",
+              "minLength": 36,
+              "maxLength": 36,
+              "description": "The UUID of a material in the project's `materials.json`."
+            }
+          },
+          "required": [
+            "kind",
+            "center",
+            "size",
+            "color"
+          ],
+          "description": "A scene object without a preview model, or a material swatch."
+        }
+      ],
+      "description": "The subject resolved from the project, ready for the renderer."
+    },
+    "MaterialLibrary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Always `steelgum.surface-materials`."
+        },
+        "version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "materials": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SurfaceMaterial"
+          },
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "materials"
+      ],
+      "description": "A project's surface materials, which scene objects name by `material`."
+    },
+    "SurfaceMaterial": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Label: lowercase letters, digits, `-` and `_`, not shaped like a\nUUID, and unique in the library. Renameable; `uuid` is the identity.",
+          "minLength": 1
+        },
+        "uuid": {
+          "type": "string",
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The material's identity. Tools mint it when they add the material,\nand it never changes."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name on one line.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "base_color": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "sRGB factor multiplied with the base colour texture."
+        },
+        "object_tint": {
+          "type": "boolean",
+          "description": "Also multiply by each object's own `color`, so one material can be painted many colours."
+        },
+        "roughness": {
+          "type": "number",
+          "format": "float",
+          "description": "Perceptual roughness, multiplied with the ORM texture's green channel.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metallic": {
+          "type": "number",
+          "format": "float",
+          "description": "Metallic factor, multiplied with the ORM texture's blue channel.",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.0
+        },
+        "textures": {
+          "$ref": "#/$defs/MaterialTextures"
+        },
+        "uv": {
+          "$ref": "#/$defs/UvMapping"
+        }
+      },
+      "required": [
+        "id",
+        "uuid",
+        "name",
+        "roughness",
+        "uv"
+      ],
+      "x-steelgum-record": "material"
+    },
+    "MaterialTextures": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base_color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "Albedo in sRGB.",
+          "x-steelgum-ref": "asset"
+        },
+        "normal": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "Tangent-space normal map, OpenGL convention (green points up the image).",
+          "x-steelgum-ref": "asset"
+        },
+        "orm": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "Linear occlusion (red), roughness (green) and metallic (blue).",
+          "x-steelgum-ref": "asset"
+        }
+      },
+      "description": "8-bit PNG project files, each named by its file UUID."
+    },
+    "UvMapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projection": {
+          "$ref": "#/$defs/UvProjection"
+        },
+        "tile_size": {
+          "type": "number",
+          "format": "float",
+          "description": "Metres covered by one repeat of the textures, on every face.",
+          "minimum": 0.01,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "projection",
+        "tile_size"
+      ],
+      "description": "How texture coordinates are laid on an object's box faces."
+    },
+    "UvProjection": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "world_box",
+          "description": "Each face is projected along its axis from world coordinates, so\nneighbouring boxes continue the same pattern and any size tiles evenly."
+        },
+        {
+          "type": "string",
+          "const": "object_box",
+          "description": "As `world_box`, measured from the object's minimum corner, so the\npattern moves with the object."
+        }
+      ]
+    },
+    "View": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "orbit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Orbit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ortho": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frame": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float",
+          "description": "Height of an orthographic view in metres."
+        },
+        "focus": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "This view's look-at point, replacing the call's focus."
+        },
+        "focus_joint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A skeleton joint to frame: the view looks at the joint and the\ngeometry it and the joints below it move, and fits them when no\ndistance or frame is given."
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Orbit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "yaw_degrees": {
+          "type": "number",
+          "format": "float"
+        },
+        "pitch_degrees": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "distance": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float",
+          "description": "Metres from the focus; omitted, the camera fits the subject."
+        }
+      },
+      "required": [
+        "yaw_degrees"
+      ]
+    },
+    "Side": {
+      "type": "string",
+      "enum": [
+        "front",
+        "back",
+        "left",
+        "right",
+        "top",
+        "below"
+      ],
+      "description": "A fixed orthographic direction, named for the side of a −Z-facing subject it shows."
+    },
+    "Bounds": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "max": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "description": "The subject's world-space bounding box."
+    }
+  },
+  "$comment": "exchange: Steelgum programs pass this format to each other during one run and never store it, so only its current version exists"
+}

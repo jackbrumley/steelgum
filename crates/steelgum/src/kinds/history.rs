@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::{Kind, LabelIndex, MigrationContext};
+use super::{Kind, LabelIndex, MigrationContext, Scope};
 use crate::identity::Uuid;
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -42,14 +42,18 @@ pub const FIXTURE_SCENES: &[(&str, &[&str])] = &[
 /// Set to `1` to let the history test write a missing snapshot of a
 /// kind's current version. It never overwrites a committed snapshot.
 pub const WRITE_SNAPSHOTS_VARIABLE: &str = "STEELGUM_WRITE_SCHEMAS";
-/// The editor's per-user kinds. The editor registers them, because their
-/// Rust types live in `apps/steelgum-gpui`, and its tests run [`check`] on
-/// each; its registry must list exactly these.
+/// The editor's own kinds: its per-user files and the exchange files it
+/// passes to its render processes. The editor registers them, because
+/// their Rust types live in `apps/steelgum-gpui`, and its tests run
+/// [`check`] on each; its registry must list exactly these, sorted.
 pub const EDITOR_KINDS: &[&str] = &[
     "steelgum.agent-activity",
+    "steelgum.animation-strip-job",
     "steelgum.editor-layout",
     "steelgum.editor-settings",
     "steelgum.recent-projects",
+    "steelgum.render-job",
+    "steelgum.render-result",
     "steelgum.review-flags",
 ];
 /// Kinds a script owns, with no Rust type: `steelgum.game-ledger` belongs
@@ -80,6 +84,9 @@ pub fn step_paths(schemas: &Path, kind: &str, from: u32) -> (PathBuf, PathBuf) {
 /// Every way a kind's folder disagrees with the registered kind. An empty
 /// list means the history is complete and the current schema is unchanged.
 pub fn check(kind: &Kind, schemas: &Path) -> Vec<String> {
+    if kind.scope() == Scope::Exchange {
+        return check_exchange(kind, schemas);
+    }
     let mut problems = Vec::new();
     let id = kind.id();
     let current = kind.version();
@@ -123,6 +130,44 @@ pub fn check(kind: &Kind, schemas: &Path) -> Vec<String> {
             snapshot(from),
             snapshot(from + 1),
         ));
+    }
+    problems.extend(check_example(kind, schemas));
+    problems
+}
+
+/// An exchange kind's folder holds exactly the snapshot of its current
+/// version and an example: only that version exists, so there is no older
+/// snapshot and no migration fixture.
+fn check_exchange(kind: &Kind, schemas: &Path) -> Vec<String> {
+    let id = kind.id();
+    let current = kind.version();
+    let snapshot_name = format!("v{current}.json");
+    let mut problems = Vec::new();
+    match fs::read_dir(kind_folder(schemas, id)) {
+        Ok(entries) => {
+            for entry in entries {
+                let name = match entry {
+                    Ok(entry) => entry.file_name().to_string_lossy().into_owned(),
+                    Err(error) => {
+                        problems.push(format!("{id}: {}", ErrorChain(&error)));
+                        continue;
+                    }
+                };
+                if name != snapshot_name && name != EXAMPLE_FILE {
+                    problems.push(format!(
+                        "{id} is an exchange kind, so its folder holds only {snapshot_name} and {EXAMPLE_FILE}, not {name}"
+                    ));
+                }
+            }
+        }
+        Err(error) => problems.push(format!("{id}: {}", ErrorChain(&error))),
+    }
+    match read_json(&snapshot_path(schemas, id, current)) {
+        Ok(snapshot) if snapshot == *kind.schema() => {}
+        Ok(_) => problems.push(format!(
+            "the schema of {id} version {current} differs from {snapshot_name}. An exchange format change needs a new version: raise the version, delete {snapshot_name} and snapshot the new version"
+        )),
+        Err(reason) => problems.push(missing_snapshot(id, current, current, &reason)),
     }
     problems.extend(check_example(kind, schemas));
     problems
@@ -266,9 +311,10 @@ pub(crate) fn example_document(location: super::Location) -> PathBuf {
         }
         Location::Folder(folder) => Path::new(folder).join(format!("{STEM}.json")),
         Location::Scenes => Path::new("scenes").join(format!("{STEM}.json")),
-        Location::Patterns([]) | Location::Declared | Location::UserState(_) => {
-            PathBuf::from(format!("{STEM}.json"))
-        }
+        Location::Patterns([])
+        | Location::Declared
+        | Location::UserState(_)
+        | Location::Exchange(_) => PathBuf::from(format!("{STEM}.json")),
     }
 }
 

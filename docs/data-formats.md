@@ -31,6 +31,10 @@ Built so far:
   player bindings and interactable actions store UUIDs; the editor layout
   kind; `cargo dev write-fixture`. See [Step F6 as built](#step-f6-as-built).
 
+- Step X1: exchange formats carry the header as the scope `Exchange` and
+  accept only their current version (Jack's decision of 2026-12-05). See
+  [Exchange formats](#exchange-formats).
+
 F1 to F6 wait together on the `formats` integration branch for
 the other format steps and the Groundsector upgrade.
 
@@ -354,7 +358,7 @@ Open in F6:
 | `steelgum.recent-projects` | 2 | `gpui/editor/recent.rs` | Header; `last-project.json` becomes version 1 of `projects.json` | none |
 | `steelgum.agent-activity` | 2 | `gpui/agent_activity.rs` | Header line; the log is one document `{kind, version, entries}` | none |
 | `steelgum.game-ledger` | 3 | `scripts/game_ledger_versions.py` | Header; `load` refuses versions 1 and 2; `--upgrade-project` runs its built-in copy's `--upgrade` (F6) | none |
-| Telemetry packets | none | `steelgum/telemetry.rs` | Optional `object_uuid` beside `object` | F1: the runner fills it |
+| Telemetry packets | 1 (`steelgum.telemetry-packet`, exchange, X1) | `steelgum/telemetry.rs` | Header on every packet; optional `object_uuid` beside `object` | F1: the runner fills it |
 
 Notes on the plan above:
 
@@ -564,8 +568,8 @@ registered kind. A kind declares:
 | --- | --- |
 | `ID`, `LABEL`, `DESCRIPTION` | Stable ID and text for agents |
 | `VERSION` | The current version |
-| `LOCATION` | A fixed project path (`Fixed`), declared in `data_documents` (`Declared`), or files found by name with glob patterns (`Patterns`: `**/*.clip.json` for clips, `**/*.uid` for sidecars, `**/*.preview.json` and `**/previews/*.json` for preview models). Scenes and routes get theirs in their format step |
-| `SCOPE` | `Authored` or `PerUser` |
+| `LOCATION` | A fixed project path (`Fixed`), declared in `data_documents` (`Declared`), or files found by name with glob patterns (`Patterns`: `**/*.clip.json` for clips, `**/*.uid` for sidecars, `**/*.preview.json` and `**/previews/*.json` for preview models). Scenes and routes get theirs in their format step. Per-user files are `UserState`, and exchange files `Exchange` with the channel they travel on |
+| `SCOPE` | `Authored`, `PerUser` or `Exchange` |
 | `UNHEADED` | Which shipped versions stored less than the header |
 | `migrations()` | One step per version from 1 to `VERSION - 1` |
 | `check()` | Rules a schema cannot state |
@@ -579,6 +583,8 @@ Registration fails when:
 - the type has no required `version` field, or a headed kind has no
   required `kind` field, or an unheaded current version declares one;
 - `UNHEADED` lists versions outside 1 to `VERSION`;
+- an exchange kind is not `Unheaded::None`, has a migration, or pairs
+  `Scope::Exchange` and `Location::Exchange` with anything else;
 - the derived schema uses a keyword Steelgum's checker does not validate.
 
 Registration replaces the schemas of `kind` and `version` with constants,
@@ -592,6 +598,7 @@ so the snapshot of a version also fixes its header.
 | `Kind::upgrade` | Only the upgrade command, the history checks and `upgrade_per_user` | Runs every migration step from the stored version, writes the header, checks nothing |
 | `Kind::step` | The history checks, `upgrade` | Runs one step and writes its header |
 | `Kind::upgrade_per_user` | Owners of per-user files | Upgrades and checks a per-user file. Refuses an authored kind |
+| `Kind::read_exchange`, `Kind::read_exchange_text`, `kinds::read_exchange` | Owners of exchange files | Accepts only the current version, checks the schema and decodes the document. Refuses a kind that is not an exchange kind |
 | `KindRegistry::identify` | Readers of a file of unknown kind | Finds the kind a full header names |
 
 ### Per-user files
@@ -615,6 +622,32 @@ config folder, outside every project. `steelgum --upgrade-project` cannot
 reach them, and no Git diff reviews them, so refusing them would strand
 the user with no tool to fix the file. They hold no records other files
 refer to, so upgrading one changes no other file.
+
+### Exchange files
+
+Exchange files pass between Steelgum programs during one run and are never
+kept: see [Exchange formats](#exchange-formats) for the list.
+
+- They carry `kind` and `version` from version 1 (`Unheaded::None`). A
+  game binary can be built from another Steelgum revision than the editor,
+  so the header is what tells the reader.
+- Their owner reads them through `Kind::read_exchange`, which accepts only
+  the current version. Any other version, and a file without `kind`, is
+  `HeaderError::OtherBuild`: "is steelgum.capture-results version 2, but
+  this Steelgum build (0.1.1) reads only steelgum.capture-results version
+  1. A different Steelgum build wrote it: rebuild both programs from the
+  same Steelgum". It names the stored version, this build's crate version
+  and the version it reads, and never the upgrade command, since nothing
+  upgrades these files.
+- They have no migrations, and `schemas/<kind>/` keeps only the snapshot
+  of the current version and `example.json`. A format change raises the
+  version, deletes the old snapshot and writes the new one. The schema's
+  `$comment` (`kinds::header::EXCHANGE_COMMENT`) marks the kind for the
+  `kind-history` hygiene rule, which reads it from the snapshot.
+- Writers fill the header from the kind's constants through the owner's
+  constructor (`ShotList::new`, `CaptureResults::new`,
+  `PrintedReport::new`, `TelemetryPacket::line`, `GameDeclaration`'s
+  default), never as hand-written JSON.
 
 ## Game kinds
 
@@ -904,28 +937,75 @@ previews with an inner `uuid` and 24 textures with sidecars.
 
 ### Exchange formats
 
-These files and streams pass between Steelgum processes during one run:
-telemetry packets on a game's standard output, capture shot lists and
-results, the game declaration, and the render and animation strip job and
-result files. A game binary can be built from another Steelgum revision
-than the editor, so a mismatch is real. They are not stored, so there is
-nothing to migrate.
+These files and streams pass between Steelgum processes during one run. A
+game binary can be built from another Steelgum revision than the editor, so
+a mismatch is real. They are not stored, so there is nothing to migrate.
 
-Recommended, for Jack's decision: give them the header too, as a third
-scope `Exchange`. An exchange kind refuses any version but the current one
-with "rebuild the game against this Steelgum", has no migrations, and keeps
-only the current snapshot. Step X1 does this after the decision. It is
-outside the UUID batch, except that F4 adds the object UUID to telemetry
-packets.
+Jack decided on 2026-12-05 to give them the header as the scope
+`Exchange` (step X1, built; see [Exchange files](#exchange-files)). Every
+one is a registered kind at version 1 with its `schemas/` folder.
 
-| Format | Owner | Now |
-| --- | --- | --- |
-| Telemetry packets | `steelgum/telemetry.rs` | none |
-| Capture shot list | `steelgum/capture/shot_list.rs` | 2 |
-| Capture results | `steelgum/capture/results.rs` | 1 |
-| Game declaration | `steelgum/declaration.rs` | 1 |
-| Recipe job and result | `steelgum/recipe/exchange.rs`, `crates/steelgum-blender/scripts/steelgum_recipe.py` | 1 (headed: `steelgum.recipe-job`, `steelgum.recipe-result`) |
-| Render and animation strip jobs and results | `gpui/studio.rs`, `gpui/studio/animation.rs` | none |
+| Format | Kind ID | Owner | Writer, reader and channel | Before X1 |
+| --- | --- | --- | --- | --- |
+| Telemetry packets | `steelgum.telemetry-packet` | `steelgum/telemetry.rs` | Game runner to editor, one line per packet on standard error after `STEELGUM_TELEMETRY ` | No header |
+| Game declaration | `steelgum.game-declaration` | `steelgum/declaration.rs` | Game runner to editor and `steelgum_verify_game`, standard output of `--describe` | `version` 1 only |
+| Capture shot list | `steelgum.capture-shot-list` | `steelgum/capture/shot_list.rs` | Editor to game runner, `shots.json` in the capture folder | `version` 1 or 2 |
+| Capture results | `steelgum.capture-results` | `steelgum/capture/results.rs` | Game runner to editor, `capture-results.json` in the capture folder | `version` 1 only |
+| Playtest report | `steelgum.playtest-report` | `steelgum/playtest/report.rs` (`PrintedReport`) | Game runner to editor, standard output of `--playtest` | No header |
+| Render job | `steelgum.render-job` | `gpui/studio/request.rs` | Editor to its own render process, `render-job.json` | No header |
+| Render result | `steelgum.render-result` | `gpui/studio.rs` | Render process to editor, `render-result.json` | No header |
+| Animation strip job | `steelgum.animation-strip-job` | `gpui/studio/animation.rs` | Editor to its own render process, `animation-strip-job.json` | No header |
+| Recipe job | `steelgum.recipe-job` | `steelgum/recipe/exchange.rs` | Editor to a recipe step script in headless Blender (`crates/steelgum-blender/scripts/steelgum_recipe.py`), `job.json` in the run's work folder | Headed, version 1, not registered |
+| Recipe result | `steelgum.recipe-result` | `steelgum/recipe/exchange.rs` | Recipe step script to editor, the job's `result` file | Headed, version 1, not registered |
+| `cargo dev land` lock and queue tickets | `steelgum.land-claim` | `tools/steelgum-dev/src/land/claim.rs` | Between `cargo dev` processes, the lock and queue files | Headed, version 1; stays outside the registry |
+
+The land claim carries `kind` and `version` because `cargo dev` processes
+built from different revisions share one lock. A claim of another kind or
+version is reported as unreadable and waited on, never guessed at or
+removed. It belongs to the development tool, not the engine, so it stays
+outside the kind registry and has no `schemas/` snapshot; the machine's
+verify slot files (`scripts/verify_slots.py`) are the same kind of runtime
+record.
+
+The three studio kinds are editor kinds, registered in
+`gpui/local_kinds.rs` and listed in `kinds::history::EDITOR_KINDS`. The
+render process is the same executable started again, so a mismatch there
+needs a rebuild between the two starts, but the rule is the same.
+
+**Telemetry carries the header on every packet.** A packet is one JSON
+line of at most 8 KiB, and a runner writes a few per tick: the scene
+events of that tick and, at most every sixth tick, the HUD values. The
+header adds about 50 bytes to each, which is cheap at that rate. A
+session-start packet would save those bytes but make every later line
+depend on one the reader might miss: the editor starts reading a game's
+standard error at launch, but a reader that restarts, filters lines or
+reads a log afterwards would lose the header and could not tell a packet
+from another build. Every packet therefore reads on its own, the first
+line of a game from another build is refused with the rebuild error, and
+the editor logs that refusal once per reason instead of once per tick.
+The reader checks the header with `Kind::require_current` and the
+packet's own limits (`Packet::problem`) rather than the whole schema, so
+the per-tick cost stays a single decode.
+
+**The playtest report keeps its stored shape.** Playtest run history
+(`steelgum.playtest-run`, per-user) stores the `Report` inside each run.
+The runner prints `PrintedReport`, which is the report with the header
+flattened beside its fields, and the reader keeps the `Report`, so the run
+history format did not change.
+
+**The runner capture interface is gone.** `--capture-interface` printed a
+version 2 capture interface for editors that predated the game
+declaration, and the editor fell back to it, and then to a version 1 shot
+list in a visible window, for runners that predated the declaration. Both
+fallbacks read another build's format, which X1 refuses, so the flag, its
+parser, the version 1 shot list and the `steelgum_play` result fields
+`interface_version` and `interface_note` were removed. The editor derives
+the capture interface from the declaration, and a runner that cannot print
+one is told to rebuild.
+
+The posed geometry the editor writes for a render job (`Piece::Posed`) is
+a static preview model file, read by `StaticModel::parse`, so it follows
+the preview model format rather than a kind of its own.
 
 ### Not Steelgum's
 
@@ -1407,7 +1487,7 @@ from F1 on, so `formats` merges to `dev` only as a whole, followed by M1.
 | T1 | MCP and editor surfaces: input resolution, `id` plus `uuid` output, the upgrade MCP tool (after the verb is approved) and `project.upgrade` command, Properties UUID display, asset sidecars on import and delete | `gpui/live_bridge/*`, `gpui/editor/assets.rs`, `gpui/editor/object_rename.rs`, `gpui/editor/object_references.rs`, `gpui/editor/deletion.rs`, `gpui/editor/workspace/commands/project.rs`, `docs/agent-interface.md` | F5, F6 | none |
 | M1 | Groundsector upgrade and its game code switch to UUID lookups | Groundsector `scenes/`, `steelgum.json`, `materials.json`, `playtests/`, `assets/**/*.preview.json`, `assets/**/previews/*.json`, `assets/**/*.uid`, `steelgum-game-ledger.json`, `src/campaign.rs`, `src/logic.rs`, `src/scene_telemetry.rs`, `src/playtest.rs` | F1 to F6 on `dev` | none |
 | E1 | Hygiene rules for `uuid::` and orphan sidecars, `validate --against`, CI against the merge base | `scripts/hygiene.py`, `steelgum_validate` code, CI workflow | F6 | T1, M1 |
-| X1 | Exchange formats with the header, after Jack's decision | `capture.rs`, `capture/shot_list.rs`, `capture/results.rs`, `declaration.rs`, `telemetry.rs`, `gpui/studio.rs`, `gpui/studio/animation.rs`, `kinds.rs` | F4, Jack's decision | E1 |
+| X1 (built) | Exchange formats with the header as the scope `Exchange`; the runner capture interface removed | `capture.rs`, `capture/shot_list.rs`, `capture/results.rs`, `declaration.rs`, `telemetry.rs`, `gpui/studio.rs`, `gpui/studio/animation.rs`, `kinds.rs` | F4, Jack's decision | E1 |
 
 F1 to F4 touch separate files and can run as four sub-agents at once. Each
 writes its own `schemas/` folders and test fixtures; F6 brings them
@@ -1482,9 +1562,7 @@ Left to other steps, with the reason:
 2. **Scene locations.** May scenes live only under a folder named
    `scenes`? The manifest's starting scene can then be a UUID, and the
    manifest's other references follow (F6's open item). Recommended: yes.
-3. **Exchange formats.** Give telemetry, shot lists, capture results, the
-   game declaration and studio job files the header as an `Exchange` scope
-   that accepts only the current version (step X1)? Recommended: yes.
+3. **Exchange formats.** Decided 2026-12-05: yes. Built as step X1.
 4. **Game-owned data documents.** Decided 2026-12-05: yes. Every data
    document names a registered kind, and a game's own data uses a kind in
    the game's namespace. See [Game kinds](#game-kinds).

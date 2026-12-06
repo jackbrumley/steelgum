@@ -1,0 +1,128 @@
+{
+  "kind": "steelgum.recipe-job",
+  "version": 1,
+  "recipe": {
+    "kind": "steelgum.recipe",
+    "version": 1,
+    "label": "Supply crate blockout",
+    "timeout_seconds": 120,
+    "step": {
+      "type": "blockout",
+      "output": "assets/models/crate.glb",
+      "materials": [
+        {
+          "id": "wood",
+          "base_color": [
+            0.32,
+            0.2,
+            0.1
+          ],
+          "metallic": 0.0,
+          "roughness": 0.8
+        },
+        {
+          "id": "steel",
+          "base_color": [
+            0.55,
+            0.56,
+            0.58
+          ],
+          "metallic": 1.0,
+          "roughness": 0.35
+        }
+      ],
+      "parts": [
+        {
+          "id": "body",
+          "shape": {
+            "kind": "box",
+            "size": [
+              1.0,
+              0.6,
+              0.6
+            ]
+          },
+          "translation": [
+            0.0,
+            0.3,
+            0.0
+          ],
+          "rotation_degrees": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "material": "wood",
+          "bevel": {
+            "width": 0.02,
+            "segments": 2
+          },
+          "booleans": [
+            {
+              "operation": "difference",
+              "part": "handle-slot"
+            }
+          ],
+          "shading": "flat"
+        },
+        {
+          "id": "handle-slot",
+          "parent": "body",
+          "shape": {
+            "kind": "box",
+            "size": [
+              1.2,
+              0.06,
+              0.25
+            ]
+          },
+          "translation": [
+            0.0,
+            0.18,
+            0.0
+          ],
+          "rotation_degrees": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "material": "wood",
+          "shading": "flat"
+        },
+        {
+          "id": "strap",
+          "parent": "body",
+          "shape": {
+            "kind": "box",
+            "size": [
+              0.06,
+              0.62,
+              0.62
+            ]
+          },
+          "translation": [
+            0.35,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "material": "steel",
+          "bevel": {
+            "width": 0.005,
+            "segments": 1
+          },
+          "shading": "flat"
+        }
+      ]
+    }
+  },
+  "files": {
+    "assets/models/crate.glb": "/tmp/steelgum-recipe-run/staging/0-crate.glb"
+  },
+  "previews": "/tmp/steelgum-recipe-run/previews",
+  "result": "/tmp/steelgum-recipe-run/result.json"
+}

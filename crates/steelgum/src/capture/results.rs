@@ -3,7 +3,8 @@
 //! A runner that prints a game declaration writes [`RESULTS_FILE`] in the
 //! capture directory beside the screenshots. Each screenshot carries the
 //! game's published state at that frame and the frame-time statistics of
-//! the frames leading up to it.
+//! the frames leading up to it. The file is the exchange kind
+//! `steelgum.capture-results`, read only by the build that wrote it.
 
 use std::path::Path;
 
@@ -12,18 +13,40 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::frame_times::FrameTimes;
+use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
 use steelgum_platform::error_chain::ErrorChain;
 
 /// The results file in the capture directory.
 pub const RESULTS_FILE: &str = "capture-results.json";
-/// The results format this Steelgum reads and writes.
-pub const RESULTS_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaptureResults {
-    pub version: u32,
+    kind: String,
+    version: u32,
     pub screenshots: Vec<ScreenshotResult>,
+}
+
+impl EngineKind for CaptureResults {
+    const ID: &'static str = "steelgum.capture-results";
+    const VERSION: u32 = 1;
+    const LABEL: &'static str = "Capture results";
+    const DESCRIPTION: &'static str = "What a game runner measured for each screenshot of a capture run: published state and frame times.";
+    const LOCATION: Location = Location::Exchange(
+        "capture-results.json, written to the capture folder by a game runner and read by the editor",
+    );
+    const SCOPE: Scope = Scope::Exchange;
+    const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// An exchange file is not project data and names no project file.
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
@@ -43,22 +66,24 @@ pub struct ScreenshotResult {
 }
 
 impl CaptureResults {
-    /// Read the results a runner wrote into `directory`.
+    /// The results of one run, with the header, for the runner to write.
+    pub fn new(screenshots: Vec<ScreenshotResult>) -> Self {
+        Self {
+            kind: Self::ID.to_owned(),
+            version: Self::VERSION,
+            screenshots,
+        }
+    }
+
+    /// Read the results a runner wrote into `directory`. Results from
+    /// another Steelgum build are refused.
     pub fn read(directory: &Path) -> Result<Self, String> {
         let path = directory.join(RESULTS_FILE);
-        let text = std::fs::read_to_string(&path).map_err(|error| {
+        let bytes = std::fs::read(&path).map_err(|error| {
             format!("Could not read {}: {}", path.display(), ErrorChain(&error))
         })?;
-        let results: Self = serde_json::from_str(&text)
-            .map_err(|error| format!("Invalid {}: {}", path.display(), ErrorChain(&error)))?;
-        if results.version != RESULTS_VERSION {
-            return Err(format!(
-                "{} has version {}; this Steelgum reads version {RESULTS_VERSION}",
-                path.display(),
-                results.version
-            ));
-        }
-        Ok(results)
+        crate::kinds::read_exchange(&bytes)
+            .map_err(|error| format!("{} {}", path.display(), ErrorChain(&error)))
     }
 
     pub fn screenshot(&self, name: &str) -> Option<&ScreenshotResult> {

@@ -264,11 +264,15 @@ fn a_lens_draws_into_an_image_of_its_size_while_shown() {
 #[test]
 fn a_capture_shot_shows_its_named_rig_headless() {
     let mut app = app(false);
-    let mut interface = CaptureInterface::version_1();
-    interface.version = steelgum::capture::SHOT_LIST_VERSION;
-    interface.rigs = vec!["eyes".into(), "overview".into()];
+    let interface = CaptureInterface {
+        offscreen: false,
+        shot_fields: Vec::new(),
+        orbit_targets: Vec::new(),
+        motions: Vec::new(),
+        rigs: vec!["eyes".into(), "overview".into()],
+    };
     let list = ShotList::parse(
-        r#"{"version": 2, "shots": [
+        r#"{"kind": "steelgum.capture-shot-list", "version": 1, "offscreen": false, "shots": [
             {"name": "eyes", "position": [1, 2], "rig": "eyes"},
             {"name": "plain", "position": [1, 2]}]}"#,
         &interface,
@@ -528,11 +532,15 @@ fn an_orbit_request_turns_the_orbit_rig_until_the_rig_changes() {
 #[test]
 fn a_capture_shot_shows_an_orbit_rig_from_its_rig_orbit() {
     let mut app = app(false);
-    let mut interface = CaptureInterface::version_1();
-    interface.version = steelgum::capture::SHOT_LIST_VERSION;
-    interface.rigs = vec!["overview".into()];
+    let interface = CaptureInterface {
+        offscreen: false,
+        shot_fields: Vec::new(),
+        orbit_targets: Vec::new(),
+        motions: Vec::new(),
+        rigs: vec!["overview".into()],
+    };
     let list = ShotList::parse(
-        r#"{"version": 2, "shots": [{"name": "side", "position": [1, 2], "rig": "overview",
+        r#"{"kind": "steelgum.capture-shot-list", "version": 1, "offscreen": false, "shots": [{"name": "side", "position": [1, 2], "rig": "overview",
             "rig_orbit": {"yaw_degrees": 90, "pitch_degrees": 0, "distance": 3, "center_offset": [0, 0, 0]}}]}"#,
         &interface,
     )

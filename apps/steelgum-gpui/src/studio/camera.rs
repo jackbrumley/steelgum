@@ -4,6 +4,7 @@
 //! face, and yaw 90 and `left` look at the subject's left side (−X), matching
 //! `steelgum_play`'s orbit shots. Positive pitch raises the camera.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::request::{Job, Orbit, Side, View};
@@ -15,7 +16,7 @@ const MARGIN: f32 = 1.08;
 const NEAR: f32 = 0.005;
 
 /// The subject's world-space bounding box.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema, Serialize)]
 pub(crate) struct Bounds {
     pub(crate) min: [f32; 3],
     pub(crate) max: [f32; 3],
@@ -301,6 +302,8 @@ mod tests {
             max: [0.5, 1.4, 0.1],
         };
         let job = Job {
+            kind: <Job as steelgum::kinds::EngineKind>::ID.to_owned(),
+            version: <Job as steelgum::kinds::EngineKind>::VERSION,
             root: "game".into(),
             directory: "captures".into(),
             pieces: Vec::new(),

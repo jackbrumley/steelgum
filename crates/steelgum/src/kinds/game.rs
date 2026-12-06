@@ -170,8 +170,9 @@ fn game_kind(root: &Path, declaration: &GameKindDeclaration) -> Result<Kind, Str
     })?;
     crate::json_schema::check_schema(&schema)
         .map_err(|problem| format!("{}: {problem}", path.display()))?;
-    let headed = header::header_schema(id, version, Unheaded::None, schema.clone())
-        .map_err(|problem| format!("{}: {problem}", path.display()))?;
+    let headed =
+        header::header_schema(id, version, Scope::Authored, Unheaded::None, schema.clone())
+            .map_err(|problem| format!("{}: {problem}", path.display()))?;
     if headed != schema {
         return Err(format!(
             "{} must state the header as Steelgum writes it. Set \"properties\" \"kind\" to {} and \"version\" to {}",

@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::{
     ENGINE_NAMESPACE, EngineKind, FileHeader, HeaderError, Kind, KindContext, KindError, Location,
-    Problem, header,
+    Migration, Problem, Scope, header,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -47,31 +47,14 @@ impl KindRegistry {
                 return Err(format!("two kinds claim {path}"));
             }
         }
+        check_scope(id, T::SCOPE, T::LOCATION)?;
         let migrations = T::migrations();
-        for migration in &migrations {
-            let repeated = migrations
-                .iter()
-                .filter(|other| other.from == migration.from)
-                .count()
-                > 1;
-            if migration.from >= T::VERSION || repeated {
-                return Err(format!(
-                    "kind {id:?} has a repeated or future migration from version {}",
-                    migration.from
-                ));
-            }
-        }
-        // The chain is contiguous: every shipped version has its step.
-        if let Some(from) = (1..T::VERSION).find(|from| !migrations.iter().any(|m| m.from == *from))
-        {
-            return Err(format!(
-                "kind {id:?} has no migration from version {from}; every version from 1 needs one"
-            ));
-        }
-        header::check_unheaded(id, T::VERSION, T::UNHEADED)?;
+        check_migrations(id, T::VERSION, T::SCOPE, &migrations)?;
+        header::check_unheaded(id, T::VERSION, T::SCOPE, T::UNHEADED)?;
         let schema = header::header_schema(
             id,
             T::VERSION,
+            T::SCOPE,
             T::UNHEADED,
             schemars::schema_for!(T).to_value(),
         )?;
@@ -149,6 +132,55 @@ impl KindRegistry {
     }
 }
 
+/// An exchange kind travels between programs and nothing else does.
+fn check_scope(id: &str, scope: Scope, location: Location) -> Result<(), String> {
+    let exchanged = matches!(location, Location::Exchange(_));
+    if exchanged != (scope == Scope::Exchange) {
+        return Err(format!(
+            "kind {id:?}: Scope::Exchange and Location::Exchange go together"
+        ));
+    }
+    Ok(())
+}
+
+/// The migration steps form one contiguous chain from version 1. An
+/// exchange kind has none: only its current version exists.
+fn check_migrations(
+    id: &str,
+    version: u32,
+    scope: Scope,
+    migrations: &[Migration],
+) -> Result<(), String> {
+    if scope == Scope::Exchange {
+        if migrations.is_empty() {
+            return Ok(());
+        }
+        return Err(format!(
+            "exchange kind {id:?} has migrations; only its current version exists"
+        ));
+    }
+    for migration in migrations {
+        let repeated = migrations
+            .iter()
+            .filter(|other| other.from == migration.from)
+            .count()
+            > 1;
+        if migration.from >= version || repeated {
+            return Err(format!(
+                "kind {id:?} has a repeated or future migration from version {}",
+                migration.from
+            ));
+        }
+    }
+    // The chain is contiguous: every shipped version has its step.
+    if let Some(from) = (1..version).find(|from| !migrations.iter().any(|m| m.from == *from)) {
+        return Err(format!(
+            "kind {id:?} has no migration from version {from}; every version from 1 needs one"
+        ));
+    }
+    Ok(())
+}
+
 /// Every engine kind. A new engine system adds its type here.
 fn register_engine_kinds(registry: &mut KindRegistry) -> Result<(), String> {
     registry.register::<crate::materials::MaterialLibrary>()?;
@@ -159,11 +191,18 @@ fn register_engine_kinds(registry: &mut KindRegistry) -> Result<(), String> {
     registry.register::<crate::camera::CameraProfile>()?;
     registry.register::<crate::character::CharacterProfile>()?;
     registry.register::<crate::recipe::Recipe>()?;
+    registry.register::<crate::recipe::exchange::Job>()?;
+    registry.register::<crate::recipe::exchange::StepResult>()?;
     registry.register::<crate::project::ProjectManifest>()?;
     registry.register::<crate::rendering::model::PreviewModel>()?;
     registry.register::<crate::identity::files::FileIdentity>()?;
     registry.register::<crate::animation::ClipFile>()?;
     registry.register::<crate::SceneDocument>()?;
+    registry.register::<crate::declaration::GameDeclaration>()?;
+    registry.register::<crate::capture::ShotList>()?;
+    registry.register::<crate::capture::CaptureResults>()?;
+    registry.register::<crate::telemetry::TelemetryPacket>()?;
+    registry.register::<crate::playtest::report::PrintedReport>()?;
     Ok(())
 }
 
@@ -195,13 +234,23 @@ pub fn engine_kind<T: EngineKind>() -> Result<&'static Kind, EngineKindsError> {
 
 /// Load a typed engine document at its current version: validate and deserialize it.
 pub fn load<T: EngineKind>(value: Value, context: &KindContext<'_>) -> Result<T, KindError> {
-    let kind = engine_kind::<T>().map_err(|error| KindError {
+    let kind = typed_kind::<T>()?;
+    let value = kind.load(value, context)?;
+    serde_json::from_value(value).map_err(|error| kind.problem("", ErrorChain(&error).to_string()))
+}
+
+/// Read a typed engine exchange document from JSON text another Steelgum
+/// program wrote (see [`Kind::read_exchange`]).
+pub fn read_exchange<T: EngineKind>(text: &[u8]) -> Result<T, KindError> {
+    typed_kind::<T>()?.read_exchange_text(text)
+}
+
+fn typed_kind<T: EngineKind>() -> Result<&'static Kind, KindError> {
+    engine_kind::<T>().map_err(|error| KindError {
         kind: T::ID.to_owned(),
         problems: vec![Problem {
             pointer: String::new(),
             message: ErrorChain(&error).to_string(),
         }],
-    })?;
-    let value = kind.load(value, context)?;
-    serde_json::from_value(value).map_err(|error| kind.problem("", ErrorChain(&error).to_string()))
+    })
 }

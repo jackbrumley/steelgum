@@ -1,27 +1,31 @@
-//! The editor's per-user file kinds: desktop settings, recent projects,
-//! the sidebar layout, review flags and the agent activity log.
+//! The editor's own file kinds: the per-user desktop settings, recent
+//! projects, sidebar layout, review flags and agent activity log, and the
+//! exchange files the editor passes to its own render processes.
 //!
 //! They are registered kinds like the engine's, with a header, schema
-//! snapshots, migration fixtures and an example in `schemas/`, but their
-//! Rust types live in this app, so this registry holds them.
+//! snapshots and an example in `schemas/`, but their Rust types live in
+//! this app, so this registry holds them.
 //! `steelgum::kinds::history::EDITOR_KINDS` names them for the engine's
-//! check of the `schemas/` folder. Owners load them through
+//! check of the `schemas/` folder. Owners load per-user files through
 //! `steelgum::kinds::per_user::load`, which upgrades an older file and
-//! writes it back.
+//! writes it back, and exchange files through `Kind::read_exchange_text`.
 
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, anyhow};
 use steelgum::kinds::{EngineKind, Kind, KindRegistry};
 
-/// Every editor kind. A new per-user file of the editor adds its type here
-/// and its ID to `EDITOR_KINDS`.
+/// Every editor kind. A new file kind of the editor adds its type here and
+/// its ID to `EDITOR_KINDS`.
 fn register(registry: &mut KindRegistry) -> Result<(), String> {
     registry.register::<crate::agent_activity::ActivityLog>()?;
     registry.register::<crate::settings::SettingsFile>()?;
     registry.register::<crate::editor::recent::ProjectHistory>()?;
     registry.register::<crate::editor::layout::LayoutFile>()?;
-    registry.register::<crate::review_flags::Store>()
+    registry.register::<crate::review_flags::Store>()?;
+    registry.register::<crate::studio::request::Job>()?;
+    registry.register::<crate::studio::Outcome>()?;
+    registry.register::<crate::studio::animation::Job>()
 }
 
 fn registry() -> Result<&'static KindRegistry> {

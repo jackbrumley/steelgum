@@ -1,21 +1,29 @@
 use super::*;
+use crate::object_properties::PropertyDefinition;
+use steelgum_platform::error_chain::ErrorChain;
 
 fn interface() -> CaptureInterface {
-    CaptureInterface::parse(
-        r#"{"version": 2, "offscreen": true,
-            "shot_fields": [{"id": "view", "label": "View", "kind": "choice",
-                             "choices": ["first_person", "third_person"]}],
-            "orbit_targets": ["feet"], "motions": ["walk"]}"#,
-    )
-    .unwrap()
+    CaptureInterface {
+        offscreen: true,
+        shot_fields: vec![PropertyDefinition::choice(
+            "view",
+            "View",
+            &["first_person", "third_person"],
+        )],
+        orbit_targets: vec!["feet".into()],
+        motions: vec!["walk".into()],
+        rigs: Vec::new(),
+    }
 }
 
 fn parse(shots: &str) -> Result<ShotList, String> {
     ShotList::parse(
-        &format!(r#"{{"version": 2, "offscreen": true, "shots": {shots}}}"#),
+        &format!(
+            r#"{{"kind": "steelgum.capture-shot-list", "version": 1, "offscreen": true, "shots": {shots}}}"#
+        ),
         &interface(),
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| ErrorChain(&error).to_string())
 }
 
 #[test]
@@ -89,7 +97,8 @@ fn the_rig_is_read_as_its_own_field() {
     let mut interface = interface();
     interface.rigs = vec!["overview".into()];
     let list = ShotList::parse(
-        r#"{"version": 2, "shots": [{"name": "a", "position": [0, 0], "rig": "overview"}]}"#,
+        r#"{"kind": "steelgum.capture-shot-list", "version": 1, "offscreen": true,
+            "shots": [{"name": "a", "position": [0, 0], "rig": "overview"}]}"#,
         &interface,
     )
     .unwrap();
@@ -157,23 +166,39 @@ fn rejects_bad_shots_by_name() {
 }
 
 #[test]
-fn version_1_lists_have_no_version_2_fields() {
+fn a_list_from_another_build_is_refused() {
     let interface = interface();
-    let read = |text: &str| ShotList::parse(text, &interface).map_err(|e| e.to_string());
-    let list = read(r#"{"version": 1, "shots": [{"name": "a", "position": [1, 2]}]}"#).unwrap();
-    assert_eq!((list.version, list.offscreen), (1, false));
-    let error =
-        read(r#"{"version": 1, "offscreen": true, "shots": [{"name": "a", "position": [0, 0]}]}"#)
-            .unwrap_err();
-    assert!(error.contains("version 2"), "{error}");
-    let error = read(
-        r#"{"version": 1, "shots": [{"name": "a", "position": [0, 0], "pose": {"motion": "walk"}}]}"#,
-    )
-    .unwrap_err();
-    assert!(
-        error.contains("pose needs runner capture interface version 2"),
-        "{error}"
-    );
-    let error = read(r#"{"version": 3, "shots": []}"#).unwrap_err();
-    assert!(error.contains("version 3"), "{error}");
+    let read = |text: &str| {
+        ShotList::parse(text, &interface).map_err(|error| ErrorChain(&error).to_string())
+    };
+    let shots = r#""shots": [{"name": "a", "position": [0, 0]}]"#;
+    for text in [
+        format!(r#"{{"version": 2, "offscreen": true, {shots}}}"#),
+        format!(
+            r#"{{"kind": "steelgum.capture-shot-list", "version": 2, "offscreen": true, {shots}}}"#
+        ),
+    ] {
+        let error = read(&text).unwrap_err();
+        assert!(error.contains("ebuild both programs"), "{error}");
+    }
+}
+
+#[test]
+fn the_door_game_crouch_shots_are_a_current_shot_list() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/door-game/shots/crouch.json");
+    let text = std::fs::read_to_string(&path).expect("the door game's shot list");
+    let interface = CaptureInterface {
+        offscreen: true,
+        shot_fields: Vec::new(),
+        orbit_targets: Vec::new(),
+        motions: Vec::new(),
+        rigs: vec!["first_person".into(), "inspect".into()],
+    };
+    let list =
+        ShotList::parse(&text, &interface).unwrap_or_else(|error| panic!("{}", ErrorChain(&error)));
+    let stances: Vec<Option<&str>> = (list.shots.iter())
+        .map(|shot| shot.stance.as_deref())
+        .collect();
+    assert_eq!(stances, [None, Some("crouch"), Some("crouch")]);
 }

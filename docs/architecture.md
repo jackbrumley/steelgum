@@ -905,7 +905,6 @@ linked scene, and adds the project's input actions, or the game's
 | `GAME --playtest ROUTE.json [--trace-state]` | Plays a scripted route headless, one fixed tick per frame, rules-only unless the route asks for `full`, and prints a playtest report, with a state timeline when asked |
 | `GAME --capture SHOTS.json --capture-dir DIR` | Shows each shot, offscreen when the list asks, and saves PNGs and `capture-results.json` |
 | `GAME --describe` | Prints the game declaration |
-| `GAME --capture-interface` | Prints the version 2 capture interface the declaration implies, with the camera rigs of the project's camera profile, for older editors |
 | `GAME --version`, `GAME --help` | The game's version and the usage, with the game's own flags |
 
 Captures and playtests use lockstep time: every frame advances exactly
@@ -952,8 +951,8 @@ from Rust types; nothing writes it as JSON by hand:
  "tools": []}
 ```
 
-- `shot_fields` and `capture` are the game's capture vocabulary, as in the
-  runner capture interface.
+- `shot_fields` and `capture` are the game's capture vocabulary, from which
+  Steelgum derives the runner capture interface.
 - `state` maps each key (stable IDs joined by dots) to a JSON Schema derived
   with schemars from the key's Rust type, in the style of the document kind
   registry. A `StateKey<T>` constant names a key and its type once, for both
@@ -981,13 +980,15 @@ from Rust types; nothing writes it as JSON by hand:
   typed and validated, but nothing uses them yet. Game tools are the escape
   hatch for work no engine tool covers; shared tools stay engine features.
 
-Each section has a JSON Schema (`GameDeclaration::schema`, `state_schema`
+Each section has a JSON Schema (the registered kind's schema, `state_schema`
 and `shot_fields_schema`), so the editor and MCP can render forms and
-validate values. The declaration is versioned like the runner capture
-interface: Steelgum asks a runner for `--describe` first, and a runner that
-predates it is asked for `--capture-interface`, whose version 2 reads as a
-declaration with no state (`GameDeclaration::from_capture_interface`). A
-newer declaration version than Steelgum knows is refused by name.
+validate values. The declaration is the exchange kind
+`steelgum.game-declaration` (see "Exchange formats" in
+[Data formats](data-formats.md)): the editor reads only the version its own
+build writes, and a runner that cannot print it, or prints another
+version, is refused with an error that says to rebuild both from the same
+Steelgum. The telemetry packets, shot list, capture results and playtest
+report a runner exchanges with the editor are exchange kinds too.
 
 The runner's frame order is: scripted input and input actions in
 `PreUpdate`, then `RunnerSystems::StageShot` for the game's shot staging,

@@ -1041,45 +1041,56 @@ default input or player bindings. It sets an input action to `hold` or
 replays with a player's toggle and an agent tries one with
 `steelgum_run_command`. It writes no file.
 
-### Runner capture interface, version 2
+### Runner capture interface
 
 `steelgum_play` builds the project's Cargo runner, or the same project in
-another Git worktree given as `worktree`, then runs
-`RUNNER --capture-interface` from the project root. A version 2 runner
-prints what its capture mode accepts as JSON and exits:
+another Git worktree given as `worktree`, then runs `RUNNER --describe`
+from the project root. The game declaration it prints (see
+[Game declaration and scripted playtests](#game-declaration-and-scripted-playtests))
+states what its capture mode accepts:
 
 ```json
-{"version": 2, "offscreen": true,
+{"kind": "steelgum.game-declaration", "version": 1,
+ "capture": {"offscreen": true,
+             "orbit_targets": ["feet", "hands", "head", "weapon"],
+             "motions": ["idle", "walk", "sprint", "crouch_idle", "crouch_walk", "prone_idle", "prone_crawl"]},
  "shot_fields": [{"id": "view", "label": "View", "kind": "choice",
                   "choices": ["first_person", "third_person"]},
                  {"id": "optic", "label": "Optic", "kind": "choice",
-                  "choices": ["optic-red-dot", "optic-holographic", "optic-2x-red-dot"]},
-                 {"id": "muzzle", "label": "Muzzle", "kind": "choice",
-                  "choices": ["suppressor", "suppressor-wide", "suppressor-box"]}],
- "orbit_targets": ["feet", "hands", "head", "weapon"],
- "motions": ["idle", "walk", "sprint", "crouch_idle", "crouch_walk", "prone_idle", "prone_crawl"],
- "rigs": ["first_person", "shoulder", "overview"]}
+                  "choices": ["optic-red-dot", "optic-holographic", "optic-2x-red-dot"]}],
+ "state": {}, "commands": {}, "clip_parameters": [], "tools": []}
 ```
 
 `shot_fields` declare extra shot fields the game reads, in the same form
 as `object_properties` (`number`, `choice` or `flag`), so Steelgum checks
 their values before running the game. They cannot redefine Steelgum's own
-fields. `rigs` lists the camera rigs of the project's camera profile (see
-[Camera rigs](architecture.md#camera-rigs)). They are project data, not part
-of the declaration, so the runner adds them to `--capture-interface` and
-`steelgum_play` reads them from the project itself; a project without a
-camera profile has none. `steelgum::capture` owns this contract: it parses the interface,
-checks each request against it, names any unknown field or value, and
-writes the shot list. `steelgum_play` with `describe: true` returns the
-interface without taking shots.
+fields. A shot's `rig` names a camera rig of the project's camera profile
+(see [Camera rigs](architecture.md#camera-rigs)). Rigs are project data,
+not part of the declaration, so `steelgum_play` reads them from the project
+itself; a project without a camera profile has none.
+`steelgum::capture` owns this contract: it checks each request against the
+declaration's `CaptureInterface`, names any unknown field or
+value, and writes the shot list. `steelgum_play` with `describe: true`
+returns the declaration without taking shots.
+
+The declaration, the shot list and the capture results are exchange kinds
+(`steelgum.game-declaration`, `steelgum.capture-shot-list` and
+`steelgum.capture-results`; see "Exchange formats" in
+[Data formats](data-formats.md)). The runner and the editor must come from
+the same Steelgum build: a runner that cannot print its declaration, or
+prints another version, is refused with an error that says to rebuild
+both. The `--capture-interface` flag and the version 1 shot list, which
+older runners read, are gone.
 
 Steelgum then runs
 `RUNNER [--scene PATH] --capture SHOTS.json --capture-dir DIR`. The
 runner shows each shot, saves `DIR/<name>.png`, prints each saved path on
-stdout and exits with success once every file exists. The shot list is:
+stdout and exits with success once every file exists. The shot list is
+written with every field the runner times filled in; a request may leave
+out `yaw_degrees`, `pitch_degrees`, `wait_frames` and `input`:
 
 ```json
-{"version": 2, "offscreen": true, "shots": [
+{"kind": "steelgum.capture-shot-list", "version": 1, "offscreen": true, "shots": [
   {"name": "range", "position": [0, 5.5], "yaw_degrees": 0, "pitch_degrees": -2,
    "aim": true, "weapon": "m4a1", "wait_frames": 45},
   {"name": "third", "position": [0, 11], "view": "third_person"},
@@ -1165,13 +1176,11 @@ fire for one frame and save the next step's screenshot, for example
 ]}
 ```
 
-A runner whose `--capture-interface` fails reads version 1: the same shot
-list without `offscreen`, `pose`, orbit `focus` and `target`, and game
-fields unchecked, in a visible window. `steelgum_play` says so in its
-result's `interface_note` and refuses version 2 fields by name.
-Groundsector implements version 2 in `src/capture.rs` and
+Groundsector applies its shot fields in `src/capture.rs` and
 `src/capture/shots.rs`. Steelgum keeps the ten latest capture runs per
-worktree in its state directory.
+worktree in its state directory. The `steelgum_play` result no longer
+carries `interface_version` or `interface_note`, and `describe: true`
+returns `declaration` without a separate `interface`.
 
 `worktree` must be an absolute path to the same project in another Git
 worktree of the same repository, such as one made with
@@ -1220,7 +1229,7 @@ fits in 64 characters.
 | `find` | Search the project for matches | 2026-12-04 |
 | `import` | Copy outside files into the project, check them and record their provenance | 2026-12-05 |
 | `inspect` | Report on one asset file | 2026-12-04 |
-| `list` | Return many entries of one kind, such as the open window's objects or Steelgum's capabilities | 2026-12-04 |
+| `list` | Return many entries of one kind | 2026-12-06 |
 | `play` | Build and run the game to take shots | 2026-12-04 |
 | `rebuild` | Write a new project file from an existing one with one structure replaced; the source is unchanged | 2026-12-04 |
 | `rename` | Change an ID and every reference to it | 2026-12-04 |

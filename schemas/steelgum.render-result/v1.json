@@ -1,0 +1,57 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "steelgum.render-result",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "version": {
+      "const": 1,
+      "description": "The format version. Steelgum programs exchange only this version; a file of any other version came from a different Steelgum build."
+    },
+    "bounds": {
+      "$ref": "#/$defs/Bounds",
+      "description": "The subject's world-space bounding box."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "bounds"
+  ],
+  "description": "What the render process reports back besides the images: the exchange\nkind `steelgum.render-result`.",
+  "title": "Outcome",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Bounds": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "max": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "description": "The subject's world-space bounding box."
+    }
+  },
+  "$comment": "exchange: Steelgum programs pass this format to each other during one run and never store it, so only its current version exists"
+}

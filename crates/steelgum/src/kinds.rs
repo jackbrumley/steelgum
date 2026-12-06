@@ -54,7 +54,7 @@ pub use crate::json_schema::identity::{IdentitySite, SiteRole};
 pub use game::{GameKindDeclaration, ProjectGame, ProjectKindsError};
 pub use header::{FileHeader, HeaderError, Scope, UPGRADE_COMMAND, Unheaded};
 pub use migration::{LabelIndex, Migration, MigrationContext};
-pub use registry::{EngineKindsError, KindRegistry, engine, engine_kind, load};
+pub use registry::{EngineKindsError, KindRegistry, engine, engine_kind, load, read_exchange};
 pub use upgrade::{LEDGER_FILE, ProjectUpgrade, UpgradeError, UpgradedFile, upgrade_project};
 
 /// The ID namespace of kinds the engine defines, as in `steelgum.surface-materials`.
@@ -181,6 +181,11 @@ pub enum Location {
     /// Files in one person's state or config folder, outside every project,
     /// which their owner finds. The text says where, for agents.
     UserState(&'static str),
+    /// Never a file a project or a person keeps: one Steelgum program
+    /// writes it and another reads it during a run, such as a line on a
+    /// game's standard error. The text says where it travels, for agents.
+    /// Only [`Scope::Exchange`] kinds use it.
+    Exchange(&'static str),
 }
 
 /// What a kind's check may consult besides the document.
@@ -344,6 +349,7 @@ impl Kind {
                     "the starting scene, every JSON file under scenes/, and scene files beside the starting scene"
                 ),
                 Location::UserState(place) => json!({"user_state": place}),
+                Location::Exchange(channel) => json!({"exchange": channel}),
             },
         })
     }
@@ -367,12 +373,31 @@ impl Kind {
     }
 
     /// Accept only a document at the current version. An older authored
-    /// document names the upgrade command; Steelgum never upgrades it in memory.
+    /// document names the upgrade command; Steelgum never upgrades it in
+    /// memory. An exchange document of any other version, or without the
+    /// header, came from another Steelgum build, and the error says so.
     pub fn require_current(&self, value: &Value) -> Result<(), KindError> {
-        let stored = self.stored_version(value)?;
         let mismatch = |error: HeaderError| Err(self.header(&error));
+        let stored = match header::stored_version(&self.id, self.unheaded, value) {
+            Ok(stored) => stored,
+            // Exchange kinds are headed from version 1, so a file without
+            // `kind` predates the kind, whatever `version` it stores.
+            Err(HeaderError::MissingKind) if self.scope == Scope::Exchange => {
+                return mismatch(HeaderError::OtherBuild {
+                    kind: self.id.clone(),
+                    found: None,
+                    current: self.version,
+                });
+            }
+            Err(error) => return mismatch(error),
+        };
         match stored.cmp(&self.version) {
             std::cmp::Ordering::Equal => Ok(()),
+            _ if self.scope == Scope::Exchange => mismatch(HeaderError::OtherBuild {
+                kind: self.id.clone(),
+                found: Some(stored),
+                current: self.version,
+            }),
             std::cmp::Ordering::Greater => mismatch(HeaderError::Newer {
                 kind: self.id.clone(),
                 version: stored,
@@ -481,6 +506,36 @@ impl Kind {
         (self.files)(value).map_err(|message| self.problem("", message))
     }
 
+    /// Read an exchange document another Steelgum program wrote: accept only
+    /// the current version, check it against the schema and decode it. The
+    /// owner applies its own rules afterwards, since an exchange document
+    /// belongs to no project folder a [`KindContext`] could name.
+    pub fn read_exchange<T: DeserializeOwned>(&self, value: Value) -> Result<T, KindError> {
+        if self.scope != Scope::Exchange {
+            return Err(self.problem(
+                "/kind",
+                format!(
+                    "{} is not an exchange kind; read it through its own loader",
+                    self.id
+                ),
+            ));
+        }
+        self.require_current(&value)?;
+        crate::json_schema::validate(&self.schema, &value).map_err(|problems| KindError {
+            kind: self.id.clone(),
+            problems,
+        })?;
+        serde_json::from_value(value)
+            .map_err(|error| self.problem("", ErrorChain(&error).to_string()))
+    }
+
+    /// [`Kind::read_exchange`] on JSON text, which names each member once.
+    pub fn read_exchange_text<T: DeserializeOwned>(&self, text: &[u8]) -> Result<T, KindError> {
+        let value = crate::json_text::parse_value(text)
+            .map_err(|error| self.problem("", format!("not valid JSON: {}", ErrorChain(&error))))?;
+        self.read_exchange(value)
+    }
+
     /// Load a per-user document, upgrading an older version. The caller
     /// writes an upgraded document back at once and reports the upgrade.
     /// `project` is the UUID of the project whose records the file names,
@@ -559,6 +614,8 @@ impl Kind {
     }
 }
 
+#[cfg(test)]
+mod exchange_tests;
 #[cfg(test)]
 mod header_tests;
 #[cfg(test)]

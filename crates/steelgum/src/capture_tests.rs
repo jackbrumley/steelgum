@@ -1,14 +1,18 @@
 use super::*;
+use crate::object_properties::PropertyDefinition;
 
 fn interface() -> CaptureInterface {
-    CaptureInterface::parse(
-        r#"{"version": 2, "offscreen": true,
-            "shot_fields": [{"id": "view", "label": "View", "kind": "choice",
-                             "choices": ["first_person", "third_person"]}],
-            "orbit_targets": ["feet", "hands"],
-            "motions": ["walk", "crouch_walk"]}"#,
-    )
-    .unwrap()
+    CaptureInterface {
+        offscreen: true,
+        shot_fields: vec![PropertyDefinition::choice(
+            "view",
+            "View",
+            &["first_person", "third_person"],
+        )],
+        orbit_targets: vec!["feet".into(), "hands".into()],
+        motions: vec!["walk".into(), "crouch_walk".into()],
+        rigs: Vec::new(),
+    }
 }
 
 fn plan_error(interface: &CaptureInterface, shots: Value) -> String {
@@ -24,12 +28,18 @@ fn passes_declared_fields_through_and_asks_for_offscreen() {
         json!({"name": "third", "position": [0, 11], "view": "third_person",
                             "orbit": {"yaw_degrees": 30, "distance": 1.2, "target": "feet"}}),
     ];
-    let plan = plan(&interface(), shots.clone()).unwrap();
-    assert_eq!(
-        plan.list,
-        json!({"version": 2, "offscreen": true, "shots": shots})
-    );
+    let plan = plan(&interface(), shots).unwrap();
+    let list = serde_json::to_value(&plan.list).unwrap();
+    assert_eq!(list["kind"], "steelgum.capture-shot-list");
+    assert_eq!(list["version"], 1);
+    assert_eq!(list["offscreen"], true);
+    assert_eq!(list["shots"][0]["view"], "third_person");
+    assert_eq!(list["shots"][0]["orbit"]["target"], "feet");
+    assert_eq!(list["shots"][0]["position"], json!([0.0, 11.0]));
     assert_eq!(plan.images, vec![PlannedImage::Shot("third".into())]);
+    // The runner reads back exactly what the editor wrote.
+    let text = serde_json::to_string(&plan.list).unwrap();
+    assert_eq!(ShotList::parse(&text, &interface()).unwrap(), plan.list);
 }
 
 #[test]
@@ -78,16 +88,23 @@ fn expands_a_pose_strip_through_one_cycle() {
                             "pose": {"motion": "crouch_walk", "phase": 0.5, "strip": 4}}),
     ];
     let plan = plan(&interface(), shots).unwrap();
-    let listed = plan.list["shots"].as_array().unwrap();
+    let listed = &plan.list.shots;
     let phases: Vec<_> = listed
         .iter()
-        .map(|shot| shot["pose"]["phase"].as_f64().unwrap())
+        .map(|shot| shot.fields["pose"]["phase"].as_f64().unwrap())
         .collect();
     assert_eq!(phases, [0.5, 0.75, 0.0, 0.25]);
-    assert_eq!(listed[1]["name"], "gait-2");
-    assert_eq!(listed[0].get("wait_frames"), None);
-    assert_eq!(listed[1]["wait_frames"], STRIP_WAIT_FRAMES);
-    assert!(listed.iter().all(|shot| shot["stance"] == "crouch"));
+    assert_eq!(listed[1].name, "gait-2");
+    assert_eq!(
+        listed[0].wait_frames, 45,
+        "the first frame keeps the default wait"
+    );
+    assert_eq!(u64::from(listed[1].wait_frames), STRIP_WAIT_FRAMES);
+    assert!(
+        listed
+            .iter()
+            .all(|shot| shot.stance.as_deref() == Some("crouch"))
+    );
     assert_eq!(
         plan.images,
         vec![PlannedImage::Strip {
@@ -109,36 +126,6 @@ fn expands_a_pose_strip_through_one_cycle() {
 }
 
 #[test]
-fn a_version_1_runner_gets_its_shots_unchanged_or_a_named_refusal() {
-    let old = CaptureInterface::version_1();
-    let shots = vec![json!({"name": "a", "position": [0, 0], "view": "third_person"})];
-    let plan = plan(&old, shots.clone()).unwrap();
-    assert_eq!(plan.list, json!({"version": 1, "shots": shots}));
-    let pose = plan_error(
-        &old,
-        json!([{"name": "a", "position": [0, 0], "pose": {"motion": "walk"}}]),
-    );
-    assert!(
-        pose.contains("pose needs runner capture interface version 2"),
-        "{pose}"
-    );
-}
-
-#[test]
-fn rejects_an_interface_that_redefines_engine_fields() {
-    let error = CaptureInterface::parse(
-        r#"{"version": 2, "shot_fields": [{"id": "stance", "label": "Stance", "kind": "flag"}]}"#,
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(error.contains("\"stance\""), "{error}");
-    let version = CaptureInterface::parse(r#"{"version": 3}"#)
-        .unwrap_err()
-        .to_string();
-    assert!(version.contains("version 3"), "{version}");
-}
-
-#[test]
 fn a_shot_names_one_of_the_project_camera_rigs() {
     let mut interface = interface();
     let none = plan_error(
@@ -157,20 +144,6 @@ fn a_shot_names_one_of_the_project_camera_rigs() {
         unknown.contains("camera rigs: first_person, overview"),
         "{unknown}"
     );
-    let version_1 = plan_error(
-        &CaptureInterface::version_1(),
-        json!([{"name": "a", "position": [0, 0], "rig": "overview"}]),
-    );
-    assert!(
-        version_1.contains("rig needs runner capture interface version 2"),
-        "{version_1}"
-    );
-    let declared = CaptureInterface::parse(
-        r#"{"version": 2, "shot_fields": [{"id": "rig", "label": "Rig", "kind": "flag"}]}"#,
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(declared.contains("\"rig\""), "{declared}");
 }
 
 #[test]
@@ -191,12 +164,4 @@ fn a_shot_shows_an_orbit_rig_from_its_rig_orbit() {
                 "rig_orbit": {"yaw_degrees": 0, "pitch_degrees": 0, "range": 2}}]),
     );
     assert!(unknown.contains("rig_orbit must be"), "{unknown}");
-    let version_1 = plan_error(
-        &CaptureInterface::version_1(),
-        json!([{"name": "a", "position": [0, 0], "rig_orbit": view}]),
-    );
-    assert!(
-        version_1.contains("rig_orbit needs runner capture interface version 2"),
-        "{version_1}"
-    );
 }

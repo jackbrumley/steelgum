@@ -10,14 +10,14 @@ use steelgum::capture::{MAX_SHOTS, MAX_STRIP_FRAMES};
 pub(super) fn definition(name: &str) -> Value {
     json!({
         "name": name,
-        "description": "Build the game and show each shot in the running game: the player at a position, facing a direction, optionally aiming, posed mid-stride or playing a script of input actions. Returns a screenshot of each shot inline, with the real lighting, models and HUD. Games with runner capture interface version 2 render offscreen, so no window opens. Games on Steelgum's runner also return each screenshot's declared state values and frame times (mean, p95 and max ms). Call with describe: true to read the game declaration: its extra shot fields, orbit targets, motions and the state keys it publishes, with JSON Schemas. Builds can take minutes.",
+        "description": "Build the game and show each shot in the running game: the player at a position, facing a direction, optionally aiming, posed mid-stride or playing a script of input actions. Returns a screenshot of each shot inline, with the real lighting, models and HUD. Games that declare offscreen capture open no window. Each screenshot also returns the game's declared state values and frame times (mean, p95 and max ms). Call with describe: true to read the game declaration: its extra shot fields, orbit targets, motions and the state keys it publishes, with JSON Schemas. Builds can take minutes.",
         "inputSchema": {
             "type": "object", "additionalProperties": false,
             "properties": {
                 "scene": {"type": "string", "minLength": 1, "description": "Project-relative scene. Defaults to the starting scene."},
                 "release": {"type": "boolean"},
                 "worktree": {"type": "string", "minLength": 1, "description": "Absolute path of another Git worktree of this project to build and run instead of the server's checkout, such as one made with `git worktree add` at a commit."},
-                "describe": {"type": "boolean", "description": "Build the game and return its game declaration and capture interface instead of taking shots."},
+                "describe": {"type": "boolean", "description": "Build the game and return its game declaration instead of taking shots."},
                 "shots": {
                     "type": "array", "maxItems": MAX_SHOTS,
                     "items": shot()
@@ -31,7 +31,7 @@ pub(super) fn definition(name: &str) -> Value {
 fn shot() -> Value {
     json!({
         "type": "object",
-        "description": "Also accepts the fields the game declares in its capture interface, such as view.",
+        "description": "Also accepts the shot fields the game declares, such as view.",
         "required": ["name", "position"],
         "properties": {
             "name": {"type": "string", "pattern": "^[a-z0-9-]+$", "description": "Screenshot file stem."},

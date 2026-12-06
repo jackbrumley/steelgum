@@ -30,6 +30,7 @@ use steelgum::capture::{CaptureInterface, Shot, ShotList};
 use steelgum::check_exit::CheckExit;
 use steelgum::declaration::GameDeclaration;
 use steelgum::playtest::Report;
+use steelgum::playtest::report::PrintedReport;
 use steelgum::playtest::scripted::ScriptedRoute;
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -197,14 +198,6 @@ impl Runner {
                 println!("{name} {version}");
             }
             Command::Describe => print(json!(&*declaration))?,
-            Command::CaptureInterface => {
-                let project = Project::find(&self.manifest_dir)?;
-                print(json!(capture_interface(
-                    &declaration,
-                    &setup,
-                    project.as_ref()
-                )?))?;
-            }
             Command::Game { flag, value } => {
                 let project = Project::find(&self.manifest_dir)?;
                 let (_, handler) = setup
@@ -295,12 +288,13 @@ impl Runner {
             ModeArgs::Headless => headless(&mut app, &session),
             ModeArgs::Playtest { trace_state, .. } => {
                 let route = route.ok_or("The playtest route was not read")?;
-                let report = play_route(&mut app, &session, &route, trace_state)?;
-                let json = serde_json::to_string_pretty(&report)
+                let printed =
+                    PrintedReport::new(play_route(&mut app, &session, &route, trace_state)?);
+                let json = serde_json::to_string_pretty(&printed)
                     .map_err(|e| ErrorChain(&e).to_string())?;
                 println!("{json}");
-                eprintln!("{}", playtest::describe(&report));
-                Ok(check_exit(CheckExit::ran(report.goal_reached)))
+                eprintln!("{}", playtest::describe(&printed.report));
+                Ok(check_exit(CheckExit::ran(printed.report.goal_reached)))
             }
         }
     }

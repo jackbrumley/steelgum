@@ -1,0 +1,20 @@
+{
+  "kind": "steelgum.render-job",
+  "version": 1,
+  "root": "/home/player/game",
+  "directory": "/home/player/.local/state/steelgum/captures/render-1",
+  "pieces": [
+    {"kind": "gltf", "path": "assets/crate.glb", "origin": [0.0, 0.0, 0.0]},
+    {"kind": "box", "center": [1.5, 0.5, 0.0], "size": [1.0, 1.0, 1.0], "color": [180, 120, 60]}
+  ],
+  "materials": null,
+  "views": [
+    {"name": "front", "orbit": null, "ortho": "front", "frame": 2.0, "focus": null},
+    {"name": "three-quarter", "orbit": {"yaw_degrees": 35.0, "pitch_degrees": 20.0, "distance": null}, "ortho": null, "frame": null, "focus": null}
+  ],
+  "focus": null,
+  "size": [768, 768],
+  "background": [118, 122, 128],
+  "show_bounds": false,
+  "view_bounds": {}
+}

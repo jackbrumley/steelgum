@@ -1,0 +1,16 @@
+{
+  "kind": "steelgum.capture-results",
+  "version": 1,
+  "screenshots": [
+    {
+      "name": "doorway",
+      "state": {"doors-opened": 1},
+      "frame_times": {"frames": 45, "mean_ms": 8.2, "p95_ms": 11.5, "max_ms": 14.0}
+    },
+    {
+      "name": "walked",
+      "state": {"doors-opened": 2},
+      "state_problems": ["/doors-opened: must be at most 1"]
+    }
+  ]
+}

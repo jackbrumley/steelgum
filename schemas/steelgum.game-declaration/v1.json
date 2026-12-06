@@ -1,0 +1,295 @@
+{
+  "$comment": "exchange: Steelgum programs pass this format to each other during one run and never store it, so only its current version exists",
+  "$defs": {
+    "CaptureDeclaration": {
+      "additionalProperties": false,
+      "description": "Capture abilities other than shot fields.",
+      "properties": {
+        "motions": {
+          "default": [],
+          "description": "Motions a shot's `pose` can hold at a fixed phase, such as `walk`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "offscreen": {
+          "default": false,
+          "description": "The runner renders captures into an image without opening a window.",
+          "type": "boolean"
+        },
+        "orbit_targets": {
+          "default": [],
+          "description": "Named points an orbit can centre on, such as `feet` or `hands`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "CommandDeclaration": {
+      "additionalProperties": false,
+      "description": "One game command a route step can issue.\n\nCommands are moves a player makes through the game's own rules that no\ninput action covers, such as choosing a loadout at an arsenal. They are\nnot game tools: a tool is an agent's escape hatch with a permission\ntier, called from MCP, while a command is part of play, delivered at a\nfixed tick so a route replays the same way every time.",
+      "properties": {
+        "description": {
+          "description": "What the command does, for agents writing routes.",
+          "type": "string"
+        },
+        "schema": {
+          "description": "The JSON Schema every issued command's `arguments` match."
+        }
+      },
+      "required": [
+        "description",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "ParameterDeclaration": {
+      "additionalProperties": false,
+      "description": "A typed parameter, such as one a clip export would take.",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "schema": true
+      },
+      "required": [
+        "id",
+        "label",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "PropertyDefinition": {
+      "description": "One entry of `object_properties` in `steelgum.json`.\n\nUnknown fields are rejected by `PropertyKind`, which receives every field\nthis struct does not name; serde cannot combine that with\n`deny_unknown_fields` here.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "number",
+              "type": "string"
+            },
+            "max": {
+              "format": "double",
+              "type": "number"
+            },
+            "min": {
+              "format": "double",
+              "type": "number"
+            },
+            "unit": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "min",
+            "max"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "choices": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "choice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "choices"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "flag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "description": {
+          "description": "What the property means to the game, for the editor and agents.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "StateDeclaration": {
+      "additionalProperties": false,
+      "description": "One published state value.",
+      "properties": {
+        "description": {
+          "description": "What the value means, for agents writing assertions.",
+          "type": "string"
+        },
+        "schema": {
+          "description": "The JSON Schema every published value matches."
+        }
+      },
+      "required": [
+        "schema"
+      ],
+      "type": "object"
+    },
+    "ToolDeclaration": {
+      "additionalProperties": false,
+      "description": "A game tool, declared but not yet callable.",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "input": {
+          "description": "The JSON Schema of the tool's arguments."
+        },
+        "label": {
+          "type": "string"
+        },
+        "tier": {
+          "$ref": "#/$defs/ToolTier"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "description",
+        "tier",
+        "input"
+      ],
+      "type": "object"
+    },
+    "ToolTier": {
+      "description": "How far a game tool reaches, matching the agent permission choices.",
+      "oneOf": [
+        {
+          "const": "read",
+          "description": "Reads project data or a running game.",
+          "type": "string"
+        },
+        {
+          "const": "edit-data",
+          "description": "Changes authored project data.",
+          "type": "string"
+        },
+        {
+          "const": "act-live",
+          "description": "Acts in a running game.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What a game publishes and accepts. See the module documentation.",
+  "properties": {
+    "capture": {
+      "$ref": "#/$defs/CaptureDeclaration",
+      "default": {
+        "motions": [],
+        "offscreen": false,
+        "orbit_targets": []
+      },
+      "description": "What the game's capture mode can do besides its shot fields."
+    },
+    "clip_parameters": {
+      "default": [],
+      "description": "Reserved for the planned clip export: the parameters a clip request takes.",
+      "items": {
+        "$ref": "#/$defs/ParameterDeclaration"
+      },
+      "type": "array"
+    },
+    "commands": {
+      "additionalProperties": {
+        "$ref": "#/$defs/CommandDeclaration"
+      },
+      "default": {},
+      "description": "Commands a playtest route step can issue to the game, by name, such as `equip`.",
+      "type": "object"
+    },
+    "kind": {
+      "const": "steelgum.game-declaration",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "shot_fields": {
+      "default": [],
+      "description": "Extra capture shot fields the game reads, such as a camera `view`.",
+      "items": {
+        "$ref": "#/$defs/PropertyDefinition"
+      },
+      "type": "array"
+    },
+    "sounds": {
+      "description": "Sound events the game emits: exact IDs such as `door.open`, or\npatterns where `*` stands for one stable ID, such as `weapon.*.shot`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "state": {
+      "additionalProperties": {
+        "$ref": "#/$defs/StateDeclaration"
+      },
+      "default": {},
+      "description": "Values the game publishes while it runs, by key, such as `player.position`.",
+      "type": "object"
+    },
+    "tools": {
+      "default": [],
+      "description": "Reserved for game tools that no engine tool covers yet.",
+      "items": {
+        "$ref": "#/$defs/ToolDeclaration"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "description": "The format version. Steelgum programs exchange only this version; a file of any other version came from a different Steelgum build."
+    }
+  },
+  "required": [
+    "kind",
+    "version"
+  ],
+  "title": "GameDeclaration",
+  "type": "object"
+}

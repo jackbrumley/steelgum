@@ -1,34 +1,30 @@
 //! The runner capture interface: what a game's capture mode accepts, and the
 //! shot lists Steelgum writes for it.
 //!
-//! A runner that supports version 2 prints its [`CaptureInterface`] as JSON
-//! when started with [`INTERFACE_FLAG`]. Steelgum checks a capture request
-//! against it before running the game: the shot fields the game declares, the
-//! orbit targets it can frame and the motions it can hold at a fixed phase.
-//! See docs/agent-interface.md.
+//! A runner's [`CaptureInterface`] comes from its game declaration
+//! ([`crate::declaration::GameDeclaration::capture_interface`]). Steelgum
+//! checks a capture request against it before running the game: the shot
+//! fields the game declares, the orbit targets it can frame and the motions
+//! it can hold at a fixed phase. The shot list and the capture results are
+//! exchange kinds, read only by the Steelgum build that wrote them. See
+//! docs/agent-interface.md.
 
 use std::collections::BTreeSet;
 
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
 use crate::identity;
-use crate::object_properties::{
-    PropertyDefinition, PropertyValue, describe, expected_value, validate_definitions,
-};
+use crate::kinds::KindError;
+use crate::object_properties::{PropertyDefinition, PropertyValue, describe, expected_value};
 use steelgum_platform::error_chain::ErrorChain;
 
 mod results;
 mod shot_list;
 
-pub use results::{CaptureResults, RESULTS_FILE, RESULTS_VERSION, ScreenshotResult};
+pub use results::{CaptureResults, RESULTS_FILE, ScreenshotResult};
 pub use shot_list::{InputStep, Shot, ShotList, WARM_UP_FRAMES};
 
-/// The shot list version Steelgum writes for a runner that describes its interface.
-pub const SHOT_LIST_VERSION: u32 = 2;
-/// The runner prints its capture interface as JSON on stdout and exits.
-pub const INTERFACE_FLAG: &str = "--capture-interface";
 /// Shots in one request, before strips are expanded.
 pub const MAX_SHOTS: usize = 8;
 /// Screenshots one capture run may take, counting each strip frame.
@@ -39,8 +35,8 @@ pub const MAX_STRIP_FRAMES: u64 = 12;
 /// The player and camera stay put, so only the pose changes.
 const STRIP_WAIT_FRAMES: u64 = 8;
 
-/// Shot fields every runner reads, in version 1 and 2.
-const VERSION_1_FIELDS: [&str; 10] = [
+/// Shot fields Steelgum defines besides `pose`.
+const ENGINE_FIELDS: [&str; 10] = [
     "name",
     "position",
     "yaw_degrees",
@@ -52,14 +48,20 @@ const VERSION_1_FIELDS: [&str; 10] = [
     "wait_frames",
     "input",
 ];
-/// Orbit fields every runner reads, and those version 2 adds.
-const ORBIT_FIELDS: [&str; 4] = ["yaw_degrees", "pitch_degrees", "distance", "height"];
-const ORBIT_VERSION_2_FIELDS: [&str; 2] = ["focus", "target"];
+/// The fields of a shot's orbit.
+const ORBIT_FIELDS: [&str; 6] = [
+    "yaw_degrees",
+    "pitch_degrees",
+    "distance",
+    "height",
+    "focus",
+    "target",
+];
 const POSE_FIELDS: [&str; 3] = ["motion", "phase", "strip"];
 
 /// Shot fields Steelgum defines, which a game cannot declare again.
 pub(crate) fn engine_shot_field(id: &str) -> bool {
-    VERSION_1_FIELDS.contains(&id) || id == "pose" || id == RIG_FIELD || id == RIG_ORBIT_FIELD
+    ENGINE_FIELDS.contains(&id) || id == "pose" || id == RIG_FIELD || id == RIG_ORBIT_FIELD
 }
 
 /// The shot field that names the camera rig to show the shot through.
@@ -67,98 +69,38 @@ const RIG_FIELD: &str = "rig";
 /// The shot field that shows an orbit rig from a yaw, pitch and distance.
 const RIG_ORBIT_FIELD: &str = "rig_orbit";
 
-/// What a runner's capture mode accepts, as it reports with [`INTERFACE_FLAG`].
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+/// What a runner's capture mode accepts, from its game declaration.
+#[derive(Clone, Debug, PartialEq)]
 pub struct CaptureInterface {
-    pub version: u32,
     /// The runner renders captures into an image without opening a window.
-    #[serde(default)]
     pub offscreen: bool,
     /// Extra shot fields the game reads, such as a camera `view`.
-    #[serde(default)]
     pub shot_fields: Vec<PropertyDefinition>,
     /// Named points an orbit can centre on, such as `feet` or `hands`.
-    #[serde(default)]
     pub orbit_targets: Vec<String>,
     /// Motions a shot's `pose` can hold at a fixed phase, such as `walk`.
-    #[serde(default)]
     pub motions: Vec<String>,
     /// Camera rigs a shot's `rig` can name. They come from the project's
     /// camera profile, not the game's declaration, so whoever reads the
     /// interface for a project fills them in with
     /// [`crate::camera::rig_names`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rigs: Vec<String>,
 }
 
 #[derive(Debug, Error)]
 pub enum CaptureError {
-    #[error("the runner's capture interface is not valid JSON")]
-    Json(#[from] serde_json::Error),
-    #[error("the runner's capture interface {0}")]
-    Interface(String),
+    #[error("the shot list is not one this Steelgum reads")]
+    List(#[source] KindError),
     #[error("shot {shot}: {message}")]
     Shot { shot: String, message: String },
     #[error("{0}")]
     Request(String),
 }
 
-impl CaptureInterface {
-    /// The interface of a runner that predates [`INTERFACE_FLAG`]: version 1,
-    /// in a visible window, with no declared extras.
-    pub fn version_1() -> Self {
-        Self {
-            version: 1,
-            offscreen: false,
-            shot_fields: Vec::new(),
-            orbit_targets: Vec::new(),
-            motions: Vec::new(),
-            rigs: Vec::new(),
-        }
-    }
-
-    /// Read and check the JSON a runner printed for [`INTERFACE_FLAG`].
-    pub fn parse(text: &str) -> Result<Self, CaptureError> {
-        let interface: Self = serde_json::from_str(text.trim())?;
-        let invalid = |message: String| Err(CaptureError::Interface(message));
-        if interface.version != SHOT_LIST_VERSION {
-            return invalid(format!(
-                "has version {}; this Steelgum reads version {SHOT_LIST_VERSION}",
-                interface.version
-            ));
-        }
-        validate_definitions(&interface.shot_fields)
-            .map_err(|error| CaptureError::Interface(ErrorChain(&error).to_string()))?;
-        if let Some(field) = interface
-            .shot_fields
-            .iter()
-            .find(|field| engine_shot_field(&field.id))
-        {
-            return invalid(format!(
-                "declares shot field {:?}, which Steelgum already defines",
-                field.id
-            ));
-        }
-        for (list, names) in [
-            ("orbit_targets", &interface.orbit_targets),
-            ("motions", &interface.motions),
-            ("rigs", &interface.rigs),
-        ] {
-            let unique: BTreeSet<_> = names.iter().collect();
-            if unique.len() != names.len() || !names.iter().all(|name| identity::valid_label(name))
-            {
-                return invalid(format!("{list} must be unique stable IDs"));
-            }
-        }
-        Ok(interface)
-    }
-}
-
 /// The shot list to write for the runner, and the images it will produce.
 #[derive(Debug, PartialEq)]
 pub struct ShotPlan {
-    pub list: Value,
+    pub list: ShotList,
     pub images: Vec<PlannedImage>,
 }
 
@@ -198,13 +140,11 @@ pub fn plan(interface: &CaptureInterface, shots: Vec<Value>) -> Result<ShotPlan,
             message,
         };
         check_shot(interface, &shot).map_err(fail)?;
-        // A version 2 runner reads the shot as a Shot. Read it the same way
-        // here, so a missing position is named before the game starts.
-        if interface.version >= SHOT_LIST_VERSION {
-            let parsed: Shot = serde_json::from_value(Value::Object(shot.clone()))
-                .map_err(|error| fail(ErrorChain(&error).to_string()))?;
-            parsed.check().map_err(|message| fail(message.into()))?;
-        }
+        // The runner reads the shot as a Shot. Read it the same way here,
+        // so a missing position is named before the game starts.
+        let parsed: Shot = serde_json::from_value(Value::Object(shot.clone()))
+            .map_err(|error| fail(ErrorChain(&error).to_string()))?;
+        parsed.check().map_err(|message| fail(message.into()))?;
         let steps = shot.get("input").and_then(Value::as_array);
         for step in steps.into_iter().flatten() {
             if let Some(step) = step.get("shot").and_then(Value::as_str) {
@@ -270,11 +210,17 @@ pub fn plan(interface: &CaptureInterface, shots: Vec<Value>) -> Result<ShotPlan,
             }
         }
     }
-    let mut list = json!({"version": interface.version, "shots": listed});
-    if interface.version >= SHOT_LIST_VERSION {
-        list["offscreen"] = json!(interface.offscreen);
-    }
-    Ok(ShotPlan { list, images })
+    let shots = listed
+        .into_iter()
+        .map(|shot| {
+            serde_json::from_value(shot)
+                .map_err(|error| CaptureError::Request(ErrorChain(&error).to_string()))
+        })
+        .collect::<Result<Vec<Shot>, _>>()?;
+    Ok(ShotPlan {
+        list: ShotList::new(interface.offscreen, shots),
+        images,
+    })
 }
 
 /// Check the fields Steelgum owns and the values of the game's declared fields.
@@ -284,30 +230,6 @@ pub(crate) fn check_shot(
     interface: &CaptureInterface,
     shot: &Map<String, Value>,
 ) -> Result<(), String> {
-    let version_2 = interface.version >= SHOT_LIST_VERSION;
-    let needs_version_2 = |field: &str| {
-        format!(
-            "{field} needs runner capture interface version {SHOT_LIST_VERSION}; this runner reads version {}",
-            interface.version
-        )
-    };
-    if !version_2 {
-        // A version 1 runner checks its own fields.
-        if let Some(field) = ["pose", RIG_FIELD, RIG_ORBIT_FIELD]
-            .into_iter()
-            .find(|field| shot.contains_key(*field))
-        {
-            return Err(needs_version_2(field));
-        }
-        if let Some(Value::Object(orbit)) = shot.get("orbit")
-            && let Some(field) = ORBIT_VERSION_2_FIELDS
-                .iter()
-                .find(|field| orbit.contains_key(**field))
-        {
-            return Err(needs_version_2(&format!("orbit.{field}")));
-        }
-        return Ok(());
-    }
     for (field, value) in shot {
         if engine_shot_field(field) {
             continue;
@@ -372,9 +294,10 @@ fn check_orbit(interface: &CaptureInterface, orbit: &Value) -> Result<(), String
     let Value::Object(orbit) = orbit else {
         return Err("orbit must be an object".into());
     };
-    if let Some(field) = orbit.keys().find(|field| {
-        !ORBIT_FIELDS.contains(&field.as_str()) && !ORBIT_VERSION_2_FIELDS.contains(&field.as_str())
-    }) {
+    if let Some(field) = orbit
+        .keys()
+        .find(|field| !ORBIT_FIELDS.contains(&field.as_str()))
+    {
         return Err(format!("unknown orbit field {field:?}"));
     }
     let number = |field: &str| {

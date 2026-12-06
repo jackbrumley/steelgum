@@ -75,7 +75,12 @@ fn a_declaration_round_trips_through_describe_json() {
         json!(["first_person", "third_person"])
     );
     // The declaration document has its own schema for editors.
-    assert!(GameDeclaration::schema()["properties"]["state"].is_object());
+    assert!(
+        crate::kinds::engine_kind::<GameDeclaration>()
+            .unwrap()
+            .schema()["properties"]["state"]
+            .is_object()
+    );
 }
 
 #[test]
@@ -134,7 +139,12 @@ fn commands_carry_a_derived_argument_schema() {
     let equip = &declaration.commands["equip"];
     assert_eq!(equip.description, "Equip an item from the rack.");
     assert_eq!(equip.schema["required"], json!(["item"]));
-    assert!(GameDeclaration::schema()["properties"]["commands"].is_object());
+    assert!(
+        crate::kinds::engine_kind::<GameDeclaration>()
+            .unwrap()
+            .schema()["properties"]["commands"]
+            .is_object()
+    );
     assert!(
         declaration
             .check_command("equip", &json!({"item": "rifle"}))
@@ -170,7 +180,7 @@ fn bad_command_declarations_are_reported_at_their_pointers() {
         assert!(pointers.contains(&expected), "{expected} in {pointers:?}");
     }
     let bad_schema = GameDeclaration::parse(
-        r#"{"version": 1, "commands": {"equip": {"description": "Equip.",
+        r#"{"kind": "steelgum.game-declaration", "version": 1, "commands": {"equip": {"description": "Equip.",
             "schema": {"type": "string", "pattern": "x"}}}}"#,
     )
     .unwrap_err();
@@ -188,31 +198,37 @@ fn state_keys_are_dotted_stable_ids() {
 }
 
 #[test]
-fn parse_refuses_newer_and_unversioned_declarations() {
-    let newer = GameDeclaration::parse(r#"{"version": 2}"#).unwrap_err();
-    assert!(newer.to_string().contains("newer than this Steelgum"));
-    let missing = GameDeclaration::parse(r#"{"state": {}}"#).unwrap_err();
-    assert_eq!(missing.problems[0].pointer, "/version");
-    let unknown = GameDeclaration::parse(r#"{"version": 1, "extra": 1}"#).unwrap_err();
-    assert!(unknown.to_string().contains("extra"));
-    let bad_schema = GameDeclaration::parse(
-        r#"{"version": 1, "state": {"name": {"schema": {"type": "string", "pattern": "x"}}}}"#,
-    )
+fn parse_refuses_a_declaration_from_another_build() {
+    let header = r#""kind": "steelgum.game-declaration", "version""#;
+    let newer = GameDeclaration::parse(&format!("{{{header}: 2}}")).unwrap_err();
+    assert!(newer.to_string().contains("rebuild both"), "{newer}");
+    let older = GameDeclaration::parse(r#"{"version": 1, "state": {}}"#).unwrap_err();
+    assert_eq!(older.problems[0].pointer, "/kind");
+    assert!(older.to_string().contains("Rebuild both"), "{older}");
+    let unknown = GameDeclaration::parse(&format!("{{{header}: 1, \"extra\": 1}}")).unwrap_err();
+    assert!(unknown.to_string().contains("extra"), "{unknown}");
+    let bad_schema = GameDeclaration::parse(&format!(
+        r#"{{{header}: 1, "state": {{"name": {{"schema": {{"type": "string", "pattern": "x"}}}}}}}}"#
+    ))
     .unwrap_err();
     assert_eq!(bad_schema.problems[0].pointer, "/state/name/schema");
 }
 
 #[test]
-fn the_capture_interface_migrates_both_ways() {
+fn the_declaration_implies_the_capture_interface() {
     let declaration = declaration();
     let interface = declaration.capture_interface();
-    assert_eq!(interface.version, 2);
     assert!(interface.offscreen);
     assert_eq!(interface.orbit_targets, ["feet"]);
-    // A version 2 runner's interface reads as a declaration with no state.
-    let migrated = GameDeclaration::from_capture_interface(interface);
-    assert!(migrated.problems().is_empty());
-    assert!(migrated.state.is_empty());
-    assert_eq!(migrated.shot_fields, declaration.shot_fields);
-    assert_eq!(migrated.capture, declaration.capture);
+    assert_eq!(interface.motions, ["walk"]);
+    assert_eq!(interface.shot_fields, declaration.shot_fields);
+}
+
+#[test]
+fn a_game_cannot_redeclare_a_shot_field_steelgum_defines() {
+    let mut builder = DeclarationBuilder::default();
+    builder.shot_field(PropertyDefinition::flag("stance", "Stance"));
+    let error = builder.build().unwrap_err();
+    assert_eq!(error.problems[0].pointer, "/shot_fields/0/id");
+    assert!(error.to_string().contains("\"stance\""), "{error}");
 }

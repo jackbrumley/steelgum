@@ -118,7 +118,7 @@ pub enum RunError {
     #[error("Blender's result could not be read. Log: {log}")]
     Result {
         log: PathBuf,
-        source: recipe::exchange::ResultError,
+        source: steelgum::kinds::KindError,
     },
     #[error("the {step} step failed: {message}. Log: {log}\n{tail}")]
     StepFailed {

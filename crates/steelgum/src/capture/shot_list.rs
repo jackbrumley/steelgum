@@ -7,16 +7,20 @@
 //! `rig_orbit`. All other fields, such as `aim`, `orbit`, `pose` and the
 //! game's declared shot fields, are checked against the runner's interface
 //! and handed to the game in [`Shot::fields`].
+//!
+//! The list is the exchange kind `steelgum.capture-shot-list`: the editor
+//! writes it and the runner of the same Steelgum build reads it.
 
 use std::collections::BTreeSet;
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{CaptureError, CaptureInterface, SHOT_LIST_VERSION, check_shot};
+use super::{CaptureError, CaptureInterface, check_shot};
 use crate::camera::OrbitView;
 use crate::identity;
-use steelgum_platform::error_chain::ErrorChain;
+use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
 
 /// Frames before the first shot, while models, textures and shaders load.
 pub const WARM_UP_FRAMES: u32 = 240;
@@ -25,16 +29,57 @@ const DEFAULT_WAIT_FRAMES: u32 = 45;
 /// The pitch limit of a shot's view, in degrees either way.
 const MAX_PITCH_DEGREES: f32 = 88.;
 
-/// A checked shot list.
-#[derive(Clone, Debug, PartialEq)]
+/// The shots a runner takes in capture mode.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ShotList {
-    pub version: u32,
-    /// Render into an image instead of a window. Version 2 only.
+    kind: String,
+    version: u32,
+    /// Render into an image instead of a window.
     pub offscreen: bool,
     pub shots: Vec<Shot>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+impl EngineKind for ShotList {
+    const ID: &'static str = "steelgum.capture-shot-list";
+    const VERSION: u32 = 1;
+    const LABEL: &'static str = "Capture shot list";
+    const DESCRIPTION: &'static str =
+        "The shots a game runner takes in capture mode, written by the editor for steelgum_play.";
+    const LOCATION: Location = Location::Exchange(
+        "written to the capture folder by the editor and read by a game runner started with --capture",
+    );
+    const SCOPE: Scope = Scope::Exchange;
+    const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
+
+    /// The rules that need no game: each shot's ranges and unique names.
+    /// [`ShotList::parse`] also checks the shots against the game.
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        let mut problems: Vec<Problem> = (self.shots.iter().enumerate())
+            .filter_map(|(index, shot)| {
+                shot.check().err().map(|message| Problem {
+                    pointer: format!("/shots/{index}"),
+                    message: message.to_owned(),
+                })
+            })
+            .collect();
+        if let Err(error) = self.check_names() {
+            problems.push(Problem {
+                pointer: "/shots".into(),
+                message: steelgum_platform::error_chain::ErrorChain(&error).to_string(),
+            });
+        }
+        problems
+    }
+
+    /// An exchange file is not project data and names no project file.
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 pub struct Shot {
     /// File stem: lowercase letters, digits and hyphens.
     pub name: String,
@@ -77,7 +122,7 @@ fn default_wait() -> u32 {
 }
 
 /// One step of scripted play: hold these actions for `frames` frames.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputStep {
     /// Input action IDs from the project's `input` section. Empty waits.
@@ -88,78 +133,37 @@ pub struct InputStep {
     #[serde(default)]
     pub turn_degrees: [f32; 2],
     /// Save `<shot>.png` when this step ends.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shot: Option<String>,
 }
 
 impl ShotList {
-    /// Read a shot list and check it against the runner's own interface.
+    /// A list of checked shots with the header, for the runner to read.
+    pub fn new(offscreen: bool, shots: Vec<Shot>) -> Self {
+        Self {
+            kind: Self::ID.to_owned(),
+            version: Self::VERSION,
+            offscreen,
+            shots,
+        }
+    }
+
+    /// Read a shot list the editor wrote and check it against the runner's
+    /// own interface. A list from another Steelgum build is refused.
     pub fn parse(text: &str, interface: &CaptureInterface) -> Result<Self, CaptureError> {
-        let request = |message: String| CaptureError::Request(message);
-        let value = crate::json_text::parse_value(text.as_bytes())?;
-        let Value::Object(mut list) = value else {
-            return Err(request("The shot list must be an object".into()));
-        };
-        let version = match list.remove("version").as_ref().map(Value::as_u64) {
-            Some(Some(version)) if (1..=u64::from(SHOT_LIST_VERSION)).contains(&version) => {
-                version as u32
-            }
-            Some(Some(version)) => {
-                return Err(request(format!(
-                    "Shot list version {version} is unsupported; this runner reads 1 to {SHOT_LIST_VERSION}"
-                )));
-            }
-            _ => return Err(request("The shot list needs a whole-number version".into())),
-        };
-        let offscreen = match list.remove("offscreen") {
-            None => false,
-            Some(Value::Bool(offscreen)) => offscreen,
-            Some(_) => return Err(request("offscreen must be true or false".into())),
-        };
-        let Some(Value::Array(shots)) = list.remove("shots") else {
-            return Err(request("The shot list needs a shots array".into()));
-        };
-        if let Some(field) = list.keys().next() {
-            return Err(request(format!("Unknown shot list field {field:?}")));
+        let list: Self =
+            crate::kinds::read_exchange(text.as_bytes()).map_err(CaptureError::List)?;
+        if list.shots.is_empty() {
+            return Err(CaptureError::Request("The shot list has no shots".into()));
         }
-        if shots.is_empty() {
-            return Err(request("The shot list has no shots".into()));
-        }
-        let version_1 = version == 1;
-        if version_1 && offscreen {
-            return Err(request("offscreen needs shot list version 2".into()));
-        }
-        // A version 1 list is checked as a version 1 runner would read it.
-        let rules = if version_1 {
-            CaptureInterface::version_1()
-        } else {
-            interface.clone()
-        };
-        let mut parsed = Vec::new();
-        for shot in shots {
-            let Value::Object(fields) = &shot else {
-                return Err(request("Each shot must be an object".into()));
-            };
-            // Names the shot in errors; a missing name fails deserializing below.
-            let name = match fields.get("name") {
-                Some(Value::String(name)) => name.clone(),
-                _ => "without a name".to_owned(),
-            };
+        for shot in &list.shots {
             let fail = |message: String| CaptureError::Shot {
-                shot: name.clone(),
+                shot: shot.name.clone(),
                 message,
             };
-            check_shot(&rules, fields).map_err(fail)?;
-            let shot: Shot =
-                serde_json::from_value(shot).map_err(|e| fail(ErrorChain(&e).to_string()))?;
+            check_shot(interface, &shot.fields).map_err(fail)?;
             shot.check().map_err(|message| fail(message.into()))?;
-            parsed.push(shot);
         }
-        let list = Self {
-            version,
-            offscreen,
-            shots: parsed,
-        };
         list.check_names()?;
         Ok(list)
     }

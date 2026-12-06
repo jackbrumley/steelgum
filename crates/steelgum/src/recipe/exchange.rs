@@ -2,28 +2,28 @@
 //! job Steelgum writes for the script, and the result the script writes
 //! back. They live only for one run, in its work folder.
 //!
-//! Both carry the file header. The script and Steelgum ship together, so
+//! Both are exchange kinds, `steelgum.recipe-job` and
+//! `steelgum.recipe-result`. The script and Steelgum ship together, so
 //! either side refuses any version but its own.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::Recipe;
-use crate::kinds::FileHeader;
-
-pub const JOB_KIND: &str = "steelgum.recipe-job";
-pub const RESULT_KIND: &str = "steelgum.recipe-result";
-/// The job and result version both sides of a run speak.
-pub const EXCHANGE_VERSION: u32 = 1;
+use crate::kinds::{
+    EngineKind, KindContext, KindError, Location, Problem, Scope, TextLayout, Unheaded,
+};
 
 /// What a step script is asked to do.
-#[derive(Debug, Serialize)]
-pub struct Job<'a> {
-    pub kind: &'static str,
-    pub version: u32,
-    pub recipe: &'a Recipe,
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Job {
+    kind: String,
+    version: u32,
+    pub recipe: Recipe,
     /// Every path the recipe names, project-relative as written, to the
     /// absolute file the script reads or writes: the project file for an
     /// input, a file in the work folder for an output.
@@ -34,16 +34,16 @@ pub struct Job<'a> {
     pub result: PathBuf,
 }
 
-impl<'a> Job<'a> {
+impl Job {
     pub fn new(
-        recipe: &'a Recipe,
+        recipe: Recipe,
         files: BTreeMap<String, PathBuf>,
         previews: PathBuf,
         result: PathBuf,
     ) -> Self {
         Self {
-            kind: JOB_KIND,
-            version: EXCHANGE_VERSION,
+            kind: Self::ID.to_owned(),
+            version: Self::VERSION,
             recipe,
             files,
             previews,
@@ -52,19 +52,61 @@ impl<'a> Job<'a> {
     }
 }
 
+impl EngineKind for Job {
+    const ID: &'static str = "steelgum.recipe-job";
+    const VERSION: u32 = 1;
+    const LABEL: &'static str = "Recipe job";
+    const DESCRIPTION: &'static str = "What a recipe step script is asked to do: the recipe, the file each of its paths reads or writes, and where previews and the result go.";
+    const LOCATION: Location = Location::Exchange(
+        "job.json in a recipe run's work folder, written by the editor and read by the step script in headless Blender",
+    );
+    const SCOPE: Scope = Scope::Exchange;
+    const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// An exchange file is not project data and names no project file.
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
+}
+
 /// What a step script reports.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct ResultFile {
-    #[serde(rename = "kind")]
-    _kind: String,
-    #[serde(rename = "version")]
-    _version: u32,
-    outcome: Outcome,
+pub struct StepResult {
+    kind: String,
+    version: u32,
+    pub outcome: Outcome,
+}
+
+impl EngineKind for StepResult {
+    const ID: &'static str = "steelgum.recipe-result";
+    const VERSION: u32 = 1;
+    const LABEL: &'static str = "Recipe result";
+    const DESCRIPTION: &'static str = "How a recipe step script's run ended: the outputs, previews and notes it wrote, or why it failed.";
+    const LOCATION: Location = Location::Exchange(
+        "the job's result file, written by the step script and read by the editor",
+    );
+    const SCOPE: Scope = Scope::Exchange;
+    const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// An exchange file is not project data and names no project file.
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
 }
 
 /// How a step script's run ended.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Outcome {
     Succeeded {
@@ -82,7 +124,7 @@ pub enum Outcome {
 }
 
 /// One preview image a script rendered.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PreviewImage {
     /// What the image shows, such as an output's path.
@@ -91,31 +133,8 @@ pub struct PreviewImage {
     pub file: String,
 }
 
-/// Why a result file is not a result Steelgum can read.
-#[derive(Debug, thiserror::Error)]
-pub enum ResultError {
-    #[error("the step script's result is not JSON")]
-    Json(#[source] serde_json::Error),
-    #[error("the step script's result has no valid header")]
-    Header(#[source] crate::kinds::HeaderError),
-    #[error(
-        "the step script wrote a {kind} version {version} result; this Steelgum reads {RESULT_KIND} version {EXCHANGE_VERSION}"
-    )]
-    Version { kind: String, version: u32 },
-    #[error("the step script's result is malformed")]
-    Shape(#[source] serde_json::Error),
-}
-
-/// Read a step script's result.
-pub fn parse_result(text: &str) -> Result<Outcome, ResultError> {
-    let value = crate::json_text::parse_value(text.as_bytes()).map_err(ResultError::Json)?;
-    let header = FileHeader::read(&value).map_err(ResultError::Header)?;
-    if header.kind != RESULT_KIND || header.version != EXCHANGE_VERSION {
-        return Err(ResultError::Version {
-            kind: header.kind,
-            version: header.version,
-        });
-    }
-    let file: ResultFile = serde_json::from_value(value).map_err(ResultError::Shape)?;
-    Ok(file.outcome)
+/// Read a step script's result. A result of another version, or without
+/// its header, is refused.
+pub fn parse_result(text: &str) -> Result<Outcome, KindError> {
+    crate::kinds::read_exchange::<StepResult>(text.as_bytes()).map(|result| result.outcome)
 }

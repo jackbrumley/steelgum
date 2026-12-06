@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use steelgum::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
 
 mod font;
 mod layout;
@@ -39,13 +41,40 @@ const USAGE: &str = "Usage: steelgum --animation-strip [--project PATH] REQUEST.
 const BASE_TIMEOUT: Duration = Duration::from_secs(90);
 const PER_IMAGE: Duration = Duration::from_millis(1500);
 
-/// What the render process needs: the project, where to write and the request itself.
-#[derive(Deserialize, Serialize)]
+/// What the render process needs: the project, where to write and the
+/// request itself. The exchange kind `steelgum.animation-strip-job`.
+#[derive(Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Job {
+pub(crate) struct Job {
+    kind: String,
+    version: u32,
     root: PathBuf,
     directory: PathBuf,
+    /// The `steelgum_animation_strip` arguments, checked again by the
+    /// render process.
     request: Value,
+}
+
+impl EngineKind for Job {
+    const ID: &'static str = "steelgum.animation-strip-job";
+    const VERSION: u32 = 1;
+    const LABEL: &'static str = "Animation strip job";
+    const DESCRIPTION: &'static str = "An animation strip the editor hands to its own render process: the project, the output folder and the request.";
+    const LOCATION: Location = Location::Exchange(
+        "animation-strip-job.json in the output folder, written by the editor for steelgum --animation-strip-job",
+    );
+    const SCOPE: Scope = Scope::Exchange;
+    const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// An exchange file is not project data and names no project file.
+    fn named_files(&self) -> Vec<steelgum::kinds::NamedFile> {
+        Vec::new()
+    }
 }
 
 /// The MCP tool: render into a fresh capture directory.
@@ -63,6 +92,8 @@ pub(crate) fn strip(root: &Path, directory: &Path, arguments: Value) -> Result<V
     std::fs::create_dir_all(directory)
         .with_context(|| format!("Could not create {}", directory.display()))?;
     let job = Job {
+        kind: Job::ID.to_owned(),
+        version: Job::VERSION,
         root: root.to_owned(),
         directory: directory.to_owned(),
         request: arguments,
@@ -154,11 +185,7 @@ pub(crate) fn run_job(arguments: &[OsString]) -> Result<()> {
     let [path] = arguments else {
         bail!("Usage: steelgum {JOB_FLAG} JOB.json");
     };
-    let path = PathBuf::from(path);
-    let job: Job = serde_json::from_slice(
-        &std::fs::read(&path).with_context(|| format!("Could not read {}", path.display()))?,
-    )
-    .with_context(|| format!("{} is not an animation strip job", path.display()))?;
+    let job: Job = super::read_exchange(Path::new(path), "an animation strip job")?;
     let args = parse(job.request)?;
     let plan = Plan::resolve(&job.root, &args)?;
     render_job(&job.root, &job.directory, &plan, &args)

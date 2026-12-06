@@ -1,0 +1,19 @@
+{
+  "kind": "steelgum.recipe-result",
+  "version": 1,
+  "outcome": {
+    "status": "succeeded",
+    "outputs": [
+      "assets/models/crate.glb"
+    ],
+    "previews": [
+      {
+        "label": "assets/models/crate.glb",
+        "file": "crate.png"
+      }
+    ],
+    "notes": [
+      "crate.glb: 412 triangles"
+    ]
+  }
+}

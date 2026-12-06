@@ -106,6 +106,11 @@ fn validate_kind_declaration(
                 "data document {id:?}: kind {kind:?} is per-user state in {place}, never project data"
             ));
         }
+        Location::Exchange(channel) => {
+            return Err(format!(
+                "data document {id:?}: kind {kind:?} passes between Steelgum programs ({channel}) during a run, never project data"
+            ));
+        }
     }
     Ok(())
 }

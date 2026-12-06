@@ -5,9 +5,11 @@ A kind folder `schemas/<kind id>/` holds a schema snapshot per version
 (`v1-to-v2.before.json`, `v1-to-v2.after.json`, ...) and `example.json`.
 The Rust test `kinds::history_tests` checks the contents against the
 registry; this rule checks that no file is missing or stray, so a kind
-cannot skip a version, a snapshot or a fixture.
+cannot skip a version, a snapshot or a fixture. An exchange kind has only
+its current version, so its folder holds one snapshot and `example.json`.
 """
 
+import json
 import re
 
 from hygiene_source import ROOT, Finding
@@ -15,6 +17,8 @@ from hygiene_source import ROOT, Finding
 KIND_HISTORY = "kind-history"
 SCHEMAS_FOLDER = "schemas"
 EXAMPLE = "example.json"
+# The start of `EXCHANGE_COMMENT` in crates/steelgum/src/kinds/header.rs.
+EXCHANGE_MARK = "exchange:"
 
 _KIND = re.compile(r"steelgum\.[a-z0-9_-]+")
 _SNAPSHOT = re.compile(r"v([1-9][0-9]*)\.json")
@@ -35,7 +39,36 @@ def schema_files(root=ROOT):
     return kinds
 
 
-def kind_history(kinds):
+def exchange_kinds(root=ROOT):
+    """The kind folders whose newest snapshot is an exchange kind's schema.
+
+    An exchange kind (`Scope::Exchange` in `kinds/header.rs`) has only its
+    current version, so its folder holds one snapshot and the example. Its
+    schema carries a `$comment` starting with EXCHANGE_MARK; the Rust
+    history test checks that the snapshot equals the registered schema.
+    """
+    exchange = set()
+    for kind, names in schema_files(root).items():
+        snapshots = sorted(
+            (int(match.group(1)), name)
+            for name in names or []
+            if (match := _SNAPSHOT.fullmatch(name))
+        )
+        if not snapshots:
+            continue
+        path = root / SCHEMAS_FOLDER / kind / snapshots[-1][1]
+        try:
+            schema = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            # The Rust history test reports an unreadable snapshot.
+            continue
+        comment = schema.get("$comment") if isinstance(schema, dict) else None
+        if isinstance(comment, str) and comment.startswith(EXCHANGE_MARK):
+            exchange.add(kind)
+    return exchange
+
+
+def kind_history(kinds, exchange=frozenset()):
     """Findings for every kind folder whose history is incomplete or stray."""
     for kind, names in sorted(kinds.items()):
         path = f"{SCHEMAS_FOLDER}/{kind}"
@@ -45,6 +78,9 @@ def kind_history(kinds):
         if not _KIND.fullmatch(kind):
             yield Finding(KIND_HISTORY, path, 0,
                           "a kind folder is named by its kind ID, steelgum.NAME")
+        if kind in exchange:
+            yield from _exchange_history(path, names)
+            continue
         versions = set()
         steps = set()
         for name in names:
@@ -76,3 +112,17 @@ def kind_history(kinds):
                               f"has v{start}-to-v{start + 1}.{side}.json beyond v{current}.json")
         if EXAMPLE not in names:
             yield Finding(KIND_HISTORY, path, 0, "has no example.json")
+
+
+def _exchange_history(path, names):
+    """An exchange kind's folder: one snapshot, the example, nothing else."""
+    snapshots = [name for name in names if _SNAPSHOT.fullmatch(name)]
+    for name in names:
+        if name != EXAMPLE and name not in snapshots:
+            yield Finding(KIND_HISTORY, f"{path}/{name}", 0,
+                          "an exchange kind has no migrations, so no step fixtures")
+    if len(snapshots) != 1:
+        yield Finding(KIND_HISTORY, path, 0,
+                      "an exchange kind keeps only the snapshot of its current version")
+    if EXAMPLE not in names:
+        yield Finding(KIND_HISTORY, path, 0, "has no example.json")

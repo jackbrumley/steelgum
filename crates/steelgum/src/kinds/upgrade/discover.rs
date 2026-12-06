@@ -114,7 +114,7 @@ fn location_paths(
                 (None, None) => Vec::new(),
             })
             .collect(),
-        Location::Scenes | Location::UserState(_) => Vec::new(),
+        Location::Scenes | Location::UserState(_) | Location::Exchange(_) => Vec::new(),
     }
 }
 

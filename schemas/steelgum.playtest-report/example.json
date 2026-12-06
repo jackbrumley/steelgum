@@ -1,0 +1,14 @@
+{
+  "kind": "steelgum.playtest-report",
+  "version": 1,
+  "scene_sha256": "4f3c2a6d0e8b1c7f9a5e2d4b6c8a0e1f3d5b7c9e1a3c5e7f9b1d3f5a7c9e1b3d",
+  "ticks": 48,
+  "goal_reached": true,
+  "events": [
+    {"tick": 30, "trigger": "plate", "door": "door", "scene": "scenes/room.json"}
+  ],
+  "scenes": [],
+  "transitions": [],
+  "assertions": [],
+  "state": {"doors-opened": 1}
+}

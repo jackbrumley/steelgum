@@ -1,0 +1,12 @@
+{
+  "kind": "steelgum.animation-strip-job",
+  "version": 1,
+  "root": "/home/player/game",
+  "directory": "/home/player/.local/state/steelgum/captures/strip-1",
+  "request": {
+    "assets": ["assets/soldier.glb"],
+    "clip": "assets/walk.clip.json",
+    "frames": 8,
+    "views": [{"name": "side", "orbit": {"yaw_degrees": 90}}]
+  }
+}

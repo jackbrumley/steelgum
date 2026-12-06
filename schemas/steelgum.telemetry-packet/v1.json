@@ -1,0 +1,137 @@
+{
+  "$comment": "exchange: Steelgum programs pass this format to each other during one run and never store it, so only its current version exists",
+  "$defs": {
+    "HudValue": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A named scalar published by a running game or supplied as an editor sample."
+    },
+    "SceneEvent": {
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "object": {
+          "description": "The label of the object the event concerns.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "object_uuid": {
+          "description": "The UUID of that object, beside its label, once the scene gives its\nobjects UUIDs (step F1 of `docs/data-formats.md`).",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "scene": {
+          "type": "string"
+        },
+        "scene_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tick": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tick",
+        "scene",
+        "kind",
+        "label"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One telemetry line's JSON: the header and the packet.",
+  "oneOf": [
+    {
+      "description": "Something that happened in a scene, such as a door opening.",
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/SceneEvent"
+        },
+        "type": {
+          "const": "scene",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "event"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The game's current HUD values, by key.",
+      "properties": {
+        "type": {
+          "const": "hud",
+          "type": "string"
+        },
+        "values": {
+          "additionalProperties": {
+            "$ref": "#/$defs/HudValue"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "values"
+      ],
+      "type": "object"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "steelgum.telemetry-packet",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "version": {
+      "const": 1,
+      "description": "The format version. Steelgum programs exchange only this version; a file of any other version came from a different Steelgum build."
+    }
+  },
+  "required": [
+    "kind",
+    "version"
+  ],
+  "title": "TelemetryPacket",
+  "type": "object"
+}

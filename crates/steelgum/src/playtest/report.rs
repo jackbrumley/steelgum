@@ -1,10 +1,17 @@
 //! The JSON report a playtest runner prints, and the timeline Steelgum keeps from it.
+//!
+//! A runner prints a [`PrintedReport`], the exchange kind
+//! `steelgum.playtest-report`: the [`Report`] with the header. Playtest run
+//! history keeps the [`Report`] alone, inside its own per-user kind.
 
 use std::path::PathBuf;
 
 use super::scripted::PlaytestMode;
 use super::trace::TraceEntry;
 use crate::frame_times::FrameTimes;
+use crate::kinds::{
+    EngineKind, KindContext, KindError, Location, Problem, Scope, TextLayout, Unheaded,
+};
 use crate::telemetry::{MAX_SCENE_EVENTS, SceneEvent};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -44,6 +51,53 @@ pub struct Report {
     /// The per-tick state timeline, when the route or the runner asked for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<Vec<TraceEntry>>,
+}
+
+/// The report as a runner prints it on standard output, with the header.
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
+pub struct PrintedReport {
+    kind: String,
+    version: u32,
+    #[serde(flatten)]
+    pub report: Report,
+}
+
+impl EngineKind for PrintedReport {
+    const ID: &'static str = "steelgum.playtest-report";
+    const VERSION: u32 = 1;
+    const LABEL: &'static str = "Playtest report";
+    const DESCRIPTION: &'static str = "What a game runner observed while it played one playtest route: triggers, scene events, assertions, state and frame times.";
+    const LOCATION: Location =
+        Location::Exchange("printed on standard output by a game runner started with --playtest");
+    const SCOPE: Scope = Scope::Exchange;
+    const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// An exchange file is not project data and names no project file.
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
+}
+
+impl PrintedReport {
+    /// The report with the header, for a runner to print.
+    pub fn new(report: Report) -> Self {
+        Self {
+            kind: Self::ID.to_owned(),
+            version: Self::VERSION,
+            report,
+        }
+    }
+
+    /// Read the report a runner printed. A report from another Steelgum
+    /// build is refused.
+    pub fn read(output: &[u8]) -> Result<Report, KindError> {
+        crate::kinds::read_exchange::<Self>(output).map(|printed| printed.report)
+    }
 }
 
 fn read_scene_events<'de, D: serde::Deserializer<'de>>(
@@ -127,5 +181,22 @@ mod tests {
         let report: Report = serde_json::from_value(current.clone()).unwrap();
         let serialized = serde_json::to_value(report).unwrap();
         assert_eq!(serialized["scene_events"], current["scene_events"]);
+    }
+
+    #[test]
+    fn a_printed_report_reads_back_and_another_build_is_refused() {
+        let report =
+            json!({"scene_sha256": "revision", "ticks": 48, "goal_reached": true, "events": []});
+        let report: Report = serde_json::from_value(report).unwrap();
+        let printed = serde_json::to_vec(&PrintedReport::new(report)).unwrap();
+        let read = PrintedReport::read(&printed).unwrap();
+        assert_eq!((read.ticks, read.goal_reached), (48, true));
+        let headerless =
+            br#"{"scene_sha256": "revision", "ticks": 48, "goal_reached": true, "events": []}"#;
+        let error = PrintedReport::read(headerless).unwrap_err();
+        assert!(
+            error.to_string().contains("Rebuild both programs"),
+            "{error}"
+        );
     }
 }

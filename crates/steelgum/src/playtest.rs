@@ -85,6 +85,8 @@ pub enum PlaytestError {
         path: PathBuf,
         source: crate::kinds::KindError,
     },
+    #[error("Could not read the playtest report")]
+    Report { source: crate::kinds::KindError },
     #[error(transparent)]
     Kinds(#[from] crate::kinds::EngineKindsError),
     #[error(transparent)]
@@ -357,8 +359,8 @@ pub fn run(
             control.output()
         )
     })?;
-    let report: Report = serde_json::from_slice(&output)
-        .map_err(PlaytestError::json("Could not decode the playtest report"))?;
+    let report =
+        report::PrintedReport::read(&output).map_err(|source| PlaytestError::Report { source })?;
     ensure(verdict == CheckExit::ran(report.goal_reached), || {
         format!(
             "The playtest runner exited with {status}, but its report says the route {}",

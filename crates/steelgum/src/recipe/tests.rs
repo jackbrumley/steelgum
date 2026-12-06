@@ -292,12 +292,9 @@ fn a_result_needs_its_header_and_version() {
         r#"{"kind":"steelgum.recipe-result","version":2,"outcome":{"status":"failed","error":"x"}}"#,
     )
     .unwrap_err();
-    assert!(matches!(
-        newer,
-        exchange::ResultError::Version { version: 2, .. }
-    ));
-    assert!(matches!(
-        exchange::parse_result(r#"{"version":1}"#),
-        Err(exchange::ResultError::Header(_))
-    ));
+    let message = ErrorChain(&newer).to_string();
+    assert!(message.contains("version 2"), "{message}");
+    let headless = exchange::parse_result(r#"{"version":1}"#).unwrap_err();
+    let message = ErrorChain(&headless).to_string();
+    assert!(message.contains("kind"), "{message}");
 }

@@ -1,0 +1,430 @@
+{
+  "$comment": "exchange: Steelgum programs pass this format to each other during one run and never store it, so only its current version exists",
+  "$defs": {
+    "AppliedStep": {
+      "description": "What a route step applies over its ticks.",
+      "properties": {
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "analog": {
+          "additionalProperties": {
+            "format": "float",
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "commands": {
+          "description": "The game commands issued at its first tick, by name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "index": {
+          "description": "The step's position in the route, from zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ticks": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "turn_degrees": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "ticks"
+      ],
+      "type": "object"
+    },
+    "Assertion": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "object": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observed": {
+          "description": "The value or event count the assertion saw."
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "scene": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "The state key a state assertion tested.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tick": {
+          "description": "The tick at which a step's assertion was tested; none for the route's end.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "passed",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "FrameTimes": {
+      "additionalProperties": false,
+      "description": "Mean, 95th percentile and slowest frame of a run of frames, in milliseconds.",
+      "properties": {
+        "frames": {
+          "description": "Frames measured.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_ms": {
+          "format": "double",
+          "type": "number"
+        },
+        "mean_ms": {
+          "format": "double",
+          "type": "number"
+        },
+        "p95_ms": {
+          "description": "The time 95% of the frames stayed within, by nearest rank.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "frames",
+        "mean_ms",
+        "p95_ms",
+        "max_ms"
+      ],
+      "type": "object"
+    },
+    "PlaytestMode": {
+      "description": "What a headless playtest loads.\n\nPlaytests draw nothing and assert only on declared state and scene\nevents, so by default they skip everything a frame or a speaker needs:\nthe game's asset files (models, textures, audio clips) are never read,\nsurface material textures are not decoded and the runner's HUD widgets\nare not built. Rules, physics, input, scene logic, interactions, game\ncommands, state and events all run. A route whose game rules read loaded\nasset data, such as a model's bounds or a clip's length, asks for `full`.",
+      "enum": [
+        "rules",
+        "full"
+      ],
+      "type": "string"
+    },
+    "SceneEvent": {
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "object": {
+          "description": "The label of the object the event concerns.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "object_uuid": {
+          "description": "The UUID of that object, beside its label, once the scene gives its\nobjects UUIDs (step F1 of `docs/data-formats.md`).",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "scene": {
+          "type": "string"
+        },
+        "scene_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tick": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tick",
+        "scene",
+        "kind",
+        "label"
+      ],
+      "type": "object"
+    },
+    "SceneTransition": {
+      "properties": {
+        "arrival": {
+          "type": "string"
+        },
+        "exit": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "tick": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tick",
+        "from",
+        "exit",
+        "to",
+        "arrival"
+      ],
+      "type": "object"
+    },
+    "TraceEntry": {
+      "description": "One tick of the timeline.",
+      "properties": {
+        "changed": {
+          "additionalProperties": true,
+          "description": "Declared state values that changed in this tick, with their new value.",
+          "type": "object"
+        },
+        "note": {
+          "description": "Set on a step's last tick when its input changed no declared state.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AppliedStep"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The step whose first tick this is, and the input it applies."
+        },
+        "tick": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tick"
+      ],
+      "type": "object"
+    },
+    "TriggerEvent": {
+      "properties": {
+        "door": {
+          "type": "string"
+        },
+        "scene": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tick": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trigger": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tick",
+        "trigger",
+        "door"
+      ],
+      "type": "object"
+    },
+    "VisitedScene": {
+      "properties": {
+        "scene": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scene",
+        "sha256"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The report as a runner prints it on standard output, with the header.",
+  "properties": {
+    "assertions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Assertion"
+      },
+      "type": "array"
+    },
+    "events": {
+      "items": {
+        "$ref": "#/$defs/TriggerEvent"
+      },
+      "type": "array"
+    },
+    "frame_times": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FrameTimes"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Wall time of each simulated tick. A headless route renders nothing,\nso this is the cost of the game's own systems."
+    },
+    "goal_reached": {
+      "type": "boolean"
+    },
+    "kind": {
+      "const": "steelgum.playtest-report",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlaytestMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What a scripted route's run loaded; none in reports from older runners."
+    },
+    "scene_events": {
+      "items": {
+        "$ref": "#/$defs/SceneEvent"
+      },
+      "type": "array"
+    },
+    "scene_sha256": {
+      "type": "string"
+    },
+    "scenes": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/VisitedScene"
+      },
+      "type": "array"
+    },
+    "state": {
+      "additionalProperties": true,
+      "description": "The game's declared state when the route ended.",
+      "type": "object"
+    },
+    "state_problems": {
+      "description": "Published state that broke the game's declaration, as `pointer: message`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ticks": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "timeline": {
+      "description": "The per-tick state timeline, when the route or the runner asked for it.",
+      "items": {
+        "$ref": "#/$defs/TraceEntry"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "transitions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SceneTransition"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "description": "The format version. Steelgum programs exchange only this version; a file of any other version came from a different Steelgum build."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "scene_sha256",
+    "ticks",
+    "goal_reached",
+    "events"
+  ],
+  "title": "PrintedReport",
+  "type": "object"
+}

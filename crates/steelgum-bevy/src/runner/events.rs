@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use serde_json::Value;
 use steelgum::playtest::report::{SceneTransition, VisitedScene};
 use steelgum::project::HudValue;
-use steelgum::telemetry::{MAX_SCENE_EVENTS, PREFIX, Packet, SceneEvent};
+use steelgum::telemetry::{MAX_SCENE_EVENTS, Packet, SceneEvent, TelemetryPacket};
 
 use super::state::{GameState, RunnerSystems};
 use steelgum_platform::error_chain::ErrorChain;
@@ -219,7 +219,7 @@ fn send_telemetry(
 ) {
     let start = events.events.len() - events.unsent;
     for event in &events.events[start..] {
-        emit(&Packet::Scene {
+        emit(Packet::Scene {
             event: event.clone(),
         });
     }
@@ -229,16 +229,16 @@ fn send_telemetry(
         *sent != values || tick.0.saturating_sub(*sent_at) >= HUD_REFRESH_TICKS
     });
     if due && !values.is_empty() {
-        emit(&Packet::Hud {
+        emit(Packet::Hud {
             values: values.clone(),
         });
         *last_sent = Some((tick.0, values));
     }
 }
 
-fn emit(packet: &Packet) {
-    match serde_json::to_string(packet) {
-        Ok(json) => eprintln!("{PREFIX}{json}"),
+fn emit(packet: Packet) {
+    match TelemetryPacket::line(packet) {
+        Ok(line) => eprintln!("{line}"),
         Err(error) => steelgum_platform::log::error(format_args!(
             "Steelgum runner: could not write telemetry: {}",
             ErrorChain(&error)

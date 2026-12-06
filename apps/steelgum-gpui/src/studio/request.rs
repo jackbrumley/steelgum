@@ -4,8 +4,10 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use anyhow::{Result, bail, ensure};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use steelgum::identity;
+use steelgum::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
 
 pub(crate) use super::posed_request::{ClearanceArgs, PoseArgs, SkinnedAsset};
 
@@ -48,7 +50,7 @@ pub(crate) struct RenderArgs {
     pub(crate) clearance: Option<ClearanceArgs>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct View {
     pub(crate) name: String,
@@ -65,7 +67,7 @@ pub(crate) struct View {
     pub(crate) focus_joint: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Orbit {
     pub(crate) yaw_degrees: f32,
@@ -76,7 +78,7 @@ pub(crate) struct Orbit {
 }
 
 /// A fixed orthographic direction, named for the side of a −Z-facing subject it shows.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Side {
     Front,
@@ -88,7 +90,7 @@ pub(crate) enum Side {
 }
 
 /// The subject resolved from the project, ready for the renderer.
-#[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Deserialize, JsonSchema, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum Piece {
     /// A glTF model drawn in its rest pose, by path relative to the project root.
@@ -123,10 +125,13 @@ pub(crate) enum Piece {
     },
 }
 
-/// Everything the render process needs, written as JSON for it to read.
-#[derive(Debug, Deserialize, Serialize)]
+/// Everything the render process needs, written as JSON for it to read:
+/// the exchange kind `steelgum.render-job`.
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Job {
+    pub(crate) kind: String,
+    pub(crate) version: u32,
     pub(crate) root: PathBuf,
     pub(crate) directory: PathBuf,
     pub(crate) pieces: Vec<Piece>,
@@ -141,6 +146,28 @@ pub(crate) struct Job {
     /// Bounds a view fits instead of the whole subject's, by view name.
     #[serde(default)]
     pub(crate) view_bounds: std::collections::BTreeMap<String, super::camera::Bounds>,
+}
+
+impl EngineKind for Job {
+    const ID: &'static str = "steelgum.render-job";
+    const VERSION: u32 = 1;
+    const LABEL: &'static str = "Render job";
+    const DESCRIPTION: &'static str = "An isolated render the editor hands to its own render process: the resolved pieces, materials, views and image size.";
+    const LOCATION: Location = Location::Exchange(
+        "render-job.json in the capture folder, written by the editor for steelgum --render-job",
+    );
+    const SCOPE: Scope = Scope::Exchange;
+    const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// An exchange file is not project data and names no project file.
+    fn named_files(&self) -> Vec<steelgum::kinds::NamedFile> {
+        Vec::new()
+    }
 }
 
 pub(crate) fn validate(args: &RenderArgs) -> Result<()> {

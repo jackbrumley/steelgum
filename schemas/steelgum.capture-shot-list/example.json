@@ -1,0 +1,27 @@
+{
+  "kind": "steelgum.capture-shot-list",
+  "version": 1,
+  "offscreen": true,
+  "shots": [
+    {
+      "name": "doorway",
+      "position": [0.0, 4.5],
+      "yaw_degrees": 0.0,
+      "pitch_degrees": -5.0,
+      "wait_frames": 45,
+      "input": [],
+      "orbit": {"yaw_degrees": 30, "distance": 2.5, "target": "feet"}
+    },
+    {
+      "name": "walked",
+      "position": [0.0, 4.5],
+      "yaw_degrees": 90.0,
+      "pitch_degrees": 0.0,
+      "wait_frames": 10,
+      "input": [
+        {"actions": ["move-forward"], "frames": 30, "turn_degrees": [0.0, 0.0], "shot": "halfway"},
+        {"actions": [], "frames": 30, "turn_degrees": [45.0, 0.0]}
+      ]
+    }
+  ]
+}

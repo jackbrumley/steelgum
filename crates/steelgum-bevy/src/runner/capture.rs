@@ -12,9 +12,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::save_to_disk;
-use steelgum::capture::{
-    CaptureResults, RESULTS_FILE, RESULTS_VERSION, ScreenshotResult, Shot, ShotList,
-};
+use steelgum::capture::{CaptureResults, RESULTS_FILE, ScreenshotResult, Shot, ShotList};
 use steelgum::frame_times::FrameTimes;
 use steelgum::input::Input;
 
@@ -259,10 +257,7 @@ fn finish(mut run: ResMut<CaptureRun>, mut exit: MessageWriter<AppExit>) {
         return;
     }
     run.progress = Progress::Finished;
-    let results = CaptureResults {
-        version: RESULTS_VERSION,
-        screenshots: std::mem::take(&mut run.results),
-    };
+    let results = CaptureResults::new(std::mem::take(&mut run.results));
     let path = run.directory.join(RESULTS_FILE);
     let written = serde_json::to_vec_pretty(&results)
         .map_err(|error| ErrorChain(&error).to_string())

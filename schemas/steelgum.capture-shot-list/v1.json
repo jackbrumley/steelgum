@@ -1,0 +1,196 @@
+{
+  "$comment": "exchange: Steelgum programs pass this format to each other during one run and never store it, so only its current version exists",
+  "$defs": {
+    "InputStep": {
+      "additionalProperties": false,
+      "description": "One step of scripted play: hold these actions for `frames` frames.",
+      "properties": {
+        "actions": {
+          "default": [],
+          "description": "Input action IDs from the project's `input` section. Empty waits.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "frames": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shot": {
+          "description": "Save `<shot>.png` when this step ends.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turn_degrees": {
+          "default": [
+            0.0,
+            0.0
+          ],
+          "description": "The turn over the whole step in degrees: yaw left and pitch up are positive.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "frames"
+      ],
+      "type": "object"
+    },
+    "OrbitView": {
+      "additionalProperties": false,
+      "description": "The yaw, pitch and distance an orbit rig shows instead of its own, as\na game asks with an orbit request, such as a drag round a character.\nThey mean what the rig's own fields mean.",
+      "properties": {
+        "center_offset": {
+          "description": "Moves the rig's centre right, up and back in the subject's facing\nframe (turned by its look's yaw), in metres, such as a capture shot\nframing a point above the feet.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "distance": {
+          "description": "Kept within the rig's distance limits.",
+          "format": "float",
+          "type": "number"
+        },
+        "pitch_degrees": {
+          "description": "Kept within the rig's pitch limits.",
+          "format": "float",
+          "type": "number"
+        },
+        "yaw_degrees": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "yaw_degrees",
+        "pitch_degrees",
+        "distance",
+        "center_offset"
+      ],
+      "type": "object"
+    },
+    "Shot": {
+      "additionalProperties": true,
+      "properties": {
+        "input": {
+          "default": [],
+          "description": "Scripted play after the player is placed.",
+          "items": {
+            "$ref": "#/$defs/InputStep"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "File stem: lowercase letters, digits and hyphens.",
+          "type": "string"
+        },
+        "pitch_degrees": {
+          "default": 0.0,
+          "description": "Up is positive, within ±88°.",
+          "format": "float",
+          "type": "number"
+        },
+        "position": {
+          "description": "The player's feet on the ground, as world X and Z.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "rig": {
+          "default": null,
+          "description": "The camera rig to show the shot through, from the project's camera\nprofile. Without one the runner shows the profile's default rig.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rig_orbit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OrbitView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The yaw, pitch and distance to show an orbit `rig` from, in the\nrig's own terms. Needs `rig`."
+        },
+        "stance": {
+          "default": null,
+          "description": "A stance ID from the player's character profile, such as `crouch`,\nto place the player in. Without one the runner places the player in\nthe profile's start stance. The runner refuses a stance the profile\nlacks or that does not fit where the player stands.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wait_frames": {
+          "default": 45,
+          "description": "Frames to show the view before the screenshot. With `input`, these\nframes follow the script.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "yaw_degrees": {
+          "default": 0.0,
+          "description": "Facing in degrees. 0 looks towards -Z, 90 towards -X.",
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "position"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The shots a runner takes in capture mode.",
+  "properties": {
+    "kind": {
+      "const": "steelgum.capture-shot-list",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "offscreen": {
+      "description": "Render into an image instead of a window.",
+      "type": "boolean"
+    },
+    "shots": {
+      "items": {
+        "$ref": "#/$defs/Shot"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "description": "The format version. Steelgum programs exchange only this version; a file of any other version came from a different Steelgum build."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "offscreen",
+    "shots"
+  ],
+  "title": "ShotList",
+  "type": "object"
+}

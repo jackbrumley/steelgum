@@ -224,7 +224,6 @@ impl GameSetup {
             "--help",
             "--version",
             steelgum::declaration::DESCRIBE_FLAG,
-            steelgum::capture::INTERFACE_FLAG,
         ];
         self.commands
             .iter()

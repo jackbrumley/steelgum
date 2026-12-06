@@ -142,7 +142,12 @@ fn write_job(
         );
         staged.insert(output.file.path.clone(), file);
     }
-    let job = Job::new(&plan.document, files, previews, work.join("result.json"));
+    let job = Job::new(
+        plan.document.clone(),
+        files,
+        previews,
+        work.join("result.json"),
+    );
     let path = work.join("job.json");
     let text = serde_json::to_vec_pretty(&job)
         .map_err(|error| RunError::Work(std::io::Error::other(error)))?;

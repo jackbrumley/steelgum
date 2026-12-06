@@ -17,9 +17,9 @@
 //!
 //! Games build it with [`DeclarationBuilder`] from Rust types, so each schema
 //! is derived with schemars in the style of the document kind registry.
-//! The runner capture interface, version 2, is the declaration's
-//! predecessor: [`GameDeclaration::from_capture_interface`] reads it as a
-//! declaration with no state. See docs/architecture.md.
+//! The declaration itself is the exchange kind `steelgum.game-declaration`:
+//! the editor reads only the version its own build writes. See
+//! docs/architecture.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,9 +27,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::capture::{CaptureInterface, SHOT_LIST_VERSION, engine_shot_field};
+use crate::capture::{CaptureInterface, engine_shot_field};
 use crate::identity::valid_label;
 use crate::json_schema::{Problem, check_schema, validate};
+use crate::kinds::{EngineKind, KindContext, Location, Scope, TextLayout, Unheaded};
 use crate::object_properties::{PropertyDefinition, validate_definitions};
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -37,8 +38,6 @@ mod builder;
 
 pub use builder::{CommandKey, DeclarationBuilder, StateKey};
 
-/// The declaration format this Steelgum reads and writes.
-pub const DECLARATION_VERSION: u32 = 1;
 /// The runner prints its declaration as JSON on stdout and exits.
 pub const DESCRIBE_FLAG: &str = "--describe";
 /// State keys one game may declare.
@@ -51,10 +50,11 @@ const MAX_LABEL_LENGTH: usize = 48;
 const MAX_DESCRIPTION_LENGTH: usize = 240;
 
 /// What a game publishes and accepts. See the module documentation.
-#[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameDeclaration {
-    pub version: u32,
+    kind: String,
+    version: u32,
     /// What the game's capture mode can do besides its shot fields.
     #[serde(default)]
     pub capture: CaptureDeclaration,
@@ -174,6 +174,44 @@ impl std::fmt::Display for DeclarationError {
 
 impl std::error::Error for DeclarationError {}
 
+impl EngineKind for GameDeclaration {
+    const ID: &'static str = "steelgum.game-declaration";
+    const VERSION: u32 = 1;
+    const LABEL: &'static str = "Game declaration";
+    const DESCRIPTION: &'static str = "What a game publishes and accepts: capture shot fields, published state, route commands, sound events and reserved tools. A runner prints it for the editor.";
+    const LOCATION: Location =
+        Location::Exchange("printed on standard output by a game runner started with --describe");
+    const SCOPE: Scope = Scope::Exchange;
+    const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        self.problems()
+    }
+
+    /// An exchange file is not project data and names no project file.
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
+}
+
+/// An empty declaration with its header, which [`DeclarationBuilder`] fills.
+impl Default for GameDeclaration {
+    fn default() -> Self {
+        Self {
+            kind: Self::ID.to_owned(),
+            version: Self::VERSION,
+            capture: CaptureDeclaration::default(),
+            shot_fields: Vec::new(),
+            state: BTreeMap::new(),
+            commands: BTreeMap::new(),
+            sounds: Vec::new(),
+            clip_parameters: Vec::new(),
+            tools: Vec::new(),
+        }
+    }
+}
+
 fn problem(pointer: impl Into<String>, message: impl Into<String>) -> Problem {
     Problem {
         pointer: pointer.into(),
@@ -182,32 +220,15 @@ fn problem(pointer: impl Into<String>, message: impl Into<String>) -> Problem {
 }
 
 impl GameDeclaration {
-    /// Read and check the JSON a runner printed for [`DESCRIBE_FLAG`].
+    /// Read and check the JSON a runner printed for [`DESCRIBE_FLAG`]. A
+    /// runner from another Steelgum build is refused: rebuild both.
     pub fn parse(text: &str) -> Result<Self, DeclarationError> {
-        let fail = |pointer: &str, message: String| DeclarationError {
-            problems: vec![problem(pointer, message)],
-        };
-        let value: Value = serde_json::from_str(text.trim())
-            .map_err(|error| fail("", format!("not valid JSON: {}", ErrorChain(&error))))?;
-        match value.get("version").and_then(Value::as_u64) {
-            Some(version) if version == u64::from(DECLARATION_VERSION) => {}
-            Some(version) if version > u64::from(DECLARATION_VERSION) => {
-                return Err(fail(
-                    "/version",
-                    format!(
-                        "version {version} is newer than this Steelgum reads ({DECLARATION_VERSION}). Update Steelgum"
-                    ),
-                ));
-            }
-            _ => {
-                return Err(fail(
-                    "/version",
-                    format!("needs version {DECLARATION_VERSION}"),
-                ));
-            }
-        }
-        let declaration: Self = serde_json::from_value(value)
-            .map_err(|error| fail("", ErrorChain(&error).to_string()))?;
+        let declaration: Self =
+            crate::kinds::read_exchange(text.trim().as_bytes()).map_err(|error| {
+                DeclarationError {
+                    problems: error.problems,
+                }
+            })?;
         let problems = declaration.problems();
         if problems.is_empty() {
             Ok(declaration)
@@ -216,26 +237,9 @@ impl GameDeclaration {
         }
     }
 
-    /// A version 2 capture interface as a declaration: its shot fields and
-    /// capture abilities, with no published state. Steelgum reads a runner
-    /// that predates [`DESCRIBE_FLAG`] this way.
-    pub fn from_capture_interface(interface: CaptureInterface) -> Self {
-        Self {
-            version: DECLARATION_VERSION,
-            capture: CaptureDeclaration {
-                offscreen: interface.offscreen,
-                orbit_targets: interface.orbit_targets,
-                motions: interface.motions,
-            },
-            shot_fields: interface.shot_fields,
-            ..Self::default()
-        }
-    }
-
-    /// The capture interface, version 2, that this declaration implies.
+    /// The capture interface this declaration implies.
     pub fn capture_interface(&self) -> CaptureInterface {
         CaptureInterface {
-            version: SHOT_LIST_VERSION,
             offscreen: self.capture.offscreen,
             shot_fields: self.shot_fields.clone(),
             orbit_targets: self.capture.orbit_targets.clone(),
@@ -248,12 +252,6 @@ impl GameDeclaration {
     /// Every rule the declaration breaks. Empty means it is valid.
     pub fn problems(&self) -> Vec<Problem> {
         let mut problems = Vec::new();
-        if self.version != DECLARATION_VERSION {
-            problems.push(problem(
-                "/version",
-                format!("must be {DECLARATION_VERSION}"),
-            ));
-        }
         if let Err(error) = validate_definitions(&self.shot_fields) {
             problems.push(problem("/shot_fields", ErrorChain(&error).to_string()));
         }
@@ -498,11 +496,6 @@ impl GameDeclaration {
             "state_schema": self.state_schema(),
             "shot_fields_schema": self.shot_fields_schema(),
         })
-    }
-
-    /// The JSON Schema of the declaration document itself.
-    pub fn schema() -> Value {
-        schemars::schema_for!(GameDeclaration).to_value()
     }
 }
 

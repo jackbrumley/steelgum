@@ -94,6 +94,9 @@ fn exercise(kind: &Kind, value: &Value) -> Result<(), TestCaseError> {
         let upgraded = kind.upgrade_per_user(value.clone(), &context, None);
         typed(kind, &upgraded)?;
     }
+    if kind.scope() == Scope::Exchange {
+        typed(kind, &kind.read_exchange::<Value>(value.clone()))?;
+    }
     Ok(())
 }
 

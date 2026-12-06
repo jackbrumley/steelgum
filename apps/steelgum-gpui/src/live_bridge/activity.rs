@@ -291,9 +291,7 @@ fn summary(name: &str, arguments: &Value, value: &Value) -> String {
             text(&value["flag"]["id"]),
             text(&value["flag"]["resolution"]["note"])
         ),
-        PLAY_TOOL if arguments["describe"] == true => {
-            "Read the game's capture interface".to_owned()
-        }
+        PLAY_TOOL if arguments["describe"] == true => "Read the game's declaration".to_owned(),
         PLAY_TOOL => format!("Captured {} game view(s)", count(&value["captures"])),
         RENDER_TOOL => format!("Rendered {} isolated view(s)", count(&value["captures"])),
         project_tools::ANIMATION_STRIP_TOOL => format!(

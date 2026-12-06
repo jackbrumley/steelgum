@@ -1,0 +1,29 @@
+{
+  "kind": "steelgum.game-declaration",
+  "version": 1,
+  "capture": {
+    "offscreen": true,
+    "orbit_targets": ["feet"],
+    "motions": ["walk"]
+  },
+  "shot_fields": [],
+  "state": {
+    "doors-opened": {
+      "description": "Doors the player has opened.",
+      "schema": {"type": "integer", "minimum": 0}
+    }
+  },
+  "commands": {
+    "equip": {
+      "description": "Equip an item from the rack.",
+      "schema": {
+        "type": "object",
+        "properties": {"item": {"type": "string"}},
+        "required": ["item"]
+      }
+    }
+  },
+  "sounds": ["door.open"],
+  "clip_parameters": [],
+  "tools": []
+}

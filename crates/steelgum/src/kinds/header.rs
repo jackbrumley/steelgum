@@ -9,6 +9,11 @@
 //! per kind, which old versions stored only `version` or nothing, so the
 //! upgrade command can name the version of such a file. That record
 //! describes shipped formats; it is never a default for a current file.
+//!
+//! Exchange kinds (see [`Scope::Exchange`]) are headed from version 1 and
+//! accept only their current version: a file of another version, or one
+//! without the header, came from a different Steelgum build, and the error
+//! says to rebuild rather than to upgrade.
 
 use serde_json::{Value, json};
 
@@ -20,6 +25,13 @@ pub const UPGRADE_COMMAND: &str = "steelgum --upgrade-project";
 pub const KIND_FIELD: &str = "kind";
 /// The top-level field naming a file's version.
 pub const VERSION_FIELD: &str = "version";
+/// The `$comment` an exchange kind's schema carries. The `kind-history`
+/// hygiene rule reads it from the snapshot to know that the kind's folder
+/// holds only its current snapshot and no migration fixtures.
+pub const EXCHANGE_COMMENT: &str = "exchange: Steelgum programs pass this format to each other during one run and never store it, so only its current version exists";
+/// The version of the Steelgum build reading a file, named in errors about
+/// exchange files another build wrote.
+pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A file's kind and version, as stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +106,13 @@ pub enum Scope {
     /// the owner upgrades an older file through its migrations, writes it
     /// back at once and reports the upgrade.
     PerUser,
+    /// Files and streams one Steelgum program writes and another reads
+    /// during a run, such as telemetry packets or a capture shot list, and
+    /// never keeps. Both programs must come from the same Steelgum build:
+    /// the kind is headed from version 1, has no migrations, keeps only its
+    /// current schema snapshot, and loaders refuse any other version with
+    /// an error that says to rebuild both programs.
+    Exchange,
 }
 
 /// Why a file's header is not one Steelgum reads.
@@ -133,6 +152,13 @@ pub enum HeaderError {
         version: u32,
         current: u32,
     },
+    /// An exchange file another Steelgum build wrote: another version, or
+    /// no header at all (`found` is `None`).
+    OtherBuild {
+        kind: String,
+        found: Option<u32>,
+        current: u32,
+    },
 }
 
 impl HeaderError {
@@ -149,7 +175,9 @@ impl HeaderError {
             Self::MissingVersion
             | Self::MalformedVersion(_)
             | Self::Older { .. }
-            | Self::Newer { .. } => "/version",
+            | Self::Newer { .. }
+            | Self::OtherBuild { found: Some(_), .. } => "/version",
+            Self::OtherBuild { found: None, .. } => "/kind",
         }
     }
 
@@ -214,6 +242,22 @@ impl std::fmt::Display for HeaderError {
                 formatter,
                 "is {kind} version {version}, newer than this Steelgum reads ({current}). Update Steelgum"
             ),
+            Self::OtherBuild {
+                kind,
+                found: Some(version),
+                current,
+            } => write!(
+                formatter,
+                "is {kind} version {version}, but this Steelgum build ({BUILD_VERSION}) reads only {kind} version {current}. A different Steelgum build wrote it: rebuild both programs from the same Steelgum"
+            ),
+            Self::OtherBuild {
+                kind,
+                found: None,
+                current,
+            } => write!(
+                formatter,
+                "has no \"kind\" header, so a Steelgum build older than {kind} version {current} wrote it, and this build ({BUILD_VERSION}) reads only that version. Rebuild both programs from the same Steelgum"
+            ),
         }
     }
 }
@@ -257,8 +301,19 @@ pub(super) fn stored_version(
     }
 }
 
-/// Check that a kind's record of unheaded versions fits its version.
-pub(super) fn check_unheaded(id: &str, version: u32, unheaded: Unheaded) -> Result<(), String> {
+/// Check that a kind's record of unheaded versions fits its version and
+/// scope. An exchange kind never shipped without the header.
+pub(super) fn check_unheaded(
+    id: &str,
+    version: u32,
+    scope: Scope,
+    unheaded: Unheaded,
+) -> Result<(), String> {
+    if scope == Scope::Exchange && unheaded != Unheaded::None {
+        return Err(format!(
+            "exchange kind {id:?} must carry the header from version 1 (Unheaded::None)"
+        ));
+    }
     match unheaded.through() {
         Some(through) if through == 0 || through > version => Err(format!(
             "kind {id:?} lists unheaded versions through {through}, outside 1 to {version}"
@@ -269,9 +324,11 @@ pub(super) fn check_unheaded(id: &str, version: u32, unheaded: Unheaded) -> Resu
 
 /// Replace the derived schemas of the header fields with constants, and
 /// require both. A kind whose current version is unheaded has no `kind`.
+/// An exchange kind's schema carries [`EXCHANGE_COMMENT`].
 pub(super) fn header_schema(
     id: &str,
     version: u32,
+    scope: Scope,
     unheaded: Unheaded,
     mut schema: Value,
 ) -> Result<Value, String> {
@@ -300,8 +357,14 @@ pub(super) fn header_schema(
         .pointer_mut(&property(VERSION_FIELD))
         .ok_or_else(|| format!("kind {id:?} needs a top-level version field"))? = json!({
         "const": version,
-        "description": format!("The document version. Steelgum reads only this version; `{UPGRADE_COMMAND}` raises older files."),
+        "description": version_description(scope),
     });
+    if scope == Scope::Exchange {
+        let object = schema
+            .as_object_mut()
+            .ok_or_else(|| format!("kind {id:?} derives a schema that is not an object"))?;
+        object.insert("$comment".into(), json!(EXCHANGE_COMMENT));
+    }
     if headed {
         *schema
             .pointer_mut(&property(KIND_FIELD))
@@ -311,4 +374,14 @@ pub(super) fn header_schema(
         });
     }
     Ok(schema)
+}
+
+/// What the `version` field's schema says, by scope.
+fn version_description(scope: Scope) -> String {
+    match scope {
+        Scope::Authored | Scope::PerUser => format!(
+            "The document version. Steelgum reads only this version; `{UPGRADE_COMMAND}` raises older files."
+        ),
+        Scope::Exchange => "The format version. Steelgum programs exchange only this version; a file of any other version came from a different Steelgum build.".to_owned(),
+    }
 }

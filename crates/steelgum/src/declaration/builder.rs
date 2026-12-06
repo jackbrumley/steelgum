@@ -111,24 +111,13 @@ impl<T> std::fmt::Debug for CommandKey<T> {
 }
 
 /// Collects a declaration section by section and checks it in [`Self::build`].
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct DeclarationBuilder {
+    /// Starts empty, with its header.
     declaration: GameDeclaration,
     /// State keys and commands declared twice, as pointers, reported by
     /// `build` with every other problem.
     repeated: Vec<String>,
-}
-
-impl Default for DeclarationBuilder {
-    fn default() -> Self {
-        Self {
-            declaration: GameDeclaration {
-                version: super::DECLARATION_VERSION,
-                ..GameDeclaration::default()
-            },
-            repeated: Vec::new(),
-        }
-    }
 }
 
 /// The JSON Schema of a Rust type, as the kind registry derives it.

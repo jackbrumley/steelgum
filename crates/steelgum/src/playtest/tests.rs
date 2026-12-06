@@ -70,6 +70,7 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
     let scene_sha256 = fingerprint(DEMO.as_bytes());
     for (reported, expects_review) in [(scene_sha256.as_str(), true), ("outdated", false)] {
         let report = serde_json::json!({
+            "kind": "steelgum.playtest-report", "version": 1,
             "scene_sha256": reported, "ticks": 5, "goal_reached": false, "events": []
         });
         write("report.json", &serde_json::to_vec(&report).unwrap());
@@ -94,6 +95,7 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
         &serde_json::to_vec(&training).unwrap(),
     );
     let report = serde_json::json!({
+        "kind": "steelgum.playtest-report", "version": 1,
         "scene_sha256": scene_sha256, "ticks": 5, "goal_reached": false, "events": [],
         "assertions": [{
             "id": "target", "label": "Hit the target", "passed": false,

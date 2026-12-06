@@ -15,9 +15,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use steelgum::job::{JobControl, spawn, wait};
+use steelgum::kinds::{EngineKind, KindContext, Location, Problem, Scope, TextLayout, Unheaded};
+use steelgum_platform::error_chain::ErrorChain;
 
 pub(crate) mod animation;
 pub(crate) mod camera;
@@ -44,10 +47,49 @@ const JOB_FILE: &str = "render-job.json";
 const RESULT_FILE: &str = "render-result.json";
 const RENDER_TIMEOUT: Duration = Duration::from_secs(180);
 
-/// What the render process reports back besides the images.
-#[derive(Deserialize, Serialize)]
-struct Outcome {
+/// What the render process reports back besides the images: the exchange
+/// kind `steelgum.render-result`.
+#[derive(Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Outcome {
+    kind: String,
+    version: u32,
+    /// The subject's world-space bounding box.
     bounds: Bounds,
+}
+
+impl EngineKind for Outcome {
+    const ID: &'static str = "steelgum.render-result";
+    const VERSION: u32 = 1;
+    const LABEL: &'static str = "Render result";
+    const DESCRIPTION: &'static str =
+        "What the editor's render process measured for a render job besides the images.";
+    const LOCATION: Location = Location::Exchange(
+        "render-result.json in the capture folder, written by steelgum --render-job for the editor",
+    );
+    const SCOPE: Scope = Scope::Exchange;
+    const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
+
+    fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// An exchange file is not project data and names no project file.
+    fn named_files(&self) -> Vec<steelgum::kinds::NamedFile> {
+        Vec::new()
+    }
+}
+
+/// Read an exchange file one Steelgum process wrote for another.
+fn read_exchange<T: EngineKind>(path: &Path, what: &str) -> Result<T> {
+    let bytes =
+        std::fs::read(path).with_context(|| format!("Could not read {}", path.display()))?;
+    crate::local_kinds::kind::<T>()?
+        .read_exchange_text(&bytes)
+        .map_err(|error| {
+            anyhow::anyhow!("{} is not {what}: {}", path.display(), ErrorChain(&error))
+        })
 }
 
 /// Validate a `steelgum_render` call, render it in a child process and list the images.
@@ -72,6 +114,8 @@ pub(crate) fn render_into(root: &Path, directory: &Path, arguments: Value) -> Re
         (pieces, materials, Default::default(), None)
     };
     let job = Job {
+        kind: Job::ID.to_owned(),
+        version: Job::VERSION,
         root: root.to_owned(),
         directory: directory.clone(),
         pieces,
@@ -86,9 +130,7 @@ pub(crate) fn render_into(root: &Path, directory: &Path, arguments: Value) -> Re
     let job_path = directory.join(JOB_FILE);
     std::fs::write(&job_path, serde_json::to_vec_pretty(&job)?)?;
     let log = run_child(JOB_FLAG, &job_path, RENDER_TIMEOUT)?;
-    let outcome: Outcome = serde_json::from_slice(
-        &std::fs::read(directory.join(RESULT_FILE)).context("The renderer wrote no result")?,
-    )?;
+    let outcome: Outcome = read_exchange(&directory.join(RESULT_FILE), "a render result")?;
     let bounds = outcome.bounds;
     let captures: Vec<_> = job
         .views
@@ -194,11 +236,7 @@ pub(crate) fn run_job(arguments: &[OsString]) -> Result<()> {
     let [path] = arguments else {
         bail!("Usage: steelgum {JOB_FLAG} JOB.json");
     };
-    let path = PathBuf::from(path);
-    let job: Job = serde_json::from_slice(
-        &std::fs::read(&path).with_context(|| format!("Could not read {}", path.display()))?,
-    )
-    .with_context(|| format!("{} is not a render job", path.display()))?;
+    let job: Job = read_exchange(Path::new(path), "a render job")?;
     render_job(&job)
 }
 
@@ -211,6 +249,8 @@ fn render_job(job: &Job) -> Result<()> {
             .with_context(|| format!("Could not write {}", path.display()))?;
     }
     let outcome = Outcome {
+        kind: Outcome::ID.to_owned(),
+        version: Outcome::VERSION,
         bounds: rendered.bounds,
     };
     std::fs::write(

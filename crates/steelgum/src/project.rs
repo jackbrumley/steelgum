@@ -25,6 +25,12 @@ mod controls;
 use controls::edit_manifest;
 pub use controls::{save_day_cycle, save_game_setting, save_input_bindings};
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "project_closure.rs"]
+mod closure;
+#[cfg(any(test, feature = "test-support"))]
+pub use closure::{ClosureError, copy_closure};
+
 pub const MANIFEST_FILE: &str = "steelgum.json";
 /// The newest `steelgum.json` version this engine reads.
 pub const PROJECT_VERSION: u32 = 1;

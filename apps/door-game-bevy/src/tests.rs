@@ -92,44 +92,22 @@ fn the_sound_bank_loads_and_its_clips_are_engine_tones() {
     }
 }
 
-/// A copy of the door game's project whose material library names texture
-/// files, and whose sound bank names clips, that the copy does not have, as
-/// when a project is copied without assets.
-fn project_without_assets() -> tempfile::TempDir {
+/// A copy of the door game's playable files with a material library that
+/// names texture files the copy does not have.
+fn project_without_textures() -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("temporary folder");
-    let copy = |from: &str, to: &str| {
-        let target = folder.path().join(to);
-        std::fs::create_dir_all(target.parent().expect("a folder")).expect("create the folder");
-        std::fs::copy(root().join(from), target).expect("copy into the project");
-    };
-    copy("steelgum.json", "steelgum.json");
-    copy(
-        "examples/door-game/scenes/room.json",
-        "examples/door-game/scenes/room.json",
-    );
-    copy("playtests/door-room.json", "playtests/door-room.json");
-    copy(
-        "examples/door-game/sounds.json",
-        "examples/door-game/sounds.json",
-    );
-    copy(
-        "examples/door-game/camera.json",
-        "examples/door-game/camera.json",
-    );
-    copy(
-        "examples/door-game/character.json",
-        "examples/door-game/character.json",
-    );
-    copy(
-        "schemas/steelgum.surface-materials/example.json",
-        "materials.json",
-    );
+    steelgum::project::copy_closure(&root(), folder.path()).expect("copy the door game");
+    std::fs::copy(
+        root().join("schemas/steelgum.surface-materials/example.json"),
+        folder.path().join("materials.json"),
+    )
+    .expect("copy the material library");
     folder
 }
 
 #[test]
-fn rules_only_routes_play_in_a_project_copy_without_assets() {
-    let project = project_without_assets();
+fn rules_only_routes_play_in_a_project_copy_without_textures() {
+    let project = project_without_textures();
     let route = project.path().join("playtests/door-room.json");
     let report = Runner::new(project.path())
         .plugin(DoorGamePlugin)

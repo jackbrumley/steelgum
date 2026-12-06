@@ -260,12 +260,27 @@ impl Index {
 /// that tell Steelgum where to look, such as `data_documents[].path`, are
 /// locations rather than references, so they make no file a record.
 pub(crate) fn scan_project(root: &Path) -> Result<ProjectScan, ReferenceError> {
+    scan_index(Index::load(root)?)
+}
+
+/// [`scan_project`], with every authored file the scan read: the manifest,
+/// scenes, `materials.json`, playtest routes and data documents.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn scan_project_files(
+    root: &Path,
+) -> Result<(ProjectScan, Vec<PathBuf>), ReferenceError> {
+    let index = Index::load(root)?;
+    let read = index.files.read_paths();
+    Ok((scan_index(index)?, read))
+}
+
+fn scan_index(index: Index) -> Result<ProjectScan, ReferenceError> {
     let Index {
         root,
         files,
         typed: mut found,
         problems,
-    } = Index::load(root)?;
+    } = index;
     let mut named: BTreeSet<String> = files.scenes.keys().map(|path| slash_path(path)).collect();
     named.extend(
         found

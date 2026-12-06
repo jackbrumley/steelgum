@@ -268,6 +268,20 @@ impl ProjectFiles {
         })
     }
 
+    /// Every authored file loaded: the manifest, scenes, `materials.json`,
+    /// playtest routes and data documents. Code files are not authored data.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn read_paths(&self) -> Vec<PathBuf> {
+        let mut paths = vec![PathBuf::from(MANIFEST_FILE)];
+        if self.materials.is_some() {
+            paths.push(PathBuf::from(crate::materials::MATERIALS_FILE));
+        }
+        paths.extend(self.scenes.keys().cloned());
+        paths.extend(self.playtests.keys().cloned());
+        paths.extend(self.data.keys().cloned());
+        paths
+    }
+
     /// The files searched, with `matches` naming the code files that matched.
     pub fn searched(&self, matches: &[CodeReference], verbose: bool) -> Searched {
         let matched: BTreeSet<PathBuf> = matches.iter().map(|found| found.file.clone()).collect();

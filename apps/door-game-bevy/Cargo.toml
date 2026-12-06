@@ -28,6 +28,8 @@ serde_json = "1"
 rfd = "0.17"
 
 [dev-dependencies]
+# `steelgum::project::copy_closure` copies the game's playable files for tests.
+steelgum = { path = "../../crates/steelgum", features = ["test-support"] }
 tempfile = "3"
 
 [target.'cfg(all(windows, target_env = "msvc"))'.dependencies]

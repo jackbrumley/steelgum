@@ -640,7 +640,18 @@ Groundsector takes this Steelgum, it:
    over `every_training_lane_item_has_a_model_and_an_editor_preview`: a
    binding to a missing object or file stops the run with the scene, the
    file and the reason.
-4. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
+4. Stops hiding the armory items' boxes: deletes the
+   `training_view::armory::is_item` case from `drawn` in `src/game.rs`.
+   The runner dresses only the `SceneMesh` boxes the game spawns, so an
+   item whose box is not spawned gets no model.
+5. Switches `tests/scene_authoring.rs` from its hand-made project copy to
+   `steelgum::project::copy_closure(root, destination)`, under
+   `[dev-dependencies] steelgum = { path = "../steelgum/crates/steelgum",
+   features = ["test-support"] }`. It copies the manifest, every scene,
+   `materials.json`, every playtest route and data document, and every
+   file those name, such as bound models, textures and sound clips. A
+   missing file is an error naming the file that names it.
+6. Updates the ledger with `python3 scripts/game_audit.py GAME_PATH
    --update-baseline`; the game shrinks by about 100 lines.
 
 ## Game code audit

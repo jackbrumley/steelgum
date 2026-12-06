@@ -125,6 +125,7 @@ registered kind. A kind declares:
 | `UNHEADED` | Which shipped versions stored less than the header |
 | `migrations()` | One step per version from 1 to `VERSION - 1` |
 | `check()` | Rules a schema cannot state |
+| `named_files()` | Every project file a document reads, with its JSON Pointer and whether the path is relative to the project or to the assets folder. Every kind answers, even with an empty list, so `project::copy_closure` cannot miss a kind's files |
 
 Registration fails when:
 

@@ -217,13 +217,21 @@ propose it and ask.
 
 - Every file Steelgum writes carries a top-level `"kind"` and `"version"`.
   A missing one is an error; never assume a version.
-- Changing a format means a new version: bump it, add the migration step
-  with its before and after fixtures, and commit the new schema snapshot
-  in `schemas/<kind id>/`. The kind history test fails otherwise.
-- Never upgrade authored data silently. Loaders refuse an older version
-  and name `steelgum --upgrade-project`, which rewrites the project as one
-  diff. Only per-user files upgrade on load, and their owner writes the
-  result back and reports it.
+- A format version is frozen once it reaches `dev`. Until then, the branch
+  that introduces it may change it in place. Changing a version that is on
+  `dev` means a new version: bump it, add the migration step with its
+  before and after fixtures, and commit the new schema snapshot in
+  `schemas/<kind id>/`. The kind history test fails otherwise (Jack,
+  2026-12-06).
+- Projects maintain themselves (Jack, 2026-12-06). Opening a project in
+  the editor, an MCP session, the runner or the CLI upgrades every older
+  file through the one upgrade operation before anything loads it. The
+  upgrade writes all files or none, validates the result first, leaves
+  the change as one Git diff and reports every file it changed: an editor
+  notice, CLI output or an MCP note. It never asks first and is never
+  silent. A file from a newer Steelgum is refused with the fix. Until
+  this lands, loaders refuse an older version and name
+  `steelgum --upgrade-project`.
 
 ## File size
 

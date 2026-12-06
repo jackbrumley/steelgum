@@ -92,9 +92,21 @@ pub(crate) enum Side {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum Piece {
     /// A glTF model drawn in its rest pose, by path relative to the project root.
-    Gltf { path: PathBuf, origin: [f32; 3] },
+    Gltf {
+        path: PathBuf,
+        origin: [f32; 3],
+        /// The bound object's authored rotation in degrees, as in the scene format.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rotation: Option<[f32; 3]>,
+    },
     /// A Steelgum static preview model, by absolute path.
-    Preview { path: PathBuf, origin: [f32; 3] },
+    Preview {
+        path: PathBuf,
+        origin: [f32; 3],
+        /// The bound object's authored rotation in degrees, as in the scene format.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rotation: Option<[f32; 3]>,
+    },
     /// Posed geometry written by the MCP server, by absolute path.
     Posed { path: PathBuf },
     /// A scene object without a preview model, or a material swatch.

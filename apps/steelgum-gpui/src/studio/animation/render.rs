@@ -36,7 +36,11 @@ pub(super) fn render(root: &Path, directory: &Path, plan: &Plan, args: &StripArg
     for (index, draw) in plan.draws(args, aspect)?.enumerate() {
         let draw = draw?;
         let world = app.world_mut();
-        let subject = spawn_static(world, StaticModel { parts: draw.parts }, [0.; 3])?;
+        let subject = spawn_static(
+            world,
+            StaticModel { parts: draw.parts },
+            Transform::IDENTITY,
+        )?;
         world.insert_resource(StripOverlay(draw.overlay));
         // Let the new meshes reach the renderer before the first capture.
         app.update();

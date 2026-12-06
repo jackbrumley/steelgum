@@ -14,7 +14,7 @@ mod pbr;
 mod reload;
 mod surface;
 mod texture;
-pub use bound::{BoundModel, BoundModelError, SceneModels};
+pub use bound::{BoundModel, BoundModelError, SceneModels, bound_model_transform};
 pub use box_mesh::box_mesh;
 pub use environment::{SceneLighting, dress_camera, dress_camera_in, sky_box};
 pub use grid::{EnclosureGuide, enclosure_grid};

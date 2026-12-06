@@ -105,7 +105,11 @@ impl Painter for StudioPainter {
                 // a new subject starts afresh so the last one's are freed.
                 world.insert_resource(PreviewMaterials::new(&subject.root));
             }
-            let entity = spawn_static(world, StaticModel { parts: frame.parts }, [0.; 3])?;
+            let entity = spawn_static(
+                world,
+                StaticModel { parts: frame.parts },
+                Transform::IDENTITY,
+            )?;
             world.insert_resource(LiveOverlay(frame.overlay));
             self.shown = Some((entity, request.view.clone()));
         }

@@ -22,11 +22,11 @@ use bevy::render::render_resource::{TextureFormat, TextureUsages};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::ExitCondition;
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
-use steelgum::project::resolve_project_path;
 use steelgum::rendering::model::StaticModel;
-use steelgum_bevy::scene::{SceneAssets, SurfaceMaterials, scene_mesh, static_model_parts};
-use steelgum_model::Model;
-use steelgum_model::skinning::{PosedPart, rest};
+use steelgum_bevy::scene::{
+    SceneAssets, SurfaceMaterials, authored_rotation, scene_mesh, static_model_parts,
+};
+use steelgum_model::static_model;
 
 use super::camera::{Bounds, Pose, Projection};
 use super::request::{Job, Piece};
@@ -193,28 +193,33 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<()> {
         let reading = |path: &std::path::Path| format!("Reading {}", path.display());
         let drawing = |path: &std::path::Path| format!("Drawing {}", path.display());
         match piece {
-            Piece::Gltf { path, origin } => {
-                // Drawn in its rest pose through the same skinning and
-                // materials as posed renders.
-                let full = resolve_project_path(&job.root, path)?;
-                let parts = Context::with_context(
-                    Model::load(&full).and_then(|model| rest(&model)),
-                    || reading(path),
-                )?;
-                let parts = parts.iter().map(PosedPart::to_mesh_part).collect();
-                Context::with_context(spawn_static(world, StaticModel { parts }, *origin), || {
-                    drawing(path)
-                })?;
+            Piece::Gltf {
+                path,
+                origin,
+                rotation,
+            } => {
+                // Drawn in its rest pose by the one reader of bound models,
+                // through the same skinning and materials as posed renders.
+                let model = static_model::read(&job.root, path)?;
+                let placement = placed(*origin, *rotation);
+                Context::with_context(spawn_static(world, model, placement), || drawing(path))?;
             }
-            Piece::Preview { path, origin } => {
+            Piece::Preview {
+                path,
+                origin,
+                rotation,
+            } => {
                 let model = Context::with_context(StaticModel::read(path), || reading(path))?;
-                Context::with_context(spawn_static(world, model, *origin), || drawing(path))?;
+                let placement = placed(*origin, *rotation);
+                Context::with_context(spawn_static(world, model, placement), || drawing(path))?;
             }
             Piece::Posed { path } => {
                 // Written by the MCP server for this job, so the preview size limit does not apply.
                 let bytes = Context::with_context(std::fs::read(path), || reading(path))?;
                 let model = serde_json::from_slice(&bytes)?;
-                Context::with_context(spawn_static(world, model, [0.; 3]), || drawing(path))?;
+                Context::with_context(spawn_static(world, model, Transform::IDENTITY), || {
+                    drawing(path)
+                })?;
             }
             Piece::Box {
                 center,
@@ -257,20 +262,23 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<()> {
     Ok(())
 }
 
-/// Spawn a static model's parts under one parent, and return the parent.
-/// The world holds the [`preview_materials`] the parts are drawn with.
+/// A bound model's place: its origin, turned with its object's authored
+/// rotation, as `steelgum_bevy::scene::bound_model_transform` places it in
+/// the viewport and the runner.
+fn placed(origin: [f32; 3], rotation: Option<[f32; 3]>) -> Transform {
+    Transform::from_translation(Vec3::from_array(origin)).with_rotation(authored_rotation(rotation))
+}
+
+/// Spawn a static model's parts under one parent placed at `placement`,
+/// and return the parent. The world holds the [`PreviewMaterials`] the
+/// parts are drawn with.
 pub(crate) fn spawn_static(
     world: &mut World,
     model: StaticModel,
-    origin: [f32; 3],
+    placement: Transform,
 ) -> Result<Entity> {
     let parts = static_model_parts(world, model, false)?;
-    let parent = world
-        .spawn((
-            Transform::from_translation(Vec3::from_array(origin)),
-            Visibility::default(),
-        ))
-        .id();
+    let parent = world.spawn((placement, Visibility::default())).id();
     for part in parts {
         world.spawn((part, Transform::IDENTITY, ChildOf(parent)));
     }

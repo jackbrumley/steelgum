@@ -24,31 +24,26 @@ use super::scene_rotation;
 /// One object's bound model: its parts and where its origin sits.
 #[derive(Clone)]
 pub struct BoundModel {
-    asset: PathBuf,
-    anchor: Vec3,
+    binding: Arc<ModelBinding>,
     parts: Arc<[ModelPart]>,
 }
 
 impl BoundModel {
     /// The project-relative asset the binding names.
     pub fn asset(&self) -> &Path {
-        &self.asset
+        &self.binding.asset
     }
 
     /// The model's origin from the object's center, in the object's own
     /// axes: the binding's anchor in fractions of `size`.
     pub fn offset(&self, size: [f32; 3]) -> Vec3 {
-        self.anchor * Vec3::from_array(size)
+        Vec3::from_array(self.binding.offset(size))
     }
 
     /// The model's place in the world for `object`: at its anchor, turned
     /// with the object.
     pub fn transform(&self, object: &SceneObject) -> Transform {
-        let rotation = scene_rotation(object);
-        Transform::from_translation(
-            Vec3::from_array(object.center) + rotation * self.offset(object.size),
-        )
-        .with_rotation(rotation)
+        bound_model_transform(object, &self.binding)
     }
 
     /// The model's place in its object's box, for a child of the box's
@@ -56,13 +51,24 @@ impl BoundModel {
     /// anchor as a fraction, with the box's scale undone so the model keeps
     /// its authored size.
     pub fn in_box(&self, size: [f32; 3]) -> Transform {
-        Transform::from_translation(self.anchor).with_scale(Vec3::from_array(size).recip())
+        Transform::from_translation(Vec3::from_array(self.binding.anchor))
+            .with_scale(Vec3::from_array(size).recip())
     }
 
     /// The meshes and materials to spawn, one entity each, at the model's origin.
     pub fn parts(&self) -> &[ModelPart] {
         &self.parts
     }
+}
+
+/// Where `binding` places its model for `object`: the origin at the
+/// binding's anchor, turned with the object. The editor viewport, the
+/// Asset Studio's renders and the runner all place bound models with it.
+pub fn bound_model_transform(object: &SceneObject, binding: &ModelBinding) -> Transform {
+    let rotation = scene_rotation(object);
+    let offset = Vec3::from_array(binding.offset(object.size));
+    Transform::from_translation(Vec3::from_array(object.center) + rotation * offset)
+        .with_rotation(rotation)
 }
 
 /// A scene's bound models by object ID.
@@ -90,6 +96,16 @@ impl fmt::Display for BoundModelError {
             Self::Draw { asset, .. } => {
                 write!(formatter, "could not draw model {}", asset.display())
             }
+        }
+    }
+}
+
+impl BoundModelError {
+    /// The project-relative asset that failed.
+    pub fn asset(&self) -> &Path {
+        match self {
+            Self::Read(error) => &error.asset,
+            Self::Draw { asset, .. } => asset,
         }
     }
 }
@@ -136,8 +152,7 @@ impl SceneModels {
 
     fn bind(&mut self, binding: &ModelBinding, parts: &Arc<[ModelPart]>) {
         let model = BoundModel {
-            asset: binding.asset.clone(),
-            anchor: Vec3::from_array(binding.anchor),
+            binding: Arc::new(binding.clone()),
             parts: Arc::clone(parts),
         };
         for id in &binding.objects {

@@ -10,6 +10,7 @@ use steelgum::materials::{MaterialLibrary, check_references};
 use steelgum::project::{ProjectManifest, resolve_project_path};
 use steelgum::rendering::model::{ModelFormat, StaticModel};
 use steelgum::scene_links::read_scene;
+use steelgum_bevy::scene::bound_model_transform;
 
 use super::request::{Piece, RenderArgs};
 
@@ -68,7 +69,7 @@ fn swatches(library: &MaterialLibrary, ids: &[String]) -> Result<Vec<Piece>> {
 
 fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
     if let Some(path) = &args.path {
-        return Ok(vec![model(root, path, [0.; 3])?]);
+        return Ok(vec![model(root, path, [0.; 3], None)?]);
     }
     let manifest =
         ProjectManifest::discover(root)?.context("The project's steelgum.json is missing")?;
@@ -111,9 +112,11 @@ fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
             // A scene without a rendering profile binds no preview models.
             match profile.and_then(|profile| profile.model_binding(id)) {
                 Some(binding) => {
-                    let offset = binding.offset(object.size);
-                    let origin = std::array::from_fn(|axis| object.center[axis] + offset[axis]);
-                    model(root, &binding.asset, origin)
+                    // Placed as the viewport and the runner place it.
+                    let origin = bound_model_transform(object, binding)
+                        .translation
+                        .to_array();
+                    model(root, &binding.asset, origin, object.rotation)
                         .with_context(|| format!("Loading the preview model for {id}"))
                 }
                 None => Ok(Piece::Box {
@@ -129,17 +132,22 @@ fn pieces(root: &Path, args: &RenderArgs) -> Result<Vec<Piece>> {
 }
 
 /// A model asset, checked to exist inside the project before the renderer starts.
-fn model(root: &Path, asset: &Path, origin: [f32; 3]) -> Result<Piece> {
+fn model(root: &Path, asset: &Path, origin: [f32; 3], rotation: Option<[f32; 3]>) -> Result<Piece> {
     let path = resolve_project_path(root, asset)?;
     match ModelFormat::of(asset).map_err(anyhow::Error::msg)? {
         ModelFormat::Gltf => Ok(Piece::Gltf {
             path: asset.to_owned(),
             origin,
+            rotation,
         }),
         ModelFormat::Preview => {
             // Read it now so a bad file is reported here rather than in the render log.
             StaticModel::read(&path).with_context(|| format!("Reading {}", path.display()))?;
-            Ok(Piece::Preview { path, origin })
+            Ok(Piece::Preview {
+                path,
+                origin,
+                rotation,
+            })
         }
     }
 }
@@ -148,6 +156,7 @@ fn model(root: &Path, asset: &Path, origin: [f32; 3]) -> Result<Piece> {
 mod tests {
     use super::*;
     use crate::studio::request::validate;
+    use bevy::math::Vec3;
     use serde_json::json;
     use std::path::PathBuf;
 
@@ -209,9 +218,40 @@ mod tests {
             pieces[1],
             Piece::Preview {
                 path: root.join("models/crate.json"),
-                origin: [0., 0., 0.]
+                origin: [0., 0., 0.],
+                rotation: None,
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_bound_model_turns_with_its_object_as_in_the_viewport() -> Result<()> {
+        let folder = project()?;
+        let root = folder.path().canonicalize()?;
+        std::fs::write(
+            root.join("scenes/room.json"),
+            r#"{"version":4,"objects":[
+  {"id":"crate","center":[0,0.5,0],"size":[1,1,2],"color":[1,2,3],"solid":true,
+   "rotation":[0,0,90]}
+]}"#,
+        )?;
+        let pieces = resolve(&root, json!({"objects": ["crate"]}))?;
+        let [
+            Piece::Preview {
+                origin, rotation, ..
+            },
+        ] = pieces.as_slice()
+        else {
+            panic!("the crate draws its preview model: {pieces:?}");
+        };
+        // Rolled 90 degrees, the bottom-centre anchor turns to the +X side.
+        let origin = Vec3::from_array(*origin);
+        assert!(
+            origin.abs_diff_eq(Vec3::new(0.5, 0.5, 0.), 1e-6),
+            "{origin}"
+        );
+        assert_eq!(*rotation, Some([0., 0., 90.]));
         Ok(())
     }
 
@@ -255,7 +295,8 @@ mod tests {
             glb,
             [Piece::Gltf {
                 path: PathBuf::from("models/rifle.glb"),
-                origin: [0.; 3]
+                origin: [0.; 3],
+                rotation: None,
             }]
         );
         assert!(resolve(&root, json!({"path": "models/missing.glb"})).is_err());

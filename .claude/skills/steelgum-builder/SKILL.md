@@ -26,7 +26,14 @@ working method, not a replacement for those rules.
 - **Games drive the engine.** Genre-neutral names and designs. Nothing a
   game would need code for stays in a game.
 - **One owner per concern.** Go through the owner in `docs/ownership.md`;
-  a new concern gets a row in the same change.
+  a new concern gets an entry in the same change. Never edit the tables in
+  `docs/ownership.md` by hand: add or change the concern in
+  `docs/registry/ownership.json` (a new concern gets a new UUIDv7), then run
+  `python3 scripts/registry_docs.py --write`. Hygiene fails on
+  `generated-out-of-date` (tables differ from the data), `owner-path` (a
+  named path or entry point does not exist) and `split-ownership` (a new
+  second owner). After a rebase that conflicts there, take dev's
+  `ownership.md`, re-add your concern to the JSON and regenerate.
 - **No shims.** Change every caller; no aliases, re-exports, `Option`
   defaults or legacy names. Versioned data migrations are the exception.
 - **Data files** are registered kinds with `"kind"` and `"version"` headers,

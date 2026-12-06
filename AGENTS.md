@@ -196,8 +196,15 @@ propose it and ask.
 - Before adding code for such a concern, find its owner in the register and
   go through it. Do not add a second reader, writer, validator or copy of
   its rule.
-- A new concern gets a row in the register in the same change. A concern
-  with two owners stays under **Split ownership** until one is removed.
+- A new concern gets an entry in the register in the same change. The
+  register's tables are generated: edit
+  [`docs/registry/ownership.json`](docs/registry/ownership.json), then run
+  `python3 scripts/registry_docs.py --write`. Never edit the tables in
+  `docs/ownership.md` by hand; hygiene rules `generated-out-of-date` and
+  `owner-path` fail on stale tables and on paths or entry points that do
+  not exist.
+- A concern with two owners stays under **Split ownership** until one is
+  removed. Hygiene rule `split-ownership` refuses a new one.
 
 ## No shims
 

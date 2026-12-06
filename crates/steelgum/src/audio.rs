@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::kinds::{EngineKind, KindContext, Location, NamedFiles, Problem, Scope, Unheaded};
+use crate::kinds::{
+    EngineKind, FileBase, KindContext, Location, NamedFile, NamedFiles, Problem, Scope, Unheaded,
+};
 use steelgum_platform::error_chain::ErrorChain;
 
 pub mod wav;
@@ -144,6 +146,20 @@ impl EngineKind for SoundBank {
             }
         }
         problems
+    }
+
+    fn named_files(&self) -> Vec<NamedFile> {
+        let mut files = Vec::new();
+        for (index, event) in self.events.iter().enumerate() {
+            for (clip, path) in event.clips.iter().enumerate() {
+                files.push(NamedFile {
+                    pointer: format!("/events/{index}/clips/{clip}"),
+                    path: path.clone(),
+                    base: FileBase::Project,
+                });
+            }
+        }
+        files
     }
 }
 

@@ -23,7 +23,9 @@ use serde_json::{Value, json};
 use crate::animation::Transform;
 use crate::documents::{self, DocumentError, DocumentReceipt};
 use crate::json_patch::PatchOp;
-use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
+use crate::kinds::{
+    EngineKind, FileBase, KindContext, Location, NamedFile, Problem, Scope, Unheaded,
+};
 use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path};
 
 pub const LOOK_VERSION: u32 = 1;
@@ -276,6 +278,29 @@ impl EngineKind for AssetLook {
 
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
         self.problems(context.root)
+    }
+
+    fn named_files(&self) -> Vec<NamedFile> {
+        let mut files = vec![NamedFile {
+            pointer: "/base".into(),
+            path: self.base.clone(),
+            base: FileBase::Project,
+        }];
+        for (index, layer) in self.layers.iter().enumerate() {
+            files.push(NamedFile {
+                pointer: format!("/layers/{index}/path"),
+                path: layer.path.clone(),
+                base: FileBase::Project,
+            });
+        }
+        for (index, attachment) in self.attachments.iter().enumerate() {
+            files.push(NamedFile {
+                pointer: format!("/attachments/{index}/asset"),
+                path: attachment.asset.clone(),
+                base: FileBase::Project,
+            });
+        }
+        files
     }
 }
 

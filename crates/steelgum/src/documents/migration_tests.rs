@@ -42,6 +42,10 @@ impl EngineKind for Lighting {
     fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
         Vec::new()
     }
+
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
 }
 
 const STORED: &str = "{\n  \"version\": 1,\n  \"sun\": 1000,\n  \"sky\": [10, 20, 30]\n}\n";

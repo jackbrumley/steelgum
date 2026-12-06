@@ -22,7 +22,8 @@ use serde::{Deserialize, Serialize};
 use crate::declaration::StateKey;
 use crate::identity::valid_label;
 use crate::kinds::{
-    EngineKind, KindContext, Location, Migration, NamedFiles, Problem, Scope, Unheaded,
+    EngineKind, FileBase, KindContext, Location, Migration, NamedFile, NamedFiles, Problem, Scope,
+    Unheaded,
 };
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -225,6 +226,28 @@ impl EngineKind for CameraProfile {
             }
         }
         problems
+    }
+
+    fn named_files(&self) -> Vec<NamedFile> {
+        let mut files = Vec::new();
+        for (index, lens) in self.lenses.iter().enumerate() {
+            if let LensDisplay::Overlay {
+                eyepiece:
+                    Eyepiece::Round {
+                        reticle: Reticle::Image { path },
+                        ..
+                    },
+                ..
+            } = &lens.display
+            {
+                files.push(NamedFile {
+                    pointer: format!("/lenses/{index}/display/eyepiece/reticle/path"),
+                    path: PathBuf::from(path),
+                    base: FileBase::Assets,
+                });
+            }
+        }
+        files
     }
 }
 

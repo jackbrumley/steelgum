@@ -66,6 +66,10 @@ impl EngineKind for Profile {
         }
         problems
     }
+
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
 }
 
 fn registry() -> KindRegistry {
@@ -147,6 +151,10 @@ fn rejects_malformed_registrations() {
         fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
             Vec::new()
         }
+
+        fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+            Vec::new()
+        }
     }
     let error = registry.register::<Unversioned>().unwrap_err();
     assert!(error.contains("required top-level kind field"), "{error}");
@@ -166,6 +174,10 @@ fn rejects_malformed_registrations() {
         const SCOPE: Scope = Scope::Authored;
         const UNHEADED: Unheaded = Unheaded::None;
         fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+            Vec::new()
+        }
+
+        fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
             Vec::new()
         }
     }
@@ -269,6 +281,10 @@ impl EngineKind for Preferences {
     }
 
     fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
         Vec::new()
     }
 }
@@ -431,6 +447,10 @@ impl EngineKind for Lights {
     fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
         Vec::new()
     }
+
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
 }
 
 #[test]
@@ -488,6 +508,10 @@ fn rejects_a_kind_that_marks_an_unknown_record_kind() {
         const SCOPE: Scope = Scope::Authored;
         const UNHEADED: Unheaded = Unheaded::None;
         fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
+            Vec::new()
+        }
+
+        fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
             Vec::new()
         }
     }

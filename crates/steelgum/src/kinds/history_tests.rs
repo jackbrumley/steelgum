@@ -98,6 +98,10 @@ impl EngineKind for Panel {
     fn check(&self, _: &KindContext<'_>) -> Vec<Problem> {
         Vec::new()
     }
+
+    fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
+        Vec::new()
+    }
 }
 
 const VERSION_ONE: &str = r#"{"type": "object", "additionalProperties": false,

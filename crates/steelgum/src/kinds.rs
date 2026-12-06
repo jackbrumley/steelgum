@@ -30,7 +30,7 @@
 //! their runner declaration as a schema without a Rust type; those join the
 //! registry for one project, under the game's own ID namespace.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use schemars::JsonSchema;
@@ -78,6 +78,30 @@ pub trait EngineKind: Serialize + DeserializeOwned + JsonSchema {
 
     /// Rules the schema cannot express. An empty list means the document is valid.
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem>;
+
+    /// Every project file the document reads, such as a sound bank's clips,
+    /// with the JSON Pointer that names it. Files a document writes, such as
+    /// a recipe's outputs, are not listed. Every kind answers, so a copy of
+    /// a project's playable files cannot miss a kind's files.
+    fn named_files(&self) -> Vec<NamedFile>;
+}
+
+/// A project file a document reads, and where the document names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedFile {
+    pub pointer: String,
+    pub path: PathBuf,
+    pub base: FileBase,
+}
+
+/// The folder a [`NamedFile`] path is relative to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileBase {
+    /// The project folder.
+    Project,
+    /// The assets folder `steelgum.json` names under `assets`, which the
+    /// game's renderer loads images from.
+    Assets,
 }
 
 /// Where a project keeps documents of a kind.
@@ -168,6 +192,7 @@ pub struct Upgraded {
 }
 
 type Checker = dyn Fn(Value, &KindContext<'_>) -> Vec<Problem> + Send + Sync;
+type FileLister = dyn Fn(Value) -> Result<Vec<NamedFile>, String> + Send + Sync;
 
 /// A registered kind, independent of the Rust type that defined it.
 pub struct Kind {
@@ -181,6 +206,7 @@ pub struct Kind {
     schema: Value,
     migrations: Vec<Migration>,
     check: Box<Checker>,
+    files: Box<FileLister>,
 }
 
 impl Kind {
@@ -337,6 +363,17 @@ impl Kind {
         self.check_current(value, context)
     }
 
+    /// Every project file a current document reads ([`EngineKind::named_files`]),
+    /// after checking it as [`Kind::load`] does.
+    pub fn named_files(
+        &self,
+        value: Value,
+        context: &KindContext<'_>,
+    ) -> Result<Vec<NamedFile>, KindError> {
+        let value = self.load(value, context)?;
+        (self.files)(value).map_err(|message| self.problem("", message))
+    }
+
     /// Load a per-user document, upgrading an older version. The caller
     /// writes an upgraded document back at once and reports the upgrade.
     pub fn upgrade_per_user(
@@ -469,6 +506,11 @@ impl KindRegistry {
                     pointer: String::new(),
                     message: ErrorChain(&error).to_string(),
                 }],
+            }),
+            files: Box::new(|value| {
+                serde_json::from_value::<T>(value)
+                    .map(|document| document.named_files())
+                    .map_err(|error| ErrorChain(&error).to_string())
             }),
         });
         Ok(())

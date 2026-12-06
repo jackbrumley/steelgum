@@ -17,7 +17,9 @@ use std::path::{Path, PathBuf};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
+use crate::kinds::{
+    EngineKind, FileBase, KindContext, Location, NamedFile, Problem, Scope, Unheaded,
+};
 use steelgum_platform::error_chain::ErrorChain;
 
 mod check;
@@ -210,6 +212,18 @@ impl EngineKind for Recipe {
 
     fn check(&self, context: &KindContext<'_>) -> Vec<Problem> {
         check::recipe(self, context)
+    }
+
+    fn named_files(&self) -> Vec<NamedFile> {
+        self.step
+            .inputs()
+            .into_iter()
+            .map(|input| NamedFile {
+                pointer: input.pointer,
+                path: input.path,
+                base: FileBase::Project,
+            })
+            .collect()
     }
 }
 

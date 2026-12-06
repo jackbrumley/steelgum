@@ -1,6 +1,8 @@
 //! The material library as a registered document kind.
 
-use crate::kinds::{EngineKind, KindContext, Location, Problem, Scope, Unheaded};
+use crate::kinds::{
+    EngineKind, FileBase, KindContext, Location, NamedFile, Problem, Scope, Unheaded,
+};
 
 use super::{LIBRARY_VERSION, MATERIALS_FILE, MaterialError, MaterialLibrary};
 use steelgum_platform::error_chain::ErrorChain;
@@ -26,6 +28,20 @@ impl EngineKind for MaterialLibrary {
                 message: ErrorChain(&error).to_string(),
             }],
         }
+    }
+
+    fn named_files(&self) -> Vec<NamedFile> {
+        let mut files = Vec::new();
+        for (index, material) in self.materials.iter().enumerate() {
+            for (role, path) in material.textures.paths() {
+                files.push(NamedFile {
+                    pointer: format!("/materials/{index}/textures/{role}"),
+                    path: path.to_owned(),
+                    base: FileBase::Project,
+                });
+            }
+        }
+        files
     }
 }
 

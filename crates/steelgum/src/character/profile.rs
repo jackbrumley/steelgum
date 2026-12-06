@@ -6,7 +6,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::world::{BodyShape, MoveLimits};
-use crate::kinds::{EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded};
+use crate::kinds::{
+    EngineKind, KindContext, Location, Migration, NamedFile, Problem, Scope, Unheaded,
+};
 
 /// The registered kind ID, also written at the top of every profile.
 pub const CHARACTER_PROFILE_KIND: &str = "steelgum.character-profile";
@@ -444,5 +446,10 @@ impl EngineKind for CharacterProfile {
 
     fn check(&self, _context: &KindContext<'_>) -> Vec<Problem> {
         super::checks::check(self)
+    }
+
+    /// A character profile names no files.
+    fn named_files(&self) -> Vec<NamedFile> {
+        Vec::new()
     }
 }

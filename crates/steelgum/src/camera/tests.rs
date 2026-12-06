@@ -259,6 +259,25 @@ fn a_round_eyepiece_reticle_must_be_a_png_inside_the_assets_folder() {
     }
 }
 
+#[test]
+fn a_reticle_image_is_a_file_in_the_assets_folder() {
+    let mut value = profile_json();
+    assert_eq!(check(value.clone()).expect("valid").named_files(), []);
+    value["lenses"][0]["display"]["eyepiece"] = json!({
+        "kind": "round",
+        "surround_color": [0, 0, 0],
+        "reticle": {"kind": "image", "path": "textures/reticle.png"}
+    });
+    assert_eq!(
+        check(value).expect("valid").named_files(),
+        [kinds::NamedFile {
+            pointer: "/lenses/0/display/eyepiece/reticle/path".into(),
+            path: "textures/reticle.png".into(),
+            base: kinds::FileBase::Assets,
+        }]
+    );
+}
+
 const MANIFEST: &str = r#"{"version":1,"name":"Cameras","scene":"scenes/room.json",
   "data_documents":[{"id":"camera","label":"Camera","path":"camera.json","kind":"steelgum.camera-profile"}]}"#;
 

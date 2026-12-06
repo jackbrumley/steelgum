@@ -161,6 +161,15 @@ propose it and ask.
 - Keep functions and modules small, use descriptive names, and explain the
   reason for non-obvious code. Remove dead code in the same change. Avoid
   speculative abstractions.
+- Build a clearly needed capability now, not when it is first needed
+  (Jack, 2026-12-06). When a report, review or plan names something the
+  roadmap or a second game will certainly need, such as a per-game
+  setting that is hard-coded today or a missing check, schedule it at once
+  as its own task while the context is fresh. "Later" and "when needed"
+  are not answers for a no-brainer. This is not licence for speculative
+  abstraction: build what a known need requires, with tests, not a
+  framework for imagined ones. Record anything that is genuinely unclear
+  as a decision for Jack.
 - Write names in full: `index`, not `idx`; `amount`, not `amt`. Established
   domain terms stay short: `id`, `url`, `gpu`, `ui`.
 - Model a non-trivial flow as a state machine: an enum of its states with

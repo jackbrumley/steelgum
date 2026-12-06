@@ -71,7 +71,7 @@ fn edges_and_gaps_do_not_glue() {
         center,
         size: [1.; 3],
         color: [0; 3],
-        solid: true,
+        blocks: crate::CollisionLayers::ALL,
         rotation: None,
         behavior: None,
         properties: BTreeMap::new(),
@@ -117,14 +117,17 @@ fn rejects_invalid_structures_with_the_reason() {
 }
 
 #[test]
-fn pieces_must_be_solid_and_structures_cannot_nest() {
+fn pieces_must_block_movement_and_structures_cannot_nest() {
     let source = shack(r#"{"density": 1, "glue": 1}"#);
     let pass_through = source.replace(
         r#""size": [2.2, 0.2, 0.2], "color": [9, 9, 9], "solid": true"#,
         r#""size": [2.2, 0.2, 0.2], "color": [9, 9, 9], "solid": false"#,
     );
     let error = load(&pass_through).unwrap_err().to_string();
-    assert!(error.contains("piece \"beam\" must be solid"), "{error}");
+    assert!(
+        error.contains("piece \"beam\" must block movement"),
+        "{error}"
+    );
 
     let nested = source.replace(
         r#"["post-a", "post-b", "beam"], "structure": {"density": 1, "glue": 1}}"#,

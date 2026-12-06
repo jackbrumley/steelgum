@@ -21,7 +21,7 @@
         106,
         113
       ],
-      "solid": true,
+      "blocks": ["movement", "camera", "projectiles"],
       "material": "726c44d5-cef1-523c-8a5d-c1ddfe8ccaba"
     },
     {
@@ -43,7 +43,7 @@
         129,
         47
       ],
-      "solid": true,
+      "blocks": ["movement", "camera", "projectiles"],
       "properties": {
         "health": 40,
         "locked": false,
@@ -68,7 +68,7 @@
         149,
         236
       ],
-      "solid": true,
+      "blocks": ["movement", "camera", "projectiles"],
       "behavior": {
         "kind": "open_door_on_enter",
         "target": "bfe5439c-ebdd-584e-8c22-7ec5071c763d",
@@ -93,7 +93,7 @@
         204,
         107
       ],
-      "solid": false
+      "blocks": []
     },
     {
       "id": "exit",
@@ -113,7 +113,7 @@
         200,
         132
       ],
-      "solid": false,
+      "blocks": [],
       "behavior": {
         "kind": "enter_scene",
         "scene": "0376c2d6-40d0-5e42-a53f-2a02d0cb9d68",
@@ -138,7 +138,7 @@
         90,
         60
       ],
-      "solid": true
+      "blocks": ["movement", "camera", "projectiles"]
     },
     {
       "id": "post-b",
@@ -158,7 +158,7 @@
         90,
         60
       ],
-      "solid": true,
+      "blocks": ["movement", "camera", "projectiles"],
       "rotation": [
         0,
         15,
@@ -183,7 +183,7 @@
         100,
         50
       ],
-      "solid": true,
+      "blocks": ["movement", "camera", "projectiles"],
       "mover": {
         "kind": "door",
         "axis": "y",
@@ -211,7 +211,7 @@
         196,
         76
       ],
-      "solid": true,
+      "blocks": ["movement", "camera", "projectiles"],
       "interactable": {
         "action": "437046ed-38ef-5489-aa4b-68089a007c2f",
         "prompt": "Open the gate",
@@ -241,7 +241,7 @@
         245,
         220
       ],
-      "solid": false,
+      "blocks": [],
       "light": {
         "kind": "point",
         "color": [

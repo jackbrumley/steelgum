@@ -39,6 +39,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
+use steelgum::CollisionLayer;
 use steelgum::capture::Shot;
 use steelgum::character::{
     CharacterMotor, CharacterProfile, DRAINING_STATE, GROUNDED_STATE, HOLD_INPUT_COMMAND,
@@ -371,6 +372,7 @@ fn drive(
     intent.carry = intent::carry(&mut motion, tick.logic.as_deref());
     let world = CharacterQueries {
         colliders: collision.colliders(),
+        layer: CollisionLayer::Movement,
         filter: ColliderFilter::All,
     };
     let seconds = tick.time.delta_secs();
@@ -502,6 +504,7 @@ fn place_stance(
     };
     let world = CharacterQueries {
         colliders,
+        layer: CollisionLayer::Movement,
         filter: ColliderFilter::All,
     };
     motion.motor.set_stance(profile, stance, &world)?;

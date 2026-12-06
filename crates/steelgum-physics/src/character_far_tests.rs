@@ -40,7 +40,7 @@ fn course(offset: f32) -> SceneColliders {
         object("roof", [-10., 2.3, 0.], [2., 0.2, 2.]),
     ];
     let json = format!(r#"{{"version":1,"objects":[{}]}}"#, objects.join(","));
-    SceneColliders::solids(&steelgum::scene_fixture::load(&json).expect("a valid course"))
+    SceneColliders::new(&steelgum::scene_fixture::load(&json).expect("a valid course"))
 }
 
 /// What happened on the course, relative to the offset.
@@ -58,6 +58,7 @@ fn run(offset: f32) -> Outcome {
     let colliders = course(offset);
     let world = CharacterQueries {
         colliders: &colliders,
+        layer: CollisionLayer::Movement,
         filter: ColliderFilter::All,
     };
     let at = |x: f32, z: f32| [x + offset, 0., z + offset];

@@ -80,7 +80,7 @@ pub fn create_scene(
                 center: [0., 0.09, 0.],
                 size: [0.6, 0.18, 0.6],
                 color: [240, 204, 107],
-                solid: false,
+                blocks: crate::CollisionLayers::NONE,
                 rotation: None,
                 behavior: None,
                 properties: std::collections::BTreeMap::new(),

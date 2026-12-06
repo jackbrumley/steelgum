@@ -103,5 +103,19 @@
         "mode": "hold"
       }
     ]
-  }
+  },
+  "gameplay_bindings": [
+    {
+      "scene": "examples/door-game/scenes/room.json",
+      "role": "exit-door",
+      "object": "door",
+      "requirement": {"blocks": "movement"}
+    },
+    {
+      "scene": "examples/door-game/scenes/room.json",
+      "role": "door-plate",
+      "object": "plate",
+      "requirement": {"passes": "movement"}
+    }
+  ]
 }

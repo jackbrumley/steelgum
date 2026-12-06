@@ -379,7 +379,8 @@ Project tools, which need no window:
   compatibility report, the Steelgum path dependency check, `cargo fmt`,
   Clippy and `cargo test` in the game. Builds can take minutes.
 - `steelgum_edit_object` for changing an object's `center`, `size`,
-  `color`, `solid` flag, or typed `properties` in a saved scene. Properties
+  `color`, `blocks` (its collision layers, such as `["camera"]`), or typed
+  `properties` in a saved scene. Properties
   are keyed by the IDs in the manifest's `object_properties`; a value sets
   one and `null` removes it. Pass the scene's
   `working_sha256` as `expected_sha256`. A changed file is rejected. If an

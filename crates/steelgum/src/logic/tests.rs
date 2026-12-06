@@ -322,3 +322,51 @@ fn movers_structure_pieces_and_unknown_objects_cannot_be_placed() {
         Err(PlaceError::StructurePiece("post".into()))
     );
 }
+
+#[test]
+fn opening_a_door_changes_the_layers_it_blocks_until_it_closes() {
+    use crate::{CollisionLayer, CollisionLayers};
+    let scene = door_scene("");
+    let door = scene.object("door").unwrap();
+    let mut logic = Logic::new(&scene).unwrap();
+    assert_eq!(logic.blocks(door), CollisionLayers::ALL, "authored layers");
+    assert_eq!(logic.changed_blocks().count(), 0);
+    // A game opens the door: it stops blocking movement but still stops shots.
+    let open = CollisionLayers::of(&[CollisionLayer::Projectiles]);
+    logic.set_blocks("door", open).unwrap();
+    assert_eq!(logic.blocks(door), open);
+    assert!(!logic.blocks(door).contains(CollisionLayer::Movement));
+    assert_eq!(logic.changed_blocks().collect::<Vec<_>>(), [("door", open)]);
+    // Stepping keeps the change, and closing restores every layer.
+    run(&mut logic, &at([0., 0.5, 10.]), 5);
+    assert_eq!(logic.blocks(door), open);
+    logic.set_blocks("door", CollisionLayers::ALL).unwrap();
+    assert_eq!(logic.blocks(door), CollisionLayers::ALL);
+    assert_eq!(
+        logic.set_blocks("nowhere", CollisionLayers::NONE),
+        Err(BlocksError::UnknownObject("nowhere".into()))
+    );
+}
+
+#[test]
+fn a_structure_piece_keeps_blocking_movement() {
+    let scene = crate::scene_fixture::load(
+        r#"{"version": 6, "groups": [{"id": "shed", "name": "Shed", "members": ["wall"], "structure": {"density": 1, "glue": 1}}],
+          "objects": [
+            {"id": "ground", "center": [0, -0.5, 0], "size": [10, 1, 10], "color": [1, 1, 1], "solid": true},
+            {"id": "wall", "center": [0, 1, 0], "size": [2, 2, 0.2], "color": [1, 1, 1], "solid": true}
+          ]}"#,
+    )
+    .unwrap();
+    let mut logic = Logic::new(&scene).unwrap();
+    assert_eq!(
+        logic.set_blocks("wall", crate::CollisionLayers::NONE),
+        Err(BlocksError::StructurePiece("wall".into()))
+    );
+    logic
+        .set_blocks(
+            "wall",
+            crate::CollisionLayers::of(&[crate::CollisionLayer::Movement]),
+        )
+        .unwrap();
+}

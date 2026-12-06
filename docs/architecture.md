@@ -50,7 +50,9 @@ Bevy runner  ---------------------------> window and screenshot
   module stays the single owner of its concern.
 - `crates/steelgum-physics` answers collision queries over authored scenes
   with Rapier, without Bevy. Games ask by world position and get stable
-  object IDs back. It builds static colliders from scene boxes, casts rays,
+  object IDs back. Every query names the collision layer it asks about
+  (see [Collision layers](#collision-layers)). It builds static colliders
+  from scene boxes, casts rays,
   moves colliders such as doors at runtime, and moves capsule characters
   with sliding, step climbing, slope limits and ground snapping. Games keep
   speed, gravity, jumping and stance, and ask whether a stance fits before
@@ -168,12 +170,15 @@ application configured by `VISUAL`, `EDITOR`, or the system's file association.
 **Objects → Add Box** appends a unit box near the viewport target in the
 working scene and selects it on refresh. It keeps the source formatting
 for existing objects and rejects writes against stale scene contents.
-In **Objects → Edit Properties**, edit position, size, hex colour, and
-collision, or **Add trigger**. A trigger either lifts a door (**Open door
-(lift)**: a solid target without a mover, lifted by a positive distance the
+In **Objects → Edit Properties**, edit position, size, hex colour, and the
+**Blocks** checkboxes, one per collision layer (see
+[Collision layers](#collision-layers)), or **Add trigger**. A trigger either
+lifts a door (**Open door (lift)**: a target that blocks movement and has no
+mover, lifted by a positive distance the
 first time the player enters) or activates a mover (**Activate mover on
 enter** or **on interact**; see [Scene logic](#scene-logic-triggers-and-movers)).
-An enter trigger is pass-through. A referenced target must be unlinked
+An enter trigger must not block movement, so adding one, or a scene exit,
+clears its **Movement** box. A referenced target must be unlinked
 before deletion. The scene model validates links independently of Bevy, and
 `steelgum::logic` runs them; games on the runner kit get them without code.
 The **Mover** and **Interactable** sections are generated from those types'
@@ -235,7 +240,9 @@ launch choice.
 Games can declare role-to-object references in the optional
 `gameplay_bindings` manifest array. Each entry names a project-relative
 `scene`, a stable `role` ID unique within that scene, and an `object` ID.
-An optional `requirement` can specify `solid` or `non-solid`. Project Settings
+An optional `requirement` names a [collision layer](#collision-layers) the
+object must block, `{"blocks": "movement"}`, or must let through,
+`{"passes": "movement"}`. Project Settings
 lists the bindings and links to the object inspector. Object Properties lists
 the object's roles. Play checks all declared bindings against the saved scene
 files and names the scene, role, and object when a reference is invalid.
@@ -469,8 +476,8 @@ with the header and the scene's own `uuid`:
 {"kind": "steelgum.scene", "version": 7, "uuid": "…",
  "groups": [{"id": "entry", "uuid": "…", "name": "Entry", "members": ["<door uuid>", "<plate uuid>"]}],
  "objects": [
-   {"id": "door", "uuid": "<door uuid>", "center": [0, 1, 0], "size": [1, 2, 0.2], "color": [9, 9, 9], "solid": true},
-   {"id": "plate", "uuid": "<plate uuid>", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false,
+   {"id": "door", "uuid": "<door uuid>", "center": [0, 1, 0], "size": [1, 2, 0.2], "color": [9, 9, 9], "blocks": ["movement", "camera", "projectiles"]},
+   {"id": "plate", "uuid": "<plate uuid>", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "color": [9, 9, 9], "blocks": [],
     "behavior": {"kind": "open_door_on_enter", "target": "<door uuid>", "lift": 2}}]}
 ```
 
@@ -493,6 +500,60 @@ with the header and the scene's own `uuid`:
 Versions 2 to 6 added groups, typed properties, rotation with structures
 and group properties, materials, then logic, lights and the environment.
 `docs/data-formats.md` records their history.
+
+### Collision layers
+
+Every object lists the collision layers it blocks in its required `blocks`
+field, from a closed, genre-neutral set:
+
+| Layer | What stops at it |
+| --- | --- |
+| `movement` | Characters and simulated bodies collide with it. |
+| `camera` | Camera probes stop at it. |
+| `projectiles` | Fired things and hit rays stop at it. |
+
+```json
+{"id": "wall", "blocks": ["movement", "camera", "projectiles"], ...}
+{"id": "ceiling", "blocks": ["camera", "projectiles"], ...}
+{"id": "mannequin", "blocks": ["camera", "projectiles"], ...}
+{"id": "plate", "blocks": [], ...}
+```
+
+`[]` blocks nothing, as a trigger volume or an arrival marker. A ceiling
+that blocks `camera` but not `movement` stops a third-person camera while
+the player jumps through it. A file may list the layers in any order, each
+once; Steelgum writes them in the table's order. Version 6's `"solid": true`
+became every layer and `"solid": false` became `[]`.
+
+- `steelgum::CollisionLayer` and `CollisionLayers`
+  (`steelgum/collision_layers.rs`) own the set and its rules.
+- In play, `Logic::blocks(object)` gives the layers an object blocks now:
+  its authored `blocks`, or the layers the game set with
+  `Logic::set_blocks(id, layers)`, such as a door it opens without a mover.
+  A structure piece must keep `movement`.
+- `steelgum-physics` builds a collider for every object, keeps its layers
+  in the collider, and takes the layer on every query: `cast_ray`,
+  `ray_hits`, `ray_hits_with`, `move_character` and `character_fits`.
+  `SceneColliders::follow` applies `Logic::changed_blocks`. An object that
+  does not block `movement` is a sensor to the simulation, so loose
+  structure pieces fall through it.
+- A gameplay binding's `requirement` uses the same layers:
+  `{"blocks": "movement"}` or `{"passes": "camera"}`.
+- Rules that used to ask whether an object was solid now ask whether it
+  blocks `movement`: an enter trigger and a scene exit must not, a door
+  lift's target and every structure piece must, structures anchor to
+  objects that do, and an arrival marker must not.
+- Cost, measured by `measure_layer_query_cost` in
+  `steelgum-physics/src/layers_cost_tests.rs` (release, on a loaded
+  shared machine, so take ±15%): 400 crates on a floor, `cast_ray` about
+  0.5 µs before and after the layer filter, and `move_character` about
+  6.5 µs both ways. Adding a collider for each of 400 pads that block
+  nothing raises `cast_ray` to about 0.7 µs; building all 801 colliders
+  takes 0.5 ms. A scene with many objects that block nothing pays for them
+  in the broad phase.
+- Tools: `steelgum_edit_scene`'s `create_object` (default: every layer)
+  and `set_object`, and `steelgum_edit_object`, take `blocks`. The editor's
+  Properties form has a checkbox per layer.
 
 ### Object rotation and group properties
 
@@ -529,13 +590,13 @@ structures yet, so add the block to the scene file by hand and set
 
 Every object in the group, nested groups included, is a piece. `density`
 is in kg/m³ and gives each piece its mass from its size. `densities`
-overrides it for single pieces. Pieces must be solid, and a structure
+overrides it for single pieces. Pieces must block `movement`, and a structure
 cannot contain another structure. Pieces must be unrotated, because glue is
 found between axis-aligned faces.
 
 Glue comes from the boxes themselves. Pieces whose faces touch, within
-5 mm, are glued to each other. A piece that touches a solid object outside
-every structure, such as the floor or a rock, is glued to that object as an
+5 mm, are glued to each other. A piece that touches an object outside every
+structure that blocks `movement`, such as the floor or a rock, is glued to that object as an
 anchor. A rotated object is never an anchor. Boxes that meet only along an edge or at a corner are not glued.
 `glue` is the force in newtons that breaks a bond. `bonds` sets a different
 strength for one touching pair of pieces, or a piece and an anchor.
@@ -549,9 +610,10 @@ it. Duplicating a structure group copies its densities and the bond strengths
 between its own pieces. A move that separates a pair with a set bond
 strength is refused until the bond is removed from the file.
 
-`SceneColliders::with_structures(scene, statics)` builds static colliders
-for the objects `statics` chooses and simulates every structure's pieces in
-the same Rapier world, so rays and characters see pieces wherever they are.
+`SceneColliders::with_structures(scene)` builds static colliders for every
+other object, as `SceneColliders::new(scene)` does, and simulates every
+structure's pieces in the same Rapier world, where loose pieces collide with
+the objects that block `movement`, so rays and characters see pieces wherever they are.
 Games call `step()` once per fixed 1/60 s tick (`STEP_SECONDS`). Queue
 pushes with `apply_impulse(id, point, impulse)`, in newton-seconds, or
 `blast(Blast { center, impulse, radius })`, which pushes every piece in
@@ -1055,7 +1117,7 @@ runner kit runs it for every game.
 A **mover** sits on the object that moves:
 
 ```json
-{"id": "door", "solid": true, "center": [0, 0.6, 0], "size": [1.7, 1.2, 0.32], "color": [239, 129, 47],
+{"id": "door", "blocks": ["movement", "camera", "projectiles"], "center": [0, 0.6, 0], "size": [1.7, 1.2, 0.32], "color": [239, 129, 47],
  "mover": {"kind": "door", "axis": "y", "distance": 1.2, "speed": 6, "easing": "smooth", "wait": 3}}
 ```
 
@@ -1077,13 +1139,13 @@ trigger-to-target link the scene model owns (`Behavior::target`, which
 references, renames and copies all use):
 
 ```json
-{"id": "plate", "solid": false, "behavior": {"kind": "activate", "target": "door", "on": "enter"}}
-{"id": "lever", "solid": true, "interactable": {...},
+{"id": "plate", "blocks": [], "behavior": {"kind": "activate", "target": "door", "on": "enter"}}
+{"id": "lever", "blocks": ["movement", "camera", "projectiles"], "interactable": {...},
  "behavior": {"kind": "activate", "target": "door", "on": "interact"}}
 ```
 
 `"on": "enter"` holds the mover while the subject is inside the
-pass-through trigger; `"on": "interact"` activates it each time the subject
+trigger, which must not block movement; `"on": "interact"` activates it each time the subject
 uses the trigger's own interactable. Several triggers may target one mover.
 The older `open_door_on_enter` behavior still loads: `steelgum::logic` runs
 it as an instant door that lifts by `lift` the first time the subject
@@ -1098,7 +1160,8 @@ any object's current centre and rotation (`Logic::position` its centre),
 scene places it, and `phases` and `occupied_triggers` the published state.
 `steelgum_physics::SceneColliders::follow` moves the colliders it holds of
 those objects to where the logic has them, so rays and character moves see
-open doors and driven vehicles. The **subject**
+open doors and driven vehicles, and gives every object the layers
+`Logic::blocks` reports for it. The **subject**
 (`steelgum::subject::Subject`) is the box-shaped body that triggers test
 and interactions measure from: its centre, half extents and facing.
 
@@ -1316,7 +1379,7 @@ version 6.
   },
   "objects": [
     {"id": "goal-lamp", "center": [0, 2.2, -3.15], "size": [0.5, 0.08, 0.5],
-     "color": [235, 245, 220], "solid": false,
+     "color": [235, 245, 220], "blocks": [],
      "light": {"kind": "spot", "color": [170, 255, 200], "intensity": 4000,
                "range": 6, "cone_degrees": 70}}
   ]

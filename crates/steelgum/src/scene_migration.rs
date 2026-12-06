@@ -1,6 +1,7 @@
 //! The scene migration from version 6 to 7: the file header, the scene's
-//! own UUID, a UUID for every object and group, and references stored as
-//! UUIDs.
+//! own UUID, a UUID for every object and group, references stored as
+//! UUIDs, and each object's `solid` flag replaced by the collision layers
+//! it `blocks`: every layer for `true`, none for `false`.
 //!
 //! Every UUID derives from the project UUID and the label or path it
 //! replaces (`docs/data-formats.md`, "Deterministic IDs for existing
@@ -65,6 +66,7 @@ pub(crate) fn upgrade_from_v6(
             let entry = record(entry, &base)?;
             let id = label(entry, &base)?;
             entry.insert("uuid".into(), json!(derived_object(project, here, &id)));
+            replace_solid(entry);
             if let Some(material) = entry.get_mut("material") {
                 let name = text(material, &format!("{base}/material"))?;
                 *material = json!(Uuid::derive(project, MATERIAL_RECORD, None, &name));
@@ -177,6 +179,24 @@ fn labels(scene: &Map<String, Value>) -> Result<HashSet<String>, String> {
         }
     }
     Ok(labels)
+}
+
+/// Replace a version 6 object's `solid` flag with the layers it blocks: a
+/// solid object blocked everything and any other object nothing. An object
+/// without a true or false `solid` keeps what it has, and the version 7
+/// checks report it, as they report any other broken field.
+fn replace_solid(entry: &mut Map<String, Value>) {
+    let Some(solid) = entry.get("solid").and_then(Value::as_bool) else {
+        return;
+    };
+    entry.remove("solid");
+    let layers = if solid {
+        crate::CollisionLayers::ALL
+    } else {
+        crate::CollisionLayers::NONE
+    };
+    let layers: Vec<&str> = layers.iter().map(crate::CollisionLayer::id).collect();
+    entry.insert("blocks".into(), json!(layers));
 }
 
 fn record<'a>(value: &'a mut Value, pointer: &str) -> Result<&'a mut Map<String, Value>, String> {

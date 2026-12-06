@@ -229,19 +229,26 @@ fn with(mut op: Value, key: &str, value: Option<Value>) -> Value {
     op
 }
 
+/// A set of collision layers as an agent writes it: any subset, in
+/// [`crate::CollisionLayer::ALL`] order.
+fn blocks() -> impl Strategy<Value = Value> {
+    prop::sample::subsequence(&["movement", "camera", "projectiles"][..], 0..=3)
+        .prop_map(|layers| json!(layers))
+}
+
 fn create_object(labels: &Labels) -> impl Strategy<Value = Value> + use<> {
     let id = prop_oneof![4 => Labels::fresh(), 1 => labels.any()];
     (
         id,
         triple(),
         size(),
-        prop::option::of(any::<bool>()),
+        prop::option::of(blocks()),
         prop::option::of(behavior(labels)),
         prop::option::of(labels.group()),
     )
-        .prop_map(|(id, center, size, solid, behavior, group)| {
+        .prop_map(|(id, center, size, blocks, behavior, group)| {
             let op = json!({"op": "create_object", "id": id, "center": center, "size": size});
-            let op = with(op, "solid", solid.map(Value::Bool));
+            let op = with(op, "blocks", blocks);
             let op = with(op, "behavior", behavior);
             with(op, "group", group.map(Value::String))
         })
@@ -255,15 +262,15 @@ fn set_object(labels: &Labels) -> impl Strategy<Value = Value> + use<> {
         labels.object(),
         prop::option::of(triple()),
         prop::option::of(size()),
-        prop::option::of(any::<bool>()),
+        prop::option::of(blocks()),
         prop::option::of(behavior),
         prop::option::of(role),
     )
-        .prop_map(|(id, center, size, solid, behavior, properties)| {
+        .prop_map(|(id, center, size, blocks, behavior, properties)| {
             let op = json!({"op": "set_object", "id": id});
             let op = with(op, "center", center);
             let op = with(op, "size", size);
-            let op = with(op, "solid", solid.map(Value::Bool));
+            let op = with(op, "blocks", blocks);
             let op = with(op, "behavior", behavior);
             with(op, "properties", properties)
         })

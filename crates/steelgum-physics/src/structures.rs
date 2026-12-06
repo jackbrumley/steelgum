@@ -139,12 +139,11 @@ struct Push {
 }
 
 impl SceneColliders {
-    /// Colliders for the objects `statics` chooses, plus every destructible
-    /// structure in the scene as simulated pieces. Pieces are never static,
-    /// whatever `statics` says. Anchors hold their pieces even when
-    /// `statics` leaves them out. Pieces with no support fall from the first
-    /// step.
-    pub fn with_structures(scene: &Scene, statics: impl Fn(&SceneObject) -> bool) -> Self {
+    /// Colliders for every object in the scene, as [`Self::new`] makes
+    /// them, with every destructible structure as simulated pieces. Pieces
+    /// with no support fall from the first step, and loose pieces collide
+    /// with the objects that block `movement`.
+    pub fn with_structures(scene: &Scene) -> Self {
         let layouts = scene.structures();
         let pieces: HashSet<&str> = layouts
             .iter()
@@ -154,7 +153,7 @@ impl SceneColliders {
             scene
                 .objects()
                 .iter()
-                .filter(|object| statics(object) && !pieces.contains(object.id.as_str())),
+                .filter(|object| !pieces.contains(object.id.as_str())),
         );
         for layout in &layouts {
             for piece in &layout.pieces {
@@ -173,9 +172,8 @@ impl SceneColliders {
     fn insert_piece(&mut self, object: &SceneObject, density: f32) {
         let [x, y, z] = object.size.map(|size| size / 2.);
         let body = RigidBodyBuilder::fixed().translation(Vector::from_array(object.center));
-        let (body, collider) = self
-            .world
-            .insert(body, ColliderBuilder::cuboid(x, y, z).density(density));
+        let collider = super::layers::blocking(ColliderBuilder::cuboid(x, y, z), object.blocks);
+        let (body, collider) = self.world.insert(body, collider.density(density));
         self.index(collider, &object.id);
         let structures = &mut self.structures;
         let index = structures.pieces.len();

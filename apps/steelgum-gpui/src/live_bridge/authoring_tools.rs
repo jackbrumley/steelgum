@@ -276,6 +276,15 @@ pub(super) fn logic_schemas() -> (Value, Value) {
     )
 }
 
+/// The collision layers an object blocks, as tool inputs give them.
+pub(super) fn blocks_schema() -> Value {
+    let mut schema = steelgum::json_schema::inline_schema::<steelgum::CollisionLayers>();
+    schema["description"] = json!(
+        "The collision layers the object blocks, each at most once: movement (characters and bodies collide), camera (camera probes stop), projectiles (fired things and hit rays stop). [] blocks nothing. Replaces the whole list."
+    );
+    schema
+}
+
 pub(super) fn definitions() -> Vec<Value> {
     let vector =
         json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
@@ -288,6 +297,7 @@ pub(super) fn definitions() -> Vec<Value> {
     let color = json!({"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3});
     let material = json!({"type": ["string", "null"], "description": "A surface material ID from steelgum_materials; null clears it."});
     let (mover, interactable) = logic_schemas();
+    let blocks = blocks_schema();
     // Built apart from the tool, whose schema would exceed json!'s recursion limit.
     let op = json!({
         "type": "object", "required": ["op"],
@@ -300,7 +310,7 @@ pub(super) fn definitions() -> Vec<Value> {
             "center": vector, "size": vector, "offset": vector,
             "rotation": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
             "color": color,
-            "solid": {"type": "boolean"},
+            "blocks": blocks,
             "behavior": {"type": ["object", "null"]},
             "material": material,
             "mover": mover,
@@ -319,9 +329,9 @@ pub(super) fn definitions() -> Vec<Value> {
         json!({
             "name": EDIT_SCENE_TOOL,
             "description": "Apply a batch of scene operations all or nothing. Pass working_sha256 from steelgum_scene; a changed file is rejected. Operations apply in order, each seeing the earlier ones. An operation fails on its own only when an ID it names is missing, a new ID is taken or invalid, or a group would hold itself; the error names the operation's index. The scene rules are checked once, on the whole result, before one write, so a batch may pass through an invalid scene: give a door a mover and switch its trigger to activate in one batch. Unchanged objects keep their exact text. Operations by `op`:\n\
-        - create_object: id, center, size; optional name, color, solid (default true), rotation, behavior, properties, material, mover, interactable, light, group\n\
+        - create_object: id, center, size; optional name, color, blocks (default every layer), rotation, behavior, properties, material, mover, interactable, light, group\n\
         - duplicate_object: id; optional new_id, name, offset (default: beside it along X)\n\
-        - set_object: id; any of name, center, size, color, solid, rotation, behavior, properties, material, mover, interactable, light (null clears rotation, behavior, material, mover, interactable or light)\n\
+        - set_object: id; any of name, center, size, color, blocks, rotation, behavior, properties, material, mover, interactable, light (null clears rotation, behavior, material, mover, interactable or light)\n\
         - delete_object: id. A delete must leave nothing naming the object: a trigger left in the result that opens it is refused from the deleter's side, and references in other documents (playtest routes, steelgum.json, other scenes' exits), found by the steelgum_find_references search, are listed under dangling and refuse the write until they are removed. A dry run lists them without refusing\n\
         - create_group: members; optional id, name, parent, properties\n\
         - set_group: id; optional name, properties\n\
@@ -330,7 +340,7 @@ pub(super) fn definitions() -> Vec<Value> {
         - duplicate_group: group; optional offset, name\n\
         - move: ids, offset; rotate: ids, yaw_degrees, optional pivot [x, z] (default: their centre)\n\
         - set_environment: environment (null removes it, so the project's lighting applies)\n\
-        rotation is [x, y, z] degrees applied as yaw (y), then pitch (x), then roll (z); size is along the rotated axes. Behaviors: {\"kind\":\"activate\",\"target\":ID,\"on\":\"enter\" or \"interact\"} activates the target's mover while the player is inside this pass-through object, or each time the player uses this object's interactable; {\"kind\":\"open_door_on_enter\",\"target\":ID,\"lift\":M} lifts a solid target without a mover at once; {\"kind\":\"enter_scene\",\"scene\":PATH,\"arrival\":ID}. A target, scene or arrival may be a label (or scene path) or a UUID; the scene stores UUIDs, so a batch can create a door and its trigger together. A mover moves its object and collider when activated; an interactable shows a prompt naming its input action's key and sends an interaction when the action is pressed; its action is an input action's label or UUID from steelgum.json's input section, stored as the UUID (their fields are in the schema). Lights: {\"kind\":\"point\",\"color\":RGB,\"intensity\":LUMENS,\"range\":M} or {\"kind\":\"spot\",...,\"cone_degrees\":D}, a spot shining along the object's local -Y. Environment: {\"sun\":{\"position\":{\"kind\":\"time_of_day\",\"hour\":H,\"latitude_degrees\":L,\"day_of_year\":N,\"north_degrees\":D} or {\"kind\":\"direction\",\"from\":[x,y,z]},\"color\":RGB,\"illuminance\":LUX,\"shadows\":B},\"ambient\":{\"color\":RGB,\"brightness\":N},\"sky\":{\"kind\":\"color\",\"color\":RGB} or {\"kind\":\"gradient\",\"zenith\":RGB,\"horizon\":RGB},\"fog\":{\"color\":RGB,\"start\":M,\"end\":M}}. Every object and group gets a UUID when created or duplicated; never send one. Problems name a JSON Pointer, such as /objects/3/mover/speed. If an open Steelgum window shows the scene, the batch enters its Undo history.",
+        rotation is [x, y, z] degrees applied as yaw (y), then pitch (x), then roll (z); size is along the rotated axes. blocks lists the collision layers an object stops, in any order and each once: \"movement\" (characters and bodies), \"camera\" (camera probes) and \"projectiles\" (fired things and hit rays); [] blocks nothing, and [\"camera\"] makes a ceiling the camera stops at but the player passes. Behaviors: {\"kind\":\"activate\",\"target\":ID,\"on\":\"enter\" or \"interact\"} activates the target's mover while the player is inside this object, which must not block movement, or each time the player uses this object's interactable; {\"kind\":\"open_door_on_enter\",\"target\":ID,\"lift\":M} lifts a target that blocks movement and has no mover at once; {\"kind\":\"enter_scene\",\"scene\":PATH,\"arrival\":ID}. A target, scene or arrival may be a label (or scene path) or a UUID; the scene stores UUIDs, so a batch can create a door and its trigger together. A mover moves its object and collider when activated; an interactable shows a prompt naming its input action's key and sends an interaction when the action is pressed; its action is an input action's label or UUID from steelgum.json's input section, stored as the UUID (their fields are in the schema). Lights: {\"kind\":\"point\",\"color\":RGB,\"intensity\":LUMENS,\"range\":M} or {\"kind\":\"spot\",...,\"cone_degrees\":D}, a spot shining along the object's local -Y. Environment: {\"sun\":{\"position\":{\"kind\":\"time_of_day\",\"hour\":H,\"latitude_degrees\":L,\"day_of_year\":N,\"north_degrees\":D} or {\"kind\":\"direction\",\"from\":[x,y,z]},\"color\":RGB,\"illuminance\":LUX,\"shadows\":B},\"ambient\":{\"color\":RGB,\"brightness\":N},\"sky\":{\"kind\":\"color\",\"color\":RGB} or {\"kind\":\"gradient\",\"zenith\":RGB,\"horizon\":RGB},\"fog\":{\"color\":RGB,\"start\":M,\"end\":M}}. Every object and group gets a UUID when created or duplicated; never send one. Problems name a JSON Pointer, such as /objects/3/mover/speed. If an open Steelgum window shows the scene, the batch enters its Undo history.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["scene", "expected_sha256", "ops"],

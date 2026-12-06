@@ -9,7 +9,7 @@ use bevy::ecs::message::Messages;
 use super::*;
 use crate::live_reload::LiveReloadPlugin;
 
-const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"scenes/room.json","runner":null,"assets":null}"#;
+const MANIFEST: &str = r#"{"kind":"steelgum.project","version":2,"uuid":"01900000-0000-7000-8000-000000000000","name":"Test","scene":"2b07fb6b-87fe-5113-a764-17fb82174732","runner":null,"assets":null}"#;
 
 const ROOM: &str = r#"{"version":5,"objects":[
   {"id":"wall","center":[0,1,0],"size":[4,2,0.2],"color":[200,0,0],"solid":true},
@@ -81,7 +81,7 @@ impl Game {
                 scene
                     .objects()
                     .iter()
-                    .filter(|object| object.solid)
+                    .filter(|object| !object.blocks.is_empty())
                     .map(|object| scene_mesh(object, &mut assets, false))
                     .collect()
             })
@@ -89,7 +89,8 @@ impl Game {
         world.spawn_batch(bundles);
         world.insert_resource(surfaces);
         world.insert_resource(
-            DisplayedScene::new("scenes/room.json", scene).draws(|object| object.solid),
+            DisplayedScene::new("scenes/room.json", scene)
+                .draws(|object| !object.blocks.is_empty()),
         );
         app.update();
         Self { folder, app }
@@ -147,7 +148,7 @@ fn applies_scene_edits_to_the_drawn_meshes() {
     let (wall, wall_material) = &after["wall"];
     assert_eq!(*wall, Vec3::new(0., 1., -2.));
     assert_eq!(wall_material.base_color, Color::srgb_u8(0, 200, 0));
-    assert!(after.contains_key("post"), "new solid objects are drawn");
+    assert!(after.contains_key("post"), "new blocking objects are drawn");
     assert!(!after.contains_key("crate"), "deleted objects disappear");
     assert!(
         !after.contains_key("marker"),

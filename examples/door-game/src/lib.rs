@@ -15,7 +15,7 @@ use steelgum::character::{CharacterMotor, CharacterProfile, Intent};
 use steelgum::input::InputConfig;
 use steelgum::logic::{Logic, LogicError};
 use steelgum::subject::Subject;
-use steelgum::{Scene, SceneError};
+use steelgum::{CollisionLayer, Scene, SceneError};
 use steelgum_physics::{CharacterQueries, ColliderFilter, MoveError, SceneColliders};
 use thiserror::Error;
 
@@ -156,7 +156,7 @@ impl DoorGame {
         self.restart();
         let profile = character_profile()?;
         let mut logic = Logic::new(&self.scene)?;
-        let mut colliders = SceneColliders::solids(&self.scene);
+        let mut colliders = SceneColliders::new(&self.scene);
         let [x, y, z] = self.start;
         let mut motor = CharacterMotor::new(&profile, [x, y, z], 0.);
         let feet_below_centre = motor.shape(&profile).height() / 2.;
@@ -171,6 +171,7 @@ impl DoorGame {
             colliders.follow(&logic).map_err(GameError::Collision)?;
             let world = CharacterQueries {
                 colliders: &colliders,
+                layer: CollisionLayer::Movement,
                 filter: ColliderFilter::All,
             };
             motor.step(&profile, &forward, &world, seconds);

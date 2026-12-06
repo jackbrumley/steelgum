@@ -9,7 +9,8 @@ use steelgum_platform::error_chain::ErrorChain;
 
 use crate::runner::SceneLogic;
 
-/// The solid objects of the scene the scene logic runs, with its
+/// The colliders of the scene the scene logic runs, each blocking the
+/// collision layers its object blocks, with its
 /// destructible structures as simulated pieces, where the logic has moved
 /// them. The runner rebuilds it when the scene changes and moves door and
 /// lift colliders with the logic before each character move. The runner
@@ -23,7 +24,7 @@ pub struct SceneCollision {
 
 impl SceneCollision {
     fn new(scene: Arc<Scene>) -> Self {
-        let colliders = SceneColliders::with_structures(&scene, |object| object.solid);
+        let colliders = SceneColliders::with_structures(&scene);
         Self { scene, colliders }
     }
 

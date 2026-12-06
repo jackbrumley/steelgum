@@ -258,7 +258,7 @@ struct EditArgs {
     center: Option<[f32; 3]>,
     size: Option<[f32; 3]>,
     color: Option<[u8; 3]>,
-    solid: Option<bool>,
+    blocks: Option<steelgum::CollisionLayers>,
     #[serde(default)]
     properties:
         std::collections::BTreeMap<String, Option<steelgum::object_properties::PropertyValue>>,
@@ -287,7 +287,7 @@ fn edit_object(root: &Path, state: &Path, args: EditArgs) -> Result<Value> {
         ("center", args.center.map(|value| json!(value))),
         ("size", args.size.map(|value| json!(value))),
         ("color", args.color.map(|value| json!(value))),
-        ("solid", args.solid.map(|value| json!(value))),
+        ("blocks", args.blocks.map(|value| json!(value))),
         ("behavior", args.behavior),
         ("mover", args.mover),
         ("interactable", args.interactable),
@@ -301,7 +301,7 @@ fn edit_object(root: &Path, state: &Path, args: EditArgs) -> Result<Value> {
     }
     ensure!(
         op.len() > 2,
-        "Supply at least one of center, size, color, solid, behavior, mover, interactable or properties"
+        "Supply at least one of center, size, color, blocks, behavior, mover, interactable or properties"
     );
     let before = read_scene(root, &args.scene)?
         .scene
@@ -375,6 +375,7 @@ fn base_definitions() -> Vec<Value> {
     let no_arguments = json!({"type": "object", "additionalProperties": false});
     let read_only = json!({"readOnlyHint": true});
     let (mover, interactable) = authoring_tools::logic_schemas();
+    let blocks = authoring_tools::blocks_schema();
     let mut definitions = vec![
         json!({
             "name": PROJECT_TOOL,
@@ -402,7 +403,7 @@ fn base_definitions() -> Vec<Value> {
         }),
         json!({
             "name": EDIT_TOOL,
-            "description": "Change an object's center, size, color, solid flag, behavior, mover, interactable or typed properties in a saved scene; null clears a behavior, mover or interactable, which steelgum_edit_scene describes. Pass the working_sha256 from steelgum_scene; a changed file is rejected. If an open Steelgum window shows the scene, the edit goes through it and enters its Undo history; otherwise the file is written directly.",
+            "description": "Change an object's center, size, color, blocks (the collision layers it blocks: movement, camera, projectiles), behavior, mover, interactable or typed properties in a saved scene; null clears a behavior, mover or interactable, which steelgum_edit_scene describes. Pass the working_sha256 from steelgum_scene; a changed file is rejected. If an open Steelgum window shows the scene, the edit goes through it and enters its Undo history; otherwise the file is written directly.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["scene", "expected_sha256", "object_id"],
@@ -413,7 +414,7 @@ fn base_definitions() -> Vec<Value> {
                     "center": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                     "size": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 3, "maxItems": 3},
                     "color": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},
-                    "solid": {"type": "boolean"},
+                    "blocks": blocks,
                     "behavior": {"type": ["object", "null"]},
                     "mover": mover,
                     "interactable": interactable,

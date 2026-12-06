@@ -73,7 +73,8 @@ impl ReviewWindow {
                                 choosing_scene: true,
                                 ..Default::default()
                             });
-                            draft.solid = false;
+                            // The subject must be able to enter it.
+                            draft.blocks = draft.blocks.without(steelgum::CollisionLayer::Movement);
                             draft.trigger = false;
                             draft.picking_target = false;
                             view.refresh_scenes(cx);

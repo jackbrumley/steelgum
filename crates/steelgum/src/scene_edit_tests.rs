@@ -181,7 +181,7 @@ fn refuses_to_overwrite_an_external_edit() {
 #[test]
 fn replaces_an_explicit_null_without_adding_a_duplicate_key() {
     let text = ORIGINAL.replace("{\"id\"", "{\"name\":null,\"id\"");
-    let changed = rename_text(&text, "plate", "A \"quote\"").unwrap();
+    let changed = splice::rename_text(&text, "plate", "A \"quote\"").unwrap();
     let scene = Scene::from_json(&changed).unwrap();
     assert_eq!(scene.object("plate").unwrap().display_name(), "A \"quote\"");
 }

@@ -360,7 +360,7 @@ impl Project {
                 write_diff(&mut request, "center", &old.center, &new.center);
                 write_diff(&mut request, "size", &old.size, &new.size);
                 write_diff(&mut request, "color", &old.color, &new.color);
-                write_diff(&mut request, "solid", &old.solid, &new.solid);
+                write_diff(&mut request, "blocks", &old.blocks, &new.blocks);
                 write_diff(&mut request, "behavior", &old.behavior, &new.behavior);
                 if request.len() == start {
                     request.push_str("No authored changes.\n");
@@ -393,8 +393,8 @@ fn write_object(output: &mut String, prefix: &str, object: &SceneObject) {
     }
     let _ = writeln!(
         output,
-        "{prefix}center: {:?}\n{prefix}size: {:?}\n{prefix}color: {:?}\n{prefix}solid: {}",
-        object.center, object.size, object.color, object.solid,
+        "{prefix}center: {:?}\n{prefix}size: {:?}\n{prefix}color: {:?}\n{prefix}blocks: {:?}",
+        object.center, object.size, object.color, object.blocks,
     );
 }
 

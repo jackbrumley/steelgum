@@ -29,7 +29,7 @@ pub(super) fn apply_op(
             center,
             size,
             color,
-            solid,
+            blocks,
             rotation,
             behavior,
             properties,
@@ -60,7 +60,7 @@ pub(super) fn apply_op(
                     center,
                     size,
                     color: color.unwrap_or(DEFAULT_COLOR),
-                    solid: solid.unwrap_or(true),
+                    blocks: blocks.unwrap_or(crate::CollisionLayers::ALL),
                     rotation,
                     behavior,
                     properties,
@@ -115,7 +115,7 @@ pub(super) fn apply_op(
             center,
             size,
             color,
-            solid,
+            blocks,
             rotation,
             behavior,
             properties,
@@ -146,7 +146,7 @@ pub(super) fn apply_op(
                 object.center = center.unwrap_or(object.center);
                 object.size = size.unwrap_or(object.size);
                 object.color = color.unwrap_or(object.color);
-                object.solid = solid.unwrap_or(object.solid);
+                object.blocks = blocks.unwrap_or(object.blocks);
                 if let Some(rotation) = rotation {
                     object.rotation = rotation;
                 }

@@ -99,7 +99,7 @@ fn authors_a_door_mover_and_its_triggers_and_reports_bad_values_by_pointer() -> 
     let mover = json!({"kind": "door", "axis": "y", "distance": 2, "speed": 4, "easing": "smooth", "wait": 3});
     let batch = json!({"scene": "scenes/room.json", "expected_sha256": sha, "ops": [
         {"op": "create_object", "id": "door", "center": [0, 1, 0], "size": [2, 2, 0.2], "mover": mover},
-        {"op": "create_object", "id": "plate", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "solid": false,
+        {"op": "create_object", "id": "plate", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "blocks": [],
          "behavior": {"kind": "activate", "target": "door", "on": "enter"}},
         {"op": "create_object", "id": "lever", "center": [2, 1, 0], "size": [0.2, 0.5, 0.2],
          "interactable": {"action": "01900000-0000-7000-8000-0000000000a7", "prompt": "Open", "radius": 1.5},

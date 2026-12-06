@@ -30,6 +30,9 @@
     ]
   },
   "gameplay_bindings": [
-    {"scene": "scenes/ground.json", "role": "spawn", "object": "start"}
+    {"scene": "scenes/ground.json", "role": "spawn", "object": "start"},
+    {"scene": "scenes/ground.json", "role": "door", "object": "gate", "requirement": "solid"},
+    {"scene": "scenes/ground.json", "role": "door-trigger", "object": "pad", "requirement": "non-solid"},
+    {"scene": "scenes/ground.json", "role": "marker", "object": "flag", "requirement": "any"}
   ]
 }

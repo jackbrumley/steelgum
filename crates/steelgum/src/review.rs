@@ -25,7 +25,7 @@ pub enum ObjectChanges {
         color: bool,
         center: bool,
         size: bool,
-        solid: bool,
+        blocks: bool,
         behavior: bool,
     },
 }
@@ -205,14 +205,14 @@ fn modified(before: &SceneObject, after: &SceneObject) -> Option<ObjectChanges> 
     let color = before.color != after.color;
     let center = before.center != after.center;
     let size = before.size != after.size;
-    let solid = before.solid != after.solid;
+    let blocks = before.blocks != after.blocks;
     let behavior = before.behavior != after.behavior;
-    (name || color || center || size || solid || behavior).then_some(ObjectChanges::Modified {
+    (name || color || center || size || blocks || behavior).then_some(ObjectChanges::Modified {
         name,
         color,
         center,
         size,
-        solid,
+        blocks,
         behavior,
     })
 }
@@ -309,7 +309,7 @@ mod tests {
                         color: false,
                         center: true,
                         size: true,
-                        solid: true,
+                        blocks: true,
                         behavior: false,
                     }
                 },
@@ -324,7 +324,7 @@ mod tests {
                         color: true,
                         center: false,
                         size: false,
-                        solid: false,
+                        blocks: false,
                         behavior: false,
                     }
                 }
@@ -366,7 +366,7 @@ mod tests {
                     color: false,
                     center: false,
                     size: false,
-                    solid: false,
+                    blocks: false,
                     behavior: false,
                 },
             }]

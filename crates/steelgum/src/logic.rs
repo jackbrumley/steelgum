@@ -9,10 +9,10 @@
 //! trigger to target links; [`crate::Behavior::target`] reads them.
 //!
 //! ```json
-//! {"id": "door", "solid": true, ...,
+//! {"id": "door", "blocks": ["movement", "camera", "projectiles"], ...,
 //!  "mover": {"kind": "door", "axis": "y", "distance": 1.2, "speed": 4,
 //!            "easing": "smooth", "wait": 3}}
-//! {"id": "plate", "solid": false, ...,
+//! {"id": "plate", "blocks": [], ...,
 //!  "behavior": {"kind": "activate", "target": "door", "on": "enter"}}
 //! ```
 //!
@@ -21,7 +21,10 @@
 //! positions. It also owns where every object is in play: a game that moves
 //! an object itself, such as a driven vehicle, tells it with
 //! [`Logic::place`], so the object's triggers, interactable and colliders
-//! go with it. Scene version 6 added movers, interactables and `activate`.
+//! go with it. It owns which collision layers each object blocks in play
+//! too: [`Logic::blocks`] reads them and [`Logic::set_blocks`] changes them,
+//! such as for a door the game opens without a mover. Scene version 6
+//! added movers, interactables and `activate`.
 
 use std::collections::BTreeMap;
 
@@ -32,9 +35,11 @@ use crate::declaration::StateKey;
 use crate::json_schema::Problem;
 use crate::{Behavior, Scene, SceneObject};
 
+mod blocking;
 mod placement;
 mod runtime;
 
+pub use blocking::BlocksError;
 pub use placement::{PlaceError, Pose};
 pub use runtime::{Logic, LogicError, LogicEvent, MoverPhase};
 
@@ -241,9 +246,9 @@ fn activation_problems(
         Some(_) => {}
     }
     match on {
-        Activation::Enter if trigger.solid => problem(
-            "solid",
-            "a trigger the subject enters must be pass-through".into(),
+        Activation::Enter if trigger.blocks.contains(crate::CollisionLayer::Movement) => problem(
+            "blocks",
+            "a trigger the subject enters must not block movement".into(),
         ),
         Activation::Interact if trigger.interactable.is_none() => problem(
             "behavior/on",

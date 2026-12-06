@@ -38,7 +38,7 @@
         "count": 1,
         "reason": "Typed sniff of a candidate scene's kind and uuid while listing scenes. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses."
       },
-      "crates/steelgum/src/scene_edit.rs": {
+      "crates/steelgum/src/scene_edit/splice.rs": {
         "count": 4,
         "reason": "Typed layout reads of RawValue spans that find the bytes a scene edit replaces, in text the scene loader has already checked. Typed serde read; serde's derived struct reader refuses a repeated known field, so it accepts no file a kind load refuses. Move to json_text::Node spans."
       },

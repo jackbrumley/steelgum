@@ -5,8 +5,6 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use serde::{Deserialize, Deserializer};
-use serde_json::value::RawValue;
 use thiserror::Error;
 
 use crate::object_properties::PropertyValue;
@@ -63,7 +61,7 @@ pub struct ObjectProperties {
     pub center: [f32; 3],
     pub size: [f32; 3],
     pub color: [u8; 3],
-    pub solid: bool,
+    pub blocks: crate::CollisionLayers,
     pub behavior: Option<Behavior>,
     /// Typed gameplay values. An edit replaces the whole map.
     pub properties: BTreeMap<String, PropertyValue>,
@@ -79,7 +77,7 @@ impl From<&SceneObject> for ObjectProperties {
             center: object.center,
             size: object.size,
             color: object.color,
-            solid: object.solid,
+            blocks: object.blocks,
             behavior: object.behavior.clone(),
             properties: object.properties.clone(),
             mover: object.mover.clone(),
@@ -274,7 +272,7 @@ pub(crate) fn edit_text(
             if scene.group(&id).is_some() {
                 return Ok((crate::scene_groups::rename(source, &scene, &id, name)?, id));
             }
-            Ok((rename_text(source, &id, name)?, id))
+            Ok((splice::rename_text(source, &id, name)?, id))
         }
         SceneEdit::AddBox { target } => {
             let object = SceneObject {
@@ -284,7 +282,7 @@ pub(crate) fn edit_text(
                 center: box_center(&scene, target).ok_or(SceneEditError::NoSpace)?,
                 size: [1.; 3],
                 color: [131, 162, 202],
-                solid: true,
+                blocks: crate::CollisionLayers::ALL,
                 rotation: None,
                 behavior: None,
                 properties: BTreeMap::new(),
@@ -293,10 +291,10 @@ pub(crate) fn edit_text(
                 interactable: None,
                 light: None,
             };
-            Ok((append_object(source, &object)?, object.id))
+            Ok((splice::append_object(source, &object)?, object.id))
         }
         SceneEdit::Delete { id } => {
-            let (start, end) = object_range(source, &scene, &id)?;
+            let (start, end) = splice::object_range(source, &scene, &id)?;
             let changed = crate::file_edit::remove_json(source, start, end);
             let uuid = scene
                 .uuid_of(&id)
@@ -320,7 +318,7 @@ pub(crate) fn edit_text(
             object.uuid = crate::identity::Uuid::mint();
             let x = object.size[0];
             object.center[0] += x + 0.25;
-            let changed = append_object(source, &object)?;
+            let changed = splice::append_object(source, &object)?;
             let mut groups = scene.groups().to_vec();
             if !crate::scene_groups::add_beside(&mut groups, source_uuid, object.uuid) {
                 return Ok((changed, object.id));
@@ -331,7 +329,7 @@ pub(crate) fn edit_text(
             ))
         }
         SceneEdit::Properties { id, properties } => {
-            let (start, end) = object_range(source, &scene, &id)?;
+            let (start, end) = splice::object_range(source, &scene, &id)?;
             let mut object = scene
                 .object(&id)
                 .ok_or_else(|| SceneEditError::MissingObject(id.clone()))?
@@ -340,7 +338,7 @@ pub(crate) fn edit_text(
                 center,
                 size,
                 color,
-                solid,
+                blocks,
                 behavior,
                 properties,
                 mover,
@@ -350,7 +348,7 @@ pub(crate) fn edit_text(
             object.center = center;
             object.size = size;
             object.color = color;
-            object.solid = solid;
+            object.blocks = blocks;
             object.behavior = behavior;
             object.properties = properties;
             object.mover = mover;
@@ -436,38 +434,6 @@ pub(crate) fn property_definitions(
         })
 }
 
-pub(crate) fn append_object(source: &str, object: &SceneObject) -> Result<String, SceneEditError> {
-    #[derive(Deserialize)]
-    struct Layout<'a> {
-        #[serde(borrow)]
-        objects: &'a RawValue,
-    }
-    let layout: Layout<'_> = serde_json::from_str(source).map_err(SceneError::from)?;
-    let array = layout.objects.get();
-    let offset = array.as_ptr().addr() - source.as_ptr().addr();
-    let mut changed = source.to_owned();
-    let entry = serde_json::to_string(object).map_err(SceneError::from)?;
-    let occupied = !array[1..array.len() - 1].trim().is_empty();
-    crate::file_edit::append_json(&mut changed, offset..offset + array.len(), &entry, occupied);
-    Ok(changed)
-}
-
-pub(crate) fn object_range(
-    source: &str,
-    scene: &Scene,
-    id: &str,
-) -> Result<(usize, usize), SceneEditError> {
-    let index = scene
-        .objects()
-        .iter()
-        .position(|object| object.id == id)
-        .ok_or_else(|| SceneEditError::MissingObject(id.into()))?;
-    let layout: ObjectLayout<'_> = serde_json::from_str(source).map_err(SceneError::from)?;
-    let object = layout.objects[index].get();
-    let start = object.as_ptr().addr() - source.as_ptr().addr();
-    Ok((start, start + object.len()))
-}
-
 fn box_center(scene: &Scene, target: [f32; 3]) -> Option<[f32; 3]> {
     if !target.iter().all(|coordinate| coordinate.is_finite()) {
         return None;
@@ -483,7 +449,10 @@ fn box_center(scene: &Scene, target: [f32; 3]) -> Option<[f32; 3]> {
                 let floor = scene
                     .objects()
                     .iter()
-                    .filter(|object| object.solid && object.overlaps_footprint([x, z], 0.5))
+                    .filter(|object| {
+                        object.blocks.contains(crate::CollisionLayer::Movement)
+                            && object.overlaps_footprint([x, z], 0.5)
+                    })
                     .map(|object| object.center[1] + object.size[1] / 2.)
                     .filter(|top| *top <= y + 0.1)
                     .reduce(f32::max)
@@ -563,56 +532,7 @@ fn verify_unchanged(path: &Path, expected: &str) -> Result<(), RenameError> {
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct ObjectLayout<'a> {
-    #[serde(borrow)]
-    objects: Vec<&'a RawValue>,
-}
-
-#[derive(Deserialize)]
-struct NameLayout<'a> {
-    #[serde(borrow, default, deserialize_with = "present_name")]
-    name: Option<&'a RawValue>,
-}
-
-// Preserve the distinction between a missing field and an explicitly null value.
-fn present_name<'de, D>(deserializer: D) -> Result<Option<&'de RawValue>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    <&RawValue>::deserialize(deserializer).map(Some)
-}
-
-fn rename_text(source: &str, id: &str, name: &str) -> Result<String, RenameError> {
-    let scene = Scene::draft(source)?;
-    let index = scene
-        .objects()
-        .iter()
-        .position(|object| object.id == id)
-        .ok_or_else(|| RenameError::MissingObject(id.to_owned()))?;
-    if scene.objects()[index].name.as_deref() == Some(name) {
-        return Ok(source.to_owned());
-    }
-    let layout: ObjectLayout<'_> = serde_json::from_str(source).map_err(SceneError::from)?;
-    let object = layout.objects[index].get();
-    let layout: NameLayout<'_> = serde_json::from_str(object).map_err(SceneError::from)?;
-    let serialized_name = serde_json::to_string(name).map_err(SceneError::from)?;
-    let mut changed = source.to_owned();
-    if let Some(name) = layout.name {
-        let old = name.get();
-        let offset = old.as_ptr().addr() - source.as_ptr().addr();
-        changed.replace_range(offset..offset + old.len(), &serialized_name);
-    } else {
-        let offset = object.as_ptr().addr() - source.as_ptr().addr() + 1;
-        let fields = &object[1..];
-        let indentation = &fields[..fields.len() - fields.trim_start().len()];
-        changed.insert_str(
-            offset,
-            &format!("{indentation}\"name\": {serialized_name},"),
-        );
-    }
-    Ok(changed)
-}
+pub(crate) mod splice;
 
 #[cfg(test)]
 #[path = "scene_edit_tests.rs"]

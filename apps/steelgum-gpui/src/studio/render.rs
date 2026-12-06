@@ -239,7 +239,7 @@ fn spawn_pieces(app: &mut App, job: &Job) -> Result<()> {
                     center: *center,
                     size: *size,
                     color: *color,
-                    solid: true,
+                    blocks: steelgum::CollisionLayers::ALL,
                     behavior: None,
                     properties: Default::default(),
                     material: *material,

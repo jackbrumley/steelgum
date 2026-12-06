@@ -54,8 +54,8 @@ pub enum SceneOp {
         center: [f32; 3],
         size: [f32; 3],
         color: Option<[u8; 3]>,
-        /// Defaults to true.
-        solid: Option<bool>,
+        /// The collision layers it blocks. Defaults to every layer.
+        blocks: Option<crate::CollisionLayers>,
         rotation: Option<[f32; 3]>,
         behavior: Option<BehaviorInput>,
         #[serde(default)]
@@ -87,7 +87,8 @@ pub enum SceneOp {
         center: Option<[f32; 3]>,
         size: Option<[f32; 3]>,
         color: Option<[u8; 3]>,
-        solid: Option<bool>,
+        /// The collision layers it blocks; replaces the whole list.
+        blocks: Option<crate::CollisionLayers>,
         #[serde(default, deserialize_with = "present")]
         rotation: Option<Option<[f32; 3]>>,
         #[serde(default, deserialize_with = "present")]

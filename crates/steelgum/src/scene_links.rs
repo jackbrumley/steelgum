@@ -63,9 +63,10 @@ pub fn read_scene(root: &Path, path: &Path) -> Result<SceneFile, LinkError> {
     Ok(SceneFile { scene, text })
 }
 
-/// A non-solid object without behavior is eligible as a named arrival marker.
+/// An object without behavior that does not block movement is eligible as
+/// a named arrival marker.
 pub fn is_arrival(object: &SceneObject) -> bool {
-    !object.solid && object.behavior.is_none()
+    !object.blocks.contains(crate::CollisionLayer::Movement) && object.behavior.is_none()
 }
 
 /// The arrival object with this UUID.

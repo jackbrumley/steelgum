@@ -39,7 +39,8 @@ impl ReviewWindow {
                 draft.trigger = !draft.trigger;
                 if draft.trigger {
                     draft.exit = None;
-                    draft.solid = false;
+                    // The subject must be able to enter it.
+                    draft.blocks = draft.blocks.without(steelgum::CollisionLayer::Movement);
                     draft.picking_target = draft.target.is_none();
                 }
                 cx.notify();
@@ -90,12 +91,17 @@ impl ReviewWindow {
                 cx.notify();
             }
         }));
-        // A door lift needs a solid target without a mover; an activation
-        // needs a target with a mover.
+        // A door lift needs a target that blocks movement and has no mover;
+        // an activation needs a target with a mover.
         let candidates = scene.objects().iter().filter(|candidate| {
             candidate.id != draft.id
                 && match draft.activation {
-                    None => candidate.solid && candidate.mover.is_none(),
+                    None => {
+                        candidate
+                            .blocks
+                            .contains(steelgum::CollisionLayer::Movement)
+                            && candidate.mover.is_none()
+                    }
                     Some(_) => candidate.mover.is_some(),
                 }
         });

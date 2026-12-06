@@ -392,7 +392,7 @@ fn agent_change(change: &ObjectChange) -> Value {
             center,
             size,
             color,
-            solid,
+            blocks,
             behavior,
         } => {
             let fields = [
@@ -400,7 +400,7 @@ fn agent_change(change: &ObjectChange) -> Value {
                 (center, "center"),
                 (size, "size"),
                 (color, "color"),
-                (solid, "solid"),
+                (blocks, "blocks"),
                 (behavior, "behavior"),
             ]
             .into_iter()

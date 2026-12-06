@@ -350,7 +350,7 @@ fn duplicate(
         {
             *target = copied;
         }
-        changed = crate::scene_edit::append_object(&changed, &copy)?;
+        changed = crate::scene_edit::splice::append_object(&changed, &copy)?;
     }
     let mut groups = scene.groups().to_vec();
     for original in nested {

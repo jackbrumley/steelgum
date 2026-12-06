@@ -34,7 +34,7 @@ impl ReviewWindow {
                     let row = div().flex().flex_col().gap(SPACE_1).child(note(format!(
                         "{} · {}",
                         scene.display(),
-                        binding.requirement.label()
+                        binding.requirement_label()
                     )));
                     let id = SharedString::from(format!(
                         "gameplay-binding-{}-{}",
@@ -76,7 +76,7 @@ impl ReviewWindow {
                 .gap(SPACE_1)
                 .child(note("Gameplay Roles"))
                 .children(bindings.into_iter().map(|binding| {
-                    let label = format!("{} · {}", binding.role, binding.requirement.label());
+                    let label = format!("{} · {}", binding.role, binding.requirement_label());
                     match binding.object_in(self.scene_revision()) {
                         Ok(_) => note(label),
                         Err(issue) => note(format!("{label} · {issue}")).text_color(ERROR),

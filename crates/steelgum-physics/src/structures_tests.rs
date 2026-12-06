@@ -1,4 +1,5 @@
 use super::*;
+use steelgum::CollisionLayer;
 
 /// A scene with a floor, the given structure groups and objects.
 fn scene(groups: &str, objects: &[String]) -> Scene {
@@ -25,7 +26,7 @@ fn structure(id: &str, members: &[&str], density: f32, glue: f32) -> String {
 }
 
 fn world(scene: &Scene) -> SceneColliders {
-    SceneColliders::with_structures(scene, |object| object.solid)
+    SceneColliders::with_structures(scene)
 }
 
 /// A wall of 1 m by 1 m by 0.2 m bricks, five wide and three high, standing on
@@ -283,11 +284,23 @@ fn ray_casts_see_pieces_where_they_have_moved() {
     run(&mut world, 300);
     let arm = world.piece("arm").unwrap().center;
     let down = world
-        .cast_ray([arm[0], 10., arm[2]], [0., -1., 0.], 20., |_| false)
+        .cast_ray(
+            CollisionLayer::Projectiles,
+            [arm[0], 10., arm[2]],
+            [0., -1., 0.],
+            20.,
+            |_| false,
+        )
         .unwrap();
     assert_eq!(down.object_id, "arm");
     // Where the arm was there is now only air.
-    let across = world.cast_ray([5., 2.9, 0.], [-1., 0., 0.], 4.5, |_| false);
+    let across = world.cast_ray(
+        CollisionLayer::Projectiles,
+        [5., 2.9, 0.],
+        [-1., 0., 0.],
+        4.5,
+        |_| false,
+    );
     assert!(across.is_none(), "{across:?}");
 }
 

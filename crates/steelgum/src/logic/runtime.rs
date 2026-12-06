@@ -7,10 +7,11 @@ use glam::Vec3;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::blocking::{Blocking, BlocksError};
 use super::placement::{self, PlaceError, Placeable, Pose};
 use super::{Activation, Easing, MoverKind, in_structure};
 use crate::subject::Subject;
-use crate::{Behavior, Scene, SceneObject};
+use crate::{Behavior, CollisionLayers, Scene, SceneObject};
 
 /// Where a mover is between its ends.
 #[derive(Clone, Copy, Debug, JsonSchema, PartialEq, Eq, Serialize)]
@@ -45,6 +46,8 @@ pub struct Logic {
     placeable: BTreeMap<String, Placeable>,
     /// Where the game put the objects it moves itself.
     placed: BTreeMap<String, Pose>,
+    /// The collision layers objects block in play.
+    blocking: Blocking,
 }
 
 #[derive(Clone, Debug)]
@@ -166,6 +169,7 @@ impl Logic {
             triggers,
             placeable,
             placed: BTreeMap::new(),
+            blocking: Blocking::new(scene),
         })
     }
 
@@ -268,6 +272,27 @@ impl Logic {
             (mover.object.id.as_str(), pose)
         });
         movers.chain(self.placed.iter().map(|(id, pose)| (id.as_str(), *pose)))
+    }
+
+    /// The collision layers an object blocks now: the ones the game set
+    /// with [`Self::set_blocks`], or its authored `blocks`.
+    pub fn blocks(&self, object: &SceneObject) -> CollisionLayers {
+        self.blocking.get(&object.id, object.blocks)
+    }
+
+    /// Change the collision layers an object blocks in play, such as a
+    /// door the game opened without a mover, which stops blocking
+    /// movement. Games, colliders through `SceneColliders::follow` and
+    /// camera probes see the change at once. A structure piece must keep
+    /// blocking movement.
+    pub fn set_blocks(&mut self, id: &str, layers: CollisionLayers) -> Result<(), BlocksError> {
+        self.blocking.set(id, layers)
+    }
+
+    /// Every object whose layers the game changed, by ID, with the layers
+    /// it blocks now.
+    pub fn changed_blocks(&self) -> impl Iterator<Item = (&str, CollisionLayers)> {
+        self.blocking.changed()
     }
 
     /// Every mover's phase, by object ID.

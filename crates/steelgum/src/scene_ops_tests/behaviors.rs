@@ -150,7 +150,7 @@ fn a_batch_with_an_invalid_final_scene_writes_nothing() {
         .to_string();
     assert_eq!(
         error,
-        "the scene after the batch is invalid at /objects/3, so nothing was written: trigger \"switch-pad\" needs a different, solid target without a mover and a finite positive lift"
+        "the scene after the batch is invalid at /objects/3, so nothing was written: trigger \"switch-pad\" must not block movement, and needs a different target that blocks movement, has no mover and a finite positive lift"
     );
     let refused = apply_scene_ops(folder.path(), Path::new("room.json"), &scene, &batch)
         .unwrap_err()

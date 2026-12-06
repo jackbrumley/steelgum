@@ -6,7 +6,8 @@ use std::path::Path;
 
 use super::{MaterialError, MaterialLibrary};
 use crate::identity::Uuid;
-use crate::scene_edit::{SceneEditError, object_range};
+use crate::scene_edit::SceneEditError;
+use crate::scene_edit::splice::object_range;
 use crate::{Scene, SceneError};
 
 /// Set or clear `material` on each listed object, returning the new text and the first ID.

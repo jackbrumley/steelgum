@@ -5,7 +5,10 @@
 //! `uuid` to every input context and action, screen, screen button and HUD
 //! label, and a `mode` (`hold` or `toggle`) to every input action, which
 //! version 1 always held. The references between them (a context's `parent`, an action's
-//! `context` and a button's `target_screen`) store the target's UUID.
+//! `context` and a button's `target_screen`) store the target's UUID. A
+//! gameplay binding's `requirement` names a collision layer: `solid`
+//! becomes `{"blocks": "movement"}`, `non-solid` `{"passes": "movement"}`,
+//! and `any`, the old default, is dropped.
 //! References to scenes, scene objects and files keep their labels and
 //! paths until scenes carry UUIDs (step F1 of `docs/data-formats.md`).
 
@@ -238,6 +241,41 @@ fn upgrade_from_v1(value: &mut Value, _context: &MigrationContext<'_>) -> Result
     }
     if let Some(screens) = manifest.get_mut("screens") {
         upgrade_screens(screens, project)?;
+    }
+    if let Some(bindings) = manifest.get_mut("gameplay_bindings") {
+        upgrade_binding_requirements(bindings)?;
+    }
+    Ok(())
+}
+
+/// Version 1's `solid` and `non-solid` requirements as the collision layer
+/// a bound object must block or let through.
+fn upgrade_binding_requirements(bindings: &mut Value) -> Result<(), String> {
+    let bindings = bindings
+        .as_array_mut()
+        .ok_or("/gameplay_bindings is not an array")?;
+    for (at, binding) in bindings.iter_mut().enumerate() {
+        let pointer = format!("/gameplay_bindings/{at}");
+        let binding = binding
+            .as_object_mut()
+            .ok_or_else(|| format!("{pointer} is not an object"))?;
+        let Some(requirement) = binding.get("requirement") else {
+            continue;
+        };
+        let upgraded = match requirement.as_str() {
+            Some("solid") => serde_json::json!({"blocks": "movement"}),
+            Some("non-solid") => serde_json::json!({"passes": "movement"}),
+            Some("any") => {
+                binding.remove("requirement");
+                continue;
+            }
+            _ => {
+                return Err(format!(
+                    "{pointer}/requirement must be \"any\", \"solid\" or \"non-solid\""
+                ));
+            }
+        };
+        binding.insert("requirement".into(), upgraded);
     }
     Ok(())
 }

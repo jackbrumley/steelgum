@@ -37,6 +37,26 @@
       ],
       "type": "object"
     },
+    "CollisionLayer": {
+      "description": "One kind of collision query.",
+      "oneOf": [
+        {
+          "const": "movement",
+          "description": "Characters and simulated bodies collide with it.",
+          "type": "string"
+        },
+        {
+          "const": "camera",
+          "description": "Camera probes stop at it.",
+          "type": "string"
+        },
+        {
+          "const": "projectiles",
+          "description": "Fired things and hit rays stop at it.",
+          "type": "string"
+        }
+      ]
+    },
     "DataDocument": {
       "additionalProperties": false,
       "description": "A game data file or folder of files that tools may edit, declared in\n`steelgum.json` under `data_documents`.",
@@ -242,7 +262,8 @@
           "type": "string"
         },
         "requirement": {
-          "$ref": "#/$defs/ObjectRequirement"
+          "$ref": "#/$defs/ObjectRequirement",
+          "description": "What the object must block or let through. Absent takes any object."
         },
         "role": {
           "type": "string"
@@ -562,12 +583,35 @@
       "type": "object"
     },
     "ObjectRequirement": {
-      "enum": [
-        "any",
-        "solid",
-        "non-solid"
-      ],
-      "type": "string"
+      "description": "A collision layer the bound object must block, or must let through, as\n`{\"blocks\": \"movement\"}` or `{\"passes\": \"movement\"}`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The object must block this collision layer.",
+          "properties": {
+            "blocks": {
+              "$ref": "#/$defs/CollisionLayer"
+            }
+          },
+          "required": [
+            "blocks"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The object must not block this collision layer.",
+          "properties": {
+            "passes": {
+              "$ref": "#/$defs/CollisionLayer"
+            }
+          },
+          "required": [
+            "passes"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "PauseMenuConfig": {
       "additionalProperties": false,

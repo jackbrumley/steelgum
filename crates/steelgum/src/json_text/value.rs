@@ -121,7 +121,7 @@ mod tests {
         let scene = r#"{"kind": "steelgum.scene", "version": 7,
           "uuid": "01900000-0000-7000-8000-000000000001", "groups": [],
           "objects": [{"id": "floor", "id": "floor", "uuid": "01900000-0000-7000-8000-000000000002",
-            "center": [0, 0, 0], "size": [1, 1, 1], "color": [1, 2, 3], "solid": true}]}"#;
+            "center": [0, 0, 0], "size": [1, 1, 1], "color": [1, 2, 3], "blocks": []}]}"#;
         assert!(crate::Scene::from_json(scene).is_err());
         let error = parse_value(scene.as_bytes()).unwrap_err().to_string();
         assert!(error.contains("duplicate key \"id\""), "{error}");

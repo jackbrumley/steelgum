@@ -6,7 +6,8 @@
 //! group properties, materials, then movers, interactables, `activate`
 //! triggers, the environment and object lights), so a document of version
 //! N is already a document of version N + 1 and those steps change nothing
-//! but the version. Version 7 adds the header and record UUIDs; see
+//! but the version. Version 7 adds the header and record UUIDs, and
+//! replaces `solid` with the collision layers an object `blocks`; see
 //! [`crate::scene_migration`].
 
 use serde_json::Value;
@@ -21,7 +22,7 @@ impl EngineKind for SceneDocument {
     const ID: &'static str = "steelgum.scene";
     const VERSION: u32 = SCENE_VERSION;
     const LABEL: &'static str = "Scene";
-    const DESCRIPTION: &'static str = "A scene: boxes with optional behaviors, movers, interactables, lights and materials, the groups that organise them, and the scene's environment.";
+    const DESCRIPTION: &'static str = "A scene: boxes that block collision layers, with optional behaviors, movers, interactables, lights and materials, the groups that organise them, and the scene's environment.";
     const LOCATION: Location = Location::Scenes;
     const SCOPE: Scope = Scope::Authored;
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 6 };

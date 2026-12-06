@@ -56,7 +56,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Lifts a solid target straight up by `lift` metres at once, the first\ntime the subject enters this pass-through object, and keeps it there.",
+          "description": "Lifts a target that blocks movement straight up by `lift` metres at\nonce, the first time the subject enters this object, which must not\nblock movement, and keeps it there.",
           "properties": {
             "kind": {
               "const": "open_door_on_enter",
@@ -170,6 +170,34 @@
         "glue"
       ],
       "type": "object"
+    },
+    "CollisionLayer": {
+      "description": "One kind of collision query.",
+      "oneOf": [
+        {
+          "const": "movement",
+          "description": "Characters and simulated bodies collide with it.",
+          "type": "string"
+        },
+        {
+          "const": "camera",
+          "description": "Camera probes stop at it.",
+          "type": "string"
+        },
+        {
+          "const": "projectiles",
+          "description": "Fired things and hit rays stop at it.",
+          "type": "string"
+        }
+      ]
+    },
+    "CollisionLayers": {
+      "description": "The collision layers the object blocks, each at most once. Empty blocks nothing.",
+      "items": {
+        "$ref": "#/$defs/CollisionLayer"
+      },
+      "type": "array",
+      "uniqueItems": true
     },
     "Easing": {
       "description": "The shape of a mover's travel between its ends.",
@@ -557,6 +585,10 @@
             }
           ]
         },
+        "blocks": {
+          "$ref": "#/$defs/CollisionLayers",
+          "description": "The collision layers the object blocks, such as `[\"camera\"]` for a\nceiling that stops the camera but not movement. Empty blocks nothing."
+        },
         "center": {
           "items": {
             "format": "float",
@@ -660,9 +692,6 @@
           "minItems": 3,
           "type": "array"
         },
-        "solid": {
-          "type": "boolean"
-        },
         "uuid": {
           "description": "The object's identity. Tools mint it; it never changes.",
           "format": "uuid",
@@ -677,7 +706,7 @@
         "center",
         "size",
         "color",
-        "solid"
+        "blocks"
       ],
       "type": "object",
       "x-steelgum-record": "object"

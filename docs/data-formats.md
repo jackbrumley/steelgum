@@ -13,8 +13,9 @@ Built so far:
   optional field the version 1 loader accepts. Groundsector's manifest
   needs the same commit before its records migrate.
 - Step F1: scenes are the kind `steelgum.scene` version 7, with the
-  header, the scene `uuid`, object and group UUIDs and every in-scene
-  reference stored as a UUID. See [Step F1 as built](#step-f1-as-built).
+  header, the scene `uuid`, object and group UUIDs, every in-scene
+  reference stored as a UUID, and each object's collision layers in
+  `blocks` instead of `solid`. See [Step F1 as built](#step-f1-as-built).
 - Step F2, in part: see [Step F2 as built](#step-f2-as-built).
 - Step F3: `.uid` sidecars (`steelgum.file-identity` version 1) with
   `--adopt-files`, surface materials version 2 and clip files version 2.
@@ -59,6 +60,19 @@ lights, so the identity change is version 7.
   marks each with `x-steelgum-record` or `x-steelgum-ref`. Scenes hold no
   light anchors and the environment names no records; an interactable's
   `action` stays a label (see below).
+- Version 7 replaces each object's `solid` flag with a required `blocks`
+  list of collision layers from the closed set `movement` (characters and
+  simulated bodies collide), `camera` (camera probes stop) and
+  `projectiles` (fired things and hit rays stop). `[]` blocks nothing and
+  any partial list is valid, such as `["camera"]` for a ceiling the camera
+  stops at while the player jumps through it. A file may list the layers in
+  any order; an unknown layer, the empty string or a layer listed twice is
+  refused (by serde and by the schema's `enum` and `uniqueItems`), and
+  Steelgum writes them in the enum's order so diffs stay stable. The format
+  owner folded this into the unshipped version 7 rather than add version 8.
+  `CollisionLayer` and `CollisionLayers` in `steelgum/collision_layers.rs`
+  own the set; `Logic::blocks` and `Logic::set_blocks` own the layers an
+  object blocks in play.
 - Every loader (`Scene::from_json`, and `Scene::draft` between batch
   operations) checks the header first, so an older scene names
   `steelgum --upgrade-project`. A draft also checks UUID shape (through
@@ -84,7 +98,10 @@ lights, so the identity change is version 7.
   objects and groups from `steelgum/object/PATH/LABEL`, materials from
   `steelgum/material/LABEL`, and an exit's scene and arrival from the
   destination's path and label. It refuses a reference to a label the scene
-  does not define, as version 6 did.
+  does not define, as version 6 did. It replaces `"solid": true` with every
+  layer, `["movement", "camera", "projectiles"]`, and `"solid": false` with
+  `[]`. An object without a true or false `solid` is left as it is, and the
+  version 7 checks report it as a broken field.
 - The reference scanner reports each scene file as a `scene_file` record
   with its UUID, objects and groups with their UUIDs, and each in-scene
   reference with the UUID it stores and its target's label as `id`. The
@@ -151,6 +168,13 @@ environment and lights joined version 6 before it shipped.
   `steelgum/input_context/LABEL`, `steelgum/input_action/LABEL`,
   `steelgum/screen/LABEL`, `steelgum/screen_button/SCREEN/LABEL` and
   `steelgum/hud_label/SCREEN/LABEL`, where SCREEN is the screen's label.
+- A gameplay binding's `requirement` names a collision layer, with the
+  scene's `CollisionLayer` vocabulary: `{"blocks": "movement"}` or
+  `{"passes": "movement"}`, and no requirement takes any object. The step
+  from version 1 turns `solid` into the first, `non-solid` into the
+  second, drops `any` (the old default), and refuses any other value. The
+  format owner folded this into the unshipped version 2 alongside the
+  scene's collision layers.
 - `steelgum.preview-model` version 2 adds the header and the file's
   `uuid`, derived as `steelgum/file/PATH` from the project-relative path.
   Previews are found by the new `Location::Patterns`
@@ -1120,8 +1144,8 @@ the header to each:
 
 | Kind | Now | After | Change |
 | --- | --- | --- | --- |
-| `steelgum.scene` | 6 | 7 | Header; top-level `uuid`; object and group `uuid`; members, door and `activate` targets, exit scene and arrival, structure density keys and bond ends, and `material` become UUIDs (built, F1) |
-| `steelgum.project` | 1 | 2 | Header; project `uuid`; `uuid` on input contexts and actions, screens, buttons and HUD labels; a required `mode` (`hold`) on every input action; every object, scene and file reference becomes a UUID |
+| `steelgum.scene` | 6 | 7 | Header; top-level `uuid`; object and group `uuid`; members, door and `activate` targets, exit scene and arrival, structure density keys and bond ends, and `material` become UUIDs; `solid` becomes the collision layer list `blocks` (built, F1) |
+| `steelgum.project` | 1 | 2 | Header; project `uuid`; `uuid` on input contexts and actions, screens, buttons and HUD labels; a required `mode` (`hold`) on every input action; a binding `requirement` of `solid` or `non-solid` becomes `{"blocks": "movement"}` or `{"passes": "movement"}`; every object, scene and file reference becomes a UUID |
 | `steelgum.surface-materials` | 1 | 2 | Header; material `uuid`; texture paths become file UUIDs; record and reference marks |
 | `steelgum.animation-clip` | 1 | 2 | Header; file `uuid`; `skeleton` and attachment `asset` become file UUIDs |
 | `steelgum.preview-model` | none | 2 | Header; file `uuid` |

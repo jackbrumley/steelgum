@@ -13,6 +13,8 @@ use crate::ui::{LineInput, action, note};
 use crate::viewport::TransformCommit;
 use steelgum_platform::error_chain::ErrorChain;
 
+#[path = "scene_collision_fields.rs"]
+mod collision_fields;
 #[path = "scene_exit_edit.rs"]
 mod exit_edit;
 #[path = "scene_light_fields.rs"]
@@ -54,7 +56,8 @@ struct Draft {
     original: ObjectProperties,
     fields: [LineInput; 4],
     focus: [FocusHandle; 4],
-    solid: bool,
+    /// The collision layers the object will block.
+    blocks: steelgum::CollisionLayers,
     trigger: bool,
     /// How a trigger acts on its target: `None` lifts a door by the lift
     /// field, `Some` activates the target's mover.
@@ -120,7 +123,7 @@ impl Draft {
             center,
             size,
             color: [r, g, b],
-            solid: self.solid,
+            blocks: self.blocks,
             behavior,
             properties: {
                 let mut properties = self.original.properties.clone();
@@ -167,11 +170,7 @@ impl ReviewWindow {
                 .child(note(format!("Position · {}", position_text(object.center))))
                 .child(note(format!("Size · {w}, {h}, {d}")))
                 .child(note(format!("Colour · #{r:02x}{g:02x}{b:02x}")))
-                .child(note(if object.solid {
-                    "Collision · Solid"
-                } else {
-                    "Collision · Pass through"
-                }))
+                .child(note(collision_fields::summary(object.blocks)))
                 .child(self.typed_property_summary(object))
                 .when_some(object.light.as_ref(), |pane, light| {
                     pane.child(note(light_fields::light_summary(light)))
@@ -271,23 +270,7 @@ impl ReviewWindow {
         base.child(field(0, cx))
             .child(field(1, cx))
             .child(field(2, cx))
-            .child(
-                action(
-                    "toggle-solid",
-                    if draft.solid {
-                        "Solid: On"
-                    } else {
-                        "Solid: Off"
-                    },
-                    draft.solid,
-                )
-                .on_click(cx.listener(|view, _, _, cx| {
-                    if let Some(draft) = &mut view.definitions.authoring.draft {
-                        draft.solid = !draft.solid;
-                        cx.notify();
-                    }
-                })),
-            )
+            .child(self.collision_fields(draft, cx))
             .child(
                 div()
                     .font_weight(WEIGHT_HEADING)
@@ -386,7 +369,7 @@ impl ReviewWindow {
             ]
             .map(LineInput::new),
             focus,
-            solid: object.solid,
+            blocks: object.blocks,
             trigger: target.is_some(),
             activation,
             exit: exit_edit::ExitDraft::from_behavior(object.behavior.as_ref(), scenes.as_ref()),

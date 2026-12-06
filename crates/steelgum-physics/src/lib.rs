@@ -10,10 +10,23 @@
 //! through filtered queries (loose debris included), and destructible
 //! structures of glued pieces that share the same collider set,
 //! so queries see pieces wherever they have moved.
+//!
+//! Every object has a collider that blocks the collision layers its object
+//! blocks, and every query names the one layer it asks about
+//! ([`steelgum::CollisionLayer`]): a camera ray stops at a ceiling that
+//! blocks `camera` while a character walks through it. Simulated bodies
+//! collide only with objects that block `movement`. The layers change in
+//! play through [`steelgum::logic::Logic::set_blocks`] and
+//! [`SceneColliders::follow`]; this crate has no other notion of solid.
 
 use std::collections::HashMap;
 
 mod character;
+mod layers;
+#[cfg(test)]
+mod layers_cost_tests;
+#[cfg(test)]
+mod layers_tests;
 mod structures;
 mod support;
 pub use character::{CharacterQueries, ColliderFilter};
@@ -24,7 +37,7 @@ use rapier3d::prelude::{
     Collider, ColliderBuilder, ColliderHandle, PhysicsWorld, QueryFilter, Ray, Vector,
 };
 use steelgum::logic::Logic;
-use steelgum::{Scene, SceneObject};
+use steelgum::{CollisionLayer, Scene, SceneObject};
 
 /// An authored rotation as Rapier's scaled axis, composed in the scene
 /// format's order: yaw about Y, then pitch about X, then roll about Z.
@@ -94,14 +107,14 @@ impl std::fmt::Display for MoveError {
 impl std::error::Error for MoveError {}
 
 impl SceneColliders {
-    /// Colliders for every solid object in the scene.
-    pub fn solids(scene: &Scene) -> Self {
-        Self::from_objects(scene.objects().iter().filter(|object| object.solid))
+    /// Colliders for every object in the scene, each blocking the layers
+    /// its object blocks. Structure pieces are static here; see
+    /// [`Self::with_structures`] to simulate them.
+    pub fn new(scene: &Scene) -> Self {
+        Self::from_objects(scene.objects())
     }
 
-    /// Colliders for the chosen objects, for queries that use their own rules,
-    /// such as shots that pass through some solid objects.
-    pub fn from_objects<'a>(objects: impl IntoIterator<Item = &'a SceneObject>) -> Self {
+    fn from_objects<'a>(objects: impl IntoIterator<Item = &'a SceneObject>) -> Self {
         let mut world = PhysicsWorld::new();
         world.integration_parameters.dt = STEP_SECONDS;
         let mut colliders = Self {
@@ -112,7 +125,7 @@ impl SceneColliders {
         };
         for object in objects {
             let [x, y, z] = object.size.map(|size| size / 2.);
-            let collider = ColliderBuilder::cuboid(x, y, z)
+            let collider = layers::blocking(ColliderBuilder::cuboid(x, y, z), object.blocks)
                 .translation(Vector::from_array(object.center))
                 .rotation(scaled_axis(object.rotation));
             let handle = colliders.world.insert_collider(collider, None);
@@ -172,14 +185,18 @@ impl SceneColliders {
 
     /// Put the colliders of every object `logic` has moved where it has them
     /// now: movers, so queries see open doors and raised lifts, and objects
-    /// the game placed, such as a driven vehicle, with their rotation.
-    /// Objects outside this set, such as pass-through platforms in a set of
-    /// solids, have no collider here to move.
+    /// the game placed, such as a driven vehicle, with their rotation. Give
+    /// every object whose layers the game changed those layers, such as a
+    /// door it opened.
     pub fn follow(&mut self, logic: &Logic) -> Result<(), MoveError> {
+        for (id, layers) in logic.changed_blocks() {
+            let handle = *self
+                .handles
+                .get(id)
+                .ok_or_else(|| MoveError::UnknownObject(id.to_owned()))?;
+            layers::set(&mut self.world.colliders[handle], layers);
+        }
         for (id, pose) in logic.poses() {
-            if !self.handles.contains_key(id) {
-                continue;
-            }
             let handle = self.static_handle(id)?;
             let collider = &mut self.world.colliders[handle];
             collider.set_translation(Vector::from_array(pose.center));
@@ -197,20 +214,23 @@ impl SceneColliders {
         self.ids.is_empty()
     }
 
-    /// The first object along a ray within `max_distance`.
+    /// The first object that blocks `layer` along a ray within `max_distance`.
     ///
     /// `skip` names objects the ray passes through, such as the shooter's own
     /// cover. A ray that starts inside an object hits it at distance zero. A
     /// zero or non-finite direction defines no ray and hits nothing.
     pub fn cast_ray(
         &self,
+        layer: CollisionLayer,
         origin: [f32; 3],
         direction: [f32; 3],
         max_distance: f32,
         skip: impl Fn(&str) -> bool,
     ) -> Option<RayHit> {
         let ray = ray(origin, direction)?;
-        let keep = |handle: ColliderHandle, _: &Collider| !skip(&self.ids[&handle]);
+        let keep = |handle: ColliderHandle, collider: &Collider| {
+            layers::blocks(collider, layer) && !skip(&self.ids[&handle])
+        };
         let filter = QueryFilter::default().predicate(&keep);
         let (handle, hit) = self
             .world
@@ -219,22 +239,25 @@ impl SceneColliders {
         Some(self.hit(&ray, handle, hit.time_of_impact, hit.normal))
     }
 
-    /// Every object a ray passes through within `max_distance`, nearest first.
+    /// Every object that blocks `layer` a ray passes through within
+    /// `max_distance`, nearest first.
     ///
     /// Penetrating shots use this to spend their budget on each object in turn.
     pub fn ray_hits(
         &self,
+        layer: CollisionLayer,
         origin: [f32; 3],
         direction: [f32; 3],
         max_distance: f32,
     ) -> Vec<RayHit> {
-        self.ray_hits_with(origin, direction, max_distance, |_| false)
+        self.ray_hits_with(layer, origin, direction, max_distance, |_| false)
     }
 
     /// Like [`Self::ray_hits`], passing through the objects `skip` names,
     /// such as fallen actors.
     pub fn ray_hits_with(
         &self,
+        layer: CollisionLayer,
         origin: [f32; 3],
         direction: [f32; 3],
         max_distance: f32,
@@ -243,7 +266,9 @@ impl SceneColliders {
         let Some(ray) = ray(origin, direction) else {
             return Vec::new();
         };
-        let keep = |handle: ColliderHandle, _: &Collider| !skip(&self.ids[&handle]);
+        let keep = |handle: ColliderHandle, collider: &Collider| {
+            layers::blocks(collider, layer) && !skip(&self.ids[&handle])
+        };
         let filter = QueryFilter::default().predicate(&keep);
         let mut hits: Vec<_> = self
             .world
@@ -291,7 +316,7 @@ mod tests {
     ]}"#;
 
     fn colliders() -> SceneColliders {
-        SceneColliders::solids(&steelgum::scene_fixture::load(SCENE).unwrap())
+        SceneColliders::new(&steelgum::scene_fixture::load(SCENE).unwrap())
     }
 
     fn close(a: [f32; 3], b: [f32; 3]) -> bool {
@@ -305,8 +330,14 @@ mod tests {
                 "color":[1,1,1],"solid":true,"rotation":[0,0,45]}]}"#,
         )
         .unwrap();
-        let hit = SceneColliders::solids(&roof)
-            .cast_ray([1., 10., 0.], [0., -1., 0.], 100., |_| false)
+        let hit = SceneColliders::new(&roof)
+            .cast_ray(
+                CollisionLayer::Projectiles,
+                [1., 10., 0.],
+                [0., -1., 0.],
+                100.,
+                |_| false,
+            )
             .unwrap();
         // The top face is 0.1 above the centre along the tilted normal.
         let half = std::f32::consts::FRAC_1_SQRT_2;
@@ -316,14 +347,20 @@ mod tests {
     }
 
     #[test]
-    fn builds_colliders_for_solid_objects_only() {
-        assert_eq!(colliders().len(), 3);
+    fn builds_a_collider_for_every_object() {
+        assert_eq!(colliders().len(), 4);
     }
 
     #[test]
-    fn a_ray_stops_at_the_nearest_solid_face_and_ignores_pass_through_objects() {
+    fn a_ray_stops_at_the_nearest_blocking_face_and_ignores_pass_through_objects() {
         let hit = colliders()
-            .cast_ray([0., 1., 0.], [0., 0., -1.], 100., |_| false)
+            .cast_ray(
+                CollisionLayer::Projectiles,
+                [0., 1., 0.],
+                [0., 0., -1.],
+                100.,
+                |_| false,
+            )
             .unwrap();
         assert_eq!(hit.object_id, "near-wall");
         assert!((hit.distance - 4.5).abs() < 1e-4, "{}", hit.distance);
@@ -334,7 +371,13 @@ mod tests {
     #[test]
     fn skipped_objects_let_the_ray_continue() {
         let hit = colliders()
-            .cast_ray([0., 1., 0.], [0., 0., -2.], 100., |id| id == "near-wall")
+            .cast_ray(
+                CollisionLayer::Projectiles,
+                [0., 1., 0.],
+                [0., 0., -2.],
+                100.,
+                |id| id == "near-wall",
+            )
             .unwrap();
         assert_eq!(hit.object_id, "far-wall");
         assert!((hit.distance - 9.5).abs() < 1e-4);
@@ -345,17 +388,35 @@ mod tests {
         let colliders = colliders();
         assert!(
             colliders
-                .cast_ray([0., 1., 0.], [0., 0., -1.], 4., |_| false)
+                .cast_ray(
+                    CollisionLayer::Projectiles,
+                    [0., 1., 0.],
+                    [0., 0., -1.],
+                    4.,
+                    |_| false
+                )
                 .is_none()
         );
         assert!(
             colliders
-                .cast_ray([0., 1., 0.], [0., 0., 0.], 100., |_| false)
+                .cast_ray(
+                    CollisionLayer::Projectiles,
+                    [0., 1., 0.],
+                    [0., 0., 0.],
+                    100.,
+                    |_| false
+                )
                 .is_none()
         );
         assert!(
             colliders
-                .cast_ray([0., 1., 0.], [f32::NAN, 0., -1.], 100., |_| false)
+                .cast_ray(
+                    CollisionLayer::Projectiles,
+                    [0., 1., 0.],
+                    [f32::NAN, 0., -1.],
+                    100.,
+                    |_| false
+                )
                 .is_none()
         );
     }
@@ -363,7 +424,13 @@ mod tests {
     #[test]
     fn a_ray_starting_inside_an_object_hits_it_at_once() {
         let hit = colliders()
-            .cast_ray([0., 1., -5.], [0., 0., -1.], 100., |_| false)
+            .cast_ray(
+                CollisionLayer::Projectiles,
+                [0., 1., -5.],
+                [0., 0., -1.],
+                100.,
+                |_| false,
+            )
             .unwrap();
         assert_eq!(hit.object_id, "near-wall");
         assert_eq!(hit.distance, 0.);
@@ -372,7 +439,12 @@ mod tests {
     #[test]
     fn ray_hits_lists_every_object_nearest_first() {
         let ids: Vec<_> = colliders()
-            .ray_hits([0., 1., 0.], [0., 0., -1.], 100.)
+            .ray_hits(
+                CollisionLayer::Projectiles,
+                [0., 1., 0.],
+                [0., 0., -1.],
+                100.,
+            )
             .into_iter()
             .map(|hit| hit.object_id)
             .collect();
@@ -382,7 +454,13 @@ mod tests {
     #[test]
     fn ray_hits_with_passes_through_skipped_objects() {
         let ids: Vec<_> = colliders()
-            .ray_hits_with([0., 1., 0.], [0., 0., -1.], 100., |id| id == "near-wall")
+            .ray_hits_with(
+                CollisionLayer::Projectiles,
+                [0., 1., 0.],
+                [0., 0., -1.],
+                100.,
+                |id| id == "near-wall",
+            )
             .into_iter()
             .map(|hit| hit.object_id)
             .collect();
@@ -395,7 +473,13 @@ mod tests {
         // Lift the near wall out of the ray's path, as a door opens.
         colliders.move_object("near-wall", [0., 4., -5.]).unwrap();
         let hit = colliders
-            .cast_ray([0., 1., 0.], [0., 0., -1.], 100., |_| false)
+            .cast_ray(
+                CollisionLayer::Projectiles,
+                [0., 1., 0.],
+                [0., 0., -1.],
+                100.,
+                |_| false,
+            )
             .unwrap();
         assert_eq!(hit.object_id, "far-wall");
         assert_eq!(
@@ -417,11 +501,17 @@ mod tests {
             ]}"#,
         )
         .unwrap();
-        let mut colliders = SceneColliders::solids(&scene);
+        let mut colliders = SceneColliders::new(&scene);
         let mut logic = Logic::new(&scene).unwrap();
         let first = |colliders: &SceneColliders| {
             colliders
-                .cast_ray([0., 1., 0.], [0., 0., -1.], 100., |_| false)
+                .cast_ray(
+                    CollisionLayer::Projectiles,
+                    [0., 1., 0.],
+                    [0., 0., -1.],
+                    100.,
+                    |_| false,
+                )
                 .map(|hit| hit.object_id)
         };
         assert_eq!(first(&colliders).as_deref(), Some("door"));
@@ -443,11 +533,17 @@ mod tests {
             ]}"#,
         )
         .unwrap();
-        let mut colliders = SceneColliders::solids(&scene);
+        let mut colliders = SceneColliders::new(&scene);
         let mut logic = Logic::new(&scene).unwrap();
         let first = |colliders: &SceneColliders, x: f32| {
             colliders
-                .cast_ray([x, 1., 0.], [0., 0., -1.], 100., |_| false)
+                .cast_ray(
+                    CollisionLayer::Projectiles,
+                    [x, 1., 0.],
+                    [0., 0., -1.],
+                    100.,
+                    |_| false,
+                )
                 .map(|hit| (hit.object_id, hit.distance))
         };
         // Driven aside and turned a quarter: 4 m long now runs along Z.
@@ -468,7 +564,13 @@ mod tests {
     #[test]
     fn a_downward_ray_finds_the_floor() {
         let hit = colliders()
-            .cast_ray([10., 5., 10.], [0., -1., 0.], 100., |_| false)
+            .cast_ray(
+                CollisionLayer::Projectiles,
+                [10., 5., 10.],
+                [0., -1., 0.],
+                100.,
+                |_| false,
+            )
             .unwrap();
         assert_eq!(hit.object_id, "floor");
         assert!(close(hit.point, [10., 0., 10.]));

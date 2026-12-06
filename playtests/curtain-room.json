@@ -1,0 +1,20 @@
+{
+  "kind": "steelgum.playtest-route",
+  "version": 2,
+  "scene": "01a24567-cbaa-73cb-b57e-8c6821f7276a",
+  "steps": [
+    {
+      "ticks": 45,
+      "actions": ["move-forward"],
+      "expect": [
+        {"state": "logic.triggers", "equals": ["plate"], "label": "Step on the plate", "object": "01a24567-cbaa-73cb-b57e-8c6d37698a37"},
+        {"state": "logic.movers", "equals": {"door": "open"}, "label": "The plate opens the door", "object": "01a24567-cbaa-73cb-b57e-8c6c8763faa2"}
+      ]
+    },
+    {"ticks": 90, "actions": ["move-forward"]}
+  ],
+  "expect": [
+    {"state": "goal.reached", "equals": true, "label": "Walk through the curtain, which blocks only the camera and shots, and reach the goal", "object": "01a24567-cbaa-73cb-b57e-8c72eeca97b8"},
+    {"state": "player.position", "near": [0, 0.3, -3.86], "within": 0.15, "label": "The camera curtain at z -1.8 does not stop the player", "object": "01a24567-fe25-73c8-95a2-32c0ac83c573"}
+  ]
+}

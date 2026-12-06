@@ -35,7 +35,7 @@ fn scene(objects: &[(&str, [f32; 3], [f32; 3])]) -> SceneColliders {
         ]}}"#,
         objects.concat()
     );
-    SceneColliders::solids(&steelgum::scene_fixture::load(&json).unwrap())
+    SceneColliders::new(&steelgum::scene_fixture::load(&json).unwrap())
 }
 
 const COVER: (&str, [f32; 3], [f32; 3]) = ("cover", [0., 0.45, 0.], [2., 0.9, 0.5]);
@@ -43,6 +43,7 @@ const COVER: (&str, [f32; 3], [f32; 3]) = ("cover", [0., 0.45, 0.], [2., 0.9, 0.
 fn queries(colliders: &SceneColliders) -> CharacterQueries<'_> {
     CharacterQueries {
         colliders,
+        layer: CollisionLayer::Movement,
         filter: ColliderFilter::All,
     }
 }
@@ -201,7 +202,7 @@ fn the_motor_stands_on_loose_debris() {
             ]}"#,
     )
     .unwrap();
-    let mut colliders = SceneColliders::with_structures(&scene, |object| object.solid);
+    let mut colliders = SceneColliders::with_structures(&scene);
     for _ in 0..240 {
         colliders.step();
     }

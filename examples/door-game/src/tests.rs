@@ -16,7 +16,7 @@ impl Play {
     fn new() -> Self {
         let game = DoorGame::demo_scene().expect("valid demo scene");
         let logic = Logic::new(game.scene()).expect("valid scene logic");
-        let colliders = SceneColliders::solids(game.scene());
+        let colliders = SceneColliders::new(game.scene());
         let profile = character_profile().expect("the shipped profile");
         let [x, y, z] = game.status().player;
         let motor = CharacterMotor::new(&profile, [x, y - 0.3, z], 0.);
@@ -47,6 +47,7 @@ impl Play {
         };
         let world = CharacterQueries {
             colliders: &self.colliders,
+            layer: CollisionLayer::Movement,
             filter: ColliderFilter::All,
         };
         self.motor

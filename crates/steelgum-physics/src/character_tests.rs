@@ -20,7 +20,7 @@ const SCENE: &str = r#"{"version":1,"objects":[
 ]}"#;
 
 fn colliders() -> SceneColliders {
-    SceneColliders::solids(&steelgum::scene_fixture::load(SCENE).unwrap())
+    SceneColliders::new(&steelgum::scene_fixture::load(SCENE).unwrap())
 }
 
 fn standing(feet: [f32; 3]) -> Body {
@@ -46,7 +46,14 @@ fn walk(
             -9.81 * TICK * TICK * 4.,
             velocity[1] * TICK,
         ];
-        let moved = colliders.move_character(standing(feet), step, LIMITS, TICK, filter);
+        let moved = colliders.move_character(
+            CollisionLayer::Movement,
+            standing(feet),
+            step,
+            LIMITS,
+            TICK,
+            filter,
+        );
         feet = moved.feet;
         last = Some(moved);
     }
@@ -136,13 +143,25 @@ fn standing_room_is_checked_under_low_cover() {
         shape: crouched,
         ..standing([0., 0., 5.])
     };
-    assert!(colliders.character_fits(under, ColliderFilter::All));
-    assert!(!colliders.character_fits(standing([0., 0., 5.]), ColliderFilter::All));
+    assert!(colliders.character_fits(CollisionLayer::Movement, under, ColliderFilter::All));
+    assert!(!colliders.character_fits(
+        CollisionLayer::Movement,
+        standing([0., 0., 5.]),
+        ColliderFilter::All
+    ));
     assert_eq!(
-        colliders.character_overlaps(standing([0., 0., 5.]), ColliderFilter::All),
+        colliders.character_overlaps(
+            CollisionLayer::Movement,
+            standing([0., 0., 5.]),
+            ColliderFilter::All
+        ),
         ["low-cover"]
     );
-    assert!(colliders.character_fits(standing([0., 0., 0.]), ColliderFilter::All));
+    assert!(colliders.character_fits(
+        CollisionLayer::Movement,
+        standing([0., 0., 0.]),
+        ColliderFilter::All
+    ));
 }
 
 #[test]
@@ -155,7 +174,7 @@ fn a_box_body_turns_with_its_facing() {
         ]}"#,
     )
     .unwrap();
-    let colliders = SceneColliders::solids(&scene);
+    let colliders = SceneColliders::new(&scene);
     let prone = |yaw_degrees| Body {
         shape: BodyShape::Box {
             size: [0.56, 0.43, 1.6],
@@ -163,8 +182,8 @@ fn a_box_body_turns_with_its_facing() {
         feet: [0., 0., 0.],
         yaw_degrees,
     };
-    assert!(colliders.character_fits(prone(0.), ColliderFilter::All));
-    assert!(!colliders.character_fits(prone(90.), ColliderFilter::All));
+    assert!(colliders.character_fits(CollisionLayer::Movement, prone(0.), ColliderFilter::All));
+    assert!(!colliders.character_fits(CollisionLayer::Movement, prone(90.), ColliderFilter::All));
 }
 
 #[test]
@@ -172,15 +191,33 @@ fn casts_find_the_distance_to_the_first_collider() {
     let colliders = colliders();
     let lifted = standing([0., 0.4, 0.]);
     let distance = colliders
-        .cast_character(lifted, [0., 0., -1.], 10., ColliderFilter::All)
+        .cast_character(
+            CollisionLayer::Movement,
+            lifted,
+            [0., 0., -1.],
+            10.,
+            ColliderFilter::All,
+        )
         .expect("the wall ahead");
     assert!((distance - (4.5 - 0.28)).abs() < 0.01, "{distance}");
     assert_eq!(
-        colliders.cast_character(lifted, [0., 0., -1.], 3., ColliderFilter::All),
+        colliders.cast_character(
+            CollisionLayer::Movement,
+            lifted,
+            [0., 0., -1.],
+            3.,
+            ColliderFilter::All
+        ),
         None
     );
     assert_eq!(
-        colliders.cast_character(lifted, [0.; 3], 3., ColliderFilter::All),
+        colliders.cast_character(
+            CollisionLayer::Movement,
+            lifted,
+            [0.; 3],
+            3.,
+            ColliderFilter::All
+        ),
         None
     );
 }
@@ -198,7 +235,7 @@ fn debris(size: [f32; 3]) -> SceneColliders {
         size[1] / 2. + 0.3
     ))
     .unwrap();
-    let mut colliders = SceneColliders::with_structures(&scene, |object| object.solid);
+    let mut colliders = SceneColliders::with_structures(&scene);
     for _ in 0..240 {
         colliders.step();
     }
@@ -211,22 +248,35 @@ fn loose_debris_is_found_by_a_filtered_overlap_and_stood_on() {
     let colliders = debris([2., 0.2, 1.2]);
     let on_plank = standing([0., 0., 2.]);
     assert_eq!(
-        colliders.character_overlaps(on_plank, ColliderFilter::LoosePieces),
+        colliders.character_overlaps(
+            CollisionLayer::Movement,
+            on_plank,
+            ColliderFilter::LoosePieces
+        ),
         ["plank"]
     );
     assert!(
         colliders
-            .character_overlaps(standing([0., 0., 0.]), ColliderFilter::LoosePieces)
+            .character_overlaps(
+                CollisionLayer::Movement,
+                standing([0., 0., 0.]),
+                ColliderFilter::LoosePieces
+            )
             .is_empty()
     );
     // The floor is not debris.
-    assert!(colliders.character_fits(standing([0., 0., -3.]), ColliderFilter::LoosePieces));
+    assert!(colliders.character_fits(
+        CollisionLayer::Movement,
+        standing([0., 0., -3.]),
+        ColliderFilter::LoosePieces
+    ));
 
     // Walking across, the body steps up onto the plank and stands on it.
     let mut feet = [0., 0., 0.];
     let mut stood_on = Vec::new();
     for _ in 0..45 {
         let moved = colliders.move_character(
+            CollisionLayer::Movement,
             standing(feet),
             [0., -0.01, 2. * TICK],
             LIMITS,

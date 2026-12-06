@@ -115,7 +115,6 @@ impl ReviewWindow {
             }
         };
         let vector = |[x, y, z]: [f32; 3]| format!("({x}, {y}, {z})");
-        let collision = |solid| if solid { "Solid" } else { "Pass through" };
         let behavior = |value: &Option<steelgum::Behavior>| match value {
             Some(steelgum::Behavior::OpenDoorOnEnter { target, lift }) => {
                 format!("Open {target} by {lift}")
@@ -154,11 +153,10 @@ impl ReviewWindow {
                     vector(after.size)
                 )))
             })
-            .when(before.solid != after.solid, |panel| {
+            .when(before.blocks != after.blocks, |panel| {
                 panel.child(note(format!(
-                    "Collision · {} → {}",
-                    collision(before.solid),
-                    collision(after.solid)
+                    "Blocks · {} → {}",
+                    before.blocks, after.blocks
                 )))
             })
             .when(before.behavior != after.behavior, |panel| {
@@ -561,14 +559,14 @@ fn change_kind(changes: ObjectChanges) -> String {
             color,
             center,
             size,
-            solid,
+            blocks,
             behavior,
         } => [
             (name, "Name"),
             (color, "Colour"),
             (center, "Position"),
             (size, "Size"),
-            (solid, "Collision"),
+            (blocks, "Blocks"),
             (behavior, "Behavior"),
         ]
         .into_iter()

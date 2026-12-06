@@ -8,7 +8,7 @@ use thiserror::Error;
 
 use crate::project::{ProjectError, validate_relative};
 use crate::scene_links::{LinkError, LinkedScenes, read_scene};
-use crate::{Scene, SceneObject};
+use crate::{CollisionLayer, Scene, SceneObject};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -16,8 +16,10 @@ pub struct GameplayBinding {
     pub scene: PathBuf,
     pub role: String,
     pub object: String,
-    #[serde(default, skip_serializing_if = "ObjectRequirement::is_any")]
-    pub requirement: ObjectRequirement,
+    /// What the object must block or let through. Absent takes any object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "ObjectRequirement")]
+    pub requirement: Option<ObjectRequirement>,
 }
 
 pub(crate) fn validate_declarations(
@@ -47,27 +49,22 @@ pub(crate) fn validate_declarations(
     Ok(())
 }
 
-#[derive(
-    Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "kebab-case")]
+/// A collision layer the bound object must block, or must let through, as
+/// `{"blocks": "movement"}` or `{"passes": "movement"}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ObjectRequirement {
-    #[default]
-    Any,
-    Solid,
-    NonSolid,
+    /// The object must block this collision layer.
+    Blocks(CollisionLayer),
+    /// The object must not block this collision layer.
+    Passes(CollisionLayer),
 }
 
 impl ObjectRequirement {
-    fn is_any(&self) -> bool {
-        *self == Self::Any
-    }
-
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Any => "Any object",
-            Self::Solid => "Solid object",
-            Self::NonSolid => "Non-solid object",
+            Self::Blocks(layer) => format!("Object that blocks {}", layer.label()),
+            Self::Passes(layer) => format!("Object that lets {} through", layer.label()),
         }
     }
 }
@@ -76,10 +73,10 @@ impl ObjectRequirement {
 pub enum BindingObjectError {
     #[error("object is missing")]
     Missing,
-    #[error("object must be solid")]
-    MustBeSolid,
-    #[error("object must be non-solid")]
-    MustBeNonSolid,
+    #[error("object must block the {:?} collision layer", .0.id())]
+    MustBlock(CollisionLayer),
+    #[error("object must not block the {:?} collision layer", .0.id())]
+    MustPass(CollisionLayer),
 }
 
 impl GameplayBinding {
@@ -88,10 +85,20 @@ impl GameplayBinding {
             .object(&self.object)
             .ok_or(BindingObjectError::Missing)?;
         match self.requirement {
-            ObjectRequirement::Solid if !object.solid => Err(BindingObjectError::MustBeSolid),
-            ObjectRequirement::NonSolid if object.solid => Err(BindingObjectError::MustBeNonSolid),
+            Some(ObjectRequirement::Blocks(layer)) if !object.blocks.contains(layer) => {
+                Err(BindingObjectError::MustBlock(layer))
+            }
+            Some(ObjectRequirement::Passes(layer)) if object.blocks.contains(layer) => {
+                Err(BindingObjectError::MustPass(layer))
+            }
             _ => Ok(object),
         }
+    }
+
+    /// The requirement as the editor lists it.
+    pub fn requirement_label(&self) -> String {
+        self.requirement
+            .map_or_else(|| "Any object".to_owned(), ObjectRequirement::label)
     }
 }
 
@@ -184,14 +191,14 @@ mod tests {
             scene: "other.json".into(),
             role: "door-switch".into(),
             object: "switch".into(),
-            requirement: ObjectRequirement::NonSolid,
+            requirement: Some(ObjectRequirement::Passes(CollisionLayer::Movement)),
         };
         assert!(validate_gameplay_bindings(root, &[binding.clone()], &linked).is_ok());
-        binding.requirement = ObjectRequirement::Solid;
+        binding.requirement = Some(ObjectRequirement::Blocks(CollisionLayer::Movement));
         assert!(matches!(
             validate_gameplay_bindings(root, &[binding.clone()], &linked),
             Err(GameplayBindingError::Object {
-                cause: BindingObjectError::MustBeSolid,
+                cause: BindingObjectError::MustBlock(CollisionLayer::Movement),
                 ..
             })
         ));

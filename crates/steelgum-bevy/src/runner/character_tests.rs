@@ -96,9 +96,10 @@ fn the_camera_follows_a_free_look_glance_while_the_body_keeps_its_facing() {
         r#"{"version":1,"objects":[{"id":"floor","center":[0,-0.5,0],"size":[20,1,20],"color":[1,1,1],"solid":true}]}"#,
     )
     .expect("a floor");
-    let colliders = steelgum_physics::SceneColliders::solids(&scene);
+    let colliders = steelgum_physics::SceneColliders::new(&scene);
     let world = CharacterQueries {
         colliders: &colliders,
+        layer: steelgum::CollisionLayer::Movement,
         filter: ColliderFilter::All,
     };
     let mut motor = CharacterMotor::new(&profile, [0.; 3], 90.);
@@ -140,7 +141,7 @@ fn room(ceiling: Option<f32>) -> steelgum_physics::SceneColliders {
         r#"{{"version":1,"objects":[{{"id":"floor","center":[0,-0.5,0],"size":[20,1,20],"color":[1,1,1],"solid":true}}{roof}]}}"#
     ))
     .expect("a room");
-    steelgum_physics::SceneColliders::solids(&scene)
+    steelgum_physics::SceneColliders::new(&scene)
 }
 
 fn shot(stance: Option<&str>) -> Shot {

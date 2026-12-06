@@ -6,6 +6,8 @@ use super::*;
 
 #[path = "scene_ops_tests/behaviors.rs"]
 mod behaviors;
+#[path = "scene_ops_tests/blocks.rs"]
+mod blocks;
 #[path = "scene_ops_tests/deletes.rs"]
 mod deletes;
 
@@ -172,7 +174,7 @@ fn a_failing_operation_names_itself_and_writes_nothing() {
         &folder,
         json!([
             {"op": "create_object", "id": "crate", "center": [0, 0.5, 0], "size": [1, 1, 1]},
-            {"op": "set_object", "id": "missing", "solid": false}
+            {"op": "set_object", "id": "missing", "blocks": []}
         ]),
     )
     .unwrap_err()

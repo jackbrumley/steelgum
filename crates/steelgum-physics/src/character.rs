@@ -1,9 +1,11 @@
 //! Character bodies moving through scene colliders.
 //!
 //! A body is a `steelgum::character::Body`: a capsule or box shape, its
-//! feet in world space and its facing. Each query takes a
-//! [`ColliderFilter`], so a game can move through everything, test against
-//! loose structure pieces only, or pass through objects it names.
+//! feet in world space and its facing. Each query names the collision
+//! layer it moves on, usually [`CollisionLayer::Movement`], and takes a
+//! [`ColliderFilter`], so a game can move through everything that blocks
+//! the layer, test against loose structure pieces only, or pass through
+//! objects it names.
 //! [`CharacterQueries`] gives `steelgum::character::CharacterMotor` these
 //! queries; the motor owns speed, gravity, jumping, stances and traversal,
 //! and this module only resolves collisions, so the same rules run headless.
@@ -14,6 +16,7 @@ use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
     Capsule, Collider, ColliderHandle, Cuboid, Pose, QueryFilter, Shape, Vector,
 };
+use steelgum::CollisionLayer;
 use steelgum::character::{Body, BodyMove, BodyShape, CharacterWorld, GroundContact, MoveLimits};
 
 use super::SceneColliders;
@@ -26,7 +29,7 @@ const GROUND_PROBE: f32 = 0.05;
 /// Which colliders a character query sees.
 #[derive(Clone, Copy)]
 pub enum ColliderFilter<'a> {
-    /// Every collider in the set.
+    /// Every collider that blocks the query's layer.
     All,
     /// Only structure pieces that have broken loose: debris.
     LoosePieces,
@@ -36,8 +39,17 @@ pub enum ColliderFilter<'a> {
 }
 
 impl SceneColliders {
-    /// Whether a collider passes the filter.
-    fn passes(&self, filter: ColliderFilter<'_>, handle: ColliderHandle) -> bool {
+    /// Whether a collider blocks `layer` and passes the filter.
+    fn passes(
+        &self,
+        layer: CollisionLayer,
+        filter: ColliderFilter<'_>,
+        handle: ColliderHandle,
+        collider: &Collider,
+    ) -> bool {
+        if !super::layers::blocks(collider, layer) {
+            return false;
+        }
         match filter {
             ColliderFilter::All => true,
             ColliderFilter::LoosePieces => self.is_loose_piece(handle),
@@ -45,13 +57,14 @@ impl SceneColliders {
         }
     }
 
-    /// Move a body by `desired` metres this tick, resolving collisions:
-    /// sliding along walls, walking up steps (loose debris included) and
+    /// Move a body by `desired` metres this tick, resolving collisions
+    /// with the objects that block `layer`: sliding along walls, walking up steps (loose debris included) and
     /// slopes within `limits` and snapping down onto the ground below.
     /// Include gravity in `desired` when the body is airborne. `seconds`
     /// is the tick length, used for slope sliding.
     pub fn move_character(
         &self,
+        layer: CollisionLayer,
         body: Body,
         desired: [f32; 3],
         limits: MoveLimits,
@@ -71,7 +84,9 @@ impl SceneColliders {
             snap_to_ground: Some(CharacterLength::Absolute(limits.snap_to_ground)),
             ..KinematicCharacterController::default()
         };
-        let keep = |handle: ColliderHandle, _: &Collider| self.passes(filter, handle);
+        let keep = |handle: ColliderHandle, collider: &Collider| {
+            self.passes(layer, filter, handle, collider)
+        };
         let query = QueryFilter::default().predicate(&keep);
         let mut touched = Vec::new();
         let movement = controller.move_shape(
@@ -89,7 +104,7 @@ impl SceneColliders {
         );
         let feet = (Vector::from_array(body.feet) + movement.translation).to_array();
         let ground = if movement.grounded {
-            self.ground_under(body.at(feet), filter)
+            self.ground_under(layer, body.at(feet), filter)
         } else {
             None
         };
@@ -102,9 +117,16 @@ impl SceneColliders {
     }
 
     /// The object right under a body's feet, and the gap down to it.
-    fn ground_under(&self, body: Body, filter: ColliderFilter<'_>) -> Option<GroundContact> {
+    fn ground_under(
+        &self,
+        layer: CollisionLayer,
+        body: Body,
+        filter: ColliderFilter<'_>,
+    ) -> Option<GroundContact> {
         let (shape, pose) = collision_shape(body);
-        let keep = |handle: ColliderHandle, _: &Collider| self.passes(filter, handle);
+        let keep = |handle: ColliderHandle, collider: &Collider| {
+            self.passes(layer, filter, handle, collider)
+        };
         let query = QueryFilter::default().predicate(&keep);
         let (handle, hit) = self.world.query_pipeline_with_filter(query).cast_shape(
             &pose,
@@ -118,17 +140,27 @@ impl SceneColliders {
         })
     }
 
-    /// Whether a body fits where it is without overlapping a collider the
-    /// filter keeps. Use it for spawn clearance and before changing stance.
+    /// Whether a body fits where it is without overlapping a collider that
+    /// blocks `layer` and that the filter keeps. Use it for spawn clearance and before changing stance.
     /// A 1 cm skin means resting on the floor or touching a wall still fits.
-    pub fn character_fits(&self, body: Body, filter: ColliderFilter<'_>) -> bool {
-        self.character_overlaps(body, filter).is_empty()
+    pub fn character_fits(
+        &self,
+        layer: CollisionLayer,
+        body: Body,
+        filter: ColliderFilter<'_>,
+    ) -> bool {
+        self.character_overlaps(layer, body, filter).is_empty()
     }
 
     /// The objects a body overlaps, ignoring the same 1 cm skin as
     /// [`Self::character_fits`], sorted by ID. With
     /// [`ColliderFilter::LoosePieces`] it lists the debris in the way.
-    pub fn character_overlaps(&self, body: Body, filter: ColliderFilter<'_>) -> Vec<String> {
+    pub fn character_overlaps(
+        &self,
+        layer: CollisionLayer,
+        body: Body,
+        filter: ColliderFilter<'_>,
+    ) -> Vec<String> {
         let [x, y, z] = body.feet;
         let inner = Body {
             shape: body.shape.shrunk(FIT_SKIN),
@@ -136,7 +168,9 @@ impl SceneColliders {
             yaw_degrees: body.yaw_degrees,
         };
         let (shape, pose) = collision_shape(inner);
-        let keep = |handle: ColliderHandle, _: &Collider| self.passes(filter, handle);
+        let keep = |handle: ColliderHandle, collider: &Collider| {
+            self.passes(layer, filter, handle, collider)
+        };
         let query = QueryFilter::default().predicate(&keep);
         let mut overlaps: Vec<String> = self
             .world
@@ -149,10 +183,11 @@ impl SceneColliders {
     }
 
     /// How far a body travels along `direction` before it touches a
-    /// collider the filter keeps, within `max_distance`. A body that starts
+    /// collider that blocks `layer` and that the filter keeps, within `max_distance`. A body that starts
     /// touching one returns zero; a zero direction returns `None`.
     pub fn cast_character(
         &self,
+        layer: CollisionLayer,
         body: Body,
         direction: [f32; 3],
         max_distance: f32,
@@ -163,7 +198,9 @@ impl SceneColliders {
             return None;
         }
         let (shape, pose) = collision_shape(body);
-        let keep = |handle: ColliderHandle, _: &Collider| self.passes(filter, handle);
+        let keep = |handle: ColliderHandle, collider: &Collider| {
+            self.passes(layer, filter, handle, collider)
+        };
         let query = QueryFilter::default().predicate(&keep);
         let (_, hit) = self.world.query_pipeline_with_filter(query).cast_shape(
             &pose,
@@ -190,11 +227,13 @@ fn collision_shape(body: Body) -> (Box<dyn Shape>, Pose) {
     (shape, pose)
 }
 
-/// The queries a `CharacterMotor` moves through: a collider set seen
-/// through a filter.
+/// The queries a `CharacterMotor` moves through: a collider set seen on
+/// one collision layer through a filter.
 #[derive(Clone, Copy)]
 pub struct CharacterQueries<'a> {
     pub colliders: &'a SceneColliders,
+    /// The layer the body moves on, usually [`CollisionLayer::Movement`].
+    pub layer: CollisionLayer,
     pub filter: ColliderFilter<'a>,
 }
 
@@ -207,16 +246,16 @@ impl CharacterWorld for CharacterQueries<'_> {
         seconds: f32,
     ) -> BodyMove {
         self.colliders
-            .move_character(body, desired, limits, seconds, self.filter)
+            .move_character(self.layer, body, desired, limits, seconds, self.filter)
     }
 
     fn body_fits(&self, body: Body) -> bool {
-        self.colliders.character_fits(body, self.filter)
+        self.colliders.character_fits(self.layer, body, self.filter)
     }
 
     fn cast_body(&self, body: Body, direction: [f32; 3], max_distance: f32) -> Option<f32> {
         self.colliders
-            .cast_character(body, direction, max_distance, self.filter)
+            .cast_character(self.layer, body, direction, max_distance, self.filter)
     }
 
     fn cast_ray(&self, origin: [f32; 3], direction: [f32; 3], max_distance: f32) -> Option<f32> {
@@ -226,7 +265,7 @@ impl CharacterWorld for CharacterQueries<'_> {
             ColliderFilter::Skip(skip) => skip(id),
         };
         self.colliders
-            .cast_ray(origin, direction, max_distance, skip)
+            .cast_ray(self.layer, origin, direction, max_distance, skip)
             .map(|hit| hit.distance)
     }
 }

@@ -2,10 +2,10 @@
 //!
 //! A group with a `structure` block turns its objects, nested groups
 //! included, into pieces that a physics backend simulates. Pieces whose faces
-//! touch are glued together. A piece that touches a solid object outside every
-//! structure, such as the floor, is glued to it as an anchor. Glue is inferred
-//! from the authored boxes, so moving a piece in the editor keeps the bonds
-//! consistent with what the author sees.
+//! touch are glued together. A piece that touches an object outside every
+//! structure that blocks movement, such as the floor, is glued to it as an
+//! anchor. Glue is inferred from the authored boxes, so moving a piece in
+//! the editor keeps the bonds consistent with what the author sees.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -83,7 +83,7 @@ pub struct Bond {
 pub enum BondEnd {
     /// Another piece of the same structure.
     Piece(String),
-    /// A solid object outside every structure, such as the floor.
+    /// An object outside every structure that blocks movement, such as the floor.
     Anchor(String),
 }
 
@@ -155,9 +155,9 @@ fn layout<'a>(
     }
     let mut pieces = Vec::with_capacity(objects.len());
     for object in &objects {
-        if !object.solid {
+        if !object.blocks.contains(crate::CollisionLayer::Movement) {
             return Err(format!(
-                "piece {:?} must be solid to be simulated",
+                "piece {:?} must block movement to be simulated",
                 object.id
             ));
         }
@@ -224,7 +224,9 @@ fn bonds(
         // Contact is measured between unrotated boxes, so a rotated object
         // does not anchor a structure.
         .filter(|object| {
-            object.solid && !object.is_rotated() && !in_structure.contains(object.id.as_str())
+            object.blocks.contains(crate::CollisionLayer::Movement)
+                && !object.is_rotated()
+                && !in_structure.contains(object.id.as_str())
         })
         .collect();
     let mut bonds = Vec::new();
@@ -287,7 +289,7 @@ fn bonds(
             })
             .ok_or_else(|| {
                 format!(
-                    "the bond between {pair} has no glue to set: they must be a piece and another piece or a solid object outside every structure, with faces touching"
+                    "the bond between {pair} has no glue to set: they must be a piece and another piece or an object outside every structure that blocks movement, with faces touching"
                 )
             })?;
         bond.glue = strength.glue;

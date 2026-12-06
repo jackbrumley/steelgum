@@ -185,7 +185,7 @@ fn the_box_stays_the_collider_of_a_bound_object() {
         steelgum::scene_links::read_scene(folder.path(), std::path::Path::new("scenes/room.json"))
             .unwrap()
             .scene;
-    assert_eq!(steelgum_physics::SceneColliders::solids(&scene).len(), 2);
+    assert_eq!(steelgum_physics::SceneColliders::new(&scene).len(), 2);
 }
 
 #[test]

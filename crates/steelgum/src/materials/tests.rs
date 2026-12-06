@@ -376,8 +376,8 @@ fn assigning_a_material_keeps_other_lines_and_stores_its_uuid() {
 #[test]
 fn a_scene_material_is_a_uuid() {
     let text = SCENE.replacen(
-        "\"solid\":true}",
-        &format!("\"solid\":true,\"material\":\"{CONCRETE}\"}}"),
+        "\"color\":[9,9,9],",
+        &format!("\"color\":[9,9,9],\"material\":\"{CONCRETE}\","),
         1,
     );
     Scene::from_json(&text).unwrap();

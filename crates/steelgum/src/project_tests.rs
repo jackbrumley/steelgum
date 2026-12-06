@@ -487,6 +487,23 @@ fn the_migration_needs_the_project_uuid_and_declared_labels() {
 }
 
 #[test]
+fn the_migration_refuses_a_binding_requirement_it_cannot_name_as_a_layer() {
+    let kind = crate::kinds::engine_kind::<ProjectManifest>().unwrap();
+    let context = crate::kinds::MigrationContext::without_project(Path::new(MANIFEST_FILE));
+    let glass = r#"{"version":1,"uuid":"01900000-0000-7000-8000-000000000000","name":"Room","scene":"room.json",
+        "gameplay_bindings":[{"scene":"room.json","role":"pane","object":"pane","requirement":"glass"}]}"#;
+    let error = kind
+        .upgrade(serde_json::from_str(glass).unwrap(), &context)
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("/gameplay_bindings/0/requirement"),
+        "{error}"
+    );
+}
+
+#[test]
 fn steelgum_json_is_a_current_manifest() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manifest = ProjectManifest::discover(&root).unwrap().unwrap();

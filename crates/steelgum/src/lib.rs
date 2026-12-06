@@ -8,6 +8,7 @@ pub mod camera;
 pub mod capture;
 pub mod character;
 pub mod check_exit;
+pub mod collision_layers;
 pub mod compatibility;
 pub mod day_cycle;
 pub mod declaration;
@@ -69,11 +70,13 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use collision_layers::{CollisionLayer, CollisionLayers};
 pub use identity::Uuid;
 
 /// The only scene version this engine reads, the registered kind
 /// `steelgum.scene`. Version 7 added the file header, the scene's `uuid`,
-/// object and group `uuid`s, and stores every reference as a UUID. Older
+/// object and group `uuid`s, stores every reference as a UUID and replaced
+/// each object's `solid` flag with the collision layers it `blocks`. Older
 /// scenes are refused with an error naming `steelgum --upgrade-project`.
 pub const SCENE_VERSION: u32 = 7;
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 128;
@@ -94,7 +97,9 @@ pub struct SceneObject {
     #[serde(serialize_with = "crate::json_text::stored_f32::array")]
     pub size: [f32; 3],
     pub color: [u8; 3],
-    pub solid: bool,
+    /// The collision layers the object blocks, such as `["camera"]` for a
+    /// ceiling that stops the camera but not movement. Empty blocks nothing.
+    pub blocks: CollisionLayers,
     /// Rotation in degrees about X, Y and Z: yaw about Y, then pitch about X,
     /// then roll about Z, so a yaw adds to any rotation already authored.
     /// `size` is measured along the rotated axes. None is unrotated.
@@ -129,8 +134,9 @@ pub struct SceneObject {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Behavior {
-    /// Lifts a solid target straight up by `lift` metres at once, the first
-    /// time the subject enters this pass-through object, and keeps it there.
+    /// Lifts a target that blocks movement straight up by `lift` metres at
+    /// once, the first time the subject enters this object, which must not
+    /// block movement, and keeps it there.
     OpenDoorOnEnter {
         /// The UUID of the door object in this scene.
         #[schemars(extend("x-steelgum-ref" = "object"))]
@@ -280,10 +286,10 @@ pub enum SceneError {
     #[error("object {0:?} needs a rotation of finite degrees")]
     InvalidRotation(String),
     #[error(
-        "trigger {0:?} needs a different, solid target without a mover and a finite positive lift"
+        "trigger {0:?} must not block movement, and needs a different target that blocks movement, has no mover and a finite positive lift"
     )]
     InvalidDoorTrigger(String),
-    #[error("scene exit {0:?} must be pass-through")]
+    #[error("scene exit {0:?} must not block movement")]
     InvalidSceneExit(String),
     #[error(
         "{0:?} has invalid properties: keys must be stable IDs and values finite numbers, true or false, or short text"
@@ -442,17 +448,19 @@ impl Scene {
         for object in self.objects() {
             match &object.behavior {
                 Some(Behavior::OpenDoorOnEnter { target, lift })
-                    if object.solid
+                    if object.blocks.contains(CollisionLayer::Movement)
                         || *target == object.uuid
-                        || self
-                            .object_by_uuid(*target)
-                            .is_none_or(|door| !door.solid || door.mover.is_some())
+                        || self.object_by_uuid(*target).is_none_or(|door| {
+                            !door.blocks.contains(CollisionLayer::Movement) || door.mover.is_some()
+                        })
                         || !lift.is_finite()
                         || *lift <= 0. =>
                 {
                     return Err(SceneError::InvalidDoorTrigger(object.id.clone()));
                 }
-                Some(Behavior::EnterScene { .. }) if object.solid => {
+                Some(Behavior::EnterScene { .. })
+                    if object.blocks.contains(CollisionLayer::Movement) =>
+                {
                     return Err(SceneError::InvalidSceneExit(object.id.clone()));
                 }
                 _ => {}
@@ -529,7 +537,7 @@ mod tests {
 
     fn object() -> String {
         format!(
-            r#"{{"id":"wall","uuid":"{WALL}","center":[0,0,1],"size":[2,3,4],"color":[123,111,22],"solid":true}}"#
+            r#"{{"id":"wall","uuid":"{WALL}","center":[0,0,1],"size":[2,3,4],"color":[123,111,22],"blocks":["movement","camera","projectiles"]}}"#
         )
     }
 

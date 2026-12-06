@@ -139,6 +139,10 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
         session.loads_assets(),
     )?;
     scene_models::plugin(&mut app, project, session.loads_assets())?;
+    scene_models::check_lens_screens(
+        app.world().resource::<scene_models::BoundModels>(),
+        &camera.screen_objects(),
+    )?;
     #[cfg(feature = "audio")]
     {
         crate::audio::SoundPlugin::new(

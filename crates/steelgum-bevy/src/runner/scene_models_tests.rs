@@ -78,6 +78,12 @@ fn spawn_boxes(world: &mut World, scene: &Scene) {
     world.spawn_batch(bundles);
 }
 
+/// The part entities of a box's bound model.
+fn parts_of(world: &World, entity: Entity) -> Vec<Entity> {
+    let root = world.entity(entity).get::<Children>().unwrap()[0];
+    world.entity(root).get::<Children>().unwrap().to_vec()
+}
+
 fn load_error(asset: &str, object: &str, decode: bool) -> String {
     let (folder, rendering) = project(asset, object);
     let mut app = app();
@@ -94,11 +100,8 @@ fn a_bound_object_draws_its_model_and_keeps_its_box() {
     let models = load(app.world_mut(), folder.path(), &rendering, true).unwrap();
     let scene = Arc::new(Scene::from_json(ROOM).unwrap());
     app.insert_resource(models)
-        .insert_resource(DisplayedScene::new("scenes/room.json", Arc::clone(&scene)))
-        .add_systems(
-            PostUpdate,
-            dress_bound_objects.before(TransformSystems::Propagate),
-        );
+        .insert_resource(DisplayedScene::new("scenes/room.json", Arc::clone(&scene)));
+    add_systems(&mut app);
     spawn_boxes(app.world_mut(), &scene);
     app.update();
 
@@ -141,13 +144,22 @@ fn a_bound_object_draws_its_model_and_keeps_its_box() {
     assert_eq!(parts.len(), 1);
     assert!(world.entity(parts[0]).contains::<Mesh3d>());
 
-    // Drawing the box again, as a scene reload does, replaces the model.
+    // A camera region's layers on the box reach the model's parts.
     let crate_entity = world
         .query::<(Entity, &SceneMesh)>()
         .iter(world)
         .find(|(_, mesh)| mesh.id == "crate")
         .unwrap()
         .0;
+    world
+        .entity_mut(crate_entity)
+        .insert(RenderLayers::layer(3));
+    app.update();
+    let world = app.world_mut();
+    let part = world.entity(parts_of(world, crate_entity)[0]);
+    assert_eq!(part.get::<RenderLayers>(), Some(&RenderLayers::layer(3)));
+
+    // Drawing the box again, as a scene reload does, replaces the model.
     world.entity_mut(crate_entity).insert(SceneMesh {
         id: "crate".into(),
         rest_y: 0.5,
@@ -208,6 +220,22 @@ fn a_model_that_cannot_be_read_names_the_file_and_the_reason() {
     };
     assert!(
         problem.contains("models/crate.preview.json") && problem.contains("parts"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn a_lens_screen_on_a_bound_object_is_refused_with_the_reason() {
+    let (folder, rendering) = project("models/crate.preview.json", "crate");
+    let mut app = app();
+    let models = load(app.world_mut(), folder.path(), &rendering, true).unwrap();
+    check_lens_screens(&models, &[("monitor", "wall")]).unwrap();
+    let problem = check_lens_screens(&models, &[("monitor", "crate")]).unwrap_err();
+    assert!(
+        problem.contains("lens monitor")
+            && problem.contains("object crate")
+            && problem.contains("models/crate.preview.json")
+            && problem.contains("scenes/room.json"),
         "{problem}"
     );
 }

@@ -15,7 +15,8 @@ use steelgum::camera::{CameraProfile, Lens, LensDisplay, LensView};
 use super::eyepiece::{self, LensOverlay, ReticleImage};
 use super::{ActiveCamera, CameraSystems, LayerPlan, Reported};
 use crate::runner::logic::SceneLogic;
-use crate::scene::{SceneMesh, authored_rotation};
+use crate::runner::scene_models::BoundModels;
+use crate::scene::{DisplayedScene, SceneMesh, authored_rotation};
 use steelgum_platform::error_chain::ErrorChain;
 
 /// The 2D layer lens overlays draw on, below the prompt's 30 and the
@@ -239,19 +240,33 @@ fn report_reticles(
 }
 
 /// Show each object lens's image on its scene object, unlit, once the
-/// object's mesh exists.
+/// object's mesh exists. An object drawn by a bound model has no box mesh
+/// to show it on: the runner refuses that at start, and reports it here
+/// for a scene that binds one later.
 fn dress_screens(
     mut commands: Commands,
     lenses: Res<Lenses>,
+    bound: Option<Res<BoundModels>>,
+    displayed: Option<Res<DisplayedScene>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     meshes: Query<(Entity, &SceneMesh), Without<LensScreen>>,
+    mut reported: Local<Reported>,
 ) {
     for (entity, mesh) in &meshes {
-        let Some((_, image)) = lenses.0.iter().find(|(lens, _)| {
+        let Some((lens, image)) = lenses.0.iter().find(|(lens, _)| {
             matches!(&lens.display, LensDisplay::Object { object } if *object == mesh.id)
         }) else {
             continue;
         };
+        let model = bound
+            .as_deref()
+            .zip(displayed.as_deref())
+            .and_then(|(bound, displayed)| bound.scene(displayed.path())?.get(&mesh.id));
+        if let Some(model) = model {
+            reported.once(screen_on_bound_model(&lens.id, &mesh.id, model.asset()));
+            commands.entity(entity).insert(LensScreen);
+            continue;
+        }
         let material = materials.add(StandardMaterial {
             base_color_texture: Some(image.clone()),
             unlit: true,
@@ -261,4 +276,14 @@ fn dress_screens(
             .entity(entity)
             .insert((LensScreen, MeshMaterial3d(material)));
     }
+}
+
+/// Why a lens cannot show on an object drawn by a bound model.
+pub(crate) fn screen_on_bound_model(lens: &str, object: &str, asset: &std::path::Path) -> String {
+    format!(
+        "lens {lens} shows its image on object {object}, which draws the bound model {}; \
+         a lens screen draws on the object's box, so remove the binding or show the lens \
+         on another object",
+        asset.display()
+    )
 }

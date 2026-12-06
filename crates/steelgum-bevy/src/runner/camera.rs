@@ -53,6 +53,7 @@ mod trim;
 
 pub use layers::LayerPlan;
 pub use lens::LensCamera;
+pub(crate) use lens::screen_on_bound_model;
 
 /// The entity the camera follows: the game's player, or whatever it
 /// views. A game keeps exactly one while a rig needs it. Its `Transform`
@@ -228,6 +229,25 @@ impl CameraPlugin {
             .map(|(_, profile)| LayerPlan::new(profile).lit())
             .into_iter()
             .flatten()
+            .collect()
+    }
+}
+
+impl CameraPlugin {
+    /// Each lens that shows its image on a scene object, as lens and object IDs.
+    pub(crate) fn screen_objects(&self) -> Vec<(&str, &str)> {
+        let Some((_, profile)) = &self.profile else {
+            return Vec::new();
+        };
+        profile
+            .lenses
+            .iter()
+            .filter_map(|lens| match &lens.display {
+                steelgum::camera::LensDisplay::Object { object } => {
+                    Some((lens.id.as_str(), object.as_str()))
+                }
+                _ => None,
+            })
             .collect()
     }
 }

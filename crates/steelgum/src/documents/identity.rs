@@ -57,6 +57,11 @@ pub struct IdentityChange {
 }
 
 impl IdentityChange {
+    /// What the record or file is, such as a preview model.
+    pub fn kind(&self) -> IdKind {
+        self.kind
+    }
+
     pub fn action(&self) -> IdentityAction {
         self.action
     }
@@ -81,9 +86,9 @@ pub(super) struct Edited<'a> {
     pub headed: bool,
     /// The document before the patch, or `None` when the edit creates it.
     pub before: Option<&'a Value>,
-    /// Whether the document's kind stores the file's own UUID at the top
-    /// level, which a create mints and an edit never changes.
-    pub file_uuid: bool,
+    /// What the file's own UUID names, for a kind that stores it at the
+    /// top level, which a create mints and an edit never changes.
+    pub file_uuid: Option<IdKind>,
 }
 
 /// One record in a document: its kind, label and UUID.
@@ -181,9 +186,9 @@ impl Edited<'_> {
         node: &mut Node,
         after: &Value,
     ) -> Result<Option<IdentityChange>, DocumentError> {
-        if !self.file_uuid {
+        let Some(file_kind) = self.file_uuid else {
             return Ok(None);
-        }
+        };
         let at = format!("/{FILE_UUID_FIELD}");
         let stored = after.get(FILE_UUID_FIELD);
         let Some(before) = self.before else {
@@ -199,7 +204,7 @@ impl Edited<'_> {
             return Ok(Some(IdentityChange {
                 pointer: String::new(),
                 action: IdentityAction::Minted,
-                kind: IdKind::Asset,
+                kind: file_kind,
                 id: self.path.to_string_lossy().replace('\\', "/"),
                 uuid,
             }));
@@ -428,9 +433,25 @@ pub(super) fn settle(
         schemas: &schemas,
         headed: engine.or(declared).is_some(),
         before: before.as_ref(),
-        file_uuid: engine.or(declared).is_some_and(Kind::carries_file_uuid),
+        file_uuid: engine
+            .or(declared)
+            .filter(|kind| kind.carries_file_uuid())
+            .map(file_id_kind),
     }
     .settle(node)
+}
+
+/// What a minted file UUID names in the identity report: a preview model
+/// or a scene by its own kind, any other file as an asset.
+fn file_id_kind(kind: &Kind) -> IdKind {
+    let id = kind.id();
+    if id == crate::rendering::model::PreviewModel::ID {
+        IdKind::PreviewModel
+    } else if id == crate::SceneDocument::ID {
+        IdKind::Scene
+    } else {
+        IdKind::Asset
+    }
 }
 
 /// The engine kind a document is by its place: the manifest's by its fixed

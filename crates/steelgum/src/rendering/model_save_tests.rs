@@ -65,6 +65,7 @@ fn a_new_file_gets_its_header_and_a_minted_uuid() {
         panic!("one identity change: {:?}", receipt.identity);
     };
     assert_eq!(minted.action(), IdentityAction::Minted);
+    assert_eq!(minted.kind(), crate::references::IdKind::PreviewModel);
     assert_eq!(minted.id(), PREVIEW);
     let value = stored(root);
     assert_eq!(value["kind"], PreviewModel::ID);

@@ -100,6 +100,38 @@ impl Uuid {
         }
         Ok(Self(parsed))
     }
+
+    /// Parse a version 7 UUID written in source, such as a registry ID.
+    ///
+    /// It runs at compile time in a `const` or `static` item, so a
+    /// malformed, nil or non-version-7 UUID fails the build. Only tools
+    /// mint these (`cargo dev mint-uuid`), so a derived version 5 UUID is
+    /// refused too.
+    ///
+    /// ```compile_fail
+    /// const BROKEN: steelgum::Uuid = steelgum::Uuid::parse_const("not-a-uuid");
+    /// ```
+    pub const fn parse_const(text: &'static str) -> Self {
+        if !is_canonical(text) {
+            panic!(
+                "a UUID in source must be 36 lowercase hexadecimal characters with hyphens at 8-4-4-4-12"
+            );
+        }
+        let parsed = match uuid::Uuid::try_parse(text) {
+            Ok(parsed) => parsed,
+            Err(_) => panic!("a UUID in source must parse as an RFC 9562 UUID"),
+        };
+        if parsed.is_nil() {
+            panic!("a UUID in source must not be the nil UUID");
+        }
+        if parsed.get_version_num() != MINTED_VERSION {
+            panic!("a UUID in source must be version 7: mint one with `cargo dev mint-uuid`");
+        }
+        if !matches!(parsed.get_variant(), uuid::Variant::RFC4122) {
+            panic!("a UUID in source must have the RFC 9562 variant bits");
+        }
+        Self(parsed)
+    }
 }
 
 impl fmt::Display for Uuid {
@@ -153,10 +185,22 @@ impl schemars::JsonSchema for Uuid {
 /// digits, `-` and `_`, and not shaped like a UUID. Tool input reads a
 /// UUID-shaped string as a UUID, so a label in that shape could never be
 /// looked up.
-pub fn valid_label(label: &str) -> bool {
-    !label.is_empty()
-        && label.bytes().all(|byte| name_byte(byte) || byte == b'_')
-        && !is_uuid_shaped(label)
+///
+/// It is a `const fn` so a typed ID such as a kind ID can check its label
+/// when the build evaluates the constant.
+pub const fn valid_label(label: &str) -> bool {
+    let bytes = label.as_bytes();
+    if bytes.is_empty() || is_uuid_shaped(label) {
+        return false;
+    }
+    let mut at = 0;
+    while at < bytes.len() {
+        if !name_byte(bytes[at]) && bytes[at] != b'_' {
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
 /// Whether `stem` is a valid name for a file a tool writes, such as a
@@ -170,7 +214,7 @@ pub fn valid_file_stem(stem: &str) -> bool {
 }
 
 /// The characters labels and file stems share.
-fn name_byte(byte: u8) -> bool {
+const fn name_byte(byte: u8) -> bool {
     byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
 }
 
@@ -207,20 +251,55 @@ impl fmt::Display for Lookup {
 }
 
 /// Hyphens at 8-4-4-4-12 and hexadecimal digits elsewhere, in either case.
-fn is_uuid_shaped(text: &str) -> bool {
-    text.len() == CANONICAL_LENGTH
-        && text.bytes().enumerate().all(|(at, byte)| {
-            if HYPHENS.contains(&at) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit()
-            }
-        })
+///
+/// Written with `while` loops so [`Uuid::parse_const`] can run it at
+/// compile time.
+const fn is_uuid_shaped(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() != CANONICAL_LENGTH {
+        return false;
+    }
+    let mut at = 0;
+    while at < bytes.len() {
+        let fits = if is_hyphen_position(at) {
+            bytes[at] == b'-'
+        } else {
+            bytes[at].is_ascii_hexdigit()
+        };
+        if !fits {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether the canonical text form has a hyphen at byte `at`.
+const fn is_hyphen_position(at: usize) -> bool {
+    let mut index = 0;
+    while index < HYPHENS.len() {
+        if HYPHENS[index] == at {
+            return true;
+        }
+        index += 1;
+    }
+    false
 }
 
 /// The UUID shape with lowercase hexadecimal digits only.
-fn is_canonical(text: &str) -> bool {
-    is_uuid_shaped(text) && !text.bytes().any(|byte| byte.is_ascii_uppercase())
+const fn is_canonical(text: &str) -> bool {
+    if !is_uuid_shaped(text) {
+        return false;
+    }
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at].is_ascii_uppercase() {
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
 #[cfg(test)]

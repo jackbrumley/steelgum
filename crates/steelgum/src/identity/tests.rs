@@ -185,3 +185,49 @@ fn json_schema_types_a_uuid_string_the_validator_accepts() {
     assert_eq!(value["maxLength"], 36);
     crate::json_schema::check_schema(value).unwrap();
 }
+
+/// Built in a `const` item, so this file only compiles while
+/// [`Uuid::parse_const`] accepts a minted UUID at compile time.
+const IN_SOURCE: Uuid = Uuid::parse_const(PROJECT);
+
+#[test]
+fn parses_a_version_7_uuid_written_in_source() {
+    assert_eq!(IN_SOURCE, project());
+    assert_eq!(IN_SOURCE.to_string(), PROJECT);
+}
+
+#[test]
+#[should_panic(expected = "must be 36 lowercase hexadecimal characters")]
+fn refuses_a_malformed_uuid_in_source() {
+    Uuid::parse_const("01938a4e-7c2f-7b31-9d4e-5a6b7c8d9e0");
+}
+
+#[test]
+#[should_panic(expected = "must be 36 lowercase hexadecimal characters")]
+fn refuses_an_uppercase_uuid_in_source() {
+    Uuid::parse_const("01938A4E-7C2F-7B31-9D4E-5A6B7C8D9E0F");
+}
+
+#[test]
+#[should_panic(expected = "must not be the nil UUID")]
+fn refuses_the_nil_uuid_in_source() {
+    Uuid::parse_const("00000000-0000-0000-0000-000000000000");
+}
+
+#[test]
+#[should_panic(expected = "must be version 7")]
+fn refuses_a_derived_version_5_uuid_in_source() {
+    Uuid::parse_const(DERIVED);
+}
+
+#[test]
+#[should_panic(expected = "must be version 7")]
+fn refuses_the_max_uuid_in_source() {
+    Uuid::parse_const("ffffffff-ffff-ffff-ffff-ffffffffffff");
+}
+
+#[test]
+#[should_panic(expected = "must have the RFC 9562 variant bits")]
+fn refuses_a_version_7_uuid_with_another_variant_in_source() {
+    Uuid::parse_const("01938a4e-7c2f-7b31-cd4e-5a6b7c8d9e0f");
+}

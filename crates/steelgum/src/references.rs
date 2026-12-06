@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::identity::Uuid;
+use crate::identity::index::kind_identity;
+use crate::identity::{Lookup, Uuid};
+use steelgum_platform::error_chain::ErrorChain;
 
 pub(crate) mod code;
 mod deleted;
@@ -35,7 +37,9 @@ pub use code::CodeReference;
 pub use deleted::{Dangling, dangling_references};
 pub use files::{CodeSearched, Searched};
 pub use kinds::{IdKind, RefKind};
-pub use rename::{Change, FileChange, RenamePlan, RenameRequest, RenameScenes, rename_id};
+pub use rename::{
+    Change, FileChange, RenamePlan, RenameRequest, RenameScenes, RenamedRecord, rename_id,
+};
 
 use files::SearchedFiles;
 
@@ -85,6 +89,8 @@ pub struct Problem {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
+    /// A label, a project-relative path for scenes and files, or a record's
+    /// UUID. A UUID finds that one record and every reference to it.
     pub id: String,
     /// Only references to this kind of ID. Untyped and code matches are always kept.
     #[serde(default)]
@@ -110,20 +116,23 @@ enum Scenes {
 /// delete's own question, which may cover several scenes.
 #[derive(Clone, Debug)]
 struct Search {
+    /// The label: what references by label, untyped data and code spell.
     id: String,
+    /// The one record a search by UUID names. A place that stores a UUID
+    /// matches by it; a place that names a label matches `id` in scope.
+    uuid: Option<Uuid>,
     kind: Option<IdKind>,
     scenes: Scenes,
 }
 
-impl From<&Query> for Search {
-    fn from(query: &Query) -> Self {
+impl Search {
+    /// A search by label, in `scenes`.
+    fn label(id: &str, kind: Option<IdKind>, scenes: Scenes) -> Self {
         Self {
-            id: query.id.clone(),
-            kind: query.kind,
-            scenes: match &query.scene {
-                Some(scene) => Scenes::Only(BTreeSet::from([scene.clone()])),
-                None => Scenes::Every,
-            },
+            id: id.to_owned(),
+            uuid: None,
+            kind,
+            scenes,
         }
     }
 }
@@ -131,7 +140,14 @@ impl From<&Query> for Search {
 /// Every definition and reference of one ID.
 #[derive(Clone, Debug, Serialize)]
 pub struct ReferenceReport {
+    /// The label searched for: the query's, or the label of the record a
+    /// UUID names.
     pub id: String,
+    /// The record's UUID: the query's, or the one UUID every definition of
+    /// the label shares. `None` when the label names several records or
+    /// one without a UUID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<Uuid>,
     pub definitions: Vec<Reference>,
     pub references: Vec<Reference>,
     /// Exact string matches in data Steelgum has no types for. They may or
@@ -166,12 +182,21 @@ pub enum ReferenceError {
     },
 }
 
-/// Find every definition of and reference to `query.id` in the project at `root`.
+/// Find every definition of and reference to `query.id`, a label or a
+/// UUID, in the project at `root`.
 pub fn find_references(root: &Path, query: &Query) -> Result<ReferenceReport, ReferenceError> {
-    if query.id.is_empty() {
-        return Err(ReferenceError::Invalid("the ID to find is empty".into()));
-    }
-    Ok(Index::load(root)?.report(&Search::from(query), query.verbose))
+    let lookup = Lookup::parse(&query.id)
+        .map_err(|error| ReferenceError::Invalid(ErrorChain(&error).to_string()))?;
+    let scenes = match &query.scene {
+        Some(scene) => Scenes::Only(BTreeSet::from([scene.clone()])),
+        None => Scenes::Every,
+    };
+    let index = Index::load(root)?;
+    let search = match lookup {
+        Lookup::Label(label) => Search::label(&label, query.kind, scenes),
+        Lookup::Uuid(uuid) => index.search_uuid(uuid, query.kind, &scenes)?,
+    };
+    Ok(index.report(&search, query.verbose))
 }
 
 /// A project's searched files and their typed references, read once so a
@@ -220,8 +245,20 @@ impl Index {
         let mut problems = self.problems.clone();
         problems.extend(data_problems);
         problems.sort_by(|a, b| a.file.cmp(&b.file));
+        let uuids: BTreeSet<Option<Uuid>> = (definitions.iter())
+            .map(|definition| definition.uuid)
+            .collect();
+        let uuid = match (
+            search.uuid,
+            uuids.into_iter().collect::<Vec<_>>().as_slice(),
+        ) {
+            (Some(uuid), _) => Some(uuid),
+            (None, [only]) => *only,
+            (None, _) => None,
+        };
         ReferenceReport {
             id: search.id.clone(),
+            uuid,
             definitions,
             references,
             untyped,
@@ -235,18 +272,72 @@ impl Index {
     fn typed(&self, search: &Search) -> (Vec<Reference>, Vec<Reference>) {
         self.typed
             .iter()
-            .filter(|reference| reference.id == search.id && search.keeps(reference))
+            .filter(|reference| search.matches(reference))
             .cloned()
             .partition(|reference| reference.kind.is_definition())
     }
 
+    /// The search for the one record `uuid` names: its label, kind and,
+    /// for an object or group, its scene.
+    fn search_uuid(
+        &self,
+        uuid: Uuid,
+        kind: Option<IdKind>,
+        scenes: &Scenes,
+    ) -> Result<Search, ReferenceError> {
+        let typed = (self.typed.iter())
+            .find(|reference| reference.kind.is_definition() && reference.uuid == Some(uuid))
+            .and_then(|definition| {
+                Some((
+                    definition.id.clone(),
+                    definition.target?,
+                    definition.file.clone(),
+                ))
+            });
+        let file = || {
+            let path = self.files.identified.as_ref()?.path(uuid).ok()?;
+            Some((
+                path.to_string_lossy().into_owned(),
+                IdKind::Asset,
+                path.to_owned(),
+            ))
+        };
+        let (label, found, file) = typed.or_else(file).ok_or_else(|| {
+            ReferenceError::Invalid(format!("no record in the project has the UUID {uuid}"))
+        })?;
+        if let Some(kind) = kind.filter(|kind| *kind != found) {
+            return Err(ReferenceError::Invalid(format!(
+                "{uuid} is a {}, not a {}",
+                kind_identity(found).noun,
+                kind_identity(kind).noun
+            )));
+        }
+        let scenes = match found {
+            IdKind::Object => {
+                if let Scenes::Only(only) = scenes
+                    && !only.contains(&file)
+                {
+                    return Err(ReferenceError::Invalid(format!(
+                        "{uuid} is in {}, not in {}",
+                        file.display(),
+                        path_list(only)
+                    )));
+                }
+                Scenes::Only(BTreeSet::from([file]))
+            }
+            _ => Scenes::Every,
+        };
+        Ok(Search {
+            id: label,
+            uuid: Some(uuid),
+            kind: Some(found),
+            scenes,
+        })
+    }
+
     /// The scenes that define an object or group `id`.
     fn defining_scenes(&self, id: &str) -> BTreeSet<PathBuf> {
-        let everywhere = Search {
-            id: id.to_owned(),
-            kind: Some(IdKind::Object),
-            scenes: Scenes::Every,
-        };
+        let everywhere = Search::label(id, Some(IdKind::Object), Scenes::Every);
         let (definitions, _) = self.typed(&everywhere);
         definitions
             .into_iter()
@@ -313,6 +404,16 @@ pub(crate) struct ProjectScan {
 }
 
 impl Search {
+    /// Whether a typed place names what the search looks for. A place that
+    /// stores a UUID matches a search by UUID exactly; any other place
+    /// matches the label within the search's kind and scenes.
+    fn matches(&self, reference: &Reference) -> bool {
+        match (self.uuid, reference.uuid) {
+            (Some(wanted), Some(stored)) => wanted == stored,
+            _ => reference.id == self.id && self.keeps(reference),
+        }
+    }
+
     fn keeps(&self, reference: &Reference) -> bool {
         let Some(target) = reference.target else {
             return true;

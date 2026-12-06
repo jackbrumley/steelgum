@@ -183,6 +183,7 @@ pub(crate) fn scene_ops_reply(
     through_window: bool,
 ) -> Result<Value> {
     let after = steelgum::Scene::from_json(&receipt.after)?;
+    let before = steelgum::Scene::from_json(&receipt.before)?;
     let touched: Vec<_> = receipt
         .created
         .iter()
@@ -199,10 +200,11 @@ pub(crate) fn scene_ops_reply(
         "applied": true,
         "scene": scene,
         "working_sha256": scene_sha256(&receipt.after),
-        "created": receipt.created,
-        "changed": receipt.changed,
-        "deleted": receipt.deleted,
-        "emptied_groups": receipt.emptied_groups,
+        "scene_uuid": after.uuid(),
+        "created": records(&after, &receipt.created)?,
+        "changed": records(&after, &receipt.changed)?,
+        "deleted": records(&before, &receipt.deleted)?,
+        "emptied_groups": records(&before, &receipt.emptied_groups)?,
         "notes": receipt.notes(),
         "select": receipt.select,
         "objects": touched,
@@ -215,6 +217,20 @@ pub(crate) fn scene_ops_reply(
             "No Steelgum window showed this scene, so the file was written directly. Use Git to revert it."
         },
     }))
+}
+
+/// Each object or group a batch named, as `{id, uuid}` from the scene
+/// that holds it.
+fn records(scene: &steelgum::Scene, labels: &[String]) -> Result<Vec<Value>> {
+    labels
+        .iter()
+        .map(|label| {
+            let uuid = scene
+                .uuid_of(label)
+                .with_context(|| format!("The batch reported {label:?}, which the scene lacks"))?;
+            Ok(json!({"id": label, "uuid": uuid}))
+        })
+        .collect()
 }
 
 fn read_documents(root: &Path, args: DocumentsArgs) -> Result<Value> {
@@ -256,7 +272,7 @@ pub(super) fn logic_schemas() -> (Value, Value) {
     let nullable = |schema: Value| json!({"anyOf": [schema, {"type": "null"}]});
     (
         nullable(steelgum::logic::Mover::schema()),
-        nullable(steelgum::interaction::Interactable::schema()),
+        nullable(steelgum::interaction::InteractableInput::input_schema()),
     )
 }
 
@@ -314,7 +330,7 @@ pub(super) fn definitions() -> Vec<Value> {
         - duplicate_group: group; optional offset, name\n\
         - move: ids, offset; rotate: ids, yaw_degrees, optional pivot [x, z] (default: their centre)\n\
         - set_environment: environment (null removes it, so the project's lighting applies)\n\
-        rotation is [x, y, z] degrees applied as yaw (y), then pitch (x), then roll (z); size is along the rotated axes. Behaviors: {\"kind\":\"activate\",\"target\":ID,\"on\":\"enter\" or \"interact\"} activates the target's mover while the player is inside this pass-through object, or each time the player uses this object's interactable; {\"kind\":\"open_door_on_enter\",\"target\":ID,\"lift\":M} lifts a solid target without a mover at once; {\"kind\":\"enter_scene\",\"scene\":PATH,\"arrival\":ID}. A target, scene or arrival may be a label (or scene path) or a UUID; the scene stores UUIDs, so a batch can create a door and its trigger together. A mover moves its object and collider when activated; an interactable shows a prompt naming its input action's key and sends an interaction when the action is pressed (their fields are in the schema). Lights: {\"kind\":\"point\",\"color\":RGB,\"intensity\":LUMENS,\"range\":M} or {\"kind\":\"spot\",...,\"cone_degrees\":D}, a spot shining along the object's local -Y. Environment: {\"sun\":{\"position\":{\"kind\":\"time_of_day\",\"hour\":H,\"latitude_degrees\":L,\"day_of_year\":N,\"north_degrees\":D} or {\"kind\":\"direction\",\"from\":[x,y,z]},\"color\":RGB,\"illuminance\":LUX,\"shadows\":B},\"ambient\":{\"color\":RGB,\"brightness\":N},\"sky\":{\"kind\":\"color\",\"color\":RGB} or {\"kind\":\"gradient\",\"zenith\":RGB,\"horizon\":RGB},\"fog\":{\"color\":RGB,\"start\":M,\"end\":M}}. Every object and group gets a UUID when created or duplicated; never send one. Problems name a JSON Pointer, such as /objects/3/mover/speed. If an open Steelgum window shows the scene, the batch enters its Undo history.",
+        rotation is [x, y, z] degrees applied as yaw (y), then pitch (x), then roll (z); size is along the rotated axes. Behaviors: {\"kind\":\"activate\",\"target\":ID,\"on\":\"enter\" or \"interact\"} activates the target's mover while the player is inside this pass-through object, or each time the player uses this object's interactable; {\"kind\":\"open_door_on_enter\",\"target\":ID,\"lift\":M} lifts a solid target without a mover at once; {\"kind\":\"enter_scene\",\"scene\":PATH,\"arrival\":ID}. A target, scene or arrival may be a label (or scene path) or a UUID; the scene stores UUIDs, so a batch can create a door and its trigger together. A mover moves its object and collider when activated; an interactable shows a prompt naming its input action's key and sends an interaction when the action is pressed; its action is an input action's label or UUID from steelgum.json's input section, stored as the UUID (their fields are in the schema). Lights: {\"kind\":\"point\",\"color\":RGB,\"intensity\":LUMENS,\"range\":M} or {\"kind\":\"spot\",...,\"cone_degrees\":D}, a spot shining along the object's local -Y. Environment: {\"sun\":{\"position\":{\"kind\":\"time_of_day\",\"hour\":H,\"latitude_degrees\":L,\"day_of_year\":N,\"north_degrees\":D} or {\"kind\":\"direction\",\"from\":[x,y,z]},\"color\":RGB,\"illuminance\":LUX,\"shadows\":B},\"ambient\":{\"color\":RGB,\"brightness\":N},\"sky\":{\"kind\":\"color\",\"color\":RGB} or {\"kind\":\"gradient\",\"zenith\":RGB,\"horizon\":RGB},\"fog\":{\"color\":RGB,\"start\":M,\"end\":M}}. Every object and group gets a UUID when created or duplicated; never send one. Problems name a JSON Pointer, such as /objects/3/mover/speed. If an open Steelgum window shows the scene, the batch enters its Undo history.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["scene", "expected_sha256", "ops"],
@@ -345,7 +361,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": EDIT_DOCUMENT_TOOL,
-            "description": "Patch a JSON document from steelgum_documents. Pass its sha256; a changed file is rejected. Omit expected_sha256 to create a new playtest route or folder document from initial, then patch. The result is checked with Steelgum's rules (steelgum.json must load, including input binding conflicts; a route's scene and objects must exist), then the game's JSON Schema, then the game's check command, before one write that keeps unchanged text. A document of a registered kind is checked against its kind's schema and rules, and an older version is upgraded. Patch operations are RFC 6902 (add, remove, replace, move, copy, test) plus upsert {path, key, value}, which replaces the array item whose key matches or appends, and merge {path, value}, an RFC 7396 merge where null removes a field. The result lists each written value before and after in `changes`.",
+            "description": "Patch a JSON document from steelgum_documents. Pass its sha256; a changed file is rejected. Omit expected_sha256 to create a new playtest route or folder document from initial, then patch. The result is checked with Steelgum's rules (steelgum.json must load, including input binding conflicts; a route's scene and objects must exist), then the game's JSON Schema, then the game's check command, before one write that keeps unchanged text. A document of a registered kind is checked against its kind's schema and rules; an older version is refused and names steelgum --upgrade-project, and a patch that changes `kind` or `version` is refused. Identity: never send a `uuid` for a new record; every new record gets a minted UUID, listed under `identity` with action minted (provisional in a dry run, because the real edit mints its own). A patch that changes or removes an existing record's `uuid`, or leaves a record without the `uuid` it had (such as an upsert of a whole record that omits it), is refused; a copied record must drop its `uuid` to get a new one. A reference field may hold a label or a UUID: a label is resolved to the UUID of the record it names (in the same document when the document defines that kind of record, such as an input action's context; a project file by its path through its .uid sidecar; anything else through the project index) and listed under `identity` with action resolved, giving id and uuid. Patch operations are RFC 6902 (add, remove, replace, move, copy, test) plus upsert {path, key, value}, which replaces the array item whose key matches or appends, and merge {path, value}, an RFC 7396 merge where null removes a field. The result lists each written value before and after in `changes`.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["document"],

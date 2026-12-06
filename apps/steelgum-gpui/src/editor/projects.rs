@@ -11,7 +11,7 @@ use steelgum::{
 
 use crate::ui::LineInput;
 
-use super::recent::{RecentProject, forget_active_project, recent_projects};
+use super::recent::{ProjectLoadError, RecentProject, forget_active_project, recent_projects};
 use super::{
     LoadedProject, Project, ReviewWindow, RunState, SourceWatch, Tool, first_selection, starter,
 };
@@ -441,23 +441,32 @@ impl ReviewWindow {
                 },
                 None => Ok(None),
             };
-            let loaded = cx
+            let (folder, loaded) = cx
                 .background_executor()
                 .spawn(async move {
-                    let loaded = match action {
-                        ProjectAction::Open => selected?
-                            .map(|path| LoadedProject::read(path, None))
-                            .transpose()?,
-                        ProjectAction::Create(name) => selected?
-                            .map(|path| starter::create(path, &name))
-                            .transpose()?,
-                        ProjectAction::Path(path) => Some(LoadedProject::read(path, None)?),
-                        ProjectAction::Recent(entry) => Some(entry.load()?),
-                        _ => unreachable!(
-                            "project actions requiring no picker are handled before loading"
-                        ),
+                    let folder = match &action {
+                        ProjectAction::Open => selected.as_ref().ok().cloned().flatten(),
+                        ProjectAction::Path(path) => Some(path.clone()),
+                        ProjectAction::Recent(entry) => Some(entry.worktree.clone()),
+                        _ => None,
                     };
-                    Ok::<_, anyhow::Error>(loaded)
+                    let loaded = (|| {
+                        Ok::<_, anyhow::Error>(match action {
+                            ProjectAction::Open => selected?
+                                .map(|path| LoadedProject::read(path, None))
+                                .transpose()?,
+                            ProjectAction::Create(name) => selected?
+                                .map(|path| starter::create(path, &name))
+                                .transpose()?,
+                            ProjectAction::Path(path) => Some(LoadedProject::read(path, None)?),
+                            ProjectAction::Recent(entry) => Some(entry.load()?),
+                            _ => unreachable!(
+                                "project actions requiring no picker are handled before loading"
+                            ),
+                        })
+                    })();
+                    let loaded = loaded.map_err(|error| LoadFailure::new(folder.as_deref(), error));
+                    (folder, loaded)
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
@@ -468,12 +477,57 @@ impl ReviewWindow {
                         view.remember_project();
                     }
                     Ok(None) => {}
-                    Err(error) => view.status = Some(ErrorChain(error.as_ref()).to_string()),
+                    Err(failure) => {
+                        view.status = Some(failure.notice());
+                        view.last_project_error = folder.map(|path| ProjectLoadError {
+                            path,
+                            message: failure.message,
+                        });
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Upgrade the files of the project at `path`, of the project that last
+    /// failed to load, or of the open project, then open it. A dry run only
+    /// reports the plan in the status line.
+    pub(super) fn upgrade_project_files(
+        &mut self,
+        path: Option<PathBuf>,
+        dry_run: bool,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        if let Some(reason) = self.project_switch_blocked() {
+            anyhow::bail!("{reason}.");
+        }
+        let failed = self
+            .last_project_error
+            .as_ref()
+            .map(|error| error.path.clone());
+        let open = self.project.source.as_ref().map(|(root, _)| root.clone());
+        let root = path.or(failed).or(open).ok_or_else(|| {
+            anyhow!("No project is open or failed to load. Name the project folder with path.")
+        })?;
+        let upgrade = steelgum::kinds::upgrade_project(&root, dry_run).map_err(|error| {
+            anyhow!(
+                "Could not upgrade {}: {}",
+                root.display(),
+                ErrorChain(&error)
+            )
+        })?;
+        self.status = Some(crate::upgrade_cli::text(&upgrade));
+        cx.notify();
+        if dry_run || upgrade.is_current() {
+            return Ok(());
+        }
+        let status = self.status.clone();
+        self.open_project_for_command(ProjectAction::Path(root), cx)?;
+        // Opening clears the status; keep the upgrade report in view.
+        self.status = status;
+        Ok(())
     }
 
     pub(super) fn remember_project(&mut self) {
@@ -518,5 +572,36 @@ impl ReviewWindow {
         self.tool = None;
         self.closing_pane = None;
         self.apply_scene_start_camera();
+    }
+}
+
+/// Why a project did not open, and whether upgrading its files would help.
+struct LoadFailure {
+    message: String,
+    /// The upgrade's plan, when the project's files are at older versions.
+    upgradable: Option<usize>,
+}
+
+impl LoadFailure {
+    fn new(folder: Option<&Path>, error: anyhow::Error) -> Self {
+        // A dry run finds out whether older files are why it failed.
+        let upgradable = folder
+            .and_then(|folder| steelgum::kinds::upgrade_project(folder, true).ok())
+            .filter(|plan| !plan.is_current())
+            .map(|plan| plan.files.len());
+        Self {
+            message: ErrorChain(error.as_ref()).to_string(),
+            upgradable,
+        }
+    }
+
+    fn notice(&self) -> String {
+        match self.upgradable {
+            Some(files) => format!(
+                "{} An older Steelgum wrote {files} of its files: run Upgrade Project Files from the command palette (project.upgrade) to upgrade and open it.",
+                self.message
+            ),
+            None => self.message.clone(),
+        }
     }
 }

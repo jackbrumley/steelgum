@@ -87,6 +87,38 @@ impl Node {
         }
     }
 
+    /// Convert `value` with object keys in the order `order` writes them, for
+    /// a document a type describes only in part, such as a playtest route
+    /// whose game-owned fields the type does not list. Keys `order` lacks
+    /// follow in the value's own order. Every value comes from `value`, so
+    /// no field the type leaves out is lost.
+    pub fn ordered_like(value: &serde_json::Value, order: &Self) -> Self {
+        use serde_json::Value;
+        match (value, order) {
+            (Value::Object(map), Self::Object(ordered)) => {
+                let known = ordered.iter().filter_map(|(key, order)| {
+                    map.get(key)
+                        .map(|value| (key.clone(), Self::ordered_like(value, order)))
+                });
+                let rest = map
+                    .iter()
+                    .filter(|(key, _)| !ordered.iter().any(|(name, _)| name == *key))
+                    .map(|(key, value)| (key.clone(), Self::from_value(value)));
+                Self::Object(known.chain(rest).collect())
+            }
+            (Value::Array(items), Self::Array(ordered)) if items.len() == ordered.len() => {
+                Self::Array(
+                    items
+                        .iter()
+                        .zip(ordered)
+                        .map(|(item, order)| Self::ordered_like(item, order))
+                        .collect(),
+                )
+            }
+            _ => Self::from_value(value),
+        }
+    }
+
     /// Serialize a typed value, keeping its field order. Whole floats are
     /// written as integers (`5`, not `5.0`), as authored files write them.
     pub fn from_serialize(value: &impl Serialize) -> Result<Self, serde_json::Error> {

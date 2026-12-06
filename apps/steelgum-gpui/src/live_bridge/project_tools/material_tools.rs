@@ -16,6 +16,7 @@ use steelgum::scene_links::read_scene;
 
 use super::manifest;
 use crate::editor::scene_sha256;
+use steelgum::identity::Uuid;
 use steelgum_platform::error_chain::ErrorChain;
 
 pub(in crate::live_bridge) const MATERIALS_TOOL: &str = "steelgum_materials";
@@ -53,7 +54,7 @@ pub(in crate::live_bridge) fn summary(name: &str, value: &Value) -> Option<Strin
         )),
         ASSIGN_MATERIAL_TOOL => Some(format!(
             "Set the material of {} object(s) in {} to {}",
-            value["object_ids"].as_array().map_or(0, Vec::len),
+            value["objects"].as_array().map_or(0, Vec::len),
             text(&value["scene"]),
             value["material"].as_str().unwrap_or("none")
         )),
@@ -79,16 +80,23 @@ fn list(root: &Path, args: ListArgs) -> Result<Value> {
     };
     let file = read_scene(root, &scene_path)?;
     let (library, text) = loaded.unzip();
-    // Objects store a material's UUID; the report names it by label.
-    let mut users: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    // Objects store a material's UUID; the report gives its label beside it.
+    let mut users: BTreeMap<Uuid, Vec<Value>> = BTreeMap::new();
     for object in file.scene.objects() {
         if let Some(material) = object.material {
-            let label = (library.as_ref())
-                .and_then(|library| library.material_by_uuid(material))
-                .map_or_else(|| material.to_string(), |found| found.id.clone());
-            users.entry(label).or_default().push(&object.id);
+            let record = json!({"id": object.id, "uuid": object.uuid});
+            users.entry(material).or_default().push(record);
         }
     }
+    let users: Vec<Value> = (users.into_iter())
+        .map(|(uuid, objects)| {
+            // A UUID the library lacks is reported under reference_error.
+            let label = (library.as_ref())
+                .and_then(|library| library.material_by_uuid(uuid))
+                .map(|found| found.id.clone());
+            json!({"id": label, "uuid": uuid, "objects": objects})
+        })
+        .collect();
     let missing = check_references(library.as_ref(), &file.scene)
         .err()
         .map(|error| ErrorChain(&error).to_string());
@@ -187,11 +195,22 @@ fn assign(root: &Path, args: AssignArgs) -> Result<Value> {
             material: args.material.clone(),
         },
     )?;
+    let after = steelgum::Scene::from_json(&receipt.after)?;
+    let objects = (ids.iter())
+        .map(|id| {
+            let object = after
+                .object(id)
+                .with_context(|| format!("{} has no object {id:?}", args.scene.display()))?;
+            Ok((json!({"id": id, "uuid": object.uuid}), object.material))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let material_uuid = objects.first().and_then(|(_, material)| *material);
     Ok(json!({
         "applied": true,
         "scene": args.scene,
-        "object_ids": ids,
+        "objects": objects.into_iter().map(|(object, _)| object).collect::<Vec<_>>(),
         "material": args.material,
+        "material_uuid": material_uuid,
         "working_sha256": scene_sha256(&receipt.after),
         "changed": receipt.after != receipt.before,
         "undo": "The file was written directly; an open Steelgum window reloads it. Use Git to revert it.",
@@ -205,7 +224,7 @@ pub(super) fn definitions() -> Vec<Value> {
     vec![
         json!({
             "name": MATERIALS_TOOL,
-            "description": "List the project's surface materials from materials.json, with its working_sha256, the project file of each texture UUID (texture_files), and which objects in a scene use each one. Defaults to the starting scene.",
+            "description": "List the project's surface materials from materials.json, with its working_sha256, the project file of each texture UUID (texture_files), and which objects in a scene use each one: objects_by_material lists each material's id and uuid with the id and uuid of every object that uses it. Defaults to the starting scene.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "properties": {"scene": {"type": "string", "minLength": 1, "description": "Project-relative scene path."}}
@@ -255,7 +274,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": ASSIGN_MATERIAL_TOOL,
-            "description": "Set the surface material of scene objects, listed directly or through groups, in one edit. Pass the scene's working_sha256 from steelgum_scene; a changed file is rejected. material null returns the objects to their flat color. The scene is raised to version 5 if needed.",
+            "description": "Set the surface material of scene objects, listed directly or through groups, in one edit. Pass the scene's working_sha256 from steelgum_scene; a changed file is rejected. material, a label or UUID, is stored as the material's UUID; null returns the objects to their flat color. The reply lists each changed object's id and uuid under objects, and material_uuid.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["scene", "expected_sha256", "material"],

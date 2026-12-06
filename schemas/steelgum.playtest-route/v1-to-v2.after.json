@@ -1,9 +1,9 @@
 {
   "kind": "steelgum.playtest-route",
   "version": 2,
-  "scene": "scenes/room.json",
-  "expected_trigger": "plate",
-  "expected_door": "door",
+  "scene": "2b07fb6b-87fe-5113-a764-17fb82174732",
+  "expected_trigger": "6c4bcb57-ad42-51a2-b6e1-1b56b61d29db",
+  "expected_door": "aa88a9bb-d750-59cc-9d13-8ea77dd7ac6b",
   "steps": [
     {
       "ticks": 45,

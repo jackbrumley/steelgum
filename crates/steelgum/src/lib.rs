@@ -259,7 +259,7 @@ pub enum SceneError {
         uuid: Uuid,
     },
     #[error(
-        "the edit changes the UUID of {0}. A UUID never changes: delete and create the record instead"
+        "the edit changes the UUID of {0}. A UUID never changes: change the record's fields, or make a new record under another label"
     )]
     UuidChanged(String),
     #[error(

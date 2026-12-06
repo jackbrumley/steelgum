@@ -4,7 +4,7 @@
 //! An object carries an `interactable`:
 //!
 //! ```json
-//! "interactable": {"action": "interact", "prompt": "Pull lever", "radius": 1.5,
+//! "interactable": {"action": "INPUT ACTION UUID", "prompt": "Pull lever", "radius": 1.5,
 //!                  "cone_degrees": 60, "hold_seconds": 0.5,
 //!                  "requires": {"state": "power.on", "equals": true}}
 //! ```
@@ -24,7 +24,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::declaration::{GameDeclaration, StateKey, valid_state_key};
-use crate::identity::valid_label;
 use crate::input::InputConfig;
 use crate::json_schema::{Problem, validate};
 use crate::{Scene, SceneObject};
@@ -51,12 +50,19 @@ pub const MAX_RADIUS: f32 = 100.;
 /// The longest hold, in seconds.
 pub const MAX_HOLD_SECONDS: f32 = 60.;
 
+// A scene stores the action's UUID. An edit operation gives the action as
+// `InteractableInput`, by label or UUID, and `scene_ops` resolves it. The
+// doc comments below are the scene schema's descriptions.
+
 /// An object the subject can use. See the module documentation.
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Interactable {
-    /// The input action that uses it, from the project's `input` section.
-    pub action: String,
+#[schemars(rename = "Interactable")]
+pub struct Interactable<Action = crate::identity::Uuid> {
+    /// The UUID of the input action that uses it, from the project's
+    /// `input` section.
+    #[schemars(extend("x-steelgum-ref" = "input_action"))]
+    pub action: Action,
     /// What using it does, as the prompt shows it, such as "Pull lever".
     pub prompt: String,
     /// The furthest the subject's box may be from the object's box, in
@@ -82,6 +88,31 @@ pub struct Interactable {
     /// A published state value that must hold for it to be available.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires: Option<Requirement>,
+}
+
+/// An interactable as an edit operation gives it: the action by label or
+/// UUID.
+pub type InteractableInput = Interactable<String>;
+
+impl<Action> Interactable<Action> {
+    /// The same interactable naming its action by `action`.
+    pub fn with_action<Other>(self, action: Other) -> Interactable<Other> {
+        Interactable {
+            action,
+            prompt: self.prompt,
+            radius: self.radius,
+            cone_degrees: self.cone_degrees,
+            hold_seconds: self.hold_seconds,
+            requires: self.requires,
+        }
+    }
+}
+
+impl InteractableInput {
+    /// The JSON Schema of an interactable in an edit operation.
+    pub fn input_schema() -> Value {
+        crate::json_schema::inline_schema::<Self>()
+    }
 }
 
 /// A declared state key and the value it must have.
@@ -111,11 +142,6 @@ impl Interactable {
                 });
             }
         };
-        check(
-            "action",
-            valid_label(&self.action),
-            "must be an input action ID".into(),
-        );
         check(
             "prompt",
             !self.prompt.trim().is_empty()
@@ -177,11 +203,11 @@ pub fn action_problem(index: usize, object: &SceneObject, input: &InputConfig) -
     let declared = input
         .actions
         .iter()
-        .any(|action| action.id == interactable.action);
+        .any(|action| action.uuid == interactable.action);
     (!declared).then(|| Problem {
         pointer: format!("/objects/{index}/interactable/action"),
         message: format!(
-            "{:?} on {:?} is not an input action in the project's input section",
+            "{} on {:?} is not an input action in the project's input section",
             interactable.action, object.id
         ),
     })

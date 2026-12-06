@@ -21,6 +21,11 @@ fn scene(lever: &str) -> Scene {
     .unwrap()
 }
 
+/// The UUID the migration gives the fixture project's input action `label`.
+fn action_uuid(label: &str) -> crate::identity::Uuid {
+    crate::identity::Uuid::derive(crate::scene_fixture::project(), "input_action", None, label)
+}
+
 fn subject(center: [f32; 3], facing: [f32; 3]) -> Subject {
     Subject {
         center,
@@ -57,7 +62,7 @@ impl Run {
             step,
             Some(subject),
             &self.logic,
-            |action| pressed.contains(&action),
+            |action| pressed.iter().any(|label| action_uuid(label) == action),
             |key| state.get(key).cloned(),
         )
     }
@@ -103,7 +108,7 @@ fn a_press_uses_it_once_until_the_action_is_released() {
         run.step(&near, &["use"], &none),
         Some(Interacted {
             object: "lever".into(),
-            action: "use".into()
+            action: action_uuid("use")
         })
     );
     assert_eq!(run.step(&near, &["use"], &none), None, "still held");
@@ -193,7 +198,7 @@ fn a_required_state_must_hold() {
 fn invalid_interactables_are_reported_at_their_pointers() {
     let text = r#"{"version": 6, "objects": [
       {"id": "lever", "center": [0, 1, -2], "size": [0.2, 0.4, 0.2], "color": [1, 1, 1], "solid": true,
-       "interactable": {"action": "Use It", "prompt": "", "radius": 0, "cone_degrees": 270,
+       "interactable": {"action": "use", "prompt": "", "radius": 0, "cone_degrees": 270,
                         "hold_seconds": -1, "requires": {"state": "Power", "equals": 1}}}]}"#;
     let Err(SceneError::Problems(problems)) = crate::scene_fixture::load(text) else {
         panic!("expected problems");
@@ -205,7 +210,6 @@ fn invalid_interactables_are_reported_at_their_pointers() {
     assert_eq!(
         pointers,
         [
-            "/objects/0/interactable/action",
             "/objects/0/interactable/prompt",
             "/objects/0/interactable/radius",
             "/objects/0/interactable/cone_degrees",
@@ -222,7 +226,7 @@ fn actions_and_requirements_are_checked_against_the_game() {
     );
     let input: crate::input::InputConfig = serde_json::from_value(json!({
         "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
-        "actions": [{"id": "use", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Use",
+        "actions": [{"id": "use", "uuid": action_uuid("use"), "label": "Use",
             "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}]
     }))
     .unwrap();

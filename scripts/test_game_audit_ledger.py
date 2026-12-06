@@ -87,6 +87,23 @@ class LedgerHistoryTest(unittest.TestCase):
         self.assertEqual(ledgers.upgrade(self.read("v1-to-v2.before.json")),
                          self.read("v2-to-v3.after.json"))
 
+    def test_the_upgrade_command_prints_the_raised_ledger_and_writes_nothing(self):
+        import contextlib, io, tempfile
+        before_path = self.folder / "v1-to-v2.before.json"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / ledgers.LEDGER_NAME
+            path.write_text(before_path.read_text(encoding="utf-8"), encoding="utf-8")
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                self.assertEqual(ledgers.main(["--upgrade", str(path)]), 0)
+            result = json.loads(printed.getvalue())
+            self.assertEqual((result["from"], result["to"]), (1, ledgers.LEDGER_VERSION))
+            self.assertEqual(result["ledger"], self.read("v2-to-v3.after.json"))
+            self.assertEqual(path.read_text(encoding="utf-8"),
+                             before_path.read_text(encoding="utf-8"))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ledgers.main(["--upgrade"]), 2)
+
     def test_every_version_has_a_snapshot(self):
         for version in range(1, ledgers.LEDGER_VERSION + 1):
             self.assertTrue((self.folder / f"v{version}.json").is_file(), version)

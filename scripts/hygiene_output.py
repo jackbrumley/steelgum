@@ -65,6 +65,10 @@ OUTPUT_MODULES = {
     "tools/steelgum-dev/src/land/mod.rs": ({"println"}, "cargo dev land's summary"),
     "tools/steelgum-dev/src/clean/mod.rs": ({"println"}, "cargo dev clean's report"),
     "tools/steelgum-dev/src/playtest.rs": ({"println"}, "cargo dev --playtest's JSON result"),
+    "tools/steelgum-dev/src/write_fixture.rs": (
+        {"println"}, "cargo dev write-fixture names the fixture it wrote"),
+    "apps/steelgum-gpui/src/upgrade_cli.rs": (
+        {"println"}, "steelgum --upgrade-project results"),
 }
 
 

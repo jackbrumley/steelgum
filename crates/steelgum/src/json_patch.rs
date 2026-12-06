@@ -202,6 +202,12 @@ fn child_mut<'a>(node: &'a mut Node, token: &str) -> Result<&'a mut Node, String
     }
 }
 
+/// The value at a JSON Pointer, for a caller that rewrites one value in
+/// place, such as a reference resolved to the UUID it stores.
+pub(crate) fn value_mut<'a>(document: &'a mut Node, path: &str) -> Result<&'a mut Node, String> {
+    resolve_mut(document, path)
+}
+
 fn resolve_mut<'a>(document: &'a mut Node, path: &str) -> Result<&'a mut Node, String> {
     pointer_tokens(path)?
         .iter()

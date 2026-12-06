@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::Interactable;
+use crate::identity::Uuid;
 use crate::logic::Logic;
 use crate::playtest::scripted::json_equal;
 use crate::subject::Subject;
@@ -18,8 +19,8 @@ use crate::{Scene, SceneObject};
 pub struct Available {
     /// The object's stable ID.
     pub object: String,
-    /// The input action that uses it.
-    pub action: String,
+    /// The UUID of the input action that uses it.
+    pub action: Uuid,
     /// What using it does, such as "Pull lever".
     pub prompt: String,
     /// The action must be held for this many seconds; absent for a press.
@@ -31,7 +32,7 @@ pub struct Available {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Interacted {
     pub object: String,
-    pub action: String,
+    pub action: Uuid,
 }
 
 /// Using an interactable: a press, or a hold in progress.
@@ -54,7 +55,7 @@ pub struct Interactions {
     available: Option<Available>,
     state: Use,
     /// Actions that were pressed last step, so only a new press starts a use.
-    pressed_before: BTreeSet<String>,
+    pressed_before: BTreeSet<Uuid>,
 }
 
 impl Interactions {
@@ -95,16 +96,16 @@ impl Interactions {
         step: Duration,
         subject: Option<&Subject>,
         logic: &Logic,
-        pressed: impl Fn(&str) -> bool,
+        pressed: impl Fn(Uuid) -> bool,
         state: impl Fn(&str) -> Option<Value>,
     ) -> Option<Interacted> {
         self.available = subject.and_then(|subject| self.nearest(subject, logic, &state));
-        let actions: BTreeSet<String> = self
+        let actions: BTreeSet<Uuid> = self
             .objects
             .iter()
             .filter_map(|object| object.interactable.as_ref())
-            .map(|interactable| interactable.action.clone())
-            .filter(|action| pressed(action))
+            .map(|interactable| interactable.action)
+            .filter(|action| pressed(*action))
             .collect();
         let used = self.advance(step, &actions);
         self.pressed_before = actions;
@@ -113,7 +114,7 @@ impl Interactions {
 
     /// Move the use along one tick with the pressed actions, firing when
     /// it completes.
-    fn advance(&mut self, step: Duration, pressed: &BTreeSet<String>) -> Option<Interacted> {
+    fn advance(&mut self, step: Duration, pressed: &BTreeSet<Uuid>) -> Option<Interacted> {
         let Some(available) = &self.available else {
             self.state = Use::Ready;
             return None;
@@ -140,7 +141,7 @@ impl Interactions {
             self.state = Use::Ready;
             return Some(Interacted {
                 object: available.object.clone(),
-                action: available.action.clone(),
+                action: available.action,
             });
         }
         self.state = Use::Holding {
@@ -175,7 +176,7 @@ impl Interactions {
             })
             .map(|(_, object, interactable)| Available {
                 object: object.id.clone(),
-                action: interactable.action.clone(),
+                action: interactable.action,
                 prompt: interactable.prompt.clone(),
                 hold_seconds: interactable.hold_seconds,
             })

@@ -213,7 +213,7 @@
       ],
       "solid": true,
       "interactable": {
-        "action": "interact",
+        "action": "437046ed-38ef-5489-aa4b-68089a007c2f",
         "prompt": "Open the gate",
         "radius": 1
       },

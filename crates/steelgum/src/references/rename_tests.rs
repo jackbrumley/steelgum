@@ -48,13 +48,10 @@ fn a_dry_run_plans_the_rename_and_the_write_matches_it() {
         .iter()
         .map(|change| change.file.clone())
         .collect();
+    // The route stores the door's UUID, so a rename leaves it alone.
     assert_eq!(
         files,
-        [
-            PathBuf::from("playtests/door.json"),
-            "scenes/room.json".into(),
-            "steelgum.json".into()
-        ]
+        [PathBuf::from("scenes/room.json"), "steelgum.json".into()]
     );
     assert_eq!(
         plan.untyped.len(),
@@ -173,7 +170,7 @@ fn refuses_unsafe_renames_without_writing() {
 
 /// A route that starts in the room and crosses its exit into the yard, where
 /// its trigger and door are.
-const CONNECTED: &str = r#"{"kind": "steelgum.playtest-route", "version": 2, "scene": "scenes/room.json", "expected_trigger": "lever", "expected_door": "gate",
+const CONNECTED: &str = r#"{"scene": "scenes/room.json", "expected_trigger": "lever", "expected_door": "gate",
   "expected_transitions": [{"from": "scenes/room.json", "exit": "exit", "to": "scenes/yard.json", "arrival": "arrive"}],
   "steps": [{"forward": 1, "ticks": 10}]}
 "#;
@@ -181,19 +178,22 @@ const CONNECTED: &str = r#"{"kind": "steelgum.playtest-route", "version": 2, "sc
 fn connected() -> tempfile::TempDir {
     let folder = fixture();
     let root = folder.path();
-    let yard = crate::scene_fixture::upgrade(
-        &YARD.replace(
-            "\n]}",
-            r#",
+    let yard = YARD.replace(
+        "\n]}",
+        r#",
   {"id": "gate", "center": [3, 1, 0], "size": [1, 2, 0.2], "color": [9, 9, 9], "solid": true},
   {"id": "lever", "center": [1, 0.05, 0], "size": [1, 0.1, 1], "color": [9, 9, 9], "solid": false,
    "behavior": {"kind": "open_door_on_enter", "target": "gate", "lift": 2}}
 ]}"#,
-        ),
-        "scenes/yard.json",
     );
+    let route = crate::scene_fixture::route_among(
+        CONNECTED,
+        "playtests/connected.json",
+        &[("scenes/room.json", ROOM), ("scenes/yard.json", &yard)],
+    );
+    let yard = crate::scene_fixture::upgrade(&yard, "scenes/yard.json");
     std::fs::write(root.join("scenes/yard.json"), yard).unwrap();
-    std::fs::write(root.join("playtests/connected.json"), CONNECTED).unwrap();
+    std::fs::write(root.join("playtests/connected.json"), route).unwrap();
     folder
 }
 
@@ -236,16 +236,18 @@ fn renames_an_object_a_route_reaches_through_a_transition() {
         ),
         "a rename changes what find_references lists, except references that store the UUID"
     );
-    assert!(planned.contains(&("playtests/connected.json".into(), "/expected_door".into())));
+    // The route stores the gate's UUID, so a rename leaves it alone.
+    assert!(!planned.contains(&("playtests/connected.json".into(), "/expected_door".into())));
     let change = &plan.files[0].changes[0];
     assert_eq!(
         (change.old.as_str(), change.new.as_str()),
         ("gate", "yard-gate")
     );
 
+    let route = read(root, "playtests/connected.json");
     rename.dry_run = false;
     rename_id(root, &rename).unwrap();
-    assert!(read(root, "playtests/connected.json").contains(r#""expected_door": "yard-gate""#));
+    assert_eq!(read(root, "playtests/connected.json"), route);
 }
 
 #[test]
@@ -270,15 +272,13 @@ fn types_transition_exits_and_arrivals_in_their_scenes() {
     let plan = rename_id(root, &request(IdKind::Object, None, "arrive", "landing")).unwrap();
     assert_eq!(
         plan.files.len(),
-        2,
-        "the yard and the route; the room's exit stores the arrival's UUID"
+        1,
+        "the yard; the room's exit and the route store the arrival's UUID"
     );
-    let route = read(root, "playtests/connected.json");
-    assert!(route.contains(r#""arrival": "landing""#));
 }
 
 #[test]
-fn refuses_a_route_object_two_reachable_scenes_define() {
+fn renames_a_route_object_two_reachable_scenes_define() {
     let folder = fixture();
     let root = folder.path();
     let yard = crate::scene_fixture::upgrade(
@@ -291,10 +291,13 @@ fn refuses_a_route_object_two_reachable_scenes_define() {
         "scenes/room.json",
     );
     std::fs::write(root.join("scenes/room.json"), &room).unwrap();
+    let route = read(root, "playtests/door.json");
+    // The route stores the room door's UUID, so the yard's door of the same
+    // label shares nothing with it, and the route is left alone.
     let rename = request(IdKind::Object, Some("scenes/room.json"), "door", "x");
-    let error = rename_id(root, &rename).unwrap_err().to_string();
-    assert!(error.contains("every scene the route reaches"), "{error}");
-    assert_eq!(read(root, "scenes/room.json"), room);
+    rename_id(root, &rename).unwrap();
+    assert!(read(root, "scenes/room.json").contains(r#""id": "x""#));
+    assert_eq!(read(root, "playtests/door.json"), route);
 }
 
 #[test]
@@ -499,4 +502,43 @@ fn searched_code_lists_matches_and_all_files_only_when_verbose() {
         full.files,
         Some(vec![PathBuf::from("src/main.rs"), "src/other.rs".into()])
     );
+}
+
+#[test]
+fn a_uuid_renames_its_one_record_and_keeps_its_uuid() {
+    let folder = fixture();
+    let root = folder.path();
+    let shed = crate::scene_fixture::object("scenes/shed.json", "door");
+    let room = read(root, "scenes/room.json");
+    let plan = rename_id(
+        root,
+        &request(IdKind::Object, None, &shed.to_string(), "hatch"),
+    )
+    .unwrap();
+    assert_eq!(plan.from, "door");
+    assert_eq!(plan.scenes, [PathBuf::from("scenes/shed.json")]);
+    let records: Vec<_> = (plan.records.iter())
+        .map(|record| (record.file.clone(), record.uuid))
+        .collect();
+    assert_eq!(records, [(PathBuf::from("scenes/shed.json"), Some(shed))]);
+    // A label edit: one field in one file.
+    assert_eq!(plan.files.len(), 1);
+    assert_eq!(plan.files[0].changes.len(), 1);
+    assert_eq!(read(root, "scenes/room.json"), room);
+    let renamed = Scene::from_json(&read(root, "scenes/shed.json")).unwrap();
+    assert_eq!(renamed.object("hatch").unwrap().uuid, shed);
+    let shown = serde_json::to_value(&plan).unwrap();
+    assert_eq!(shown["records"][0]["uuid"], shed.to_string());
+
+    let mut everywhere = request(IdKind::Object, None, &shed.to_string(), "gate");
+    everywhere.scenes = RenameScenes::All;
+    let refused = rename_id(root, &everywhere).unwrap_err().to_string();
+    assert!(refused.contains("names one record"), "{refused}");
+    let material = rename_id(
+        root,
+        &request(IdKind::Material, None, &shed.to_string(), "gate"),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(material.contains("not a surface material"), "{material}");
 }

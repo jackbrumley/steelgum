@@ -253,8 +253,12 @@
       "description": "An object the subject can use. See the module documentation.",
       "properties": {
         "action": {
-          "description": "The input action that uses it, from the project's `input` section.",
-          "type": "string"
+          "description": "The UUID of the input action that uses it, from the project's\n`input` section.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "input_action"
         },
         "cone_degrees": {
           "description": "The widest angle, in degrees, between the subject's facing and the\ndirection to the object's centre. Absent: any direction.",

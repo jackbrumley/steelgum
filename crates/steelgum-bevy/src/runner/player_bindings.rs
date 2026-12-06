@@ -45,15 +45,21 @@ impl PlayerBindingsFile {
 }
 
 /// Find the game's bindings file and, in play, apply it. Call after the
-/// input actions are added.
-pub(crate) fn plugin(app: &mut App, game: Option<&str>, mode: RunMode) -> Result<(), String> {
+/// input actions are added. `project` is the UUID of the project whose
+/// input actions the file names, which an older file's upgrade needs.
+pub(crate) fn plugin(
+    app: &mut App,
+    game: Option<&str>,
+    project: Option<steelgum::Uuid>,
+    mode: RunMode,
+) -> Result<(), String> {
     let Some(game) = game else {
         return Ok(());
     };
     let path =
         PlayerBindings::path_for_game(game).map_err(|error| ErrorChain(&error).to_string())?;
     let issues = match mode {
-        RunMode::Play => apply(app, &path)?,
+        RunMode::Play => apply(app, &path, project)?,
         RunMode::Headless | RunMode::Playtest(_) | RunMode::Capture => Vec::new(),
     };
     app.insert_resource(PlayerBindingsFile { path, issues });
@@ -61,8 +67,18 @@ pub(crate) fn plugin(app: &mut App, game: Option<&str>, mode: RunMode) -> Result
 }
 
 /// Apply the file at `path`, if the player saved one, to the input actions.
-fn apply(app: &mut App, path: &Path) -> Result<Vec<PlayerBindingIssue>, String> {
-    let saved = PlayerBindings::load(path).map_err(|error| {
+fn apply(
+    app: &mut App,
+    path: &Path,
+    project: Option<steelgum::Uuid>,
+) -> Result<Vec<PlayerBindingIssue>, String> {
+    let project = project.ok_or_else(|| {
+        format!(
+            "{} holds player bindings, which name a project's input actions, but the game runs outside a project",
+            path.display()
+        )
+    })?;
+    let saved = PlayerBindings::load(path, project).map_err(|error| {
         format!(
             "{}. Fix the file, or delete it to play with the default keys",
             ErrorChain(&error)
@@ -99,16 +115,27 @@ mod tests {
     use super::*;
     use crate::input::InputActionsPlugin;
 
-    const INPUT: &str = r#"{
-      "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
-      "actions": [
-        {"id": "jump", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Jump", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["Space"]},
-        {"id": "use", "uuid": "01900000-0000-7000-8000-0000000000a2", "label": "Use", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}
-      ]
-    }"#;
+    /// The project the test's input actions belong to.
+    const PROJECT: &str = "01900000-0000-7000-8000-000000000000";
+
+    fn project() -> steelgum::Uuid {
+        steelgum::Uuid::parse(PROJECT).expect("a UUID")
+    }
+
+    /// The UUID the project upgrade gives the action labelled `label`.
+    fn action(label: &str) -> steelgum::Uuid {
+        steelgum::Uuid::derive(project(), "input_action", None, label)
+    }
 
     fn app() -> App {
-        let config: InputConfig = serde_json::from_str(INPUT).expect("input");
+        let input = serde_json::json!({
+          "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
+          "actions": [
+            {"id": "jump", "uuid": action("jump"), "label": "Jump", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["Space"]},
+            {"id": "use", "uuid": action("use"), "label": "Use", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}
+          ]
+        });
+        let config: InputConfig = serde_json::from_value(input).expect("input");
         let map = InputMap::new(config).expect("a valid map");
         let context = map.context("play").expect("the context");
         let mut app = App::new();
@@ -132,7 +159,7 @@ mod tests {
         )
         .expect("write");
         let mut app = app();
-        let issues = apply(&mut app, &path).expect("a readable file");
+        let issues = apply(&mut app, &path, Some(project())).expect("a readable file");
         assert_eq!(first_binding(&app, "jump"), "KeyJ");
         assert_eq!(first_binding(&app, "use"), "KeyE");
         assert_eq!(issues.len(), 2, "{issues:?}");
@@ -143,10 +170,14 @@ mod tests {
         let folder = tempfile::tempdir().expect("temporary folder");
         let path = folder.path().join("input.json");
         let mut app = app();
-        assert!(apply(&mut app, &path).expect("no file is fine").is_empty());
+        assert!(
+            apply(&mut app, &path, Some(project()))
+                .expect("no file is fine")
+                .is_empty()
+        );
         assert_eq!(first_binding(&app, "jump"), "Space");
         std::fs::write(&path, "{not json").expect("write");
-        let error = apply(&mut app, &path).expect_err("a broken file");
+        let error = apply(&mut app, &path, Some(project())).expect_err("a broken file");
         assert!(error.contains("input.json"), "{error}");
         assert!(error.contains("delete it"), "{error}");
     }
@@ -154,9 +185,9 @@ mod tests {
     #[test]
     fn only_play_applies_the_file() {
         let mut app = app();
-        plugin(&mut app, Some("probe-game"), RunMode::Capture).expect("the path resolves");
+        plugin(&mut app, Some("probe-game"), None, RunMode::Capture).expect("the path resolves");
         let file = app.world().resource::<PlayerBindingsFile>();
         assert!(file.path().ends_with("probe-game/input.json"));
-        assert!(plugin(&mut app, Some("Probe Game"), RunMode::Capture).is_err());
+        assert!(plugin(&mut app, Some("Probe Game"), None, RunMode::Capture).is_err());
     }
 }

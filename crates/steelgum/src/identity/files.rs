@@ -28,7 +28,10 @@ use crate::kinds::{
 use crate::project::{ProjectError, resolve_project_path, validate_relative};
 use steelgum_platform::error_chain::ErrorChain;
 
+mod derived;
 mod provenance;
+
+pub use derived::{DerivedSidecar, create_derived, needed_sidecars, remove_derived};
 
 pub use provenance::{IsoDate, Licence, Provenance, ProvenanceError};
 
@@ -542,7 +545,7 @@ fn own_kind(resolved: &Path) -> Result<bool, FileIdentityError> {
 /// Every file in `folder` and the folders below it, project-relative and
 /// sorted. Hidden files and folders and the folders no project scan reads,
 /// such as `target`, are left out. Links are not followed.
-fn project_files(root: &Path, folder: &Path) -> Result<Vec<PathBuf>, FileIdentityError> {
+pub(crate) fn project_files(root: &Path, folder: &Path) -> Result<Vec<PathBuf>, FileIdentityError> {
     let mut found = Vec::new();
     let mut pending = vec![folder.to_owned()];
     while let Some(folder) = pending.pop() {

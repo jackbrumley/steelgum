@@ -237,7 +237,7 @@ fn loading_refuses_an_older_authored_document_and_names_the_upgrade() {
             && error.problems[0].message.contains("version 2"),
         "{error}"
     );
-    let per_user = kind.upgrade_per_user(older, &context()).unwrap_err();
+    let per_user = kind.upgrade_per_user(older, &context(), None).unwrap_err();
     assert!(
         per_user.to_string().contains("authored project data"),
         "{per_user}"
@@ -295,7 +295,7 @@ fn a_per_user_kind_upgrades_on_load() {
     registry.register::<Preferences>().unwrap();
     let kind = registry.get(Preferences::ID).unwrap();
     let upgraded = kind
-        .upgrade_per_user(json!({"dark": true}), &context())
+        .upgrade_per_user(json!({"dark": true}), &context(), None)
         .unwrap();
     assert_eq!(
         upgraded.value,

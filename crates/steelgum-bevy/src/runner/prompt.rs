@@ -72,7 +72,7 @@ fn spawn(mut commands: Commands, placement: InteractionPrompt) {
 pub fn prompt_label(input: &InputActions, available: &Available) -> String {
     let map = input.map();
     let key = map
-        .action(&available.action)
+        .action_by_uuid(available.action)
         .ok()
         .and_then(|action| map.bindings(action).first())
         .map_or_else(|| "Unbound".to_owned(), |binding| binding.player_label());
@@ -158,12 +158,12 @@ mod tests {
         let input = InputActions::new(map, context);
         let mut available = Available {
             object: "lever".into(),
-            action: "use".into(),
+            action: steelgum::Uuid::parse("01900000-0000-7000-8000-000000000102").unwrap(),
             prompt: "Pull lever".into(),
             hold_seconds: None,
         };
         assert_eq!(prompt_label(&input, &available), "[E]  Pull lever");
-        available.action = "board".into();
+        available.action = steelgum::Uuid::parse("01900000-0000-7000-8000-000000000103").unwrap();
         available.hold_seconds = Some(1.);
         assert_eq!(
             prompt_label(&input, &available),

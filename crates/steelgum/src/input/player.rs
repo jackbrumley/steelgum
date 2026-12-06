@@ -9,16 +9,22 @@ use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use thiserror::Error;
 
 use super::{ActionId, Binding, BindingError, InputMap, InputMapError};
+use crate::identity::Uuid;
 use crate::kinds::per_user::{self, PerUserError};
 use crate::kinds::{
-    EngineKind, EngineKindsError, KindContext, Location, Migration, Problem, Scope, Unheaded,
+    EngineKind, EngineKindsError, KindContext, Location, Migration, MigrationContext, Problem,
+    Scope, Unheaded,
 };
 
-/// Bindings the player changed, keyed by action ID. Actions not listed use
-/// the project's defaults. An empty list unbinds the action.
+/// The record kind input action UUIDs derive with, as `steelgum.json`'s.
+const INPUT_ACTION_RECORD: &str = "input_action";
+
+/// Bindings the player changed, keyed by the action's UUID. Actions not
+/// listed use the project's defaults. An empty list unbinds the action.
 ///
 /// Bindings stay as text here so one unreadable entry, for example after a
 /// game update removed an action, does not discard the rest of the file.
@@ -27,8 +33,9 @@ use crate::kinds::{
 pub struct PlayerBindings {
     kind: String,
     version: u32,
-    /// Binding texts such as `"Ctrl+Space"`, keyed by the action's `id`.
-    pub actions: BTreeMap<String, Vec<String>>,
+    /// Binding texts such as `"Ctrl+Space"`, keyed by the action's `uuid`.
+    #[schemars(extend("propertyNames" = {"type": "string", "format": "uuid", "minLength": 36, "maxLength": 36, "x-steelgum-ref": "input_action"}))]
+    pub actions: BTreeMap<Uuid, Vec<String>>,
 }
 
 impl Default for PlayerBindings {
@@ -51,10 +58,9 @@ impl EngineKind for PlayerBindings {
     const UNHEADED: Unheaded = Unheaded::VersionOnly { through: 1 };
 
     fn migrations() -> Vec<Migration> {
-        // Version 2 adds only the `kind` the registry writes.
         vec![Migration {
             from: 1,
-            upgrade: |_, _| Ok(()),
+            upgrade: upgrade_from_v1,
         }]
     }
 
@@ -66,6 +72,25 @@ impl EngineKind for PlayerBindings {
     fn named_files(&self) -> Vec<crate::kinds::NamedFile> {
         Vec::new()
     }
+}
+
+/// Version 1 to 2: key each entry by the UUID the project upgrade gave the
+/// action its label named, `steelgum/input_action/LABEL`.
+fn upgrade_from_v1(value: &mut Value, context: &MigrationContext<'_>) -> Result<(), String> {
+    let project = context.project()?;
+    let actions = value
+        .get_mut("actions")
+        .and_then(Value::as_object_mut)
+        .ok_or("/actions is not an object")?;
+    let keyed: Map<String, Value> = std::mem::take(actions)
+        .into_iter()
+        .map(|(label, texts)| {
+            let uuid = Uuid::derive(project, INPUT_ACTION_RECORD, None, &label);
+            (uuid.to_string(), texts)
+        })
+        .collect();
+    *actions = keyed;
+    Ok(())
 }
 
 #[derive(Debug, Error)]
@@ -103,8 +128,8 @@ pub enum PlayerBindingsError {
 /// A saved change that could not be applied. The action keeps its default.
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum PlayerBindingIssue {
-    #[error("player bindings name unknown action {0:?}")]
-    UnknownAction(String),
+    #[error("player bindings name unknown action {0}")]
+    UnknownAction(Uuid),
     #[error("player bindings for {action:?} were ignored: {error}")]
     InvalidBinding { action: String, error: BindingError },
     #[error("player bindings for {action:?} were ignored: {error}")]
@@ -134,9 +159,13 @@ impl PlayerBindings {
             })
     }
 
-    /// Read saved bindings, or `None` if the player has not changed any yet.
-    /// An older file is upgraded and written back, and the notice says so.
-    pub fn load(path: &Path) -> Result<Option<per_user::Loaded<Self>>, PlayerBindingsError> {
+    /// Read saved bindings for the game of the project `project`, or `None`
+    /// if the player has not changed any yet. An older file is upgraded and
+    /// written back, and the notice says so.
+    pub fn load(
+        path: &Path,
+        project: Uuid,
+    ) -> Result<Option<per_user::Loaded<Self>>, PlayerBindingsError> {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -147,18 +176,28 @@ impl PlayerBindings {
                 });
             }
         };
-        Self::parse(path, &text).map(Some)
+        Self::parse(path, &text, project).map(Some)
     }
 
     /// Read the bindings `text` stored at `path`, upgrading an older version
     /// and writing it back.
-    pub fn parse(path: &Path, text: &str) -> Result<per_user::Loaded<Self>, PlayerBindingsError> {
+    pub fn parse(
+        path: &Path,
+        text: &str,
+        project: Uuid,
+    ) -> Result<per_user::Loaded<Self>, PlayerBindingsError> {
         let value = serde_json::from_str(text).map_err(|source| PlayerBindingsError::Parse {
             path: path.to_owned(),
             source,
         })?;
         let kind = crate::kinds::engine_kind::<Self>()?;
-        Ok(per_user::load(kind, path, value, Self::encode)?)
+        Ok(per_user::load_in_project(
+            kind,
+            path,
+            value,
+            project,
+            Self::encode,
+        )?)
     }
 
     fn encode(&self) -> serde_json::Result<Vec<u8>> {
@@ -194,20 +233,18 @@ impl InputMap {
         }
         let mut issues = Vec::new();
         let mut changed = Vec::new();
-        for (id, texts) in &player.actions {
-            let Ok(action) = self.action(id) else {
-                issues.push(PlayerBindingIssue::UnknownAction(id.clone()));
+        for (uuid, texts) in &player.actions {
+            let Ok(action) = self.action_by_uuid(*uuid) else {
+                issues.push(PlayerBindingIssue::UnknownAction(*uuid));
                 continue;
             };
+            let id = self.authored.actions[action.0].id.clone();
             match texts.iter().map(|text| text.parse()).collect() {
                 Ok(bindings) => {
                     self.bindings[action.0] = bindings;
                     changed.push(action.0);
                 }
-                Err(error) => issues.push(PlayerBindingIssue::InvalidBinding {
-                    action: id.clone(),
-                    error,
-                }),
+                Err(error) => issues.push(PlayerBindingIssue::InvalidBinding { action: id, error }),
             }
         }
         // Each pass reverts one change, so this ends once no change conflicts.
@@ -237,7 +274,7 @@ impl InputMap {
                     .iter()
                     .map(Binding::to_string)
                     .collect();
-                (authored.id.clone(), texts)
+                (authored.uuid, texts)
             })
             .collect();
         PlayerBindings {

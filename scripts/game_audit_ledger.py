@@ -522,3 +522,30 @@ def initial(inventory, items):
         "approved_growth": [],
         "rebaselines": [],
     }
+
+
+def main(argv=None):
+    """`game_audit_ledger.py --upgrade LEDGER`: print the ledger raised to
+    the current version as JSON, `{"from": N, "to": M, "ledger": ...}`.
+
+    Only `steelgum --upgrade-project` runs it. It writes nothing: the
+    project upgrade writes the result with every other file in one batch.
+    """
+    import sys
+    arguments = sys.argv[1:] if argv is None else argv
+    if len(arguments) != 2 or arguments[0] != "--upgrade":
+        print("Usage: game_audit_ledger.py --upgrade LEDGER", file=sys.stderr)
+        return 2
+    try:
+        ledger = json.loads(Path(arguments[1]).read_text(encoding="utf-8"))
+        start = stored_version(ledger)
+        upgraded = upgrade(ledger)
+    except (OSError, json.JSONDecodeError, LedgerError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(json.dumps({"from": start, "to": LEDGER_VERSION, "ledger": upgraded}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

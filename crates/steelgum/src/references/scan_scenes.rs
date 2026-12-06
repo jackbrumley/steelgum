@@ -15,6 +15,8 @@ use crate::{Behavior, Scene};
 pub(super) struct SceneLabels<'a> {
     pub(super) scenes: &'a BTreeMap<&'a Path, Scene>,
     pub(super) materials: Option<&'a MaterialLibrary>,
+    /// Input action labels by UUID, from the manifest's `input` section.
+    pub(super) actions: &'a BTreeMap<Uuid, String>,
 }
 
 impl SceneLabels<'_> {
@@ -56,8 +58,10 @@ pub(super) fn scene_references(scene: &Scene, others: &SceneLabels, out: &mut Co
             out.identify(target);
         }
         if let Some(interactable) = &object.interactable {
-            out.value(
-                &interactable.action,
+            let action = interactable.action;
+            out.identified(
+                &label_or_uuid(others.actions.get(&action).map(String::as_str), action),
+                action,
                 format!("{base}/interactable/action"),
                 RefKind::InteractableAction,
                 IdKind::InputAction,

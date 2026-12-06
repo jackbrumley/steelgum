@@ -21,11 +21,13 @@ use steelgum_platform::error_chain::ErrorChain;
 
 #[cfg(test)]
 mod animation_tests;
+mod format_tools;
 mod material_tools;
 mod play_schema;
 pub(crate) mod reference_tools;
 mod verify_tool;
 
+pub(super) use format_tools::{ADOPT_ASSETS_TOOL, UPGRADE_PROJECT_TOOL};
 pub(super) use material_tools::{ASSIGN_MATERIAL_TOOL, MATERIALS_TOOL};
 pub(super) use reference_tools::{FIND_REFERENCES_TOOL, RENAME_ID_TOOL};
 pub(super) use verify_tool::VERIFY_GAME_TOOL;
@@ -141,6 +143,7 @@ pub(super) fn call(
         }
         _ if material_tools::handles(name) => material_tools::call(name, arguments, root())?,
         _ if reference_tools::handles(name) => reference_tools::call(name, arguments, root())?,
+        _ if format_tools::handles(name) => format_tools::call(name, arguments, root())?,
         _ => authoring_tools::call(
             name,
             arguments,
@@ -155,6 +158,7 @@ pub(super) fn change_summary(name: &str, value: &Value) -> Option<String> {
     authoring_tools::summary(name, value)
         .or_else(|| material_tools::summary(name, value))
         .or_else(|| reference_tools::summary(name, value))
+        .or_else(|| format_tools::summary(name, value))
         .or_else(|| crate::studio::rebuild_skeleton::summary(name, value))
         .or_else(|| crate::recipes::summary(name, value))
 }
@@ -223,6 +227,7 @@ fn scene(root: &Path, args: SceneArgs) -> Result<Value> {
         .collect();
     Ok(json!({
         "scene": path,
+        "scene_uuid": file.scene.uuid(),
         "working_sha256": scene_sha256(&file.text),
         "object_count": file.scene.objects().len(),
         "objects": objects,
@@ -314,6 +319,7 @@ fn edit_object(root: &Path, state: &Path, args: EditArgs) -> Result<Value> {
         None => serde_json::to_value(&before)?,
     };
     reply["object_id"] = json!(args.object_id);
+    reply["object_uuid"] = json!(before.uuid);
     reply["before"] = serde_json::to_value(before)?;
     reply["after"] = after;
     Ok(reply)
@@ -459,6 +465,7 @@ fn base_definitions() -> Vec<Value> {
     definitions.extend(material_tools::definitions());
     definitions.push(verify_tool::definition());
     definitions.extend(reference_tools::definitions());
+    definitions.extend(format_tools::definitions());
     definitions
 }
 

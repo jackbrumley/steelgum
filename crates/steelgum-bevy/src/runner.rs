@@ -407,12 +407,18 @@ fn scene(
     if let Some(given) = given {
         return ScenePath::given(given, project).map(Some);
     }
-    let named = route.and_then(|route| route.scene.as_deref());
+    let named = route.and_then(|route| route.scene);
     match (named, project) {
-        (Some(scene), Some(project)) => ScenePath::in_project(scene, project).map(Some),
+        (Some(scene), Some(project)) => {
+            let scenes = steelgum::scene_links::SceneDirectory::load(&project.root, &[])
+                .map_err(|error| ErrorChain(&error).to_string())?;
+            let path = scenes
+                .resolve(scene)
+                .map_err(|error| ErrorChain(&error).to_string())?;
+            ScenePath::in_project(path, project).map(Some)
+        }
         (Some(scene), None) => Err(format!(
-            "The route names {}, but no steelgum.json project was found",
-            scene.display()
+            "The route names scene {scene}, but no steelgum.json project was found"
         )),
         (None, Some(project)) => ScenePath::in_project(&project.manifest.scene, project).map(Some),
         (None, None) => Ok(None),
@@ -463,13 +469,26 @@ fn play_route(
         )
     })?;
     let sha256 = steelgum::playtest::fingerprint(&bytes);
+    let project = session
+        .project()
+        .ok_or("A playtest needs a steelgum.json project, whose scenes its route names")?;
+    let names = steelgum::playtest::RouteNames::load(&project.root)
+        .map_err(|error| ErrorChain(&error).to_string())?;
+    let problems = route.name_problems(&names);
+    if !problems.is_empty() {
+        let lines: Vec<_> = problems.iter().map(ToString::to_string).collect();
+        return Err(format!(
+            "The route names scenes or objects the project lacks:\n{}",
+            lines.join("\n")
+        ));
+    }
     playtest::start(app)?;
     let tracing = if trace_state || route.trace_state {
         playtest::Tracing::On
     } else {
         playtest::Tracing::Off
     };
-    playtest::play(app, route, project_path, &sha256, tracing)
+    playtest::play(app, route, &names, project_path, &sha256, tracing)
 }
 
 impl Runner {

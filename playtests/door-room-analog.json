@@ -1,14 +1,14 @@
 {
   "kind": "steelgum.playtest-route",
   "version": 2,
-  "scene": "examples/door-game/scenes/room.json",
+  "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
   "steps": [
     {
       "ticks": 45,
       "analog": {"move-forward": 0.5, "move-left": 0.2},
       "expect": [
         {"state": "player.position", "near": [-0.504, 0.3, 2.44], "within": 0.02, "label": "Walk at half speed, drifting left"},
-        {"state": "logic.triggers", "equals": [], "label": "Half speed has not reached the plate", "object": "plate"}
+        {"state": "logic.triggers", "equals": [], "label": "Half speed has not reached the plate", "object": "3c3108ef-afc2-5185-8a59-ab873b79e8a1"}
       ]
     },
     {
@@ -16,11 +16,11 @@
       "analog": {"move-forward": 0.5, "move-right": 0.2},
       "expect": [
         {"state": "player.position", "near": [0, 0.3, 1.18], "within": 0.02, "label": "Drift back onto the plate"},
-        {"state": "logic.triggers", "equals": ["plate"], "label": "Step on the plate", "object": "plate"}
+        {"state": "logic.triggers", "equals": ["plate"], "label": "Step on the plate", "object": "3c3108ef-afc2-5185-8a59-ab873b79e8a1"}
       ]
     }
   ],
   "expect": [
-    {"event": "trigger-activated", "object": "plate", "label": "Plate pressed once", "equals": 1}
+    {"event": "trigger-activated", "object": "3c3108ef-afc2-5185-8a59-ab873b79e8a1", "label": "Plate pressed once", "equals": 1}
   ]
 }

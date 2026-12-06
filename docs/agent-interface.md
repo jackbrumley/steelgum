@@ -94,7 +94,7 @@ them: `tools/list` returns the current schema.
 | `steelgum_edit_object` | No | Change an object's center, size, color, solid flag, behavior, mover, interactable or typed properties; a one-operation `steelgum_edit_scene` batch |
 | `steelgum_edit_scene` | No | A batch of object and group operations against one scene revision, applied in order and written once. Each operation checks its own targets and new IDs; the scene and project rules check only the result, so a batch may pass through an invalid scene. Goes through the open window's Undo history when it shows the scene. `dry_run` checks it and returns the changes without writing |
 | `steelgum_documents` | No | List the editable JSON documents and the registered document kinds, read one document (or one JSON Pointer inside it) with its sha256, or describe a kind with its JSON Schema |
-| `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route, a document of a registered kind or game data, or create one; checked by the kind's schema and rules, Steelgum's rules, the game's schema and the game's check command before writing. `dry_run` returns the changed values and planned text without writing |
+| `steelgum_edit_document` | No | Patch `steelgum.json`, a playtest route, a document of a registered kind or game data, or create one; checked by the kind's schema and rules, Steelgum's rules, the game's schema and the game's check command before writing. A new record gets a minted `uuid`, a label in a reference field becomes the UUID it names, and a change to an existing `uuid`, `kind` or `version` is refused; `identity` lists each. `dry_run` returns the changed values and planned text without writing |
 | `steelgum_run_playtest` | No | Build the game and run one route, saved to the editor's playtest history. Routes for games on the runner kit assert on declared state; reports include the final state, frame times and the run's mode (rules-only unless the route sets `"mode": "full"`). `trace_state` adds a per-tick state timeline. `cargo dev --playtest` runs the same operation from a shell |
 | `steelgum_play` | No | Build the game, or another worktree of it, and screenshot listed views of the running game, returned inline, with each screenshot's declared state and frame times. Version 2 runners render offscreen with no window. `describe: true` returns the game declaration: shot fields, state keys and their schemas. `GAME --describe` and `GAME --capture` run the same from a shell |
 | `steelgum_render` | No | Still PNGs of one model asset, skinned assets posed on one skeleton, a few scene objects or material swatches in isolation, rendered offscreen, returned inline; optional clearance between posed assets |
@@ -105,8 +105,10 @@ them: `tools/list` returns the current schema.
 | `steelgum_materials` | No | The surface material library, its fingerprint, the file of each texture UUID and which objects use each material |
 | `steelgum_edit_material` | No | Add or replace a surface material in `materials.json`, validating every texture; textures are given as a path or file UUID, and a path gets a `.uid` sidecar |
 | `steelgum_assign_material` | No | Set or clear the material of objects and groups in a saved scene, in one edit |
-| `steelgum_find_references` | No | Every definition of and reference to an ID or project file path, each with its file, JSON Pointer and kind, and game code lines that spell it out. `steelgum --find-references` runs the same search from a shell |
-| `steelgum_rename_id` | No | Rename an object, group or material and every typed reference to it in one validated edit, with a `dry_run` plan. Game code string literals block the write unless allowed. `steelgum --rename-id` runs it from a shell |
+| `steelgum_find_references` | No | Every definition of and reference to an ID, a project file path or a record's UUID, each with its file, JSON Pointer, kind and stored `uuid`, and game code lines that spell it out. `steelgum --find-references` runs the same search from a shell |
+| `steelgum_rename_id` | No | Relabel an object, group or material, named by label or UUID, in one validated edit: it keeps its UUID, and only references that still store its label change, with a `dry_run` plan. Game code string literals block the write unless allowed. `steelgum --rename-id` runs it from a shell |
+| `steelgum_upgrade_project` | No | Raise every authored file of the project to its kind's current format version in one stale-checked batch, with the `.uid` sidecars migrated file references need; `dry_run` returns the per-file plan. `steelgum --upgrade-project` and the editor command `project.upgrade` run the same operation |
+| `steelgum_adopt_assets` | No | Give every file in a project folder a `.uid` sidecar with a new UUID, skipping files that have one and Steelgum's own formats; `dry_run` lists the files. `steelgum --adopt-files` runs it from a shell |
 | `steelgum_flags` | No | Objects the person flagged for review, with notes |
 | `steelgum_resolve_flag` | No | Mark a flag handled, with what changed |
 | `steelgum_server` | No | The worker's binary, build time, commit and protocol versions, and the session's project root; `engine_worktree` switches to another Steelgum worktree's build, `project` points the project tools at another project folder for the rest of the session |
@@ -363,8 +365,10 @@ of ID, and `scene` to one scene's objects and groups.
 {"id": "door", "kind": "object", "scene": "scenes/ground.json"}
 ```
 
-A playtest route's `expected_trigger` and `expected_door` belong to every
-scene the route can reach: its starting scene, the `from` and `to` scenes of
+A playtest route stores every scene and object it names as a UUID, and
+the tools report each with the UUID and its target's label. A route's
+`expected_trigger` and `expected_door` belong to every scene the route can
+reach: its starting scene, the `from` and `to` scenes of
 its `expected_transitions`, and every scene their `enter_scene` exits lead
 to. This is `LinkedScenes::reachable`, the same rule route validation uses.
 Each transition's `exit` belongs to its `from` scene and its `arrival` to its
@@ -433,21 +437,54 @@ and left unchanged. Input actions, screens and other IDs game code reads are
 not renamed, because Steelgum cannot change the code.
 
 From a shell, `steelgum --find-references [--kind KIND] [--scene PATH]
-[--verbose] ID` and `steelgum --rename-id [--scene PATH]... [--all-scenes]
-[--dry-run] [--allow-code-references] [--verbose] object|material FROM TO`
-print readable text, with
-each planned change as `pointer: "old" → "new"`. `--scene` repeats to
+[--verbose] ID|UUID` and `steelgum --rename-id [--scene PATH]...
+[--all-scenes] [--dry-run] [--allow-code-references] [--verbose]
+object|material FROM|UUID TO` print readable text, with each UUID in
+brackets after its label and each planned change as
+`pointer: "old" → "new"`. `--scene` repeats to
 rename in several scenes, and `--all-scenes` renames in every scene that
 defines the ID. `--json` prints the same JSON as the MCP tools, and
 `--project PATH` picks the project folder.
+
+#### Labels and UUIDs
+
+`id` may be a record's UUID instead of a label. The search then covers that
+one record: its definition, every reference that stores its UUID, and
+references that still name its label (in `steelgum.json` and playtest
+routes) within its scene. `kind` and `scene` must agree with the record. The
+report gives the record's label as `id` and its `uuid`; a label search gives
+`uuid` when every definition of the label is one record. Each definition and
+each reference that stores a UUID gives it as `uuid` beside its `id`, which
+for a reference is its target's label.
+
+A rename is a label edit. The record keeps its UUID, so every reference
+that stores it, inside scenes, in other scenes' exits and in objects'
+materials, stays as it is: a material rename and a rename of an object that
+only scenes name change one field in one file. `from` may be the record's
+UUID, which names one record in its own scene, so it takes no `scenes:
+"all"`. The plan's `records` lists each relabelled record's `file` and
+`uuid`. References in `steelgum.json` and playtest routes still name objects
+by label until step F6 of [Data formats](data-formats.md#work-plan) stores
+their UUIDs; until then the rename rewrites them in the same edit, and the
+several-scene rename and its shared-entry refusal remain for them.
 
 `steelgum --adopt-files [--project PATH] [--dry-run] [--json] FOLDER` gives
 every file in a project folder, and the folders below it, a `.uid` sidecar
 with a new UUID, so authored data can refer to it (see
 [File identity](data-formats.md#files)). Files that already have one,
 hidden files and Steelgum's own formats are left alone. `.` adopts the
-whole project. A dry run lists provisional UUIDs and writes nothing. No MCP
-tool runs it yet (see **Tool requests**).
+whole project. A dry run lists provisional UUIDs and writes nothing.
+`steelgum_adopt_assets` runs the same operation.
+
+`steelgum --upgrade-project [--project PATH] [--dry-run] [--json]` raises
+every authored file of a project to its kind's current version as one
+change (see [The upgrade command](data-formats.md#the-upgrade-command)).
+Loaders refuse an older file with an error naming this command. The text
+lists each file with its kind and versions and the sidecars it writes;
+`--json` prints the same report as `steelgum_upgrade_project`. In the
+editor, a project that fails to open because of older files offers
+**Upgrade Project Files** (`project.upgrade`) in the status line; the
+command upgrades it and opens it.
 
 In the editor, **Find References** in the properties of a selected object
 or group lists the same results and the game code to port; clicking one
@@ -473,6 +510,29 @@ An agent authors a new one in three calls:
    an older version is refused with an error naming
    `steelgum --upgrade-project`; an edit never upgrades it.
 
+A document edit settles record identity before its checks, using the
+records and references the kind's schema, and a game data document's own
+schema, mark (see [Schema keywords](data-formats.md#schema-keywords)):
+
+- A new record gets a minted UUIDv7, written directly after its `id`.
+  Never send one: a new record that brings a `uuid` is refused.
+- A reference field takes a label or a UUID. A label resolves in the edited
+  document when it defines that kind of record, so one patch can add an
+  input context and an action in it; a project file by its path, through
+  its `.uid` sidecar; anything else through the project index. An unknown
+  or ambiguous label is refused at its pointer.
+- An existing record keeps its `uuid`. A patch that replaces or removes
+  it, or leaves a record without the `uuid` it had, such as an `upsert` of
+  a whole record that omits it, is refused. A copied record must drop its
+  `uuid` to get a new one. A label edit keeps the UUID.
+- A patch that changes `kind` or `version` is refused; only
+  `steelgum --upgrade-project` writes them.
+
+The reply's `identity` lists each record minted and each label resolved,
+with its `pointer`, `action` (`minted` or `resolved`), record `kind`, `id`
+and `uuid`. A dry run marks minted UUIDs `"provisional": true`, because the
+real edit mints its own.
+
 `dry_run: true` on `steelgum_edit_document` or `steelgum_edit_scene` runs
 every check and writes nothing. A document dry run returns `changes`, each
 written value before and after, the planned `text` (up to 64 KiB) and
@@ -483,6 +543,14 @@ delete would leave naming a missing object under `dangling`, and
 stays in `sha256` or `working_sha256`, so the same call without `dry_run`
 applies the change. A dry run never goes through the open window and is not
 logged as agent activity.
+
+A scene reply gives each object or group in `created`, `changed`,
+`deleted` and `emptied_groups` as `{"id": LABEL, "uuid": UUID}`, and the
+scene's own `scene_uuid`. A batch cannot delete a record and make another
+under the same label, or empty a group and make it again: the new record
+would get a new UUID while the label kept naming the old one. The
+operation that makes it is refused, in a dry run too; change the existing
+record instead, or use another label (a later batch may reuse the label).
 
 A batch that takes the last member out of a group, by deleting it or
 moving it out, removes the group too, and its parent in turn if that is
@@ -874,7 +942,10 @@ as no test.
 
 - A step's `expect` is tested after its last tick, the route's `expect`
   after every step. `expected_transitions` checks scene transitions in
-  order, as `{from, exit, to, arrival}`.
+  order, as `{from, exit, to, arrival}`. Every scene and object a route
+  names is a UUID; the runner turns them into the paths and labels the game
+  reports through `playtest::RouteNames`, and refuses a route naming a UUID
+  no scene file has.
 - A state test uses `equals` (numbers within one part in a million),
   `at_least` and `at_most`, or `near` with `within` (a number, or numbers
   compared by Euclidean distance). An event test counts events of a kind,
@@ -1094,6 +1165,7 @@ fits in 64 characters.
 
 | Verb | Meaning | Approved |
 | --- | --- | --- |
+| `adopt` | Give existing files a stable identity | 2026-12-05 |
 | `assign` | Set one reference on many objects or groups | 2026-12-04 |
 | `capture` | Take pixels from the open window | 2026-12-04 |
 | `edit` | Change or create project data, validated, with a stale check | 2026-12-04 |
@@ -1106,6 +1178,7 @@ fits in 64 characters.
 | `render` | Draw project content offscreen | 2026-12-04 |
 | `resolve` | Close a review flag | 2026-12-04 |
 | `run` | Start a job or a registered command and report its result | 2026-12-04 |
+| `upgrade` | Rewrite project files to the current format versions | 2026-12-05 |
 | `validate` | Check project files without building | 2026-12-04 |
 | `verify` | Run checks that build the game | 2026-12-04 |
 
@@ -1204,8 +1277,8 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-06 | Switching Groundsector's movement to the character controller (porting item 8) | Capture shots could not put the runner's character in a stance: `CharacterMotor` changed stance only through actions, so Groundsector kept `set_stance_for_capture` for the training lane's crouch shot | Done: `CharacterMotor::set_stance`, and the runner applies a shot's `stance` from the character profile |
 | 2026-12-05 | Building the recipe runner (porting item 15) | UV-placed decals land on whichever island sits at that UV, and nothing shows a model's UV layout, so placing one meant a test bake and a render | A `uv_layout` style for `render_preview`, or a UV view in the Asset Studio |
 | 2026-12-05 | Building the recipe runner (porting item 15) | Groundsector's `convert_weapon_pack.py` opens third-party `.blend` files, merges them, scales each to a real length, orients it and gives it one material; no recipe step does that | A `convert` recipe step: import a `.blend`, `.fbx` or `.obj`, merge, scale to a length along an axis, orient, assign a flat material |
+| 2026-12-05 | Integrating F5 and F6 on `formats`: labels in route and interactable fields | A route's object label resolves across every scene in `steelgum_edit_document`, so a label two scenes define needs a UUID, although the route's `scene`, a transition's `from`/`to` or an expectation's `scene` says where to look. The editor's Interactable form shows the action as a UUID | A schema mark that scopes an object reference to a sibling scene field, read by `documents/identity.rs`, and an input action picker in the Interactable form |
 | 2026-12-05 | Swapping a Groundsector door's `open_door_on_enter` trigger for a `mover` and an `activate` trigger | `steelgum_edit_scene` checked the scene rules after every operation, so no order of the two changes could pass and the swap took three calls | Done: `steelgum_edit_scene` checks the scene rules once, on the batch's result |
-| 2026-12-05 | Giving referenced files `.uid` sidecars (data formats step F3) | Operation `files.adopt` (`steelgum::identity::files::adopt_files`) runs only from `steelgum --adopt-files`: `adopt` is not an approved tool verb, and the editor has no command for it | An MCP tool, proposed `steelgum_adopt_files` once the verb is approved, and an Assets panel command that adopts the selected folder, both calling `adopt_files` |
 | 2026-12-05 | Sweeping every editor menu as an agent (QA pass) | No command reaches the new-project starter, the Environment pane's day-cycle preview (Play, speed, scrub), Flag for Review without writing the clipboard, or a review flag's resolution from the window. Rename and the Properties form's fields run outside the command registry | `project.new {parent, name}`, `environment.preview {time?, playing?, speed?}`, a `review.save_flag` option that skips the clipboard, and `object.rename {object_id, name}` through the same operation as the Properties form |
 | 2026-12-05 | Checking the Asset Studio's clip list and Play button for a GLB without animations | The window state's `asset_studio` did not list the clips offered for the chosen asset, and no command scrolls the sidebar, so a window capture could not show the Clips rows below the model list | Done: `clips` and `wearables` in the `asset_studio` state. Still needed: a `workspace.scroll_sidebar` command or a `navigation` capture target that renders the whole sidebar |
 | 2026-12-04 | Building the Asset Studio | The live view cannot pick a joint by clicking the model or place an attachment with a gizmo; a look's joint names are only checked when the studio loads it | Joint picking in the live view, an attachment gizmo whose drag runs `studio.attach`, and a `steelgum_validate` check of look joint names. Textured live parts are done: CPU-posed parts keep their UVs, tangents and glTF material, and the live view, strips, `steelgum_render` and thumbnails draw them through one material builder |
@@ -1299,6 +1372,7 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-05 | Switching Groundsector's movement to the character controller (porting item 8) | Once a `Character` exists, `gather_input` in `runner/character.rs` turns the body with every mouse move while play is live, and `Look` is only `Fixed` or `Free`. Groundsector's hold-to-free-look turns only the head (±1.4 rad yaw, ±0.65 rad pitch), keeps the body facing, and eases the head back at 17 per second (`movement.rs` `look_with_view`, `game.rs:548`) | Done: `look.free_look` (`held` with an action, head yaw and pitch limits and a return rate, profile version 3), `CharacterMotor::head_degrees()` for the body pose and `view_angles()`, body plus head, for the camera and aim, published as `character.view` |
 | 2026-12-05 | Switching Groundsector's movement to the character controller (porting item 8) | Groundsector holds the player still during its overview and cover cameras and while the drill knocks them down (`game.rs` `walk` and `player_input` return early). The runner moves the character whenever the cursor is captured; an input context can drop the movement keys but mouse look ignores contexts, and `suspend()` takes the body out of the world | Done: `Character::input_holds` (`InputHolds`, a set of named sources), the `character-hold-input` and `character-release-input` commands and the `character.input-holds` state. Mouse look stays outside input contexts, since it is not an action a context can list; an input hold stops it with the rest |
 | 2026-12-05 | Switching Groundsector's movement to the character controller (porting item 8) | The walk cycle needs the movement direction relative to the facing (`movement/gait.rs:95`), but the motor exposes only scalar `speed()` and `heading()` | Done: `CharacterMotor::velocity()`, world `[x, y, z]` per second over the last step, leaving out what a platform carried |
+| 2026-12-05 | Scene version 7 (step F1): references inside scenes store UUIDs | Agents would have to copy UUIDs into `steelgum_edit_scene` behaviors, and could not create a door and its trigger in one batch | Done: `BehaviorInput` takes a label or UUID for a target, exit scene and arrival, and `material` a label or UUID (F1). Step F5: `steelgum_edit_document` mints new records' UUIDs and resolves labels in reference fields, `steelgum_find_references` and `steelgum_rename_id` take a UUID, and the scene, batch, material and reference tools report `uuid` beside `id`. Still missing (step T1): `uuid` beside the selection and capture object IDs of the window tools |
 | 2026-12-05 | Running nine builders and two other sessions at once | Each worktree compiled every dependency from scratch, 59 worktrees held about 137 GB of build output, and builds, `verify-game` and renders all started freely, pushing load past 90 on 16 threads with swap in use | A shared build queue for every heavy job (Cargo builds, `verify-game`, renders), on top of the `verify.py` slots, plus a shared `sccache` compile cache configured for every worktree |
 | 2026-12-05 | Switching Groundsector's movement to the character controller (porting item 8) | A tier applies whenever its action is held, in any direction. Groundsector sprints only while moving forward (`shift && forward > 0`), so the switch would let the player sprint sideways and backwards at 7.4 m/s | Done: each tier's `directions` is `any` or a `cone` of `max_degrees` from the facing; outside it the body moves at the base tier (character profile version 2) |
 | 2026-12-05 | Switching Groundsector's movement to the character controller (porting item 8) | Nothing can lock a tier: aiming must stop sprinting, and holding breath must stop it too (the switch list notes this) | Done: `controls.tier_locks` locks a tier while an action such as `aim` is held, and `Character::tier_locks` (a `TierLocks` set of tier and source) or the `character-lock-tier` and `character-unlock-tier` commands lock it from other sources. Still needed: item 12's aim state locking it when ADS is a toggle rather than a held action |
@@ -1306,7 +1380,6 @@ entry into **Planned tools** once it is scheduled.
 | 2026-12-05 | Boarding and leaving Groundsector's rover after the character switch (porting item 8, until item 13) | The switch list removes `Character` while seated and adds it back on exit, which resets the motor: stamina refills and the look resets, and the game writes the remove and add glue | Done: `CharacterMotion::suspend` and `resume(feet)`, also the `character-suspend` and `character-resume` commands, keep the stance, look and stamina (which recovers as at rest) and leave the entity's `Transform` to the game while seated |
 | 2026-12-05 | Matching Groundsector's body to the floor after the character switch (porting item 8) | The motor rests the capsule about 1.4 cm above the floor (Rapier's contact offset), so a body posed from `feet()` floats 1.4 cm above the ground in captures | Done: `CharacterMotor::ground_point()` and `CharacterMotion::ground_point()` lower the feet by the gap the solver keeps, measured by `move_body` as `GroundContact::gap` |
 | 2026-12-05 | Wiring the character controller's eye height into the camera rig | The rig takes its look from the subject `Transform`, which the character runner turns by yaw only, so a character's pitch and a game's head look never reach a first-person view | Done: `CameraSubject` `look` (`SubjectLook::Degrees`), which the character runner fills from the motor's yaw and pitch each tick while the character is not suspended. A game's head look on top of it is still open |
-| 2026-12-05 | Scene version 7 (step F1): references inside scenes store UUIDs | Agents would have to copy UUIDs into `steelgum_edit_scene` behaviors, and could not create a door and its trigger in one batch | Done for scene operations: `BehaviorInput` takes a label or UUID for a target, exit scene and arrival, and `material` a label or UUID. Still missing (step F5): label resolution in `steelgum_edit_document` reference fields, `steelgum_find_references` and `steelgum_rename_id` taking a UUID, and every tool reporting `uuid` beside `id` |
 
 ## Editor work for agents
 

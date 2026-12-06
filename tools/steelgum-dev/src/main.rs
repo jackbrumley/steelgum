@@ -40,11 +40,20 @@ fn main() -> ExitCode {
 fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut arguments = without_nested_alias(std::env::args_os().skip(1).collect());
     let usage = format!(
-        "{USAGE}\n{}\n{}\n{}",
+        "{USAGE}\n{}\n{}\n{}\n{}",
         verify_game::USAGE,
         land::USAGE,
-        clean::USAGE
+        clean::USAGE,
+        write_fixture::USAGE
     );
+    // Writing a fixture is not a check, so it keeps the plain exit codes.
+    if arguments
+        .first()
+        .is_some_and(|first| first == "write-fixture")
+    {
+        write_fixture::run(&arguments[1..], &usage)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let subcommand: Option<SubCommand> = match arguments.first() {
         Some(first) if first == "verify-game" => Some(verify_game::run),
         Some(first) if first == "land" => Some(land::run),
@@ -278,6 +287,7 @@ impl Drop for RunningApp {
 }
 
 mod verify_game;
+mod write_fixture;
 
 #[cfg(test)]
 mod tests {

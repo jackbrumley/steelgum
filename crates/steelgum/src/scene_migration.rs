@@ -8,7 +8,9 @@
 //!
 //! - the scene: `steelgum/file/PATH`, the rule for every file;
 //! - an object or group: `steelgum/object/PATH/LABEL`, PATH being its scene;
-//! - a material: `steelgum/material/LABEL`, as `materials.json` derives it.
+//! - a material: `steelgum/material/LABEL`, as `materials.json` derives it;
+//! - an interactable's input action: `steelgum/input_action/LABEL`, as
+//!   `steelgum.json` derives it.
 //!
 //! A reference to a label the scene does not define is refused, because
 //! version 6 refused such a scene too. An exit's arrival names an object of
@@ -28,6 +30,8 @@ use crate::kinds::MigrationContext;
 pub(crate) const OBJECT_RECORD: &str = "object";
 /// The record kind `materials.json` derives material UUIDs with.
 const MATERIAL_RECORD: &str = "material";
+/// The record kind `steelgum.json` derives input action UUIDs with.
+const INPUT_ACTION_RECORD: &str = "input_action";
 
 /// The UUID the migration gives an object or group labelled `label` in the
 /// scene at `scene`.
@@ -64,6 +68,14 @@ pub(crate) fn upgrade_from_v6(
             if let Some(material) = entry.get_mut("material") {
                 let name = text(material, &format!("{base}/material"))?;
                 *material = json!(Uuid::derive(project, MATERIAL_RECORD, None, &name));
+            }
+            if let Some(interactable) = entry.get_mut("interactable") {
+                let interactable = record(interactable, &format!("{base}/interactable"))?;
+                let action = interactable
+                    .get_mut("action")
+                    .ok_or_else(|| format!("{base}/interactable/action is missing"))?;
+                let name = text(action, &format!("{base}/interactable/action"))?;
+                *action = json!(Uuid::derive(project, INPUT_ACTION_RECORD, None, &name));
             }
             let Some(behavior) = entry.get_mut("behavior") else {
                 continue;
@@ -185,18 +197,4 @@ fn text(value: &Value, pointer: &str) -> Result<String, String> {
         .as_str()
         .map(str::to_owned)
         .ok_or_else(|| format!("{pointer} is not a string"))
-}
-
-/// The text of an upgraded scene, for the fixtures that migrate Steelgum's
-/// own scenes; the project upgrade (step F6) writes through it too: `original` with only what the migration
-/// changed rewritten, members in the order the scene type writes them. A
-/// document the scene type cannot read keeps the order of `upgraded`.
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) fn write_upgraded(original: &str, upgraded: Value) -> Result<String, serde_json::Error> {
-    use crate::json_text::{Node, Numbers, rewrite};
-    let node = match serde_json::from_value::<crate::SceneDocument>(upgraded.clone()) {
-        Ok(document) => Node::from_serialize(&document)?,
-        Err(_) => Node::from_value(&upgraded),
-    };
-    rewrite(original, &node, Numbers::F32)
 }

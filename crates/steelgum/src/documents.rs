@@ -28,11 +28,13 @@ use crate::project::{MANIFEST_FILE, ProjectManifest};
 mod changes;
 mod check;
 mod files;
+mod identity;
 mod rules;
 
 pub use changes::ValueChange;
 use check::run_check;
 use files::{json_files, read_text, write};
+pub use identity::{IdentityAction, IdentityChange};
 pub use rules::validate_declarations;
 use rules::{check_engine_rules, check_kind, check_schema, load_schema, relative};
 
@@ -180,6 +182,9 @@ pub struct DocumentReceipt {
     pub changed: Vec<String>,
     /// Each written value before and after the patch.
     pub changes: Vec<ValueChange>,
+    /// Each new record's minted UUID and each label resolved to a UUID.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub identity: Vec<IdentityChange>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// Output of the game's check command, when one ran.
@@ -456,6 +461,14 @@ fn plan_in(
         path: path.clone(),
         source,
     };
+    let identity = identity::settle(
+        kinds,
+        root,
+        &document,
+        current.is_some(),
+        &original,
+        &mut node,
+    )?;
     let value = check_kind(kinds, root, &document, node.to_value().map_err(json_error)?)?;
     let after = if current.is_some() {
         rewrite(&before, &node, Numbers::Exact).map_err(json_error)?
@@ -485,6 +498,7 @@ fn plan_in(
             .map(|op| op.target().to_owned())
             .collect(),
         changes: changes::value_changes(&original, &node, patch),
+        identity,
         path,
         check_output,
         before: current,
@@ -546,7 +560,7 @@ fn starting_point(
     }
 }
 
-fn document_rules(document: &Document) -> Option<&DataDocument> {
+pub(super) fn document_rules(document: &Document) -> Option<&DataDocument> {
     match &document.kind {
         DocumentKind::Data(rules) => Some(rules),
         _ => None,

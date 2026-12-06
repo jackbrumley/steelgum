@@ -157,15 +157,20 @@ the game repository:
 
 ```json
 {
-  "version": 1,
+  "kind": "steelgum.player-bindings",
+  "version": 2,
   "actions": {
-    "crouch": ["Space"],
-    "jump": ["KeyC"]
+    "29ab0575-48ea-5c70-b2d9-4202ee7bbdb4": ["KeyC"],
+    "9045b2ff-5731-5806-89ef-6d94323abdb0": ["Space"]
   }
 }
 ```
 
-Only changed actions are listed, and an empty list unbinds an action. On
+Entries are keyed by the input action's UUID, so a renamed action keeps the
+player's keys. `PlayerBindings::load(path, project)` takes the game's
+project UUID: a version 1 file, keyed by action label, is upgraded by
+deriving each action's UUID as the project upgrade did, written back and
+reported. Only changed actions are listed, and an empty list unbinds an action. On
 load, all changes apply together, so a player can swap two keys. A change
 that names an unknown action, has an unreadable binding, or still conflicts
 is skipped and returned as a `PlayerBindingIssue`, and that action keeps its

@@ -1,7 +1,15 @@
-//! Rename an object, group or material ID and every typed reference to it in
-//! one validated edit across scenes, `steelgum.json`, `materials.json` and
-//! playtest routes. An object or group may be renamed in several scenes at
-//! once, so an ID several scenes define, and the entries they share such as
+//! Rename an object, group or material: a label edit. A record keeps its
+//! UUID, and every reference that stores the UUID keeps naming it, so a
+//! material rename, the scene-internal references of an object and every
+//! playtest route reference change nothing but the record's own `id`.
+//!
+//! References that still name objects by label are rewritten in the same
+//! validated edit: the manifest's gameplay bindings, editor-only objects,
+//! enclosure grid, camera anchors and preview model objects (F6's open
+//! item in `docs/data-formats.md`). Once those store UUIDs, a rename writes
+//! one field in one file, and the rewrite of other files, [`RenameScenes`]
+//! and `check_shared` go. Until then an object may be renamed in several
+//! scenes at once, so the entries they share, such as
 //! `editor_only_objects`, change together. The references come from
 //! [`Index::report`], the search `find_references` runs, so the two always
 //! agree.
@@ -16,9 +24,10 @@ use serde::{Deserialize, Serialize};
 use super::files::SearchedFiles;
 use super::{
     CodeReference, IdKind, Index, Reference, ReferenceError, ReferenceReport, Scenes, Search,
-    Searched, path_list, scan, token,
+    Searched, path_list, scan,
 };
 use crate::file_edit::{self, ReplaceError, Replacement};
+use crate::identity::{Lookup, Uuid};
 use crate::json_patch::{self, PatchOp};
 use crate::json_text::{Node, Numbers, rewrite};
 use crate::playtest::fingerprint;
@@ -33,6 +42,8 @@ pub struct RenameRequest {
     /// The scenes whose object or group to rename. Materials take none.
     #[serde(default)]
     pub scenes: RenameScenes,
+    /// The record's label, or its UUID. A UUID names one record, so it
+    /// takes no scenes beyond its own.
     pub from: String,
     pub to: String,
     /// The `sha256_before` of each file a dry run planned to change. When
@@ -127,10 +138,21 @@ pub struct FileChange {
     pub after: String,
 }
 
+/// One record a rename relabels: its UUID stays.
+#[derive(Clone, Debug, Serialize)]
+pub struct RenamedRecord {
+    pub file: PathBuf,
+    /// `None` only for a record whose file stores no UUID yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<Uuid>,
+}
+
 /// The planned or written rename.
 #[derive(Clone, Debug, Serialize)]
 pub struct RenamePlan {
     pub kind: IdKind,
+    /// Each record relabelled, with the UUID it keeps.
+    pub records: Vec<RenamedRecord>,
     /// The scenes whose object or group is renamed, as given or inferred.
     /// Empty for a material.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -148,17 +170,19 @@ pub struct RenamePlan {
 
 /// Plan a rename, check the whole result, and write it unless `dry_run`.
 pub fn rename_id(root: &Path, request: &RenameRequest) -> Result<RenamePlan, ReferenceError> {
-    check_request(request)?;
     let index = Index::load(root)?;
+    let by_label = by_label(request, &index)?;
+    let request = &by_label;
+    check_request(request)?;
     let scenes = rename_scenes(request, &index)?;
-    let search = Search {
-        id: request.from.clone(),
-        kind: Some(request.kind),
-        scenes: match request.kind {
+    let search = Search::label(
+        &request.from,
+        Some(request.kind),
+        match request.kind {
             IdKind::Object => Scenes::Only(scenes.clone()),
             _ => Scenes::Every,
         },
-    };
+    );
     let report = index.report(&search, request.verbose);
     if !report.problems.is_empty() {
         let problems: Vec<String> = (report.problems.iter())
@@ -173,10 +197,7 @@ pub fn rename_id(root: &Path, request: &RenameRequest) -> Result<RenamePlan, Ref
         };
         return Err(invalid(format!("{place} defines no {:?}", request.from)));
     }
-    let taken = Search {
-        id: request.to.clone(),
-        ..search.clone()
-    };
+    let taken = Search::label(&request.to, search.kind, search.scenes.clone());
     if let Some(taken) = index.typed(&taken).0.first() {
         return Err(invalid(format!(
             "{:?} is already a {} in {}",
@@ -234,6 +255,12 @@ pub fn rename_id(root: &Path, request: &RenameRequest) -> Result<RenamePlan, Ref
     }
     Ok(RenamePlan {
         kind: request.kind,
+        records: (report.definitions.iter())
+            .map(|definition| RenamedRecord {
+                file: definition.file.clone(),
+                uuid: definition.uuid,
+            })
+            .collect(),
         scenes: scenes.into_iter().collect(),
         from: request.from.clone(),
         to: request.to.clone(),
@@ -247,6 +274,35 @@ pub fn rename_id(root: &Path, request: &RenameRequest) -> Result<RenamePlan, Ref
 
 fn invalid(message: String) -> ReferenceError {
     ReferenceError::Invalid(message)
+}
+
+/// The request with `from` as a label: a UUID becomes the label of the one
+/// record it names, in that record's scene.
+fn by_label(request: &RenameRequest, index: &Index) -> Result<RenameRequest, ReferenceError> {
+    let lookup =
+        Lookup::parse(&request.from).map_err(|error| invalid(ErrorChain(&error).to_string()))?;
+    let Lookup::Uuid(uuid) = lookup else {
+        return Ok(request.clone());
+    };
+    let wanted = match &request.scenes {
+        RenameScenes::Listed(listed) => Scenes::Only(listed.clone()),
+        RenameScenes::Inferred => Scenes::Every,
+        RenameScenes::All => {
+            return Err(invalid(format!(
+                "{uuid} names one record, so it takes no scenes \"all\" (--all-scenes): rename it by label to cover every scene that defines the label"
+            )));
+        }
+    };
+    let search = index.search_uuid(uuid, Some(request.kind), &wanted)?;
+    let scenes = match search.scenes {
+        Scenes::Only(scenes) => RenameScenes::Listed(scenes),
+        Scenes::Every => RenameScenes::Inferred,
+    };
+    Ok(RenameRequest {
+        from: search.id,
+        scenes,
+        ..request.clone()
+    })
 }
 
 fn check_request(request: &RenameRequest) -> Result<(), ReferenceError> {
@@ -314,10 +370,10 @@ fn rename_scenes(
     }
 }
 
-/// Refuse to rename a reference that also names the same ID in a scene the
-/// rename leaves out: an entry for every scene, such as an editor-only
-/// object, or a playtest route object in every scene the route reaches. The
-/// refusal names every scene that defines the ID.
+/// Refuse to rename a reference by label that also names the same ID in a
+/// scene the rename leaves out, such as an editor-only object, an entry for
+/// every scene. A reference that stores a UUID names one record, so it is
+/// never shared. The refusal names every scene that defines the ID.
 fn check_shared(
     request: &RenameRequest,
     scenes: &BTreeSet<PathBuf>,
@@ -326,7 +382,8 @@ fn check_shared(
 ) -> Result<(), ReferenceError> {
     let defining = index.defining_scenes(&request.from);
     let left_out: BTreeSet<&PathBuf> = defining.difference(scenes).collect();
-    for reference in &report.references {
+    let by_label = (report.references.iter()).filter(|reference| reference.uuid.is_none());
+    for reference in by_label {
         let shared: Vec<&PathBuf> = (left_out.iter().copied())
             .filter(|other| reference.scenes.is_empty() || reference.scenes.contains(other))
             .collect();
@@ -336,7 +393,7 @@ fn check_shared(
         let scope = if reference.scenes.is_empty() {
             "for every scene"
         } else {
-            "for every scene the route reaches"
+            "for each scene it applies to"
         };
         return Err(invalid(format!(
             "{} {} names {:?} {scope}, and {:?} is defined in {}. Renaming it only in {} would change that entry for {} too. Rename it in every scene that defines it (scenes \"all\", or --all-scenes on the command line), or split the entry first",
@@ -368,7 +425,9 @@ fn check_code(request: &RenameRequest, code: &[CodeReference]) -> Result<(), Ref
     )))
 }
 
-/// Rewrite every reference in one file, keeping the rest of its text.
+/// Rewrite the label and every reference by label in one file, keeping
+/// the rest of its text. Every map key that names a record stores its UUID,
+/// so a rename never rewrites a key.
 fn rewrite_file(
     file: &Path,
     before: &str,
@@ -379,20 +438,15 @@ fn rewrite_file(
     let mut node = Node::parse(before).map_err(|error| fail(ErrorChain(&error).to_string()))?;
     let ops = references
         .iter()
-        .map(|reference| {
-            if !reference.key {
-                return Ok(PatchOp::Replace {
-                    path: reference.pointer.clone(),
-                    value: serde_json::Value::String(to.to_owned()),
-                });
-            }
-            let (parent, _) = reference.pointer.rsplit_once('/').ok_or_else(|| {
-                fail(format!("key pointer {:?} has no parent", reference.pointer))
-            })?;
-            Ok(PatchOp::Move {
-                from: reference.pointer.clone(),
-                path: format!("{parent}/{}", token(to)),
-            })
+        .map(|reference| match reference.key {
+            false => Ok(PatchOp::Replace {
+                path: reference.pointer.clone(),
+                value: serde_json::Value::String(to.to_owned()),
+            }),
+            true => Err(fail(format!(
+                "{} is a map key that names {:?} by label, which no format stores",
+                reference.pointer, reference.id
+            ))),
         })
         .collect::<Result<Vec<_>, ReferenceError>>()?;
     json_patch::apply(&mut node, &ops).map_err(|error| fail(ErrorChain(&error).to_string()))?;

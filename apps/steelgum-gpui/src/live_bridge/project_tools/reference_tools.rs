@@ -77,12 +77,12 @@ pub(super) fn definitions() -> Vec<Value> {
     vec![
         json!({
             "name": FIND_REFERENCES_TOOL,
-            "description": "Find every definition of and reference to a stable ID or project file path: objects and groups (door targets, group members, scene exits and arrivals, structure glue, gameplay bindings, editor-only objects, preview models, enclosure grids, camera anchors, playtest expected objects in every scene the route reaches, playtest transition exits and arrivals), materials, scenes, assets, input actions and contexts, screens, screen actions, HUD bindings, object properties, game settings and data documents. Each result has its file, JSON Pointer and kind. Exact matches in registered game data and game-owned route fields are listed apart as untyped. Game code lines that spell the ID as a string literal are listed under code with file and line, as warnings that the code must be ported. Files that fail to load are listed as problems.",
+            "description": "Find every definition of and reference to a stable ID or project file path: objects and groups (door targets, group members, scene exits and arrivals, structure glue, gameplay bindings, editor-only objects, preview models, enclosure grids, camera anchors, playtest expected objects in every scene the route reaches, playtest transition exits and arrivals), materials, scenes, assets, input actions and contexts, screens, screen actions, HUD bindings, object properties, game settings and data documents. Each result has its file, JSON Pointer and kind. Exact matches in registered game data and game-owned route fields are listed apart as untyped. Game code lines that spell the ID as a string literal are listed under code with file and line, as warnings that the code must be ported. Files that fail to load are listed as problems. id may be a record's UUID: the search then covers that one record, references that store its UUID and references by its label in its scene, and the report gives its label as id beside uuid. Every definition and reference that stores a UUID gives it beside id.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["id"],
                 "properties": {
-                    "id": {"type": "string", "minLength": 1, "description": "The ID, or a project-relative path for scenes and assets."},
+                    "id": {"type": "string", "minLength": 1, "description": "A label, a project-relative path for scenes and assets, or a record's UUID."},
                     "kind": {"type": "string", "enum": kinds, "description": "Only references to this kind of ID. Object covers groups too."},
                     "scene": {"type": "string", "minLength": 1, "description": "Only object and group references in this scene's ID space, plus those that apply to every scene."},
                     "verbose": {"type": "boolean", "description": "List every game code file searched under searched.code.files. By default searched.code gives their count and the files that matched. Defaults to false."}
@@ -92,7 +92,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": RENAME_ID_TOOL,
-            "description": "Rename an object, group or material ID and every typed reference to it across scenes, steelgum.json, materials.json and playtest routes, in one validated edit. Call with dry_run true first: it returns each file to change with its references and sha256_before. Pass those as expected to apply exactly that plan; a changed file is rejected. It changes exactly the typed definitions and references steelgum_find_references lists for that ID and scene; each change gives its pointer, old and new value. Untyped matches in game data are reported and left unchanged. Game code that spells the old ID as a string literal is reported under code and blocks the write unless allow_code_references is true; code is never changed. Refuses a rename that leaves any file invalid. An object or group ID several scenes define is renamed in the scenes given, or in every one with scenes \"all\", in one all-or-nothing edit that also renames the entries they share, such as editor_only_objects; a rename that would change a shared entry for a scene it leaves out is refused, naming every scene that defines the ID.",
+            "description": "Rename an object, group or material: a label edit. The record keeps its UUID, so references that store it (inside scenes, other scenes' exits, materials on objects) do not change; references that still name objects by label, in steelgum.json and playtest routes, are rewritten in the same validated edit. from is the label or the record's UUID; a UUID names one record in its own scene. The plan lists each relabelled record's file and uuid under records. Call with dry_run true first: it returns each file to change with its references and sha256_before. Pass those as expected to apply exactly that plan; a changed file is rejected. It changes exactly the typed definitions and references steelgum_find_references lists for that ID and scene; each change gives its pointer, old and new value. Untyped matches in game data are reported and left unchanged. Game code that spells the old ID as a string literal is reported under code and blocks the write unless allow_code_references is true; code is never changed. Refuses a rename that leaves any file invalid. An object or group ID several scenes define is renamed in the scenes given, or in every one with scenes \"all\", in one all-or-nothing edit that also renames the entries they share, such as editor_only_objects; a rename that would change a shared entry for a scene it leaves out is refused, naming every scene that defines the ID.",
             "inputSchema": {
                 "type": "object", "additionalProperties": false,
                 "required": ["kind", "from", "to"],
@@ -105,7 +105,7 @@ pub(super) fn definitions() -> Vec<Value> {
                             {"const": "all"}
                         ]
                     },
-                    "from": {"type": "string", "minLength": 1},
+                    "from": {"type": "string", "minLength": 1, "description": "The current label, or the record's UUID."},
                     "to": {"type": "string", "pattern": "^[a-z0-9_-]+$"},
                     "expected": {
                         "type": "object",
@@ -187,6 +187,16 @@ mod tests {
             json!({"id": "door", "kind": "door"}),
         );
         assert!(wrong.is_err());
+
+        let uuid = found["definitions"][0]["uuid"].clone();
+        assert_eq!(found["uuid"], uuid);
+        let by_uuid = run(&context, FIND_REFERENCES_TOOL, json!({"id": uuid}))?;
+        assert_eq!((&by_uuid["id"], &by_uuid["uuid"]), (&json!("door"), &uuid));
+        assert_eq!(by_uuid["references"], found["references"]);
+        assert_eq!(
+            found["references"][0]["uuid"], uuid,
+            "a member stores the UUID"
+        );
         Ok(())
     }
 

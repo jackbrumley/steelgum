@@ -42,6 +42,9 @@ pub(super) fn apply_op(
             let material = material
                 .map(|material| lookups.material(&material))
                 .transpose()?;
+            let interactable = interactable
+                .map(|interactable| lookups.interactable(interactable))
+                .transpose()?;
             typed(source, |document| {
                 fresh_id(document, &id)?;
                 check_name(&id, name.as_deref())?;
@@ -123,6 +126,11 @@ pub(super) fn apply_op(
         } => {
             let material = match material {
                 Some(Some(material)) => Some(Some(lookups.material(&material)?)),
+                Some(None) => Some(None),
+                None => None,
+            };
+            let interactable = match interactable {
+                Some(Some(interactable)) => Some(Some(lookups.interactable(interactable)?)),
                 Some(None) => Some(None),
                 None => None,
             };

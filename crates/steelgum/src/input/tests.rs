@@ -39,6 +39,14 @@ fn context_uuid(label: &str) -> crate::identity::Uuid {
     derived("input_context", None, label)
 }
 
+fn action_uuid(label: &str) -> crate::identity::Uuid {
+    derived("input_action", None, label)
+}
+
+fn project() -> crate::identity::Uuid {
+    crate::identity::Uuid::parse(crate::kinds::history::FIXTURE_PROJECT).expect("a UUID")
+}
+
 fn config() -> InputConfig {
     serde_json::from_str(&upgraded(INPUT)).expect("valid input JSON")
 }
@@ -388,7 +396,7 @@ fn player_bindings_swap_keys_and_report_what_they_skip() {
     ];
     for (action, bindings) in saved {
         player.actions.insert(
-            action.into(),
+            action_uuid(action),
             bindings.into_iter().map(Into::into).collect(),
         );
     }
@@ -405,7 +413,7 @@ fn player_bindings_swap_keys_and_report_what_they_skip() {
     assert!(
         issues
             .iter()
-            .any(|issue| issue.contains("unknown action \"dance\""))
+            .any(|issue| issue.contains(&format!("unknown action {}", action_uuid("dance"))))
     );
     assert!(
         issues
@@ -419,9 +427,11 @@ fn player_bindings_swap_keys_and_report_what_they_skip() {
     );
 
     let changed = map.player_bindings();
+    let mut expected = vec![action_uuid("crouch"), action_uuid("jump")];
+    expected.sort();
     assert_eq!(
-        changed.actions.keys().collect::<Vec<_>>(),
-        ["crouch", "jump"]
+        changed.actions.keys().copied().collect::<Vec<_>>(),
+        expected
     );
 }
 
@@ -430,7 +440,7 @@ fn player_bindings_save_and_load_outside_the_project() {
     let folder = tempfile::tempdir().expect("temporary folder");
     let path = folder.path().join("settings/input-bindings.json");
     assert!(
-        PlayerBindings::load(&path)
+        PlayerBindings::load(&path, project())
             .expect("missing is fine")
             .is_none()
     );
@@ -439,14 +449,19 @@ fn player_bindings_save_and_load_outside_the_project() {
         .expect("unbind");
     let player = map.player_bindings();
     player.save(&path).expect("save");
-    let loaded = PlayerBindings::load(&path).expect("load").expect("saved");
+    let loaded = PlayerBindings::load(&path, project())
+        .expect("load")
+        .expect("saved");
     assert_eq!(loaded.document, player);
     assert!(loaded.notice.is_none());
-    assert_eq!(loaded.document.actions["jump"], Vec::<String>::new());
+    assert_eq!(
+        loaded.document.actions[&action_uuid("jump")],
+        Vec::<String>::new()
+    );
 
     let newer = r#"{"kind":"steelgum.player-bindings","version":3,"actions":{}}"#;
     std::fs::write(&path, newer).expect("write");
-    let error = PlayerBindings::load(&path).expect_err("future version");
+    let error = PlayerBindings::load(&path, project()).expect_err("future version");
     let message = ErrorChain(&error).to_string();
     assert!(message.contains("newer"), "{message}");
     assert_eq!(std::fs::read_to_string(&path).expect("read"), newer);
@@ -457,8 +472,10 @@ fn version_one_player_bindings_are_upgraded_and_written_back() {
     let folder = tempfile::tempdir().expect("temporary folder");
     let path = folder.path().join("input-bindings.json");
     std::fs::write(&path, r#"{"version":1,"actions":{"jump":["KeyJ"]}}"#).expect("write");
-    let loaded = PlayerBindings::load(&path).expect("load").expect("saved");
-    assert_eq!(loaded.document.actions["jump"], ["KeyJ"]);
+    let loaded = PlayerBindings::load(&path, project())
+        .expect("load")
+        .expect("saved");
+    assert_eq!(loaded.document.actions[&action_uuid("jump")], ["KeyJ"]);
     assert!(
         loaded
             .notice
@@ -468,7 +485,9 @@ fn version_one_player_bindings_are_upgraded_and_written_back() {
         serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
     assert_eq!(saved["kind"], "steelgum.player-bindings");
     assert_eq!(saved["version"], 2);
-    let again = PlayerBindings::load(&path).expect("load").expect("saved");
+    let again = PlayerBindings::load(&path, project())
+        .expect("load")
+        .expect("saved");
     assert!(again.notice.is_none());
 }
 

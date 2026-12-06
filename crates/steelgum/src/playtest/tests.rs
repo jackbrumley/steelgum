@@ -32,9 +32,29 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
         "Test",
     ]);
     std::fs::create_dir(root.join("playtests")).unwrap();
+    // The route names the demo scene and its objects by the UUIDs it holds.
+    let demo: serde_json::Value = serde_json::from_str(DEMO).unwrap();
+    let object = |label: &str| {
+        demo["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|object| object["id"] == label)
+            .unwrap()["uuid"]
+            .clone()
+    };
+    let route = serde_json::json!({
+        "kind": "steelgum.playtest-route", "version": 2, "scene": demo["uuid"],
+        "expected_trigger": object("plate"), "expected_door": object("door")
+    });
+    write("playtests/route.json", &serde_json::to_vec(&route).unwrap());
     write(
-        "playtests/route.json",
-        br#"{"kind":"steelgum.playtest-route","version":2,"scene":"test.json","expected_trigger":"plate","expected_door":"door"}"#,
+        "steelgum.json",
+        format!(
+            r#"{{{},"name":"Test","scene":"test.json","runner":null,"assets":null}}"#,
+            crate::project::test_manifest::HEADER
+        )
+        .as_bytes(),
     );
     write("test.json", DEMO.as_bytes());
     let executable = root.join("runner");
@@ -65,9 +85,12 @@ fn retains_a_failing_report_and_reviews_only_the_tested_revision() -> Result<(),
         assert_eq!(outcome.result.inspect_uuid, plate);
         assert!(outcome.result.route_sha256.is_some());
     }
+    let training = serde_json::json!({
+        "kind": "steelgum.playtest-route", "version": 2, "scene": demo["uuid"], "training": {}
+    });
     write(
         "playtests/route.json",
-        br#"{"kind":"steelgum.playtest-route","version":2,"scene":"test.json","training":{}}"#,
+        &serde_json::to_vec(&training).unwrap(),
     );
     let report = serde_json::json!({
         "scene_sha256": scene_sha256, "ticks": 5, "goal_reached": false, "events": [],

@@ -2,8 +2,9 @@
 //! stores.
 //!
 //! An agent names a trigger's target, a scene exit's destination and
-//! arrival, and a material by label or UUID, so a batch can create a door
-//! and the trigger that opens it together. A UUID-shaped string is read as
+//! arrival, a material and an interactable's input action by label or
+//! UUID, so a batch can create a door and the trigger that opens it
+//! together. A UUID-shaped string is read as
 //! a UUID; anything else is a label (or, for a scene, a project-relative
 //! path). A label resolves in the scene as the earlier operations left it.
 
@@ -11,8 +12,11 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::identity::index::ProjectIndex;
 use crate::identity::{Lookup, Uuid};
+use crate::interaction::{Interactable, InteractableInput};
 use crate::logic::Activation;
+use crate::references::IdKind;
 use crate::scene_edit::SceneEditError;
 use crate::{Behavior, SceneDocument};
 
@@ -53,6 +57,44 @@ impl Lookups<'_> {
     pub(super) fn material(&self, material: &str) -> Result<Uuid, SceneEditError> {
         let worktree = self.worktree(&format!("material {material:?}"))?;
         Ok(crate::materials::resolve(worktree, material)?)
+    }
+
+    /// The stored interactable, its input action resolved among the
+    /// actions the project's `input` section declares. A UUID is kept as
+    /// given; the scene check compares it with the input section.
+    pub(super) fn interactable(
+        &self,
+        input: InteractableInput,
+    ) -> Result<Interactable, SceneEditError> {
+        let action = match Lookup::parse(&input.action).map_err(invalid)? {
+            Lookup::Uuid(uuid) => uuid,
+            lookup @ Lookup::Label(_) => {
+                let worktree = self.worktree(&format!("input action {:?}", input.action))?;
+                let failed = |problem: String| {
+                    SceneEditError::Batch(format!(
+                        "interactable action {:?}: {problem}",
+                        input.action
+                    ))
+                };
+                let index = ProjectIndex::load(worktree).map_err(|error| {
+                    failed(steelgum_platform::error_chain::ErrorChain(&error).to_string())
+                })?;
+                let record =
+                    index
+                        .resolve(&lookup, IdKind::InputAction, None)
+                        .map_err(|error| {
+                            failed(steelgum_platform::error_chain::ErrorChain(&error).to_string())
+                        })?;
+                record.uuid.ok_or_else(|| {
+                    failed(format!(
+                        "the input action in {} has no UUID yet. Run {}",
+                        record.file.display(),
+                        crate::kinds::UPGRADE_COMMAND
+                    ))
+                })?
+            }
+        };
+        Ok(input.with_action(action))
     }
 
     /// The stored behavior, its references resolved in `document`.

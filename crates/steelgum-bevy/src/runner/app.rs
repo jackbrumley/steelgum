@@ -128,7 +128,12 @@ pub(crate) fn build(parts: Parts<'_>) -> Result<App, String> {
     app.add_plugins(cursor::CursorPlugin {
         play: session.mode() == RunMode::Play,
     });
-    player_bindings::plugin(&mut app, setup.player_bindings.as_deref(), session.mode())?;
+    player_bindings::plugin(
+        &mut app,
+        setup.player_bindings.as_deref(),
+        project.map(|project| project.manifest.uuid),
+        session.mode(),
+    )?;
     let start = session
         .scene()
         .and_then(|scene| scene.project_path.as_deref());

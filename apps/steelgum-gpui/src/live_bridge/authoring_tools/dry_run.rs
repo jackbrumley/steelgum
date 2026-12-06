@@ -55,6 +55,15 @@ pub(super) fn plan_document(
 ) -> Result<Value> {
     let receipt = documents::plan(root, document, expected_sha256, initial, patch)?;
     let mut reply = serde_json::to_value(&receipt)?;
+    // A real edit mints its own UUIDs, so these only show where they go.
+    if let Some(changes) = reply["identity"].as_array_mut() {
+        for change in changes
+            .iter_mut()
+            .filter(|change| change["action"] == "minted")
+        {
+            change["provisional"] = json!(true);
+        }
+    }
     if receipt.after.len() <= MAX_TEXT_BYTES {
         reply["text"] = json!(receipt.after);
     } else {

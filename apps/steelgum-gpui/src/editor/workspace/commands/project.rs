@@ -59,6 +59,33 @@ pub(super) static COMMANDS: &[Command] = &[
         |view, _, _, cx| view.open_project_for_command(ProjectAction::Example, cx),
     )
     .switches_project(),
+    Command::new(
+        "project.upgrade",
+        "Upgrade Project Files",
+        ReviewWindow::project_switch_blocked,
+        |view, arguments, _, cx| {
+            let path = text(arguments, "path")?.map(folder).transpose()?;
+            let dry_run = match arguments.get("dry_run") {
+                None => false,
+                Some(Value::Bool(dry_run)) => *dry_run,
+                Some(_) => bail!("dry_run must be true or false."),
+            };
+            view.upgrade_project_files(path, dry_run, cx)
+        },
+    )
+    .arguments(&[
+        Argument {
+            name: "path",
+            required: false,
+            description: "The absolute path of the project folder. Without it, the project that last failed to load, or else the open project.",
+        },
+        Argument {
+            name: "dry_run",
+            required: false,
+            description: "List what would change without writing. Defaults to false.",
+        },
+    ])
+    .switches_project(),
 ];
 
 fn folder(path: &str) -> Result<PathBuf> {

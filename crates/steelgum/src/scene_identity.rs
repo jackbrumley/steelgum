@@ -117,6 +117,28 @@ pub(crate) fn check_kept(before: &Scene, after: &Scene) -> Result<(), SceneError
     Ok(())
 }
 
+/// Refuse an operation that leaves a label the scene had before the batch
+/// on a record with another UUID: a record deleted and made again under its
+/// label. The new record is a new record with a new UUID, and a label names
+/// one record for the whole edit, so the batch is refused here, at its
+/// operation, in a dry run too, rather than only when the file is written.
+pub(crate) fn check_labels_kept(
+    original: &[(Uuid, String)],
+    after: &Scene,
+) -> Result<(), crate::scene_edit::SceneEditError> {
+    for (uuid, label) in original {
+        match after.uuid_of(label) {
+            Some(now) if now != *uuid => {
+                return Err(crate::scene_edit::SceneEditError::Batch(format!(
+                    "{label:?} named the record {uuid} before this batch, and this operation makes a new record {now} under that label. A new record never takes an old record's UUID, so a batch cannot delete a record and make it again under the same label. Change the existing record with set_object, set_group or assign instead, or give the new record another label"
+                )));
+            }
+            Some(_) | None => {}
+        }
+    }
+    Ok(())
+}
+
 impl Scene {
     pub fn object_by_uuid(&self, uuid: Uuid) -> Option<&SceneObject> {
         self.objects().iter().find(|object| object.uuid == uuid)

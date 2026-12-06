@@ -154,7 +154,7 @@ fn a_wrong_expectation_fails_with_what_the_game_published() {
     std::fs::write(
         &route,
         r#"{"kind": "steelgum.playtest-route", "version": 2,
-            "scene": "examples/door-game/scenes/room.json",
+            "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
             "steps": [{"ticks": 10}],
             "expect": [{"state": "logic.movers", "equals": {"door": "open"}},
                        {"event": "goal-reached"}]}"#,
@@ -181,7 +181,7 @@ fn routes_that_do_not_fit_the_game_are_refused_before_it_runs() {
     std::fs::write(
         &route,
         r#"{"kind": "steelgum.playtest-route", "version": 2,
-            "scene": "examples/door-game/scenes/room.json",
+            "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
             "steps": [{"ticks": 1, "actions": ["jump"]}],
             "expect": [{"state": "player.speed", "at_least": 1}]}"#,
     )
@@ -199,7 +199,10 @@ fn a_scene_whose_interactable_names_an_unknown_action_is_refused() {
     let folder = tempfile::tempdir().expect("temporary folder");
     let scene = std::fs::read_to_string(root().join("examples/door-game/scenes/room.json"))
         .expect("read the room")
-        .replace(r#""action": "interact""#, r#""action": "pull""#);
+        .replace(
+            r#""action": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b""#,
+            r#""action": "01900000-0000-7000-8000-0000000000f1""#,
+        );
     let path = folder.path().join("room.json");
     std::fs::write(&path, scene).expect("write the scene");
     let route = folder.path().join("route.json");

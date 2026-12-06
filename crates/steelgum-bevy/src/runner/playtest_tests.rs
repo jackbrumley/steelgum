@@ -27,7 +27,7 @@ const INPUT: &str = r#"{
     {"id": "move-back", "uuid": "01900000-0000-7000-8000-000000000103", "label": "Back", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyS"]},
     {"id": "move-left", "uuid": "01900000-0000-7000-8000-000000000104", "label": "Left", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyA"]},
     {"id": "move-right", "uuid": "01900000-0000-7000-8000-000000000105", "label": "Right", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyD"]},
-    {"id": "interact", "uuid": "01900000-0000-7000-8000-000000000106", "label": "Interact", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}
+    {"id": "interact", "uuid": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b", "label": "Interact", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}
   ]
 }"#;
 
@@ -131,7 +131,8 @@ fn play_tracing(
         .playtest(Path::new(&path), None, trace_state)
 }
 
-const SCENE: &str = "examples/door-game/scenes/room.json";
+/// The UUID of the door game's room, `examples/door-game/scenes/room.json`.
+const SCENE: &str = "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2";
 
 #[test]
 fn steps_deliver_analog_holds_turns_and_commands() {

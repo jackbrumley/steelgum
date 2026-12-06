@@ -1,19 +1,29 @@
 {
   "$defs": {
     "RouteExpectation": {
-      "description": "The object and scene a scripted route's expectation names. The runner\nowns its other fields.",
+      "description": "The object and scene a scripted route's expectation names, by UUID.\nThe runner owns its other fields.",
       "properties": {
         "object": {
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "x-steelgum-ref": "object"
         },
         "scene": {
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "x-steelgum-ref": "scene"
         }
       },
       "type": "object"
@@ -31,25 +41,45 @@
       "type": "object"
     },
     "RouteTransition": {
-      "description": "One declared transition: the exit crossed in `from` and the arrival\nmarker it lands on in `to`. The runner owns its other fields.",
+      "description": "One declared transition: the exit crossed in `from` and the arrival\nmarker it lands on in `to`, all by UUID. The runner owns its other\nfields.",
       "properties": {
         "arrival": {
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "x-steelgum-ref": "object"
         },
         "exit": {
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "x-steelgum-ref": "object"
         },
         "from": {
-          "type": "string"
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "scene"
         },
         "to": {
-          "type": "string"
+          "description": "A record UUID: canonical lowercase RFC 9562 text, version 7 or 5. Tools mint it; never type one.",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string",
+          "x-steelgum-ref": "scene"
         }
       },
       "required": [
@@ -70,8 +100,15 @@
       "type": "array"
     },
     "expected_door": {
-      "description": "The door the expected trigger must open.",
-      "type": "string"
+      "description": "The UUID of the door the expected trigger must open.",
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 36,
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-steelgum-ref": "object"
     },
     "expected_transitions": {
       "items": {
@@ -80,19 +117,30 @@
       "type": "array"
     },
     "expected_trigger": {
-      "description": "The trigger a door route must fire, named with `expected_door`.",
-      "type": "string"
+      "description": "The UUID of the trigger a door route must fire, named with\n`expected_door`.",
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 36,
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-steelgum-ref": "object"
     },
     "kind": {
       "const": "steelgum.playtest-route",
       "description": "The document kind. Every Steelgum file names its kind."
     },
     "scene": {
-      "description": "The project-relative scene the route starts in. Without it, the\nroute plays `scenes/` and the route's file name.",
+      "description": "The UUID of the scene the route starts in. Without it, the route\nplays `scenes/` and the route's file name.",
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 36,
       "type": [
         "string",
         "null"
-      ]
+      ],
+      "x-steelgum-ref": "scene"
     },
     "steps": {
       "description": "A scripted route's steps, for the expectations they hold.",

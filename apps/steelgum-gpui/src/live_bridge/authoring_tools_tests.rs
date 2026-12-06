@@ -29,6 +29,21 @@ fn project() -> Result<(tempfile::TempDir, ProjectContext)> {
     Ok((folder, context))
 }
 
+/// The labels of the `{id, uuid}` records a batch reply lists, each with a UUID.
+fn ids(records: &Value) -> Vec<String> {
+    let records = records.as_array().expect("a list of records");
+    records
+        .iter()
+        .map(|record| {
+            assert!(
+                record["uuid"].as_str().is_some_and(|uuid| uuid.len() == 36),
+                "{record}"
+            );
+            record["id"].as_str().expect("a label").to_owned()
+        })
+        .collect()
+}
+
 fn run(context: &ProjectContext, name: &str, arguments: Value) -> Result<Value> {
     let Value::Object(arguments) = arguments else {
         unreachable!("test arguments are objects")
@@ -47,7 +62,7 @@ fn builds_a_shack_in_one_batch_and_logs_it() -> Result<()> {
         {"op": "move", "ids": ["shack"], "offset": [2, 0, 0]}
     ]});
     let edited = run(&context, EDIT_SCENE_TOOL, batch.clone())?;
-    assert_eq!(edited["created"], json!(["roof", "shack", "wall"]));
+    assert_eq!(ids(&edited["created"]), ["roof", "shack", "wall"]);
     assert_eq!(edited["through_window"], false);
     assert_eq!(edited["groups"][0]["properties"]["role"], "shack");
     let stale = run(&context, EDIT_SCENE_TOOL, batch)
@@ -87,11 +102,11 @@ fn authors_a_door_mover_and_its_triggers_and_reports_bad_values_by_pointer() -> 
         {"op": "create_object", "id": "plate", "center": [0, 0.05, 2], "size": [1, 0.1, 1], "solid": false,
          "behavior": {"kind": "activate", "target": "door", "on": "enter"}},
         {"op": "create_object", "id": "lever", "center": [2, 1, 0], "size": [0.2, 0.5, 0.2],
-         "interactable": {"action": "use", "prompt": "Open", "radius": 1.5},
+         "interactable": {"action": "01900000-0000-7000-8000-0000000000a7", "prompt": "Open", "radius": 1.5},
          "behavior": {"kind": "activate", "target": "door", "on": "interact"}}
     ]});
     let edited = run(&context, EDIT_SCENE_TOOL, batch)?;
-    assert_eq!(edited["created"], json!(["door", "lever", "plate"]));
+    assert_eq!(ids(&edited["created"]), ["door", "lever", "plate"]);
     let text = std::fs::read_to_string(context.root()?.join("scenes/room.json"))?;
     let scene = steelgum::Scene::from_json(&text)?;
     let door = scene.object("door").unwrap().uuid;
@@ -159,7 +174,7 @@ fn reads_and_patches_registered_documents() -> Result<()> {
         json!({
             "document": "playtests/walk.json",
             "initial": {"kind": "steelgum.playtest-route", "version": 2,
-                        "scene": "scenes/room.json", "steps": []}
+                        "scene": steelgum::scene_fixture::scene("scenes/room.json"), "steps": []}
         }),
     )?;
     assert_eq!(route["created"], true);
@@ -179,7 +194,7 @@ fn reads_and_patches_registered_documents() -> Result<()> {
     .unwrap_err();
     let broken = format!("{broken:#}");
     assert!(
-        broken.contains("newer than this Steelgum reads"),
+        broken.contains("/version: an edit cannot change \"version\""),
         "{broken}"
     );
     Ok(())
@@ -203,7 +218,7 @@ fn dry_runs_check_without_writing() -> Result<()> {
     assert_eq!(planned["objects"][0]["color"], json!([1, 2, 3]));
     assert_eq!(run(&context, SCENE_TOOL, json!({}))?["working_sha256"], sha);
 
-    let material = json!({"id": "paint", "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6ca1", "name": "Paint", "roughness": 0.5,
+    let material = json!({"id": "paint", "name": "Paint", "roughness": 0.5,
                           "uv": {"projection": "world_box", "tile_size": 1}});
     let planned = run(
         &context,
@@ -218,6 +233,16 @@ fn dry_runs_check_without_writing() -> Result<()> {
             .as_str()
             .is_some_and(|text| text.contains("\"id\": \"paint\"")),
         "{planned}"
+    );
+    let minted = &planned["identity"][0];
+    assert_eq!(
+        (&minted["action"], &minted["id"], &minted["provisional"]),
+        (&json!("minted"), &json!("paint"), &json!(true))
+    );
+    assert!(
+        planned["text"]
+            .as_str()
+            .is_some_and(|text| text.contains(&format!("\"uuid\": {}", minted["uuid"])))
     );
     Ok(())
 }

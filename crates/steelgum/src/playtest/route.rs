@@ -6,9 +6,14 @@
 //! at an older version is refused with an error naming
 //! `steelgum --upgrade-project`.
 //!
-//! The scene and object fields still name scenes by path and objects by
-//! label. The identity migration (step F6 of `docs/data-formats.md`) turns
-//! them into UUID references once scenes and objects have UUIDs (step F1).
+//! Version 2 also stores every scene and object the route names as a UUID.
+//! The migration from version 1 derives them from the project UUID and the
+//! paths and labels they replace: a scene from its path, an object from its
+//! label in the scene it belongs to. A transition's exit belongs to its
+//! `from` scene and its arrival to its `to` scene; an expectation's object
+//! to the expectation's `scene`; every other object to the route's start
+//! scene. [`super::RouteNames`] turns the UUIDs back into paths and labels
+//! for a run.
 
 use std::path::{Path, PathBuf};
 
@@ -16,9 +21,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{PlaytestError, ROUTE_DIRECTORY};
+use crate::identity::Uuid;
 use crate::kinds::{
     EngineKind, KindContext, Location, Migration, Problem, Scope, Unheaded, engine_kind,
 };
+use crate::scene_directory::SceneDirectory;
 
 /// A playtest route: the scene it starts in and what it expects. Every
 /// other field belongs to the game's runner, such as a scripted route's
@@ -27,16 +34,20 @@ use crate::kinds::{
 pub(crate) struct RouteInfo {
     kind: String,
     version: u32,
-    /// The project-relative scene the route starts in. Without it, the
-    /// route plays `scenes/` and the route's file name.
+    /// The UUID of the scene the route starts in. Without it, the route
+    /// plays `scenes/` and the route's file name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scene: Option<PathBuf>,
-    /// The trigger a door route must fire, named with `expected_door`.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub expected_trigger: String,
-    /// The door the expected trigger must open.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub expected_door: String,
+    #[schemars(extend("x-steelgum-ref" = "scene"))]
+    pub scene: Option<Uuid>,
+    /// The UUID of the trigger a door route must fire, named with
+    /// `expected_door`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-steelgum-ref" = "object"))]
+    pub expected_trigger: Option<Uuid>,
+    /// The UUID of the door the expected trigger must open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-steelgum-ref" = "object"))]
+    pub expected_door: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expected_transitions: Vec<RouteTransition>,
     /// A scripted route that asks for a state timeline gets the larger report limit.
@@ -57,26 +68,33 @@ pub(crate) struct RouteStepInfo {
     pub expect: Vec<RouteExpectation>,
 }
 
-/// The object and scene a scripted route's expectation names. The runner
-/// owns its other fields.
+/// The object and scene a scripted route's expectation names, by UUID.
+/// The runner owns its other fields.
 #[derive(Deserialize, JsonSchema, Serialize)]
 pub(crate) struct RouteExpectation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub object: Option<String>,
+    #[schemars(extend("x-steelgum-ref" = "object"))]
+    pub object: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scene: Option<PathBuf>,
+    #[schemars(extend("x-steelgum-ref" = "scene"))]
+    pub scene: Option<Uuid>,
 }
 
 /// One declared transition: the exit crossed in `from` and the arrival
-/// marker it lands on in `to`. The runner owns its other fields.
+/// marker it lands on in `to`, all by UUID. The runner owns its other
+/// fields.
 #[derive(Deserialize, JsonSchema, Serialize)]
 pub(crate) struct RouteTransition {
-    pub from: PathBuf,
-    pub to: PathBuf,
+    #[schemars(extend("x-steelgum-ref" = "scene"))]
+    pub from: Uuid,
+    #[schemars(extend("x-steelgum-ref" = "scene"))]
+    pub to: Uuid,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit: Option<String>,
+    #[schemars(extend("x-steelgum-ref" = "object"))]
+    pub exit: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub arrival: Option<String>,
+    #[schemars(extend("x-steelgum-ref" = "object"))]
+    pub arrival: Option<Uuid>,
 }
 
 impl EngineKind for RouteInfo {
@@ -89,10 +107,9 @@ impl EngineKind for RouteInfo {
     const UNHEADED: Unheaded = Unheaded::Bare { through: 1 };
 
     fn migrations() -> Vec<Migration> {
-        // Version 2 adds only the header the registry writes.
         vec![Migration {
             from: 1,
-            upgrade: |_, _| Ok(()),
+            upgrade: super::route_migration::upgrade_from_v1,
         }]
     }
 
@@ -138,7 +155,7 @@ impl RouteInfo {
 
     /// A door route names its trigger and its door together.
     fn door_pair(&self, route: &Path) -> Result<(), String> {
-        if self.expected_trigger.is_empty() == self.expected_door.is_empty() {
+        if self.expected_trigger.is_none() == self.expected_door.is_none() {
             Ok(())
         } else {
             Err(format!(
@@ -150,14 +167,14 @@ impl RouteInfo {
 
     /// The scene a play of `route` starts in: its `scene`, or `scenes/` and
     /// the route's file name.
-    pub(crate) fn start(&self, route: &Path) -> Result<PathBuf, PlaytestError> {
-        match &self.scene {
-            Some(scene) => Ok(scene.clone()),
-            None => {
-                Ok(Path::new("scenes").join(route.file_name().ok_or_else(|| {
-                    PlaytestError::Invalid("Playtest route has no filename".into())
-                })?))
-            }
+    pub(crate) fn start(
+        &self,
+        route: &Path,
+        scenes: &SceneDirectory,
+    ) -> Result<PathBuf, PlaytestError> {
+        match self.scene {
+            Some(scene) => Ok(scenes.resolve(scene)?.to_owned()),
+            None => default_start(route),
         }
     }
 
@@ -179,13 +196,28 @@ impl RouteInfo {
     /// adds every scene their exits lead to.
     ///
     /// [`LinkedScenes::reachable`]: crate::scene_links::LinkedScenes::reachable
-    pub(crate) fn seeds(&self, route: &Path) -> Result<Vec<PathBuf>, PlaytestError> {
-        let mut seeds = vec![self.start(route)?];
+    pub(crate) fn seeds(
+        &self,
+        route: &Path,
+        scenes: &SceneDirectory,
+    ) -> Result<Vec<PathBuf>, PlaytestError> {
+        let mut seeds = vec![self.start(route, scenes)?];
         for transition in &self.expected_transitions {
-            seeds.extend([transition.from.clone(), transition.to.clone()]);
+            for scene in [transition.from, transition.to] {
+                seeds.push(scenes.resolve(scene)?.to_owned());
+            }
         }
         Ok(seeds)
     }
+}
+
+/// The scene a route without a `scene` starts in: `scenes/` and the
+/// route's file name.
+pub(crate) fn default_start(route: &Path) -> Result<PathBuf, PlaytestError> {
+    let name = route
+        .file_name()
+        .ok_or_else(|| PlaytestError::Invalid("Playtest route has no filename".into()))?;
+    Ok(Path::new(crate::scene_directory::SCENE_FOLDER).join(name))
 }
 
 /// Check a route file's header and return its body without it, for a

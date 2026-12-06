@@ -253,3 +253,45 @@ fn a_record_may_type_its_uuid_as_an_identity_uuid() {
     assert_eq!(typed.id, "glass");
     assert_eq!(typed.uuid, crate::identity::Uuid::parse(WALL_UUID).unwrap());
 }
+
+#[test]
+fn an_unsettled_document_lists_its_labels_and_new_records() {
+    // A record without its uuid inside an optional section, naming its
+    // material by label: the edit has not minted or resolved them yet.
+    let schema = json!({
+        "type": "object",
+        "properties": {"section": {"anyOf": [{"$ref": "#/$defs/section"}, {"type": "null"}]}},
+        "$defs": {
+            "section": {"type": "object", "properties": {
+                "walls": {"type": "array", "items": {"$ref": "#/$defs/wall"}}
+            }},
+            "wall": {
+                "type": "object",
+                "x-steelgum-record": "object",
+                "required": ["id", "uuid"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "uuid": {"type": "string", "minLength": 36, "maxLength": 36},
+                    "material": {"type": "string", "minLength": 36, "maxLength": 36, "format": "uuid", "x-steelgum-ref": "material"}
+                }
+            }
+        }
+    });
+    check_schema(&schema).unwrap();
+    let value = json!({"section": {"walls": [{"id": "north", "material": "brick"}]}});
+    assert!(
+        sites(&schema, &value).is_empty(),
+        "the choice does not match"
+    );
+    assert_eq!(
+        unsettled_sites(&schema, &value),
+        [
+            site("/section/walls/0", SiteRole::Record, IdKind::Object),
+            site(
+                "/section/walls/0/material",
+                SiteRole::Reference,
+                IdKind::Material
+            ),
+        ]
+    );
+}

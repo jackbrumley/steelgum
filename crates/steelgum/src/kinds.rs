@@ -37,17 +37,21 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use steelgum_platform::error_chain::ErrorChain;
+
 pub mod header;
 pub mod history;
 mod migration;
 pub mod per_user;
 mod registry;
+pub mod upgrade;
 
 pub use crate::json_schema::Problem;
 pub use crate::json_schema::identity::{IdentitySite, SiteRole};
 pub use header::{FileHeader, HeaderError, Scope, UPGRADE_COMMAND, Unheaded};
-pub use migration::{Migration, MigrationContext};
+pub use migration::{LabelIndex, Migration, MigrationContext};
 pub use registry::{EngineKindsError, KindRegistry, engine, engine_kind, load};
+pub use upgrade::{ProjectUpgrade, UpgradeError, UpgradedFile, upgrade_project};
 
 /// The ID namespace of kinds the engine defines, as in `steelgum.surface-materials`.
 pub const ENGINE_NAMESPACE: &str = "steelgum";
@@ -215,6 +219,9 @@ pub struct Upgraded {
 
 type Checker = dyn Fn(Value, &KindContext<'_>) -> Vec<Problem> + Send + Sync;
 type FileLister = dyn Fn(Value) -> Result<Vec<NamedFile>, String> + Send + Sync;
+/// The key order the kind's type writes a document in, for writing an
+/// upgraded document with new members where the type puts them.
+type Orderer = dyn Fn(&Value) -> Result<crate::json_text::Node, String> + Send + Sync;
 
 /// A registered kind, independent of the Rust type that defined it.
 pub struct Kind {
@@ -229,6 +236,7 @@ pub struct Kind {
     migrations: Vec<Migration>,
     check: Box<Checker>,
     files: Box<FileLister>,
+    order: Box<Orderer>,
 }
 
 impl Kind {
@@ -384,6 +392,23 @@ impl Kind {
         Ok(value)
     }
 
+    /// The text of an upgraded document: `original` with only what the
+    /// migration changed rewritten, so a reviewer's diff shows only that.
+    /// New members land where the kind's type writes them, `kind` and
+    /// `version` first; fields the type does not list keep their place.
+    pub fn write_text(&self, original: &str, upgraded: &Value) -> Result<String, KindError> {
+        use crate::json_text::{Node, Numbers, rewrite};
+        let order = (self.order)(upgraded).map_err(|message| {
+            self.problem(
+                "",
+                format!("the upgraded document does not fit its type: {message}"),
+            )
+        })?;
+        let node = Node::ordered_like(upgraded, &order);
+        rewrite(original, &node, Numbers::Exact)
+            .map_err(|error| self.problem("", ErrorChain(&error).to_string()))
+    }
+
     /// Check a document at the current version against the schema and the
     /// kind's rules. Any other version is an error.
     pub fn load(&self, value: Value, context: &KindContext<'_>) -> Result<Value, KindError> {
@@ -404,10 +429,14 @@ impl Kind {
 
     /// Load a per-user document, upgrading an older version. The caller
     /// writes an upgraded document back at once and reports the upgrade.
+    /// `project` is the UUID of the project whose records the file names,
+    /// such as the game whose input actions a player rebound, or `None` for
+    /// a file that names no project records.
     pub fn upgrade_per_user(
         &self,
         value: Value,
         context: &KindContext<'_>,
+        project: Option<crate::identity::Uuid>,
     ) -> Result<Upgraded, KindError> {
         if self.scope != Scope::PerUser {
             return Err(self.problem(
@@ -418,7 +447,11 @@ impl Kind {
                 ),
             ));
         }
-        let upgraded = self.upgrade(value, &context.migration())?;
+        let migration = match project {
+            Some(project) => MigrationContext::in_project(context.document, project),
+            None => context.migration(),
+        };
+        let upgraded = self.upgrade(value, &migration)?;
         Ok(Upgraded {
             value: self.check_current(upgraded.value, context)?,
             migrated_from: upgraded.migrated_from,

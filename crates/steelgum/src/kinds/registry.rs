@@ -94,6 +94,12 @@ impl KindRegistry {
                     .map(|document| document.named_files())
                     .map_err(|error| ErrorChain(&error).to_string())
             }),
+            order: Box::new(|value| {
+                let document: T = serde_json::from_value(value.clone())
+                    .map_err(|error| ErrorChain(&error).to_string())?;
+                crate::json_text::Node::from_serialize(&document)
+                    .map_err(|error| ErrorChain(&error).to_string())
+            }),
         });
         Ok(())
     }

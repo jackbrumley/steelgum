@@ -17,6 +17,7 @@ mod bridge;
 mod definitions;
 mod deletion;
 mod gameplay_bindings;
+pub(crate) mod layout;
 mod live_refresh;
 mod object_groups;
 mod object_references;
@@ -231,10 +232,11 @@ impl ReviewWindow {
         let studio = asset_studio::AssetStudio::default();
         studio.viewport.observe(cx);
         let selected = first_selection(&project.review);
-        let (navigation_width, layout_error) =
-            recent::read_sidebar_width("sidebar-width.json", recent::DEFAULT_SIDEBAR_WIDTH);
-        let (properties_width, properties_error) =
-            recent::read_sidebar_width("properties-width.json", workspace::PANE_WIDTH);
+        let (layout, layout_notice) = layout::LayoutFile::load();
+        let navigation_width = layout
+            .navigation_width
+            .unwrap_or(recent::DEFAULT_SIDEBAR_WIDTH);
+        let properties_width = layout.properties_width.unwrap_or(workspace::PANE_WIDTH);
         let mut window = Self {
             settings: Default::default(),
             navigation_scroll: ScrollHandle::new(),
@@ -257,7 +259,7 @@ impl ReviewWindow {
             review_focus: cx.focus_handle().tab_stop(true),
             objects_scroll: ScrollHandle::new(),
             focus: false,
-            status: layout_error.or(properties_error),
+            status: layout_notice,
             loading: false,
             live_refresh: None,
             agent_bridge: None,

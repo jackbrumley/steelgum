@@ -6,12 +6,15 @@
 //! real game, headless, one fixed simulation tick per frame:
 //!
 //! ```json
-//! {"scene": "scenes/room.json",
+//! {"scene": "0193b0c4-7d1e-7c3a-9f2b-4a5c6d7e8f90",
 //!  "steps": [{"ticks": 45, "actions": ["move-forward"],
 //!             "expect": [{"state": "door.open", "equals": true}]}],
 //!  "expect": [{"state": "player.position", "near": [0, 0.5, -4], "within": 0.5},
-//!             {"event": "goal-reached", "object": "goal"}]}
+//!             {"event": "goal-reached", "object": "0193b0c4-7d1e-7c3a-9f2b-4a5c6d7e8f91"}]}
 //! ```
+//!
+//! Scenes and objects are named by UUID. [`RouteNames`] turns them into
+//! the paths and labels the game reports before anything is compared.
 //!
 //! A step's `expect` is tested once its last tick has run, the route's own
 //! `expect` once every step has. A step can also hold actions at an analog
@@ -21,19 +24,26 @@
 //! names its place in the route as a JSON Pointer, such as
 //! `/steps/0/analog/move-forward`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::report::{Assertion, SceneTransition};
+use super::RouteNames;
+use super::report::Assertion;
 use crate::declaration::GameDeclaration;
+use crate::identity::Uuid;
 use crate::json_schema::{Problem, validate};
 use crate::telemetry::SceneEvent;
 use steelgum_platform::error_chain::ErrorChain;
 
+mod named;
 mod step;
+mod transitions;
+
+use named::Named;
+pub use transitions::transition_assertion;
 
 pub use step::{RouteStep, StepCommand};
 
@@ -46,9 +56,9 @@ const NUMBER_TOLERANCE: f64 = 1e-6;
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScriptedRoute {
-    /// The project-relative scene the route starts in.
+    /// The UUID of the scene the route starts in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scene: Option<PathBuf>,
+    pub scene: Option<Uuid>,
     pub steps: Vec<RouteStep>,
     /// Tested after the last step.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -107,12 +117,12 @@ pub struct Expectation {
     pub state: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
-    /// The scene object to inspect, or the event's object.
+    /// The UUID of the scene object to inspect, or of the event's object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub object: Option<String>,
-    /// The scene to inspect, or the event's scene.
+    pub object: Option<Uuid>,
+    /// The UUID of the scene to inspect, or of the event's scene.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scene: Option<PathBuf>,
+    pub scene: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equals: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -130,10 +140,12 @@ pub struct Expectation {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExpectedTransition {
-    pub from: PathBuf,
-    pub exit: String,
-    pub to: PathBuf,
-    pub arrival: String,
+    /// The UUIDs of the scene left, the exit crossed, the scene entered
+    /// and the arrival object.
+    pub from: Uuid,
+    pub exit: Uuid,
+    pub to: Uuid,
+    pub arrival: Uuid,
 }
 
 impl ScriptedRoute {
@@ -232,6 +244,51 @@ impl ScriptedRoute {
                     message,
                 });
             }
+        }
+        problems
+    }
+
+    /// Every scene and object UUID the route names that no scene file has.
+    pub fn name_problems(&self, names: &RouteNames) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        let mut scene = |pointer: String, uuid: Uuid| {
+            if let Err(error) = names.scene(uuid) {
+                problems.push(Problem {
+                    pointer,
+                    message: ErrorChain(&error).to_string(),
+                });
+            }
+        };
+        if let Some(uuid) = self.scene {
+            scene("/scene".into(), uuid);
+        }
+        for (at, expectation) in self.located_expectations() {
+            if let Some(uuid) = expectation.scene {
+                scene(format!("{at}/scene"), uuid);
+            }
+        }
+        for (index, transition) in self.expected_transitions.iter().flatten().enumerate() {
+            let base = format!("/expected_transitions/{index}");
+            scene(format!("{base}/from"), transition.from);
+            scene(format!("{base}/to"), transition.to);
+        }
+        let mut object = |pointer: String, uuid: Uuid| {
+            if let Err(error) = names.object(uuid) {
+                problems.push(Problem {
+                    pointer,
+                    message: ErrorChain(&error).to_string(),
+                });
+            }
+        };
+        for (at, expectation) in self.located_expectations() {
+            if let Some(uuid) = expectation.object {
+                object(format!("{at}/object"), uuid);
+            }
+        }
+        for (index, transition) in self.expected_transitions.iter().flatten().enumerate() {
+            let base = format!("/expected_transitions/{index}");
+            object(format!("{base}/exit"), transition.exit);
+            object(format!("{base}/arrival"), transition.arrival);
         }
         problems
     }
@@ -357,10 +414,12 @@ impl Expectation {
         state: &Map<String, Value>,
         events: &[SceneEvent],
         tick: Option<u32>,
+        names: &RouteNames,
     ) -> Assertion {
+        let named = Named::new(self, names);
         match (&self.state, &self.event) {
-            (Some(key), _) => self.evaluate_state(key, state.get(key), tick),
-            (None, Some(kind)) => self.evaluate_events(kind, events, tick),
+            (Some(key), _) => self.evaluate_state(key, state.get(key), tick, &named),
+            (None, Some(kind)) => self.evaluate_events(kind, events, tick, &named),
             // `parse` refuses this shape, so a caller built the expectation by hand.
             (None, None) => self.assertion(
                 "expectation",
@@ -368,12 +427,19 @@ impl Expectation {
                 "The expectation names no state key or event kind.".to_owned(),
                 None,
                 tick,
+                &named,
             ),
         }
     }
 
     /// Test a state value. `observed` is `None` when the game published nothing for the key.
-    fn evaluate_state(&self, key: &str, observed: Option<&Value>, tick: Option<u32>) -> Assertion {
+    fn evaluate_state(
+        &self,
+        key: &str,
+        observed: Option<&Value>,
+        tick: Option<u32>,
+        named: &Named<'_>,
+    ) -> Assertion {
         let passed = observed.is_some_and(|observed| self.passes(observed));
         let expected = self.describe_test();
         let seen = observed.map_or_else(|| "nothing published".to_owned(), Value::to_string);
@@ -383,19 +449,21 @@ impl Expectation {
             format!("Expected {key} {expected}. Observed {seen}."),
             observed.cloned(),
             tick,
+            named,
         )
     }
 
-    fn evaluate_events(&self, kind: &str, events: &[SceneEvent], tick: Option<u32>) -> Assertion {
+    fn evaluate_events(
+        &self,
+        kind: &str,
+        events: &[SceneEvent],
+        tick: Option<u32>,
+        named: &Named<'_>,
+    ) -> Assertion {
         let count = events
             .iter()
             .filter(|event| event.kind == kind)
-            .filter(|event| {
-                self.object
-                    .as_ref()
-                    .is_none_or(|o| event.object.as_ref() == Some(o))
-            })
-            .filter(|event| self.scene.as_ref().is_none_or(|s| &event.scene == s))
+            .filter(|event| named.matches(event))
             .count() as u64;
         let tested = self.equals.is_some() || self.at_least.is_some() || self.at_most.is_some();
         let passed = if tested {
@@ -403,8 +471,8 @@ impl Expectation {
         } else {
             count > 0
         };
-        let what = match &self.object {
-            Some(object) => format!("{kind} events on {object}"),
+        let what = match named.object {
+            Some((_, object)) => format!("{kind} events on {object}"),
             None => format!("{kind} events"),
         };
         let expected = if tested {
@@ -418,6 +486,7 @@ impl Expectation {
             format!("Expected {what} {expected}. Observed {count}."),
             Some(json!(count)),
             tick,
+            named,
         )
     }
 
@@ -457,6 +526,7 @@ impl Expectation {
         detail: String,
         observed: Option<Value>,
         tick: Option<u32>,
+        named: &Named<'_>,
     ) -> Assertion {
         let id = self.id.clone().unwrap_or_else(|| match tick {
             Some(tick) => format!("{default_id}@{tick}"),
@@ -471,8 +541,8 @@ impl Expectation {
             label,
             passed,
             detail,
-            scene: self.scene.clone(),
-            object: self.object.clone(),
+            scene: named.scene().map(Path::to_owned),
+            object: named.object.map(|(_, label)| label.to_owned()),
             state: self.state.clone(),
             observed,
             tick,
@@ -530,63 +600,6 @@ fn distance(target: &Value, observed: &Value) -> Option<f64> {
         }
         _ => None,
     }
-}
-
-/// Compare the transitions a route expects with those the game reported,
-/// naming the first that differs.
-pub fn transition_assertion(
-    expected: &[ExpectedTransition],
-    observed: &[SceneTransition],
-) -> Assertion {
-    let same = |expected: &ExpectedTransition, observed: &SceneTransition| {
-        expected.from == observed.from
-            && expected.exit == observed.exit
-            && expected.to == observed.to
-            && expected.arrival == observed.arrival
-    };
-    let describe = |from: &Path, exit: &str, to: &Path, arrival: &str| {
-        format!("{} / {exit} → {} / {arrival}", from.display(), to.display())
-    };
-    let first_change = (0..expected.len().max(observed.len())).find(|&index| {
-        match (expected.get(index), observed.get(index)) {
-            (Some(expected), Some(observed)) => !same(expected, observed),
-            _ => true,
-        }
-    });
-    let mut assertion = Assertion {
-        id: "transitions".into(),
-        label: "Scene transitions".into(),
-        passed: first_change.is_none(),
-        detail: format!("{} expected transitions matched", expected.len()),
-        scene: None,
-        object: None,
-        state: None,
-        observed: None,
-        tick: None,
-    };
-    if let Some(index) = first_change {
-        let wanted = expected.get(index);
-        let actual = observed.get(index);
-        assertion.detail = format!(
-            "Step {}. Expected {}. Observed {}.",
-            index + 1,
-            wanted.map_or_else(
-                || "no transition".to_owned(),
-                |t| describe(&t.from, &t.exit, &t.to, &t.arrival)
-            ),
-            actual.map_or_else(
-                || "no transition".to_owned(),
-                |t| describe(&t.from, &t.exit, &t.to, &t.arrival)
-            ),
-        );
-        assertion.scene = wanted
-            .map(|t| t.from.clone())
-            .or_else(|| actual.map(|t| t.from.clone()));
-        assertion.object = wanted
-            .map(|t| t.exit.clone())
-            .or_else(|| actual.map(|t| t.exit.clone()));
-    }
-    assertion
 }
 
 #[cfg(test)]

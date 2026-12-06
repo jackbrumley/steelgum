@@ -178,7 +178,11 @@ fn a_refused_delete_names_what_still_needs_the_object() {
     std::fs::create_dir_all(root.join("playtests")).unwrap();
     std::fs::write(
         root.join("playtests/open.json"),
-        r#"{"kind": "steelgum.playtest-route", "version": 2, "scene": "room.json", "expected_trigger": "switch-pad", "expected_door": "south-wall", "steps": [{"forward": 1, "ticks": 10}]}"#,
+        crate::scene_fixture::route(
+            r#"{"scene": "room.json", "expected_trigger": "switch-pad", "expected_door": "south-wall", "steps": [{"forward": 1, "ticks": 10}]}"#,
+            "playtests/open.json",
+            &[("room.json", &["switch-pad", "south-wall"])],
+        ),
     )
     .unwrap();
     let batch = json!([
@@ -380,16 +384,44 @@ fn a_group_left_empty_is_reported_apart_from_named_deletes() {
         {"op": "assign", "members": ["north-wall", "south-wall"], "group": null}
     ]));
     assert_eq!(moved_out.emptied_groups, ["walls"]);
-    // Emptied, then made again under the same ID: nothing was removed.
+}
+
+#[test]
+fn a_dry_run_refuses_a_record_made_again_under_its_label() {
+    let folder = project();
+    let plan = |batch| plan_scene_ops(folder.path(), Path::new("room.json"), &SCENE, &ops(batch));
+    let ground = uuid("ground");
     let remade = plan(json!([
+        {"op": "delete_object", "id": "ground"},
+        {"op": "create_object", "id": "ground", "center": [0, 0, 0], "size": [1, 1, 1]}
+    ]))
+    .unwrap_err()
+    .to_string();
+    assert!(
+        remade.starts_with("operation 1 (create_object): \"ground\" named the record ")
+            && remade.contains(&ground)
+            && remade.contains("set_object"),
+        "{remade}"
+    );
+    // A group emptied and then made again is a new group too.
+    let regrouped = plan(json!([
         {"op": "assign", "members": ["north-wall", "south-wall"], "group": null},
         {"op": "create_group", "id": "walls", "name": "Walls", "members": ["north-wall"]}
-    ]));
+    ]))
+    .unwrap_err()
+    .to_string();
     assert!(
-        remade.emptied_groups.is_empty(),
-        "{:?}",
-        remade.emptied_groups
+        regrouped.starts_with("operation 1 (create_group)"),
+        "{regrouped}"
     );
+    // Another label is a new record, and a later batch may reuse the old label.
+    let renamed = plan(json!([
+        {"op": "delete_object", "id": "ground"},
+        {"op": "create_object", "id": "floor", "center": [0, 0, 0], "size": [1, 1, 1]}
+    ]))
+    .unwrap();
+    assert_eq!(renamed.created, ["floor"]);
+    assert_eq!(renamed.deleted, ["ground"]);
 }
 
 #[test]
@@ -582,4 +614,45 @@ fn a_batch_with_an_invalid_final_scene_writes_nothing() {
         std::fs::read_to_string(folder.path().join("room.json")).unwrap(),
         scene
     );
+}
+
+#[test]
+fn an_interactable_names_its_input_action_by_label_or_uuid() {
+    const USE: &str = "01900000-0000-7000-8000-0000000000a1";
+    let folder = project();
+    let manifest = MANIFEST.replacen(
+        r#""assets":null,"#,
+        r#""assets":null,"input":{"contexts":[{"id":"gameplay","uuid":"01900000-0000-7000-8000-0000000000c1","label":"Gameplay"}],
+  "actions":[{"id":"use","uuid":"01900000-0000-7000-8000-0000000000a1","label":"Use","context":"01900000-0000-7000-8000-0000000000c1","bindings":["KeyE"]}]},"#,
+        1,
+    );
+    std::fs::write(folder.path().join("steelgum.json"), manifest).unwrap();
+    let lever = |action: &str| {
+        json!([{"op": "create_object", "id": "lever", "center": [2, 1, 0], "size": [0.2, 0.5, 0.2],
+                "interactable": {"action": action, "prompt": "Pull", "radius": 1.5}}])
+    };
+    let in_project = Lookups(Some(folder.path()));
+    for action in ["use", USE] {
+        let (text, _) = apply_text(&SCENE, &ops(lever(action)), &in_project).unwrap();
+        let scene = Scene::from_json(&text).unwrap();
+        let stored = &scene.object("lever").unwrap().interactable;
+        assert_eq!(
+            stored
+                .as_ref()
+                .map(|interactable| interactable.action.to_string()),
+            Some(USE.to_owned()),
+            "{action}"
+        );
+    }
+    let error = apply_text(&SCENE, &ops(lever("jump")), &in_project)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("interactable action \"jump\"") && error.contains("jump"),
+        "{error}"
+    );
+    let outside = apply_text(&SCENE, &ops(lever("use")), &NO_MATERIALS)
+        .unwrap_err()
+        .to_string();
+    assert!(outside.contains("outside a project"), "{outside}");
 }

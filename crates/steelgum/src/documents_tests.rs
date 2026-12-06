@@ -148,7 +148,7 @@ fn the_manifest_edit_must_parse_and_keep_input_bindings_unique() {
     let sha = read(root, "steelgum.json").unwrap().sha256;
     let conflict = ErrorChain(&edit(root, "steelgum.json", Some(&sha), None, &ops(json!([
         {"op": "add", "path": "/input/actions/-",
-         "value": {"id": "shoot", "uuid": "01900000-0000-7000-8000-0000000000a2", "label": "Shoot", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["MouseLeft"]}}
+         "value": {"id": "shoot", "label": "Shoot", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["MouseLeft"]}}
     ]))).unwrap_err()).to_string();
     assert!(
         conflict.contains("triggers both \"fire\" and \"shoot\""),
@@ -161,7 +161,7 @@ fn the_manifest_edit_must_parse_and_keep_input_bindings_unique() {
         None,
         &ops(json!([
             {"op": "add", "path": "/input/actions/-",
-             "value": {"id": "crouch", "uuid": "01900000-0000-7000-8000-0000000000a3", "label": "Crouch", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyC"]}}
+             "value": {"id": "crouch", "label": "Crouch", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyC"]}}
         ])),
     )
     .unwrap();
@@ -180,18 +180,55 @@ fn the_manifest_edit_must_parse_and_keep_input_bindings_unique() {
 }
 
 #[test]
+fn a_route_names_its_scene_and_objects_by_label() {
+    let folder = project();
+    let root = folder.path();
+    let route = json!({"kind": "steelgum.playtest-route", "version": 2,
+                       "scene": "scenes/room.json", "expected_trigger": "pad", "expected_door": "door",
+                       "steps": [{"forward": 1, "ticks": 60,
+                                  "expect": [{"event": "interacted", "object": "pad", "scene": "scenes/room.json"}]}]});
+    let receipt = edit(root, "playtests/walk.json", None, Some(&route), &[]).unwrap();
+    let written: serde_json::Value = serde_json::from_str(&receipt.after).unwrap();
+    let object = |label: &str| crate::scene_fixture::object("scenes/room.json", label).to_string();
+    let scene = crate::scene_fixture::scene("scenes/room.json").to_string();
+    assert_eq!(written["scene"], scene);
+    assert_eq!(written["expected_trigger"], object("pad"));
+    assert_eq!(written["expected_door"], object("door"));
+    assert_eq!(written["steps"][0]["expect"][0]["object"], object("pad"));
+    assert_eq!(written["steps"][0]["expect"][0]["scene"], scene);
+    assert_eq!(receipt.identity.len(), 5, "{:?}", receipt.identity);
+    let unknown = plan(
+        root,
+        "playtests/walk.json",
+        Some(&receipt.sha256),
+        None,
+        &ops(json!([{"op": "replace", "path": "/expected_door", "value": "gate"}])),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        unknown.contains("/expected_door") && unknown.contains("gate"),
+        "{unknown}"
+    );
+}
+
+#[test]
 fn creates_playtests_that_name_real_objects() {
     let folder = project();
     let root = folder.path();
-    let route = json!({"kind": "steelgum.playtest-route", "version": 2, "scene": "scenes/room.json", "expected_trigger": "pad", "expected_door": "gate",
+    let object = |label: &str| crate::scene_fixture::object("scenes/room.json", label);
+    let gate = object("gate");
+    let route = json!({"kind": "steelgum.playtest-route", "version": 2,
+                       "scene": crate::scene_fixture::scene("scenes/room.json"),
+                       "expected_trigger": object("pad"), "expected_door": gate,
                        "steps": [{"forward": 1, "strafe": 0, "ticks": 60}]});
     let error = edit(root, "playtests/walk.json", None, Some(&route), &[])
         .unwrap_err()
         .to_string();
     assert!(
-        error.contains(
-            "names \"gate\", which is not found in any reachable scene (searched scenes/room.json)"
-        ),
+        error.contains(&format!(
+            "names object {gate}, which is not found in any reachable scene (searched scenes/room.json)"
+        )),
         "{error}"
     );
     let receipt = edit(
@@ -199,7 +236,7 @@ fn creates_playtests_that_name_real_objects() {
         "playtests/walk.json",
         None,
         Some(&route),
-        &ops(json!([{"op": "replace", "path": "/expected_door", "value": "door"}])),
+        &ops(json!([{"op": "replace", "path": "/expected_door", "value": object("door")}])),
     )
     .unwrap();
     assert!(receipt.created);
@@ -327,7 +364,7 @@ fn rejects_bad_declarations() {
 fn edits_a_registered_kind_with_its_schema_and_rules() {
     let folder = project();
     let root = folder.path();
-    let paint = json!({"id": "paint", "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c41", "name": "Paint", "roughness": 0.5,
+    let paint = json!({"id": "paint", "name": "Paint", "roughness": 0.5,
                        "uv": {"projection": "world_box", "tile_size": 1}});
     let add = |material: serde_json::Value| {
         ops(json!([{"op": "add", "path": "/materials", "value": [material]}]))
@@ -355,8 +392,12 @@ fn edits_a_registered_kind_with_its_schema_and_rules() {
         planned.after
     );
     let receipt = edit(root, "materials.json", None, None, &add(paint)).unwrap();
-    assert_eq!(receipt.after, planned.after);
-    assert_eq!(receipt.sha256, planned.sha256);
+    // The plan and the edit each mint the new material's UUID.
+    let minted = |receipt: &DocumentReceipt| receipt.identity[0].uuid().to_string();
+    assert_eq!(
+        receipt.after,
+        planned.after.replace(&minted(&planned), &minted(&receipt))
+    );
 
     let read = read(root, "materials.json").unwrap();
     assert_eq!(read.kind.as_deref(), Some("steelgum.surface-materials"));
@@ -377,7 +418,8 @@ fn edits_a_registered_kind_with_its_schema_and_rules() {
     )
     .to_string();
     assert!(
-        error.contains("/materials/1/id: material ID \"paint\""),
+        error.contains("/materials/1/uuid: \"paint\" has the uuid")
+            && error.contains("A copy is a new record"),
         "{error}"
     );
 }

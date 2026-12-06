@@ -13,6 +13,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{HeaderError, Kind, KindContext, KindError};
+use crate::identity::Uuid;
 
 /// Why a per-user file could not be loaded.
 #[derive(Debug, thiserror::Error)]
@@ -60,6 +61,30 @@ pub fn load<T: DeserializeOwned>(
     value: Value,
     encode: impl FnOnce(&T) -> serde_json::Result<Vec<u8>>,
 ) -> Result<Loaded<T>, PerUserError> {
+    load_with(kind, path, value, None, encode)
+}
+
+/// [`load`] for a per-user file that names records of one project, such as
+/// a player's bindings keyed by the game's input action UUIDs. Its
+/// migration steps derive those UUIDs from `project`, as the project
+/// upgrade derived the records' own.
+pub fn load_in_project<T: DeserializeOwned>(
+    kind: &Kind,
+    path: &Path,
+    value: Value,
+    project: Uuid,
+    encode: impl FnOnce(&T) -> serde_json::Result<Vec<u8>>,
+) -> Result<Loaded<T>, PerUserError> {
+    load_with(kind, path, value, Some(project), encode)
+}
+
+fn load_with<T: DeserializeOwned>(
+    kind: &Kind,
+    path: &Path,
+    value: Value,
+    project: Option<Uuid>,
+    encode: impl FnOnce(&T) -> serde_json::Result<Vec<u8>>,
+) -> Result<Loaded<T>, PerUserError> {
     let invalid = |source| PerUserError::Invalid {
         path: path.to_owned(),
         source,
@@ -76,7 +101,7 @@ pub fn load<T: DeserializeOwned>(
         });
     }
     let upgraded = kind
-        .upgrade_per_user(value, &context(path))
+        .upgrade_per_user(value, &context(path), project)
         .map_err(invalid)?;
     let document: T =
         serde_json::from_value(upgraded.value).map_err(|source| PerUserError::Decode {

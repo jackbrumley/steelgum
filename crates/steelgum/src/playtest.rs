@@ -18,6 +18,7 @@ use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
 use crate::check_exit::CheckExit;
+use crate::identity::Uuid;
 use crate::job::{CargoBuild, Executable, JobControl, JobError, read_diagnostics, spawn, wait};
 use crate::project::{ProjectError, ProjectManifest, resolve_project_path};
 use crate::review::SceneReview;
@@ -27,6 +28,8 @@ pub mod history;
 mod observed_route;
 pub mod report;
 mod route;
+mod route_migration;
+mod route_names;
 pub mod scripted;
 pub mod trace;
 
@@ -34,6 +37,7 @@ pub use observed_route::ObservedRoute;
 pub use report::Report;
 pub(crate) use route::RouteInfo;
 pub use route::route_body;
+pub use route_names::RouteNames;
 
 /// Register the playtest kinds: routes and run history.
 pub(crate) fn register_kinds(registry: &mut crate::kinds::KindRegistry) -> Result<(), String> {
@@ -85,6 +89,10 @@ pub enum PlaytestError {
     Kinds(#[from] crate::kinds::EngineKindsError),
     #[error(transparent)]
     History(Box<crate::kinds::per_user::PerUserError>),
+    #[error("could not read the project's scenes and objects")]
+    Index {
+        source: crate::references::ReferenceError,
+    },
 }
 
 impl PlaytestError {
@@ -191,18 +199,23 @@ pub fn project_runner(worktree: &Path) -> Result<Executable, PlaytestError> {
 /// named by `expected_transitions` are searched too, with their own links.
 pub fn validate_route(root: &Path, route: &Path, text: &str) -> Result<(), PlaytestError> {
     let info = RouteInfo::parse(route, text)?;
-    let reachable = crate::scene_links::LinkedScenes::reachable(root, &info.seeds(route)?)?;
-    for id in [&info.expected_trigger, &info.expected_door] {
+    let scenes = crate::scene_directory::SceneDirectory::load(root, &[])?;
+    let reachable =
+        crate::scene_links::LinkedScenes::reachable(root, &info.seeds(route, &scenes)?)?;
+    for uuid in [info.expected_trigger, info.expected_door]
+        .into_iter()
+        .flatten()
+    {
         let found = reachable
             .iter()
-            .any(|(_, file)| file.scene.object(id).is_some());
-        ensure(id.is_empty() || found, || {
+            .any(|(_, file)| file.scene.label_of(uuid).is_some());
+        ensure(found, || {
             let searched: Vec<String> = reachable
                 .iter()
                 .map(|(path, _)| path.display().to_string())
                 .collect();
             format!(
-                "{} names {id:?}, which is not found in any reachable scene (searched {})",
+                "{} names object {uuid}, which is not found in any reachable scene (searched {})",
                 route.display(),
                 searched.join(", ")
             )
@@ -259,12 +272,21 @@ pub fn run(
         ))
     })?;
     let info = RouteInfo::parse(route, route_text)?;
+    let names = RouteNames::load(worktree)?;
+    let label = |uuid: Option<Uuid>| -> Result<String, PlaytestError> {
+        uuid.map_or(Ok(String::new()), |uuid| {
+            names.object(uuid).map(|(_, label)| label.to_owned())
+        })
+    };
+    let expected_trigger = label(info.expected_trigger)?;
+    let expected_door = label(info.expected_door)?;
     // A route that names its expected trigger and door is checked against
     // that door event, so it may report no assertions.
-    let expects_door_event = !info.expected_trigger.is_empty();
+    let expects_door_event = info.expected_trigger.is_some();
     let original_route_sha256 = fingerprint(&route_bytes);
     drop(route_bytes);
-    let scene = info.start(route)?;
+    let scenes = crate::scene_directory::SceneDirectory::load(worktree, &[])?;
+    let scene = info.start(route, &scenes)?;
     let traced = trace_state || info.trace_state;
     let scene_file = resolve_project_path(worktree, &scene)?;
     let Some(executable) = runner.prepare(release, control)? else {
@@ -356,7 +378,7 @@ pub fn run(
     let expected_event = report
         .events
         .iter()
-        .find(|event| event.trigger == info.expected_trigger && event.door == info.expected_door);
+        .find(|event| event.trigger == expected_trigger && event.door == expected_door);
     let hit_trigger = expected_event.is_some();
     let assertion_target = report
         .assertions
@@ -381,7 +403,7 @@ pub fn run(
         )
     } else {
         (
-            info.expected_trigger.as_str(),
+            expected_trigger.as_str(),
             expected_event.and_then(|event| event.scene.as_ref()),
         )
     };
@@ -410,7 +432,7 @@ pub fn run(
         review
             .after()
             .object(desired)
-            .or_else(|| review.after().object(&info.expected_door))
+            .or_else(|| review.after().object(&expected_door))
     });
     let inspect = inspected.map_or_else(|| desired.to_owned(), |object| object.id.clone());
     let inspect_uuid = inspected.map(|object| object.uuid);
@@ -426,8 +448,8 @@ pub fn run(
             report,
             passed: verdict == CheckExit::Passed,
             expected_event: hit_trigger,
-            expected_trigger: info.expected_trigger,
-            expected_door: info.expected_door,
+            expected_trigger,
+            expected_door,
             inspect,
             inspect_uuid,
             inspect_scene,

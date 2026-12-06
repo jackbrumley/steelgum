@@ -3,7 +3,9 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use serde_json::json;
+use serde_json::{Value, json};
+
+use crate::identity::Uuid;
 
 use super::{PlaytestError, ROUTE_DIRECTORY, RunResult, ensure, fingerprint, read_file};
 use crate::Behavior;
@@ -49,8 +51,17 @@ impl ObservedRoute {
         })
     }
 
-    fn validate_links(&self, root: &Path) -> Result<(), PlaytestError> {
+    /// Check that every observed exit still leads where it did, and return
+    /// the route's start scene and transitions by UUID.
+    fn validate_links(&self, root: &Path) -> Result<(Uuid, Vec<Value>), PlaytestError> {
         let rooms = LinkedScenes::load(root, &self.start)?;
+        let start = rooms
+            .get(&self.start)
+            .map(|file| file.scene.uuid())
+            .ok_or_else(|| {
+                PlaytestError::Invalid(format!("{} no longer loads", self.start.display()))
+            })?;
+        let mut expected_all = Vec::new();
         let mut room = self.start.as_path();
         for transition in &self.transitions {
             ensure(transition.from == room, || {
@@ -78,9 +89,20 @@ impl ObservedRoute {
                     )
                 },
             )?;
+            if let (Some(exit), Some((to, arrival))) = (exit, expected) {
+                let from = rooms
+                    .get(room)
+                    .map(|file| file.scene.uuid())
+                    .ok_or_else(|| {
+                        PlaytestError::Invalid(format!("{} no longer loads", room.display()))
+                    })?;
+                let exit = exit.uuid;
+                expected_all
+                    .push(json!({"from": from, "exit": exit, "to": to, "arrival": arrival}));
+            }
             room = &transition.to;
         }
-        Ok(())
+        Ok((start, expected_all))
     }
 
     fn read_source(&self, root: &Path, directory: &Path) -> Result<Vec<u8>, PlaytestError> {
@@ -111,25 +133,13 @@ impl ObservedRoute {
     pub fn save(self, root: &Path) -> Result<PathBuf, PlaytestError> {
         let directory = resolve_project_path(root, Path::new(ROUTE_DIRECTORY))?;
         let original = self.read_source(root, &directory)?;
-        self.validate_links(root)?;
+        let (start, expected) = self.validate_links(root)?;
 
         let mut document: serde_json::Map<String, serde_json::Value> =
             serde_json::from_slice(&original).map_err(PlaytestError::json(
                 "Could not read the original route JSON",
             ))?;
-        document.insert("scene".into(), json!(self.start));
-        let expected = self
-            .transitions
-            .iter()
-            .map(|transition| {
-                json!({
-                    "from": transition.from,
-                    "exit": transition.exit,
-                    "to": transition.to,
-                    "arrival": transition.arrival,
-                })
-            })
-            .collect();
+        document.insert("scene".into(), json!(start));
         document.insert(
             "expected_transitions".into(),
             serde_json::Value::Array(expected),
@@ -230,7 +240,9 @@ mod tests {
         assert_eq!(std::fs::read(root.join(&source)).unwrap(), original_bytes);
         let saved: serde_json::Value =
             serde_json::from_slice(&std::fs::read(root.join(first)).unwrap()).unwrap();
-        assert_eq!(saved["scene"], "scenes/start.json");
+        let scene = |path: &str| json!(crate::scene_fixture::scene(path));
+        let object = |path: &str, label: &str| json!(crate::scene_fixture::object(path, label));
+        assert_eq!(saved["scene"], scene("scenes/start.json"));
         assert_eq!(saved["kind"], original["kind"]);
         assert_eq!(saved["version"], original["version"]);
         assert_eq!(saved["steps"], original["steps"]);
@@ -239,8 +251,10 @@ mod tests {
         assert_eq!(
             saved["expected_transitions"],
             json!([{
-                "from": "scenes/start.json", "exit": "exit",
-                "to": "scenes/room-copy.json", "arrival": "arrival",
+                "from": scene("scenes/start.json"),
+                "exit": object("scenes/start.json", "exit"),
+                "to": scene("scenes/room-copy.json"),
+                "arrival": object("scenes/room-copy.json", "arrival"),
             }])
         );
         write("playtests/route.json", b"{}");

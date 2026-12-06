@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use super::files::SearchedFiles;
 use super::{CodeReference, IdKind, Index, Problem, Reference, ReferenceError, Scenes, Search};
+use crate::identity::Uuid;
 
 /// The references a delete would leave without their object or group.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -38,20 +39,23 @@ impl Dangling {
 }
 
 /// The references that would name a missing object or group once `scene`
-/// holds `after`, for each of the `deleted` IDs.
+/// holds `after`, for each of the `deleted` records, given by label and
+/// UUID. A place that stores the UUID names that record whatever its
+/// label; a place that names the label names it in its scenes.
 pub fn dangling_references(
     root: &Path,
     scene: &Path,
     after: &str,
-    deleted: &[String],
+    deleted: &[(String, Uuid)],
 ) -> Result<Dangling, ReferenceError> {
     let mut files = SearchedFiles::load(root)?;
     files.set_scene(scene, after.to_owned());
     let index = Index::of(root, files);
     let mut dangling = Dangling::default();
-    for id in deleted {
+    for (id, uuid) in deleted {
         let search = Search {
             id: id.clone(),
+            uuid: Some(*uuid),
             kind: Some(IdKind::Object),
             scenes: Scenes::Only(BTreeSet::from([scene.to_owned()])),
         };
@@ -71,9 +75,13 @@ pub fn dangling_references(
 }
 
 /// Whether a scene the reference applies to still defines its ID. A
+/// reference that stores the deleted record's UUID never resolves. A
 /// reference for every scene, such as an editor-only object, resolves while
 /// any scene defines it.
 fn resolves(reference: &Reference, defining: &BTreeSet<PathBuf>) -> bool {
+    if reference.uuid.is_some() {
+        return false;
+    }
     if reference.scenes.is_empty() {
         return !defining.is_empty();
     }

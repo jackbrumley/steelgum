@@ -14,6 +14,7 @@ use serde_json::json;
 use steelgum::frame_times::FrameTimes;
 use steelgum::input::{ActionId, Input};
 use steelgum::playtest::Report;
+use steelgum::playtest::RouteNames;
 use steelgum::playtest::report::Assertion;
 use steelgum::playtest::scripted::{Expectation, ScriptedRoute, transition_assertion};
 use steelgum::playtest::trace::StateTrace;
@@ -63,6 +64,7 @@ pub(crate) enum Tracing {
 pub(crate) fn play(
     app: &mut App,
     route: &ScriptedRoute,
+    names: &RouteNames,
     scene: &Path,
     scene_sha256: &str,
     tracing: Tracing,
@@ -109,7 +111,7 @@ pub(crate) fn play(
         if let Some(trace) = &mut trace {
             trace.end_step(at);
         }
-        assertions.extend(expect(app, &step.expect, Some(at)));
+        assertions.extend(expect(app, &step.expect, Some(at), names));
     }
     app.world_mut().resource_mut::<ScriptedInput>().clear();
     if let Some(skipped) = app.world().get_resource::<SkippedAssets>() {
@@ -118,10 +120,13 @@ pub(crate) fn play(
             skipped.count()
         ));
     }
-    assertions.extend(expect(app, &route.expect, None));
+    assertions.extend(expect(app, &route.expect, None, names));
     let events = app.world().resource::<GameEvents>();
     if let Some(expected) = &route.expected_transitions {
-        assertions.insert(0, transition_assertion(expected, events.transitions()));
+        assertions.insert(
+            0,
+            transition_assertion(expected, events.transitions(), names),
+        );
     }
     let passed = assertions.iter().all(|assertion| assertion.passed);
     let (state, state_problems) = app.world().resource::<GameState>().checked();
@@ -203,12 +208,17 @@ fn tick(app: &App) -> u32 {
     app.world().resource::<FixedTick>().0
 }
 
-fn expect(app: &App, expectations: &[Expectation], at: Option<u32>) -> Vec<Assertion> {
+fn expect(
+    app: &App,
+    expectations: &[Expectation],
+    at: Option<u32>,
+    names: &RouteNames,
+) -> Vec<Assertion> {
     let state = app.world().resource::<GameState>();
     let events = app.world().resource::<GameEvents>();
     expectations
         .iter()
-        .map(|expectation| expectation.evaluate(state.values(), events.events(), at))
+        .map(|expectation| expectation.evaluate(state.values(), events.events(), at, names))
         .collect()
 }
 

@@ -156,7 +156,7 @@ pub(crate) struct Replacement<'a> {
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum ReplaceError {
+pub enum ReplaceError {
     #[error(transparent)]
     Project(#[from] ProjectError),
     #[error("{0} changed since it was read")]

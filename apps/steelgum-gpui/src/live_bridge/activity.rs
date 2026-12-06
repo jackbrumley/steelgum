@@ -160,12 +160,12 @@ pub(super) fn describe(name: &str, arguments: &Value, result: &Result<Value>) ->
             entry.scene = path(&value["scene"]);
             entry.objects = ["created", "changed", "deleted"]
                 .iter()
-                .flat_map(|key| strings(&value[key]))
+                .flat_map(|key| ids(&value[key]))
                 .collect();
         }
         project_tools::ASSIGN_MATERIAL_TOOL => {
             entry.scene = path(&value["scene"]);
-            entry.objects = strings(&value["object_ids"]);
+            entry.objects = ids(&value["objects"]);
         }
         FLAGS_TOOL => {
             entry.objects = value["flags"]
@@ -356,6 +356,14 @@ fn summary(name: &str, arguments: &Value, value: &Value) -> String {
             text(&value["from"]),
             text(&value["to"]),
             count(&value["files"])
+        ),
+        project_tools::UPGRADE_PROJECT_TOOL if value["dry_run"] == true => format!(
+            "Planned upgrading {} project file(s)",
+            count(&value["files"])
+        ),
+        project_tools::ADOPT_ASSETS_TOOL if value["dry_run"] == true => format!(
+            "Planned giving {} file(s) a .uid sidecar",
+            count(&value["adopted"])
         ),
         _ => project_tools::change_summary(name, value).unwrap_or_else(|| format!("Called {name}")),
     }
@@ -578,7 +586,7 @@ mod tests {
         assert_eq!(entry.objects, ["gate"]);
 
         let edit = Ok(
-            json!({"scene": "scenes/room.json", "created": ["a"], "changed": ["b"], "deleted": ["c"]}),
+            json!({"scene": "scenes/room.json", "created": [{"id": "a"}], "changed": [{"id": "b"}], "deleted": [{"id": "c"}]}),
         );
         let entry = describe(EDIT_SCENE_TOOL, &json!({}), &edit);
         assert_eq!(entry.objects, ["a", "b", "c"]);

@@ -1,5 +1,5 @@
 use super::{ReviewWindow, Tool, app_settings::SettingsPage, matches_entry};
-use crate::editor::{object_rename::object_label, recent::write_sidebar_width};
+use crate::editor::{layout::LayoutFile, object_rename::object_label};
 use crate::ui::tokens::{
     ACCENT, BORDER, MUTED, PANEL, SIDEBAR_GROUP_GAP, SIDEBAR_LIST_MIN_HEIGHT,
     SIDEBAR_LIST_RESERVED_HEIGHT, SPACE_2, SPACE_3,
@@ -37,13 +37,6 @@ impl Sidebar {
         match self {
             Self::Navigation => 1.,
             Self::Properties => -1.,
-        }
-    }
-
-    fn file(self) -> &'static str {
-        match self {
-            Self::Navigation => "sidebar-width.json",
-            Self::Properties => "properties-width.json",
         }
     }
 
@@ -257,7 +250,7 @@ impl ReviewWindow {
                         _ => return,
                     };
                     view.resize_sidebar(side, width + side.direction() * offset, window);
-                    view.persist_sidebar_width(side, cx);
+                    view.persist_sidebar_widths(cx);
                     cx.stop_propagation();
                 }),
             )
@@ -311,15 +304,19 @@ impl ReviewWindow {
     fn finish_sidebar_resize(&mut self, cx: &mut Context<Self>) {
         if let Some((side, _, width)) = self.resize_origin.take() {
             if width != self.stored_width(side) {
-                self.persist_sidebar_width(side, cx);
+                self.persist_sidebar_widths(cx);
             } else {
                 cx.notify();
             }
         }
     }
 
-    fn persist_sidebar_width(&mut self, side: Sidebar, cx: &mut Context<Self>) {
-        if let Err(error) = write_sidebar_width(side.file(), self.stored_width(side)) {
+    fn persist_sidebar_widths(&mut self, cx: &mut Context<Self>) {
+        let layout = LayoutFile::new(
+            self.stored_width(Sidebar::Navigation),
+            self.stored_width(Sidebar::Properties),
+        );
+        if let Err(error) = layout.save() {
             self.status = Some(format!(
                 "Could not save the sidebar width: {}",
                 ErrorChain(error.as_ref())

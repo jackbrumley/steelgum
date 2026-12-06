@@ -23,8 +23,14 @@ Built so far:
   playtest routes, run history, player bindings, review flags, desktop
   settings, recent projects, the agent activity log and the game ledger
   carry `kind` and `version`, with their history in `schemas/`.
+- Step F5: edit operations under UUID identity. See
+  [Step F5 as built](#step-f5-as-built).
+- Step F6, in part: `kinds::upgrade_project` with `steelgum --upgrade-project`,
+  `steelgum_upgrade_project` and the editor's `project.upgrade`; routes,
+  player bindings and interactable actions store UUIDs; the editor layout
+  kind; `cargo dev write-fixture`. See [Step F6 as built](#step-f6-as-built).
 
-F1, F2, F3 and F4 wait together on the `formats` integration branch for
+F1 to F6 wait together on the `formats` integration branch for
 the other format steps and the Groundsector upgrade.
 
 Asset looks (`steelgum.asset-look`), sound banks, recipes, and camera and
@@ -116,16 +122,14 @@ environment and lights joined version 6 before it shipped.
 
 #### Left for later steps
 
-- An interactable's `action` stays a label. With no `input` section the
-  game's built-in input decides the actions, so the target is not always a
-  record. It becomes an input action UUID once every game declares its
-  input (F6 with the manifest's own references).
-- Scene references from the manifest and playtest routes (starting scene,
-  gameplay bindings, rendering scenes, editor-only objects, route objects
-  and transitions) stay labels and paths until F6 turns them into UUIDs.
-- F5: label resolution in `steelgum_edit_document`, a UUID in
+- An interactable's `action` became an input action UUID in F6, still in
+  version 7, which had not shipped (see [Step F6 as built](#step-f6-as-built)).
+- Playtest route references became UUIDs in F6. Scene references from the
+  manifest (starting scene, gameplay bindings, rendering scenes,
+  editor-only objects) stay labels and paths; see F6's open items.
+- F5 (built): label resolution in `steelgum_edit_document`, a UUID in
   `steelgum_find_references` and `steelgum_rename_id`, and `uuid` beside
-  `id` in every tool's output.
+  `id` in the tools' output.
 - The runner and Groundsector's game code still move between scenes by
   path and arrival label; M1 switches the game code to the exit's UUIDs.
 
@@ -168,33 +172,146 @@ Left for later steps:
   path, so they become UUIDs in a later manifest version.
 - Screen buttons and HUD labels have no `IdKind`, so their schemas carry
   no record mark and the reference index does not list them.
-- Tools do not yet mint UUIDs for records added through
-  `steelgum_edit_document`, and the reference scanner reports a stored
-  UUID with its target's label (step F5).
+- The reference scanner reports a stored UUID with its target's label.
+  Tools mint UUIDs for records added through `steelgum_edit_document`
+  from F5.
+
+### Step F6 as built
+
+Jack's decisions for F6: strict; references store UUIDs only; loaders
+refuse older versions; versions that have not shipped may change, so F6
+extends the unshipped steps of `formats` rather than adding new versions.
+
+**The upgrade.** `kinds::upgrade_project(root, dry_run)` in
+`kinds/upgrade.rs` is the one owner of upgrading a project:
+
+1. It reads `steelgum.json` first. Its `uuid` is the namespace of every
+   derived UUID; a manifest without one is refused (`NoProjectUuid`). The
+   manifest is raised first, and its upgraded `data_documents` and starting
+   scene drive discovery.
+2. `kinds/upgrade/discover.rs` finds every file of a registered authored
+   kind by its `Location`: fixed paths, `playtests/`, the scene files,
+   `**/*.clip.json`, `**/*.preview.json`, `**/previews/*.json`, `**/*.uid`
+   and `data_documents` of a declared kind. Hidden folders and the folders
+   no project scan reads, such as `target`, are skipped. A file two kinds
+   claim is an error.
+3. Scenes are raised before every other file, and their object and group
+   labels become the `LabelIndex` in `MigrationContext::labels`, which
+   later steps use to find the scene a label belongs to.
+4. Each older file runs its migration chain. Each result must pass
+   `Kind::load` (with `NamedFiles::Skip`, since the sidecars are written
+   with the upgrade), and no record UUID may repeat across the project.
+5. Each file reference that names a derived UUID no sidecar holds gets
+   its sidecar, written by `identity::files::create_derived` with that UUID
+   (`files::needed_sidecars` finds them).
+6. The sidecars are created, then every changed file is written in one
+   stale-checked `file_edit::replace_many` batch. If the batch fails, the
+   sidecars are removed again. A dry run returns the same report and
+   writes nothing.
+
+The report (`ProjectUpgrade`) lists each file with its kind, `from`, `to`
+and `new_uuids`, the sidecars, and the count of files already current. A
+second run finds nothing to do. `Kind::write_text` writes each file:
+`json_text::rewrite` of the original text, with new members placed where
+the kind's type writes them (`Node::ordered_like` keeps fields a partial
+type such as a route does not list). It replaces
+`scene_migration::write_upgraded`.
+
+Surfaces, all calling `upgrade_project`:
+
+- `steelgum --upgrade-project [--project PATH] [--dry-run] [--json]`
+  (`gpui/upgrade_cli.rs`).
+- The MCP tool `steelgum_upgrade_project` with `dry_run`; Jack approved the
+  verb `upgrade` on 2026-12-05. The same day he approved `adopt`, so
+  `steelgum_adopt_assets` runs F3's `files::adopt_files`.
+- The editor command `project.upgrade` (**Upgrade Project Files** in the
+  palette), with optional `path` and `dry_run`. Without a path it upgrades
+  the project that last failed to load, or the open project, then opens
+  it. When a project fails to open, the editor runs a dry run and, if older
+  files are the cause, says so in the status line and names the command.
+
+**The game ledger** stays owned by `scripts/game_audit_ledger.py`. The
+audit that reads and checks the ledger is Python, so porting the format
+to Rust would give it a second owner. The upgrade runs the script's new
+`--upgrade LEDGER`, which prints `{from, to, ledger}` and writes nothing,
+and writes the result in the same batch. It needs Python 3 and a Steelgum
+checkout; the error names the install command and the reason.
+
+**References.** The unshipped versions now store UUIDs:
+
+- `steelgum.playtest-route` version 2: `scene`, `expected_trigger`,
+  `expected_door`, `expected_transitions[]` (`from`, `to`, `exit`,
+  `arrival`) and every expectation's `object` and `scene`. The step from
+  version 1 derives each UUID. A transition's exit belongs to `from`, its
+  arrival to `to`, and an expectation's object to its `scene`. The expected
+  trigger and door, and an expectation's object without a scene, could be
+  in any scene the route reaches: the step takes the start scene when it
+  defines the label, otherwise the one scene that does, and refuses a label
+  no scene or several scenes define. `RouteInfo`, `RouteInfo::expectations`
+  and the scripted route reader take UUIDs; `playtest::RouteNames` (from
+  the project index) turns them into the paths and labels a running game
+  reports, in the playtest job and the runner. `steelgum_validate`,
+  `steelgum_find_references` and the dangling check report a route's
+  references with their UUID and the target's label.
+- `steelgum.scene` version 7: an interactable's `action` is the input
+  action's UUID, derived as `steelgum/input_action/LABEL` like the
+  manifest's. The runtime works in action UUIDs: `Available.action`,
+  `Interacted.action` and the published `interaction.available` state
+  carry the UUID; `InputMap::action_by_uuid` finds the binding.
+- `steelgum.player-bindings` version 2 keys entries by input action UUID.
+  Per-user files have no project, so the player's game passes its project
+  UUID: `PlayerBindings::load(path, project)` calls
+  `kinds::per_user::load_in_project`, and the step derives each key.
+
+**Editor layout.** The sidebar widths, two bare numbers in
+`sidebar-width.json` and `properties-width.json`, are now the per-user
+kind `steelgum.editor-layout` version 2 in `layout.json` (`gpui/editor/layout.rs`).
+Version 1 is the two old files read together. The widths are state, not
+settings, so they stay in the state folder rather than joining
+`steelgum.editor-settings` in the config folder.
+
+**Fixtures.** `cargo dev write-fixture KIND FROM` writes one step's after
+fixture from what the step makes of its before fixture, keeping its
+layout (`kinds::history::write_after_fixture`). It runs only when asked.
+The route, scene and player-binding snapshots and fixtures in `schemas/`
+were regenerated this way, and the examples by the same derivation.
+`kinds::history::FIXTURE_SCENES` is the fixture project's scene labels.
+Tests write routes in version 1 and raise them with `scene_fixture::route`
+and `scene_fixture::route_among`.
+
+Open in F6:
+
+- **The manifest's references** to scenes, objects and files still hold
+  paths and labels: the starting `scene`, gameplay bindings,
+  `rendering.scenes`, `editor_only_objects`, the enclosure grid, the camera
+  anchor, and preview model `objects` and `asset`. The starting scene is
+  the blocker: scene discovery (`Location::Scenes`, `SceneDirectory`)
+  starts from its path, and Steelgum's own starting scene lives outside
+  `scenes/`, so a UUID there needs a project-wide scene search first.
+  Jack decides whether scenes must live under `scenes/` (or any folder
+  named `scenes`), which makes the rest mechanical.
+- Steelgum's own `playtests/` were raised by running the upgrade.
 
 ### Step F4 status
 
 | Kind | Version | Owner | Done | Waits for |
 | --- | --- | --- | --- | --- |
-| `steelgum.playtest-route` | 2 | `steelgum/playtest/route.rs` | Header; `RouteInfo::parse` and `route_body` refuse other versions | F1 and F6: `scene`, `expected_trigger`, `expected_door` and `expected_transitions` become UUID references |
+| `steelgum.playtest-route` | 2 | `steelgum/playtest/route.rs` | Header; `RouteInfo::parse` and `route_body` refuse other versions; scenes and objects by UUID (F6) | none |
 | `steelgum.playtest-run` | 2 | `steelgum/playtest/history.rs` | Header line; optional `result.inspect_uuid` | F1: the run fills `inspect_uuid` |
-| `steelgum.player-bindings` | 2 | `steelgum/input/player.rs` | Header | F2 and F6: keys become input action UUIDs |
+| `steelgum.player-bindings` | 2 | `steelgum/input/player.rs` | Header; keyed by input action UUID (F6) | none |
 | `steelgum.review-flags` | 2 | `gpui/review_flags.rs` | Header; optional `object_uuid` | F1: a new flag stores the object's UUID |
 | `steelgum.editor-settings` | 2 | `gpui/settings.rs` | Header | none |
 | `steelgum.recent-projects` | 2 | `gpui/editor/recent.rs` | Header; `last-project.json` becomes version 1 of `projects.json` | none |
 | `steelgum.agent-activity` | 2 | `gpui/agent_activity.rs` | Header line; the log is one document `{kind, version, entries}` | none |
-| `steelgum.game-ledger` | 3 | `scripts/game_audit_ledger.py` | Header; `load` refuses versions 1 and 2 | F6: `--upgrade-project` must run the ledger's `upgrade` |
+| `steelgum.game-ledger` | 3 | `scripts/game_audit_ledger.py` | Header; `load` refuses versions 1 and 2; `--upgrade-project` runs its `--upgrade` (F6) | none |
 | Telemetry packets | none | `steelgum/telemetry.rs` | Optional `object_uuid` beside `object` | F1: the runner fills it |
 
 Notes on the plan above:
 
-- The reference rewrites need the project UUID (P1, now read through
-  `MigrationContext::project`), the label index in `MigrationContext`
-  (F6), and record UUIDs (F1, F2). F4 was built before P1, F2 and F6 met
-  it on `formats`, so each kind's version 2 step only adds the header. F6 either
-  extends those steps and their fixtures before `formats` merges, so the
-  unshipped version 2 snapshots of routes and player bindings change once,
-  or adds version 3. Jack decides.
+- The reference rewrites need the project UUID (P1, read through
+  `MigrationContext::project`), the label index (`MigrationContext::labels`,
+  F6), and record UUIDs (F1, F2). Jack chose to extend the unshipped
+  version 2 steps; F6 did so for routes and player bindings.
 - The agent activity kind is version 2, not 4. Version 1 is the
   headerless log in `agent-activity-v3/`. The registry needs a contiguous
   chain from version 1, and the logs of the `-v1` and `-v2` folders lack
@@ -207,6 +324,88 @@ Notes on the plan above:
   check. The ledger has no Rust type: `history::SCRIPT_KINDS` names it,
   `history::check_files` checks its snapshots and fixtures, and the
   Python tests run its steps.
+
+### Step F5 as built
+
+Edit operations under UUID identity, on `formats-f5`.
+
+- **Document edits** (`documents::edit` and `documents::plan`, so
+  `steelgum_edit_document` and its dry run) settle identity in
+  `documents/identity.rs` after the patch and before the kind's checks. The
+  records and references come from `json_schema::identity::unsettled_sites`,
+  the walker behind `Kind::identity_sites`, run on the kind's schema with a
+  reference's UUID shape and a record's required `uuid` lifted, because the
+  patched document still holds labels and new records. A game data
+  document's own schema may mark records and references too.
+  - A new record gets a UUIDv7 after its `id`. A new record that brings a
+    `uuid`, a record that keeps its label but changes or loses its `uuid`
+    (an `upsert` of a whole record without it), and two records with one
+    UUID (a `copy`) are refused at the record's pointer.
+  - A label in a reference field resolves in the patched document when its
+    schemas define records of that kind, so one patch can add a context and
+    an action in it; a project file by path through `files::read`; any
+    other kind through `ProjectIndex::resolve`. The value, or a map key,
+    is rewritten to the UUID.
+  - A patch that changes a registered document's `kind` or `version` is
+    refused, naming `steelgum --upgrade-project`.
+  - The receipt's `identity` lists each record `minted` and each label
+    `resolved` with `pointer`, `kind`, `id` and `uuid`; a dry run marks
+    minted UUIDs provisional.
+- **Find and rename.** `Query.id` and `RenameRequest.from` take a label or
+  a UUID (`identity::Lookup`). A search by UUID matches places that store
+  the UUID exactly and places that name the label within the record's
+  kind and scene (`Search::matches`); the report gives `uuid` beside `id`.
+  A rename is a label edit: references that store the UUID never change,
+  so a material rename, and an object rename that only scenes name, change
+  one field in one file. The plan's `records` gives each relabelled
+  record's UUID. The key-rewriting path is gone, because every map key that
+  names a record stores its UUID.
+- **Scene deletes.** `dangling_references` takes each deleted record's
+  label and UUID, so a reference in another scene that stores the UUID,
+  such as an exit's arrival, is reported. Before F5 the label search missed
+  it once the target was gone.
+- **Batch scene operations.** A batch that deletes a record and makes
+  another under the same label, or empties a group and makes it again, is
+  refused at the operation that makes it, in a dry run too
+  (`scene_identity::check_labels_kept`, run after each operation). Decision: the new record is a
+  new record with a new UUID; it never takes the old one. A later batch may
+  reuse the label.
+- **Tool output.** `steelgum_edit_scene` (and `steelgum_edit_object`)
+  replies give `created`, `changed`, `deleted` and `emptied_groups` as
+  `{id, uuid}` and the `scene_uuid`; `steelgum_scene` gives `scene_uuid`;
+  `steelgum_edit_object` gives `object_uuid`; `steelgum_materials` lists
+  `objects_by_material` as each material's `id` and `uuid` with its
+  objects' `id` and `uuid`; `steelgum_assign_material` gives `objects` as
+  `{id, uuid}` and `material_uuid`; the reference tools and their CLI give
+  `uuid` beside `id`. Objects, groups, materials, input records and screens
+  already carry `uuid` in their serialized form.
+
+Integration with F6, done on `formats`:
+
+- Playtest routes store UUIDs (F6), so a rename leaves them alone, and
+  `check_shared` looks only at references by label. `rename_id` still
+  rewrites the manifest's references by label (gameplay binding objects,
+  editor-only objects, the enclosure grid, camera anchors, preview model
+  objects) through `rewrite_file`, with `RenameScenes` and `check_shared`.
+  When the manifest stores their UUIDs (F6's open item), delete those three
+  and the multi-file write: a rename then writes one field in one file.
+- `steelgum_edit_document` resolves labels in a route's `scene`,
+  `expected_trigger`, `expected_door`, transitions and expectations
+  through their `x-steelgum-ref` marks. A playtest document has no
+  declared kind, so `documents/identity.rs` takes the route kind by the
+  document's folder, beside any kind a game declares. An object label
+  resolves across the project's scenes; a label several scenes define is
+  refused with the candidates, and the UUID names one.
+- Scene operations take an interactable as `InteractableInput`, the same
+  type with the action by label or UUID; `scene_ops/input.rs` resolves a
+  label among the actions the manifest's `input` section declares.
+- Player binding keys are per-user files the runner writes, not edited
+  through documents, so they need no label resolution.
+- `dangling_references` searches with each deleted record's UUID, which
+  matches the routes' stored UUIDs.
+- Left for T1: `uuid` beside the window tools' selection and capture
+  object IDs (`steelgum_status`, `steelgum_list_objects`'s
+  `selected_object`, `steelgum_capture`'s `object_id`).
 
 ## Decisions
 
@@ -245,7 +444,8 @@ option each time:
    step or fixture fails.
 4. Loaders refuse an older authored file with an error naming
    `steelgum --upgrade-project`. Nothing upgrades authored data in memory.
-   `steelgum --upgrade-project`, an MCP tool and an editor command rewrite
+   `steelgum --upgrade-project`, `steelgum_upgrade_project` and
+   `project.upgrade` rewrite
    every file of a project to the current version as one Git diff.
    Per-user files are the [one exception](#per-user-files).
 5. The header lands together with the UUID change: one migration and one
@@ -352,7 +552,9 @@ playtest run history, the agent activity log) keep the exception
 
 - They carry `kind` and `version` like every other file, and have the same
   snapshots, migration chain and fixtures.
-- Their owner loads them through `Kind::upgrade_per_user`. An older file is
+- Their owner loads them through `kinds::per_user::load`, or
+  `per_user::load_in_project` for a file keyed by one project's records,
+  such as player bindings. An older file is
   upgraded, written back at once with `file_edit`, and reported: an editor
   notice, CLI output or an MCP note. It is never kept upgraded only in
   memory.
@@ -405,6 +607,10 @@ For each step from 1 to the current version, the same test fails when:
 - `Kind::step` on the before fixture does not give the after fixture
   exactly. The failure prints what the step made.
 
+`cargo dev write-fixture KIND FROM` writes the after fixture of the step
+from version FROM as the step makes it, keeping the before fixture's
+layout and key order. Review the diff before committing it.
+
 The example must be a current document that matches the current schema, and
 `Kind::upgrade` must return it unchanged with no `migrated_from`. That is
 the idempotence test.
@@ -438,8 +644,9 @@ project.
 
 ## The upgrade command
 
-One operation, `kinds::upgrade_project(root, dry_run)` (step F6), raises
-every file of a project to its current version:
+One operation, `kinds::upgrade_project(root, dry_run)` (step F6, built;
+see [Step F6 as built](#step-f6-as-built)), raises every file of a project
+to its current version:
 
 1. Find every Steelgum file by location: `steelgum.json`, `scenes/`,
    `materials.json`, `playtests/`, `*.clip.json`, `*.preview.json` and
@@ -458,12 +665,10 @@ records that got UUIDs. A second run changes nothing.
 It is reached three ways, all calling the one operation:
 
 - `steelgum --upgrade-project PATH [--dry-run]`;
-- an MCP tool. `upgrade` is not an approved verb in
-  [Tool naming](agent-interface.md#tool-naming), so the name needs Jack's
-  approval first. Proposed: verb `upgrade`, "Raise every project file to
-  the current format version", giving `steelgum_upgrade_project`;
-- an editor command, `project.upgrade`, offered when a project fails to
-  load with the `Older` error.
+- the MCP tool `steelgum_upgrade_project` (verb `upgrade`, approved
+  2026-12-05);
+- the editor command `project.upgrade`, offered when a project fails to
+  load because of older files.
 
 ## Recipes
 
@@ -1093,11 +1298,10 @@ Left to other steps, with the reason:
 - **The project UUID.** Steps read it only through
   `MigrationContext::project`; F6 fills the context from the manifest's
   `uuid` (P1).
-- **Minting in `steelgum_edit_document`.** Until F5, a material added by a
-  document patch must bring its own `uuid`; `steelgum_edit_material` mints
-  one.
-- **The `adopt` MCP tool and an editor command**, recorded in
-  [Tool requests](agent-interface.md#tool-requests).
+- **Minting in `steelgum_edit_document`** (done in F5): a material added
+  by a document patch gets a minted `uuid`, and must not bring one.
+- **The `adopt` MCP tool**: `steelgum_adopt_assets`, built in F6 after Jack
+  approved the verb.
 
 ## Risks
 
@@ -1117,13 +1321,14 @@ Left to other steps, with the reason:
 
 ## Open questions for Jack
 
-1. **The upgrade tool's verb.** Approve `upgrade` ("Raise every project
-   file to the current format version") for `steelgum_upgrade_project`?
-   Recommended: yes.
-2. **Exchange formats.** Give telemetry, shot lists, capture results, the
+1. **The upgrade tool's verb.** Approved 2026-12-05, with `adopt`.
+2. **Scene locations.** May scenes live only under a folder named
+   `scenes`? The manifest's starting scene can then be a UUID, and the
+   manifest's other references follow (F6's open item). Recommended: yes.
+3. **Exchange formats.** Give telemetry, shot lists, capture results, the
    game declaration and studio job files the header as an `Exchange` scope
    that accepts only the current version (step X1)? Recommended: yes.
-3. **Game-owned data documents** such as Groundsector's arsenal catalogue:
+4. **Game-owned data documents** such as Groundsector's arsenal catalogue:
    require a game-namespace `kind` once games register kinds? Recommended:
    yes, in the porting item that turns the catalogue into a registered
    kind.

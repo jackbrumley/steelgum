@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Bindings the player changed, keyed by action ID. Actions not listed use\nthe project's defaults. An empty list unbinds the action.\n\nBindings stay as text here so one unreadable entry, for example after a\ngame update removed an action, does not discard the rest of the file.",
+  "description": "Bindings the player changed, keyed by the action's UUID. Actions not\nlisted use the project's defaults. An empty list unbinds the action.\n\nBindings stay as text here so one unreadable entry, for example after a\ngame update removed an action, does not discard the rest of the file.",
   "properties": {
     "actions": {
       "additionalProperties": {
@@ -10,7 +10,14 @@
         },
         "type": "array"
       },
-      "description": "Binding texts such as `\"Ctrl+Space\"`, keyed by the action's `id`.",
+      "description": "Binding texts such as `\"Ctrl+Space\"`, keyed by the action's `uuid`.",
+      "propertyNames": {
+        "format": "uuid",
+        "maxLength": 36,
+        "minLength": 36,
+        "type": "string",
+        "x-steelgum-ref": "input_action"
+      },
       "type": "object"
     },
     "kind": {

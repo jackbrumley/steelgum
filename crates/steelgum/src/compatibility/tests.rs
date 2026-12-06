@@ -259,9 +259,19 @@ fn connected_rooms(trigger: &str) -> tempfile::TempDir {
         ),
     );
     let route = format!(
-        r#"{{"kind": "steelgum.playtest-route", "version": 2, "scene": "scenes/room.json", "expected_trigger": "{trigger}", "expected_door": "door",
+        r#"{{"scene": "scenes/room.json", "expected_trigger": "{trigger}", "expected_door": "door",
         "expected_transitions": [{{"from": "scenes/room.json", "exit": "exit",
             "to": "scenes/hall.json", "arrival": "start"}}]}}"#
+    );
+    // The route names a trigger only the test's own label list defines, so a
+    // missing one becomes a UUID no scene has.
+    let route = crate::scene_fixture::route(
+        &route,
+        "playtests/connected.json",
+        &[
+            ("scenes/room.json", &["exit"]),
+            ("scenes/hall.json", &["start", "pad", "door", trigger]),
+        ],
     );
     project(&[
         (MANIFEST_FILE, MANIFEST),
@@ -284,11 +294,12 @@ fn lists_the_scenes_searched_for_a_missing_route_object() {
     let problems = errors(root.path());
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert_eq!(problems[0].file, Path::new("playtests/connected.json"));
+    let lever = crate::scene_fixture::object("scenes/hall.json", "lever");
     assert!(
-        problems[0].message.contains(
-            "\"lever\", which is not found in any reachable scene \
+        problems[0].message.contains(&format!(
+            "object {lever}, which is not found in any reachable scene \
              (searched scenes/hall.json, scenes/room.json)"
-        ),
+        )),
         "{}",
         problems[0].message
     );

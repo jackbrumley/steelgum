@@ -1,5 +1,5 @@
 //! The editor's per-user file kinds: desktop settings, recent projects,
-//! review flags and the agent activity log.
+//! the sidebar layout, review flags and the agent activity log.
 //!
 //! They are registered kinds like the engine's, with a header, schema
 //! snapshots, migration fixtures and an example in `schemas/`, but their
@@ -20,6 +20,7 @@ fn register(registry: &mut KindRegistry) -> Result<(), String> {
     registry.register::<crate::agent_activity::ActivityLog>()?;
     registry.register::<crate::settings::SettingsFile>()?;
     registry.register::<crate::editor::recent::ProjectHistory>()?;
+    registry.register::<crate::editor::layout::LayoutFile>()?;
     registry.register::<crate::review_flags::Store>()
 }
 

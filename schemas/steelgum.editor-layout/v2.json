@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "steelgum.editor-layout",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "version": {
+      "const": 2,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    },
+    "navigation_width": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "float",
+      "minimum": 1.0
+    },
+    "properties_width": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "float",
+      "minimum": 1.0
+    }
+  },
+  "required": [
+    "kind",
+    "version"
+  ],
+  "description": "`layout.json`: sidebar widths in logical pixels. A width the person has\nnot dragged is left out, and the sidebar keeps its default.",
+  "title": "LayoutFile",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

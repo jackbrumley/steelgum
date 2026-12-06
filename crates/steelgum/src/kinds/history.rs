@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::{Kind, MigrationContext};
+use super::{Kind, LabelIndex, MigrationContext};
 use crate::identity::Uuid;
 use steelgum_platform::error_chain::ErrorChain;
 
@@ -32,6 +32,13 @@ pub const EXAMPLE_FILE: &str = "example.json";
 pub const FIXTURE_DOCUMENT: &str = "fixture.json";
 /// The project UUID migration steps see when they run on fixtures.
 pub const FIXTURE_PROJECT: &str = "01900000-0000-7000-8000-000000000000";
+/// The scenes of the fixture project and the object labels each defines,
+/// for migration steps that look a label up in its scene, such as a
+/// playtest route's.
+pub const FIXTURE_SCENES: &[(&str, &[&str])] = &[
+    ("scenes/room.json", &["door", "exit", "goal", "plate"]),
+    ("scenes/yard.json", &["arrival"]),
+];
 /// Set to `1` to let the history test write a missing snapshot of a
 /// kind's current version. It never overwrites a committed snapshot.
 pub const WRITE_SNAPSHOTS_VARIABLE: &str = "STEELGUM_WRITE_SCHEMAS";
@@ -40,6 +47,7 @@ pub const WRITE_SNAPSHOTS_VARIABLE: &str = "STEELGUM_WRITE_SCHEMAS";
 /// each; its registry must list exactly these.
 pub const EDITOR_KINDS: &[&str] = &[
     "steelgum.agent-activity",
+    "steelgum.editor-layout",
     "steelgum.editor-settings",
     "steelgum.recent-projects",
     "steelgum.review-flags",
@@ -226,12 +234,19 @@ fn check_example(kind: &Kind, schemas: &Path) -> Vec<String> {
 
 /// The context of a migration step run on a fixture.
 fn fixture_context() -> Result<MigrationContext<'static>, String> {
+    static LABELS: std::sync::OnceLock<LabelIndex> = std::sync::OnceLock::new();
+    let labels = LABELS.get_or_init(|| {
+        let mut labels = LabelIndex::default();
+        for (scene, objects) in FIXTURE_SCENES {
+            for object in *objects {
+                labels.add(Path::new(scene), object);
+            }
+        }
+        labels
+    });
     let project = Uuid::parse(FIXTURE_PROJECT)
         .map_err(|error| format!("the fixture project UUID: {}", ErrorChain(&error)))?;
-    Ok(MigrationContext::in_project(
-        Path::new(FIXTURE_DOCUMENT),
-        project,
-    ))
+    Ok(MigrationContext::in_project(Path::new(FIXTURE_DOCUMENT), project).with_labels(labels))
 }
 
 /// Check the history of a kind with no Rust type: the snapshots from
@@ -292,6 +307,65 @@ pub fn write_missing_snapshot(kind: &Kind, schemas: &Path) -> io::Result<bool> {
         &snapshot_path(schemas, kind.id(), kind.version()),
         text.as_bytes(),
     )
+}
+
+/// Write the after fixture of the step from version `from` as the step
+/// actually makes it from the before fixture, keeping the before
+/// fixture's layout and key order. Returns the file written. Only the
+/// explicit `cargo dev write-fixture` command calls it: a fixture written
+/// from the code it tests proves nothing until a person reviews the diff.
+/// `schemas` must be a canonical path.
+pub fn write_after_fixture(kind: &Kind, schemas: &Path, from: u32) -> Result<PathBuf, String> {
+    let id = kind.id();
+    if from == 0 || from >= kind.version() {
+        return Err(format!(
+            "{id} has steps from version 1 to {}; there is no step from version {from}",
+            kind.version() - 1
+        ));
+    }
+    let (before_path, after_path) = step_paths(schemas, id, from);
+    let before_text = fs::read_to_string(&before_path)
+        .map_err(|error| format!("{}: {}", before_path.display(), ErrorChain(&error)))?;
+    let before: Value = serde_json::from_str(&before_text)
+        .map_err(|error| format!("{}: {}", before_path.display(), ErrorChain(&error)))?;
+    let stepped = kind
+        .step(before, from, &fixture_context()?)
+        .map_err(|error| {
+            format!(
+                "{id} step v{from} to v{} fails: {}",
+                from + 1,
+                ErrorChain(&error)
+            )
+        })?;
+    let text = kind
+        .write_text(&before_text, &stepped)
+        .map_err(|error| ErrorChain(&error).to_string())?;
+    let written = |error: io::Error| format!("{}: {}", after_path.display(), ErrorChain(&error));
+    match fs::read(&after_path) {
+        Ok(current) => {
+            let folder = kind_folder(schemas, id);
+            let name = after_path
+                .strip_prefix(&folder)
+                .map_err(|error| ErrorChain(&error).to_string())?;
+            let replacement = crate::file_edit::Replacement {
+                path: name,
+                expected: &current,
+                changed: text.as_bytes(),
+            };
+            crate::file_edit::replace_many(&folder, &[replacement])
+                .map_err(|error| format!("{}: {}", after_path.display(), ErrorChain(&error)))?;
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            if !crate::file_edit::create_new(&after_path, text.as_bytes()).map_err(written)? {
+                return Err(format!(
+                    "{} appeared while it was written",
+                    after_path.display()
+                ));
+            }
+        }
+        Err(error) => return Err(written(error)),
+    }
+    Ok(after_path)
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {

@@ -14,6 +14,7 @@ mod setup;
 mod studio;
 mod ui;
 mod updates;
+mod upgrade_cli;
 mod user_dirs;
 mod viewport;
 mod window_capture;

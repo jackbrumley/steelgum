@@ -2,6 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::declaration::{DeclarationBuilder, StateKey};
+use crate::playtest::report::SceneTransition;
 
 fn declaration() -> GameDeclaration {
     DeclarationBuilder::default()
@@ -10,6 +11,31 @@ fn declaration() -> GameDeclaration {
         .state(StateKey::<u32>::new("doors-opened", ""))
         .build()
         .unwrap()
+}
+
+const ROOM: &str = "01900000-0000-7000-8000-0000000000e1";
+const SCENE_A: &str = "01900000-0000-7000-8000-0000000000e2";
+const SCENE_B: &str = "01900000-0000-7000-8000-0000000000e3";
+const DOOR: &str = "01900000-0000-7000-8000-0000000000d1";
+const GATE: &str = "01900000-0000-7000-8000-0000000000d2";
+const EXIT: &str = "01900000-0000-7000-8000-0000000000d3";
+const START: &str = "01900000-0000-7000-8000-0000000000d4";
+
+fn uuid(text: &str) -> Uuid {
+    Uuid::parse(text).unwrap()
+}
+
+/// The scenes and objects the test routes name.
+fn names() -> RouteNames {
+    let mut names = RouteNames::default();
+    names.add_scene(uuid(ROOM), "scenes/room.json".into());
+    names.add_scene(uuid(SCENE_A), "scenes/a.json".into());
+    names.add_scene(uuid(SCENE_B), "scenes/b.json".into());
+    names.add_object(uuid(DOOR), "scenes/room.json".into(), "door".into());
+    names.add_object(uuid(GATE), "scenes/room.json".into(), "gate".into());
+    names.add_object(uuid(EXIT), "scenes/a.json".into(), "exit".into());
+    names.add_object(uuid(START), "scenes/b.json".into(), "start".into());
+    names
 }
 
 fn route(text: &str) -> ScriptedRoute {
@@ -30,7 +56,7 @@ fn on_state(
     if let (Some(key), Some(value)) = (&expectation.state, observed) {
         state.insert(key.clone(), value.clone());
     }
-    expectation.evaluate(&state, &[], tick)
+    expectation.evaluate(&state, &[], tick, &names())
 }
 
 #[test]
@@ -58,7 +84,7 @@ fn state_assertions_pass_and_fail_with_what_they_saw() {
 fn numbers_compare_by_range_tolerance_and_distance() {
     let near = expectation(
         json!({"state": "player.position", "near": [0.0, 0.5, -4.0], "within": 0.25,
-               "label": "Reach the door", "object": "door"}),
+               "label": "Reach the door", "object": DOOR}),
     );
     let close = on_state(&near, Some(&json!([0.1, 0.5, -3.9])), None);
     assert!(close.passed);
@@ -87,21 +113,27 @@ fn event_assertions_count_matching_scene_events() {
         scene_sha256: None,
     };
     let events = [event("door-opened", "door"), event("door-opened", "gate")];
-    let any = expectation(json!({"event": "door-opened", "object": "door"}));
-    let assertion = any.evaluate(&Map::new(), &events, None);
+    let any = expectation(json!({"event": "door-opened", "object": DOOR}));
+    let assertion = any.evaluate(&Map::new(), &events, None, &names());
     assert!(assertion.passed);
     assert_eq!(assertion.id, "event-door-opened");
     assert_eq!(assertion.observed, Some(json!(1)));
     let twice = expectation(json!({"event": "door-opened", "equals": 2}));
-    assert!(twice.evaluate(&Map::new(), &events, None).passed);
+    assert!(twice.evaluate(&Map::new(), &events, None, &names()).passed);
     let none = expectation(json!({"event": "goal-reached"}));
-    assert!(!none.evaluate(&Map::new(), &events, None).passed);
+    assert!(!none.evaluate(&Map::new(), &events, None, &names()).passed);
+    let unknown = expectation(json!({"event": "door-opened", "object": EXIT}));
+    assert!(
+        !unknown
+            .evaluate(&Map::new(), &events, None, &names())
+            .passed
+    );
 }
 
 #[test]
 fn routes_are_checked_against_the_declaration_and_input_actions() {
     let route = route(
-        r#"{"scene": "scenes/room.json",
+        r#"{"scene": "01900000-0000-7000-8000-0000000000e1",
             "steps": [{"ticks": 10, "actions": ["move-forward", "fly"],
                        "expect": [{"state": "door.open", "equals": 1}]}],
             "expect": [{"state": "player.speed", "at_least": 1},
@@ -164,10 +196,10 @@ fn route_shapes_are_rejected_before_the_game_runs() {
 #[test]
 fn transitions_name_the_first_difference() {
     let expected = vec![ExpectedTransition {
-        from: "scenes/a.json".into(),
-        exit: "exit".into(),
-        to: "scenes/b.json".into(),
-        arrival: "start".into(),
+        from: uuid(SCENE_A),
+        exit: uuid(EXIT),
+        to: uuid(SCENE_B),
+        arrival: uuid(START),
     }];
     let observed = |arrival: &str| SceneTransition {
         tick: 9,
@@ -176,11 +208,11 @@ fn transitions_name_the_first_difference() {
         to: "scenes/b.json".into(),
         arrival: arrival.into(),
     };
-    assert!(transition_assertion(&expected, &[observed("start")]).passed);
-    let wrong = transition_assertion(&expected, &[observed("elsewhere")]);
+    assert!(transition_assertion(&expected, &[observed("start")], &names()).passed);
+    let wrong = transition_assertion(&expected, &[observed("elsewhere")], &names());
     assert!(!wrong.passed);
     assert_eq!(wrong.object.as_deref(), Some("exit"));
     assert!(wrong.detail.contains("elsewhere"), "{}", wrong.detail);
-    let missing = transition_assertion(&expected, &[]);
+    let missing = transition_assertion(&expected, &[], &names());
     assert!(missing.detail.contains("Observed no transition"));
 }

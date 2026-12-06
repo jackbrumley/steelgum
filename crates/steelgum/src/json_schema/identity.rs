@@ -187,6 +187,56 @@ pub fn sites(schema: &Value, value: &Value) -> Vec<IdentitySite> {
     finder.sites
 }
 
+/// Whether a schema marks records of `kind` anywhere, so a document of it
+/// defines those records itself.
+pub fn defines_records(schema: &Value, kind: IdKind) -> bool {
+    match schema {
+        Value::Object(object) => {
+            let marked = object
+                .get(RECORD)
+                .and_then(|name| parse_kind(name, "").ok());
+            marked == Some(kind) || object.values().any(|value| defines_records(value, kind))
+        }
+        Value::Array(items) => items.iter().any(|item| defines_records(item, kind)),
+        _ => false,
+    }
+}
+
+/// [`sites`] for a document an edit has not finished: a reference may
+/// still hold a label and a new record may still lack its `uuid`. The walk
+/// uses the schema with those two constraints lifted, so a choice such as
+/// an optional section still matches and its records and references are
+/// found. Everything else must match as in [`sites`].
+pub fn unsettled_sites(schema: &Value, value: &Value) -> Vec<IdentitySite> {
+    sites(&relaxed(schema), value)
+}
+
+/// The schema without the identity constraints an edit fills in: a
+/// reference's UUID shape and a record's required `uuid`.
+fn relaxed(schema: &Value) -> Value {
+    match schema {
+        Value::Object(object) => {
+            let mut lifted: Map<String, Value> = object
+                .iter()
+                .map(|(key, value)| (key.clone(), relaxed(value)))
+                .collect();
+            if object.contains_key(REFERENCE) {
+                for constraint in ["minLength", "maxLength", "format"] {
+                    lifted.remove(constraint);
+                }
+            }
+            if object.contains_key(RECORD)
+                && let Some(Value::Array(required)) = lifted.get_mut("required")
+            {
+                required.retain(|field| field != "uuid");
+            }
+            Value::Object(lifted)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(relaxed).collect()),
+        other => other.clone(),
+    }
+}
+
 struct Finder<'a> {
     root: &'a Value,
     sites: Vec<IdentitySite>,

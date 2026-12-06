@@ -28,6 +28,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Deserializer};
 
+use crate::identity::Uuid;
 use crate::object_properties::PropertyValue;
 use crate::references::{Dangling, dangling_references};
 use crate::scene_edit::{SceneEditError, edit_scene, refuse_trigger_targets};
@@ -63,7 +64,8 @@ pub enum SceneOp {
         /// scene stores its UUID.
         material: Option<String>,
         mover: Option<crate::logic::Mover>,
-        interactable: Option<crate::interaction::Interactable>,
+        /// The input action by label or UUID; the scene stores its UUID.
+        interactable: Option<crate::interaction::InteractableInput>,
         /// A point or spot light cast from the object's centre.
         light: Option<crate::scene_lights::Light>,
         /// A group to join.
@@ -97,7 +99,7 @@ pub enum SceneOp {
         #[serde(default, deserialize_with = "present")]
         mover: Option<Option<crate::logic::Mover>>,
         #[serde(default, deserialize_with = "present")]
-        interactable: Option<Option<crate::interaction::Interactable>>,
+        interactable: Option<Option<crate::interaction::InteractableInput>>,
         #[serde(default, deserialize_with = "present")]
         light: Option<Option<crate::scene_lights::Light>>,
     },
@@ -261,8 +263,15 @@ pub fn plan_scene_ops(
     if receipt.deleted.is_empty() {
         return Ok(receipt);
     }
-    let dangling = dangling_references(worktree, scene_path, &receipt.after, &receipt.deleted)
-        .map_err(|error| {
+    let before = Scene::draft(source)?;
+    let deleted = (receipt.deleted.iter())
+        .map(|label| match before.uuid_of(label) {
+            Some(uuid) => Ok((label.clone(), uuid)),
+            None => Err(SceneEditError::MissingObject(label.clone())),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let dangling =
+        dangling_references(worktree, scene_path, &receipt.after, &deleted).map_err(|error| {
             SceneEditError::DeleteLeavesReferences(format!(
                 "could not search the project for references to {}: {}",
                 receipt.deleted.join(", "),
@@ -309,6 +318,9 @@ fn apply_ops(
     let mut select = None;
     let mut emptied_groups = Vec::new();
     let mut before = Scene::draft(source)?;
+    let original: Vec<(Uuid, String)> = (before.labels().into_iter())
+        .map(|(uuid, label)| (uuid, label.to_owned()))
+        .collect();
     for (index, op) in ops.iter().enumerate() {
         let failed = |error: SceneEditError| {
             SceneEditError::Batch(format!(
@@ -323,6 +335,7 @@ fn apply_ops(
         let after = Scene::draft(&changed)
             .map_err(SceneEditError::from)
             .map_err(failed)?;
+        crate::scene_identity::check_labels_kept(&original, &after).map_err(failed)?;
         emptied_groups.extend(emptied_by(op, &before, &after));
         before = after;
         text = changed;
@@ -402,11 +415,7 @@ fn summarize(before: &str, applied: Applied) -> Result<SceneOpsReceipt, SceneEdi
     Ok(SceneOpsReceipt {
         before: before.to_owned(),
         created: new_ids.difference(&old_ids).cloned().collect(),
-        // A group emptied and then made again under its ID was not removed.
-        emptied_groups: emptied_groups
-            .into_iter()
-            .filter(|group| deleted.contains(group))
-            .collect(),
+        emptied_groups,
         deleted,
         changed,
         select: select.filter(|id| new_ids.contains(id)),

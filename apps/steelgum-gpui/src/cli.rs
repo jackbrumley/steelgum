@@ -7,7 +7,8 @@ use std::ffi::OsString;
 use anyhow::{Context as _, Result, bail};
 
 use crate::{
-    editor, files_cli, live_bridge, mcp_supervisor, recipes, references_cli, setup, studio, updates,
+    editor, files_cli, live_bridge, mcp_supervisor, recipes, references_cli, setup, studio,
+    updates, upgrade_cli,
 };
 
 pub(crate) const OPEN_USAGE: &str = "steelgum [WORKTREE [SCENE_PATH_RELATIVE_TO_ROOT]]";
@@ -56,14 +57,14 @@ pub(crate) static COMMANDS: &[CliCommand] = &[
     CliCommand {
         flags: &[references_cli::FIND_FLAG],
         usage: Some(
-            "steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] [--json] ID",
+            "steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] [--json] ID|UUID",
         ),
         run: |arguments| references_cli::run_find(&arguments[1..]),
     },
     CliCommand {
         flags: &[references_cli::RENAME_FLAG],
         usage: Some(
-            "steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] [--allow-code-references] [--json] object|material FROM TO",
+            "steelgum --rename-id [--project PATH] [--scene PATH] [--dry-run] [--allow-code-references] [--json] object|material FROM|UUID TO",
         ),
         run: |arguments| references_cli::run_rename(&arguments[1..]),
     },
@@ -71,6 +72,11 @@ pub(crate) static COMMANDS: &[CliCommand] = &[
         flags: &[files_cli::ADOPT_FLAG],
         usage: Some(files_cli::ADOPT_USAGE),
         run: |arguments| files_cli::run_adopt(&arguments[1..]),
+    },
+    CliCommand {
+        flags: &[upgrade_cli::UPGRADE_FLAG],
+        usage: Some(upgrade_cli::UPGRADE_USAGE),
+        run: |arguments| upgrade_cli::run_upgrade(&arguments[1..]),
     },
     CliCommand {
         flags: &["--version", "-V"],

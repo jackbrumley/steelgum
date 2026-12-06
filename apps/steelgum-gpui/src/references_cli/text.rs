@@ -2,14 +2,17 @@
 
 use std::path::PathBuf;
 
+use steelgum::identity::Uuid;
+
 use steelgum::references::{
     CodeReference, IdKind, Problem, Reference, ReferenceReport, RenamePlan,
 };
 
 pub(super) fn report(report: &ReferenceReport) -> String {
     let mut lines = vec![format!(
-        "{}: {} definition(s), {} reference(s), {} untyped match(es), {} code warning(s)",
+        "{}{}: {} definition(s), {} reference(s), {} untyped match(es), {} code warning(s)",
         report.id,
+        uuid(report.uuid),
         report.definitions.len(),
         report.references.len(),
         report.untyped.len(),
@@ -59,6 +62,12 @@ pub(super) fn plan(plan: &RenamePlan) -> String {
         plan.to,
         plan.files.len()
     )];
+    section(
+        &mut lines,
+        "Records, each keeping its UUID",
+        &plan.records,
+        |record| format!("{}{}", record.file.display(), uuid(record.uuid)),
+    );
     for file in &plan.files {
         lines.push(String::new());
         lines.push(format!(
@@ -67,9 +76,8 @@ pub(super) fn plan(plan: &RenamePlan) -> String {
             file.sha256_before
         ));
         for change in &file.changes {
-            let what = if change.reference.key { "key " } else { "" };
             lines.push(format!(
-                "  {}: {what}{:?} → {:?}  ({})",
+                "  {}: {:?} → {:?}  ({})",
                 change.reference.pointer, change.old, change.new, change.reference.label
             ));
         }
@@ -100,13 +108,19 @@ fn section<T>(lines: &mut Vec<String>, title: &str, items: &[T], line: impl Fn(&
 fn references(lines: &mut Vec<String>, title: &str, references: &[Reference]) {
     section(lines, title, references, |reference| {
         format!(
-            "{} {}  ({}{})",
+            "{} {}  ({}{}){}",
             reference.file.display(),
             reference.pointer,
             reference.label,
-            scenes(&reference.scenes)
+            scenes(&reference.scenes),
+            uuid(reference.uuid)
         )
     });
+}
+
+/// A record's UUID after its label, or nothing when it has none yet.
+fn uuid(uuid: Option<Uuid>) -> String {
+    uuid.map_or_else(String::new, |uuid| format!(" [{uuid}]"))
 }
 
 fn scenes(scenes: &[PathBuf]) -> String {

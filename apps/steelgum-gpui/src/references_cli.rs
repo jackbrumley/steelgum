@@ -18,8 +18,8 @@ mod text;
 
 pub(crate) const FIND_FLAG: &str = "--find-references";
 pub(crate) const RENAME_FLAG: &str = "--rename-id";
-const FIND_USAGE: &str = "Usage: steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] [--verbose] [--json] ID";
-const RENAME_USAGE: &str = "Usage: steelgum --rename-id [--project PATH] [--scene PATH]... [--all-scenes] [--dry-run] [--allow-code-references] [--verbose] [--json] object|material FROM TO";
+const FIND_USAGE: &str = "Usage: steelgum --find-references [--project PATH] [--kind KIND] [--scene PATH] [--verbose] [--json] ID|UUID";
+const RENAME_USAGE: &str = "Usage: steelgum --rename-id [--project PATH] [--scene PATH]... [--all-scenes] [--dry-run] [--allow-code-references] [--verbose] [--json] object|material FROM|UUID TO";
 
 /// `steelgum --find-references`, given the arguments after the flag.
 pub(crate) fn run_find(arguments: &[OsString]) -> Result<()> {

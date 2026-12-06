@@ -13,7 +13,7 @@ use crate::scene::{authored_rotation, rotation_degrees};
 
 const INPUT: &str = r#"{
   "contexts": [{"id": "play", "uuid": "01900000-0000-7000-8000-0000000000c1", "label": "Play"}],
-  "actions": [{"id": "interact", "uuid": "01900000-0000-7000-8000-0000000000a1", "label": "Interact", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}]
+  "actions": [{"id": "interact", "uuid": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b", "label": "Interact", "context": "01900000-0000-7000-8000-0000000000c1", "bindings": ["KeyE"]}]
 }"#;
 
 struct CarryGame;
@@ -57,10 +57,10 @@ fn interactions_and_triggers_follow_objects_the_game_moves() {
     let route = json!({
         "kind": "steelgum.playtest-route",
         "version": 2,
-        "scene": "examples/door-game/scenes/room.json",
+        "scene": "7790b13a-c637-5c5c-a59b-ac7bd38ca7a2",
         "steps": [{"ticks": 2, "expect": [
             {"state": "interaction.available",
-             "equals": {"object": "lever", "action": "interact", "prompt": "Open the door"}},
+             "equals": {"object": "lever", "action": "03eb2e7d-6f2b-5138-acc1-e60f1cfae76b", "prompt": "Open the door"}},
             {"state": "logic.triggers", "equals": ["plate"]},
             {"state": "logic.movers", "equals": {"door": "opening"}}
         ]}]

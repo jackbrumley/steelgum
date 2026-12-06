@@ -210,6 +210,16 @@ impl InputMap {
             .ok_or_else(|| InputMapError::UnknownActionId(id.to_owned()))
     }
 
+    /// The action with this UUID, as scene data names it.
+    pub fn action_by_uuid(&self, uuid: Uuid) -> Result<ActionId, InputMapError> {
+        self.authored
+            .actions
+            .iter()
+            .position(|action| action.uuid == uuid)
+            .map(ActionId)
+            .ok_or_else(|| InputMapError::UnknownActionId(uuid.to_string()))
+    }
+
     pub fn context(&self, id: &str) -> Result<ContextId, InputMapError> {
         self.authored
             .contexts

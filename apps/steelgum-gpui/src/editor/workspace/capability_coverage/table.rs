@@ -156,9 +156,16 @@ pub(super) const OPERATIONS: &[Operation] = &[
     op(
         "files.adopt",
         "steelgum::identity::files::adopt_files",
-        &[],
+        &["steelgum_adopt_assets"],
         &[],
         &["steelgum --adopt-files"],
+    ),
+    op(
+        "project.upgrade",
+        "steelgum::kinds::upgrade_project",
+        &["steelgum_upgrade_project"],
+        &["project.upgrade"],
+        &["steelgum --upgrade-project"],
     ),
     op(
         "asset.inspect",
@@ -339,10 +346,6 @@ pub(super) const MISSING_SURFACES: &[Exemption] = &[
         "Gap: no MCP tool imports an asset file; only the Assets panel copies one in",
     ),
     exempt(
-        "files.adopt",
-        "Gap: no MCP tool mints .uid sidecars for a folder, because `adopt` is not an approved tool verb; only steelgum --adopt-files runs it",
-    ),
-    exempt(
         "flags.resolve",
         "Gap: no editor command or CLI marks a review flag handled",
     ),
@@ -464,6 +467,10 @@ pub(super) const SURFACES_WITHOUT_OPERATION: &[Exemption] = &[
     exempt(
         "cargo dev --build-only",
         "Builds the Steelgum desktop app itself; engine development tooling",
+    ),
+    exempt(
+        "cargo dev write-fixture",
+        "Writes a migration fixture in Steelgum's own schemas folder from the step's output; engine development tooling, not a project operation",
     ),
 ];
 

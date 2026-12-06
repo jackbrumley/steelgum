@@ -25,12 +25,22 @@ pub(super) fn scan(files: &SearchedFiles) -> (Vec<Reference>, Vec<Problem>) {
     let mut found = Vec::new();
     let mut problems = Vec::new();
     let manifest_path = Path::new(MANIFEST_FILE);
-    match ProjectManifest::parse(manifest_path, files.manifest.as_bytes()) {
+    let manifest = match ProjectManifest::parse(manifest_path, files.manifest.as_bytes()) {
         Ok(manifest) => {
-            manifest_references(&manifest, &mut Collector::new(manifest_path, &mut found))
+            manifest_references(&manifest, &mut Collector::new(manifest_path, &mut found));
+            Some(manifest)
         }
-        Err(error) => problems.push(problem(manifest_path, error)),
-    }
+        Err(error) => {
+            problems.push(problem(manifest_path, error));
+            None
+        }
+    };
+    let actions: BTreeMap<Uuid, String> = manifest
+        .iter()
+        .flat_map(|manifest| manifest.input.iter())
+        .flat_map(|input| input.actions.iter())
+        .map(|action| (action.uuid, action.id.clone()))
+        .collect();
     let loaded: BTreeMap<&Path, Scene> = (files.scenes.iter())
         .filter_map(|(path, text)| Some((path.as_path(), Scene::from_json(text).ok()?)))
         .collect();
@@ -41,6 +51,7 @@ pub(super) fn scan(files: &SearchedFiles) -> (Vec<Reference>, Vec<Problem>) {
     let others = SceneLabels {
         scenes: &loaded,
         materials: materials.as_ref(),
+        actions: &actions,
     };
     for (path, text) in &files.scenes {
         match Scene::from_json(text) {
@@ -74,9 +85,12 @@ pub(super) fn scan(files: &SearchedFiles) -> (Vec<Reference>, Vec<Problem>) {
             }
         };
         match route_scenes(files, path, &route) {
-            Ok(reachable) => {
-                route_references(&route, &reachable, &mut Collector::new(path, &mut found))
-            }
+            Ok(reachable) => route_references(
+                &route,
+                &reachable,
+                &loaded,
+                &mut Collector::new(path, &mut found),
+            ),
             Err(message) => problems.push(problem(path, message)),
         }
     }
@@ -440,81 +454,139 @@ fn route_scenes(
     files: &SearchedFiles,
     path: &Path,
     route: &RouteInfo,
-) -> Result<Vec<PathBuf>, String> {
-    let seeds = route
-        .seeds(path)
-        .map_err(|error| ErrorChain(&error).to_string())?;
-    let directory = files.scene_directory().map_err(|error| {
+) -> Result<LinkedScenes, String> {
+    let failed = |error: &crate::scene_links::LinkError| {
         format!(
             "could not follow the scenes it reaches: {}",
-            ErrorChain(&error)
+            ErrorChain(error)
         )
-    })?;
-    let reachable =
-        LinkedScenes::reachable_with(&seeds, &directory, |scene| files.linked_scene(scene))
-            .map_err(|error| {
-                format!(
-                    "could not follow the scenes it reaches: {}",
-                    ErrorChain(&error)
-                )
-            })?;
-    Ok(reachable
-        .iter()
-        .map(|(scene, _)| scene.to_owned())
-        .collect())
+    };
+    let directory = files.scene_directory().map_err(|error| failed(&error))?;
+    let seeds = route
+        .seeds(path, &directory)
+        .map_err(|error| ErrorChain(&error).to_string())?;
+    LinkedScenes::reachable_with(&seeds, &directory, |scene| files.linked_scene(scene))
+        .map_err(|error| failed(&error))
 }
 
-/// The route fields Steelgum reads. The expected trigger and door belong to
+/// The route fields Steelgum reads, each with the UUID it stores and the
+/// label of the record it names. The expected trigger and door belong to
 /// every scene the route can reach, a transition's exit to its `from` scene
 /// and its arrival to its `to` scene. An expectation's object belongs to
 /// its `scene` when it names one, and otherwise to every reachable scene.
-fn route_references(route: &RouteInfo, reachable: &[PathBuf], out: &mut Collector) {
-    if let Some(scene) = &route.scene {
-        out.path(
-            scene,
-            "/scene".into(),
-            RefKind::PlaytestScene,
-            IdKind::Scene,
+fn route_references(
+    route: &RouteInfo,
+    reachable: &LinkedScenes,
+    loaded: &BTreeMap<&Path, Scene>,
+    out: &mut Collector,
+) {
+    let reachable: Vec<(&Path, &Scene)> = reachable
+        .iter()
+        .map(|(path, file)| (path, &file.scene))
+        .collect();
+    let scene_path = |uuid: Uuid| {
+        loaded
+            .iter()
+            .find(|(_, scene)| scene.uuid() == uuid)
+            .map(|(path, _)| path.to_path_buf())
+    };
+    let scene = |out: &mut Collector, uuid: Uuid, pointer: String, kind: RefKind| {
+        let label = scene_path(uuid).map_or_else(
+            || uuid.to_string(),
+            |path| path.to_string_lossy().into_owned(),
         );
+        out.identified(&label, uuid, pointer, kind, IdKind::Scene);
+    };
+    let object =
+        |out: &mut Collector, uuid: Uuid, pointer: String, kind: RefKind, within: Option<Uuid>| {
+            // A field that names its scene looks in that scene, reached or not;
+            // any other in every scene the route reaches.
+            let candidates: Vec<(&Path, &Scene)> = match within {
+                Some(within) => loaded
+                    .iter()
+                    .filter(|(_, scene)| scene.uuid() == within)
+                    .map(|(path, scene)| (*path, scene))
+                    .collect(),
+                None => reachable.clone(),
+            };
+            let label = candidates
+                .iter()
+                .find_map(|(_, scene)| scene.label_of(uuid))
+                .map_or_else(|| uuid.to_string(), str::to_owned);
+            out.identified(&label, uuid, pointer, kind, IdKind::Object);
+            let scenes: Vec<PathBuf> = candidates
+                .iter()
+                .map(|(path, _)| path.to_path_buf())
+                .collect();
+            out.scoped(&scenes);
+        };
+    if let Some(uuid) = route.scene {
+        scene(out, uuid, "/scene".into(), RefKind::PlaytestScene);
     }
     let expected = [
-        ("expected_trigger", &route.expected_trigger),
-        ("expected_door", &route.expected_door),
+        ("expected_trigger", route.expected_trigger),
+        ("expected_door", route.expected_door),
     ];
-    for (field, id) in expected {
-        if !id.is_empty() {
-            out.object_in(id, format!("/{field}"), RefKind::PlaytestObject, reachable);
+    for (field, uuid) in expected {
+        if let Some(uuid) = uuid {
+            object(
+                out,
+                uuid,
+                format!("/{field}"),
+                RefKind::PlaytestObject,
+                None,
+            );
         }
     }
     for (base, expectation) in route.expectations() {
-        let scene = expectation.scene.as_deref();
-        if let Some(scene) = scene {
-            let kind = RefKind::PlaytestExpectScene;
-            out.path(scene, format!("{base}/scene"), kind, IdKind::Scene);
+        if let Some(uuid) = expectation.scene {
+            scene(
+                out,
+                uuid,
+                format!("{base}/scene"),
+                RefKind::PlaytestExpectScene,
+            );
         }
-        if let Some(object) = &expectation.object {
+        if let Some(uuid) = expectation.object {
             let pointer = format!("{base}/object");
-            let kind = RefKind::PlaytestExpectObject;
-            match scene {
-                Some(scene) => out.object(object, pointer, kind, Some(scene)),
-                None => out.object_in(object, pointer, kind, reachable),
-            }
+            object(
+                out,
+                uuid,
+                pointer,
+                RefKind::PlaytestExpectObject,
+                expectation.scene,
+            );
         }
     }
     for (at, transition) in route.expected_transitions.iter().enumerate() {
         let base = format!("/expected_transitions/{at}");
-        for (field, scene) in [("from", &transition.from), ("to", &transition.to)] {
-            let kind = RefKind::PlaytestTransitionScene;
-            out.path(scene, format!("{base}/{field}"), kind, IdKind::Scene);
+        for (field, uuid) in [("from", transition.from), ("to", transition.to)] {
+            scene(
+                out,
+                uuid,
+                format!("{base}/{field}"),
+                RefKind::PlaytestTransitionScene,
+            );
         }
-        if let Some(exit) = &transition.exit {
-            let scene = Some(transition.from.as_path());
-            out.object(exit, format!("{base}/exit"), RefKind::PlaytestExit, scene);
+        if let Some(exit) = transition.exit {
+            let pointer = format!("{base}/exit");
+            object(
+                out,
+                exit,
+                pointer,
+                RefKind::PlaytestExit,
+                Some(transition.from),
+            );
         }
-        if let Some(arrival) = &transition.arrival {
-            let scene = Some(transition.to.as_path());
-            let kind = RefKind::PlaytestArrival;
-            out.object(arrival, format!("{base}/arrival"), kind, scene);
+        if let Some(arrival) = transition.arrival {
+            let pointer = format!("{base}/arrival");
+            object(
+                out,
+                arrival,
+                pointer,
+                RefKind::PlaytestArrival,
+                Some(transition.to),
+            );
         }
     }
 }

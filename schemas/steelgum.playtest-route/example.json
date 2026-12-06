@@ -1,7 +1,7 @@
 {
   "kind": "steelgum.playtest-route",
   "version": 2,
-  "scene": "scenes/room.json",
+  "scene": "2b07fb6b-87fe-5113-a764-17fb82174732",
   "steps": [
     {
       "ticks": 45,
@@ -14,7 +14,7 @@
           "equals": [
             "plate"
           ],
-          "object": "plate"
+          "object": "6c4bcb57-ad42-51a2-b6e1-1b56b61d29db"
         }
       ]
     }
@@ -23,15 +23,15 @@
     {
       "state": "goal.reached",
       "equals": true,
-      "object": "goal"
+      "object": "6276010f-e4ed-571a-8d1c-f4d99deb8f61"
     }
   ],
   "expected_transitions": [
     {
-      "from": "scenes/room.json",
-      "exit": "exit",
-      "to": "scenes/yard.json",
-      "arrival": "arrival"
+      "from": "2b07fb6b-87fe-5113-a764-17fb82174732",
+      "exit": "4fb58c17-3ec2-53d5-b6ad-cf92e1d23c45",
+      "to": "0376c2d6-40d0-5e42-a53f-2a02d0cb9d68",
+      "arrival": "feb8f7d5-66df-5985-9281-d4b78c2b677e"
     }
   ]
 }

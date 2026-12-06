@@ -83,6 +83,8 @@ fn initializes_and_routes_calls_without_replying_to_notifications() {
             "steelgum_verify_game",
             "steelgum_find_references",
             "steelgum_rename_id",
+            "steelgum_upgrade_project",
+            "steelgum_adopt_assets",
             super::super::authoring_tools::EDIT_SCENE_TOOL,
             super::super::authoring_tools::DOCUMENTS_TOOL,
             super::super::authoring_tools::EDIT_DOCUMENT_TOOL,

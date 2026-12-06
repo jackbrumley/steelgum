@@ -322,7 +322,7 @@ under Playtests for another run.
 **Edit** opens those fields in Properties. **Save** applies the manifest changes
 and returns to the summary. Drag the inner edge of either sidebar to resize it.
 The splitter also accepts the arrow keys, and Steelgum remembers both widths
-locally.
+locally in `layout.json` (the per-user kind `steelgum.editor-layout`).
 
 Expand **Settings** below the project tools for application
 preferences. **Preview Settings** in the scene toolbar opens **Viewport**
@@ -478,8 +478,9 @@ with the header and the scene's own `uuid`:
   `uuid`. Tools mint a UUIDv7 for every created or duplicated record.
 - Every reference stores the UUID alone: group members, door and
   `activate` targets, structure `densities` keys and `bonds` ends, an
-  object's `material`, and a scene exit's `scene` (the destination file's
-  `uuid`) and `arrival` (an object UUID in that scene).
+  object's `material`, an interactable's input `action`, and a scene exit's
+  `scene` (the destination file's `uuid`) and `arrival` (an object UUID in
+  that scene). Playtest routes name their scenes and objects by UUID too.
 - The loader refuses any other version with an error naming
   `steelgum --upgrade-project`, and refuses missing, malformed and
   duplicate UUIDs and references to records the scene lacks. An edit that
@@ -697,8 +698,11 @@ schema, deserializes the type and runs `check`. Every problem carries a
 JSON Pointer, such as `/materials/1/roughness`. It accepts only the
 current version: an older authored document is refused with an error that
 names `steelgum --upgrade-project`, and a newer one asks for a newer
-Steelgum. Only the upgrade command runs the migrations (`Kind::upgrade`),
-so a project moves to a new format as one reviewed Git diff. Per-user
+Steelgum. Only the upgrade (`kinds::upgrade_project`, run by
+`steelgum --upgrade-project`, `steelgum_upgrade_project` or the editor's
+**Upgrade Project Files**) runs the migrations (`Kind::upgrade`), so a
+project moves to a new format as one reviewed Git diff, written in one
+stale-checked batch with the `.uid` sidecars migrated references need. Per-user
 kinds upgrade through `Kind::upgrade_per_user`, and their owner writes the
 result back. Tools, the watcher and typed loaders all use this path, so a
 document is checked the same way wherever it is read. Each kind keeps its

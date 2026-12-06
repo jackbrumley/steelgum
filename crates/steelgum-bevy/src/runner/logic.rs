@@ -51,8 +51,8 @@ pub struct Subject {
 pub struct Interacted {
     /// The interactable object's stable ID.
     pub object: String,
-    /// The input action that used it.
-    pub action: String,
+    /// The UUID of the input action that used it.
+    pub action: steelgum::Uuid,
 }
 
 /// The running scene's movers, triggers and interactables.
@@ -239,11 +239,11 @@ fn step(
         mut interacted,
     } = reports;
     let scene_logic = &mut *scene_logic;
-    let pressed = |id: &str| {
+    let pressed = |uuid: steelgum::Uuid| {
         input.as_ref().is_some_and(|input| {
             input
                 .map()
-                .action(id)
+                .action_by_uuid(uuid)
                 .is_ok_and(|action| input.pressed(action))
         })
     };

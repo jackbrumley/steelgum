@@ -9,7 +9,6 @@ use serde::Serialize;
 use super::{CodeReference, IdKind, Problem, RefKind, Reference, ReferenceError, code};
 use crate::Scene;
 use crate::identity::project_files::ProjectFiles;
-use crate::playtest::RouteInfo;
 use crate::project::{MANIFEST_FILE, ProjectManifest, resolve_project_path, validate_relative};
 use crate::scene_links::{LinkError, SceneFile};
 use steelgum_platform::error_chain::ErrorChain;
@@ -167,24 +166,15 @@ impl SearchedFiles {
     }
 
     /// The starting scene, every scene file in the scene folders, and every
-    /// scene the manifest, a playtest route or a scene exit names.
+    /// scene the manifest or a scene exit names.
     fn load_scenes(&mut self, root: &Path, manifest: &ProjectManifest) {
         let mut named: Vec<PathBuf> = vec![manifest.scene.clone()];
         named.extend(manifest.gameplay_bindings.iter().map(|b| b.scene.clone()));
         if let Some(rendering) = &manifest.rendering {
             named.extend(rendering.scenes.iter().map(|scene| scene.scene.clone()));
         }
-        // The typed scan reports, once, a route that fails to parse or
-        // whose scenes cannot be named, so those are passed over here.
-        for (route, text) in &self.playtests {
-            let Ok(info) = RouteInfo::parse(route, text) else {
-                continue;
-            };
-            let Ok(seeds) = info.seeds(route) else {
-                continue;
-            };
-            named.extend(seeds);
-        }
+        // Routes name scenes by UUID, so the scenes they reach are found in
+        // the scene folders below, like every other scene file.
         let mut folders = vec![PathBuf::from(SCENE_FOLDER)];
         if let Some(parent) = manifest.scene.parent()
             && !parent.starts_with(SCENE_FOLDER)

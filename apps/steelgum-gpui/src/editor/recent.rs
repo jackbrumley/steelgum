@@ -254,34 +254,6 @@ pub(super) fn forget_active_project() -> Result<()> {
     ProjectHistory::update(|history| history.active = None)
 }
 
-pub(super) fn read_sidebar_width(file: &str, default: f32) -> (f32, Option<String>) {
-    let Some(directory) = crate::user_dirs::state() else {
-        return (default, None);
-    };
-    match read_json::<f32>(&directory.join(file)) {
-        Ok(width) => (
-            width
-                .filter(|width| width.is_finite() && *width > 0.)
-                .unwrap_or(default),
-            None,
-        ),
-        Err(error) => (
-            default,
-            Some(format!(
-                "Could not read the saved sidebar width: {}",
-                ErrorChain(error.as_ref())
-            )),
-        ),
-    }
-}
-
-pub(super) fn write_sidebar_width(file: &str, width: f32) -> Result<()> {
-    if let Some(directory) = crate::user_dirs::state() {
-        write_json(&directory.join(file), &width)?;
-    }
-    Ok(())
-}
-
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)

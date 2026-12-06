@@ -117,12 +117,26 @@ const BRICK_SIDECAR: &str = r#"{"kind": "steelgum.file-identity", "version": 1,
   "uuid": "01a2421a-2bcd-7f3c-b60b-49c1773f6c72"}
 "#;
 
-const ROUTE: &str = r#"{"kind": "steelgum.playtest-route", "version": 2, "scene": "scenes/room.json", "expected_trigger": "plate", "expected_door": "door",
+const ROUTE: &str = r#"{"scene": "scenes/room.json", "expected_trigger": "plate", "expected_door": "door",
   "steps": [{"action": "fire", "target": "door"}]}
 "#;
 
 const LOOT: &str = r#"{"crates": {"door": {"spawn_in": "door", "count": 2}}}
 "#;
+
+/// A version 1 route fixture raised to the current version, its objects
+/// looked up in the fixture scenes.
+pub(super) fn route(text: &str, path: &str) -> String {
+    crate::scene_fixture::route_among(
+        text,
+        path,
+        &[
+            ("scenes/room.json", ROOM),
+            ("scenes/yard.json", YARD),
+            ("scenes/shed.json", SHED),
+        ],
+    )
+}
 
 fn fixture() -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
@@ -135,7 +149,7 @@ fn fixture() -> tempfile::TempDir {
         ("materials.json", materials()),
         ("textures/brick.png", "not really a PNG".to_owned()),
         ("textures/brick.png.uid", BRICK_SIDECAR.to_owned()),
-        ("playtests/door.json", ROUTE.to_owned()),
+        ("playtests/door.json", route(ROUTE, "playtests/door.json")),
         ("data/loot.json", LOOT.to_owned()),
         ("assets/door.json", "{}".to_owned()),
         (
@@ -458,10 +472,11 @@ fn reports_files_that_fail_to_load() {
 fn scripted_route_expectations_name_typed_objects_and_scenes() {
     let folder = fixture();
     let root = folder.path();
-    let route = r#"{"kind": "steelgum.playtest-route", "version": 2, "scene": "scenes/room.json",
+    let route = r#"{"scene": "scenes/room.json",
       "steps": [{"ticks": 1, "expect": [
         {"event": "interacted", "object": "door", "scene": "scenes/shed.json"}]}],
       "expect": [{"state": "logic.movers", "equals": {"door": "open"}, "object": "door"}]}"#;
+    let route = self::route(route, "playtests/scripted.json");
     std::fs::write(root.join("playtests/scripted.json"), route).unwrap();
     let scripted = Path::new("playtests/scripted.json");
     let report = find(root, "door");
@@ -505,3 +520,106 @@ fn scripted_route_expectations_name_typed_objects_and_scenes() {
 
 #[path = "references/rename_tests.rs"]
 mod rename_tests;
+
+fn find_query(root: &Path, query: Query) -> Result<ReferenceReport, String> {
+    find_references(root, &query).map_err(|error| ErrorChain(&error).to_string())
+}
+
+#[test]
+fn a_uuid_finds_its_one_record_and_every_reference_to_it() {
+    let folder = fixture();
+    let root = folder.path();
+    let door = crate::scene_fixture::object("scenes/room.json", "door");
+    let report = find(root, &door.to_string());
+    assert_eq!((report.id.as_str(), report.uuid), ("door", Some(door)));
+    assert_eq!(
+        places(&report.definitions),
+        set(&[(
+            "scenes/room.json",
+            "/objects/4/id",
+            RefKind::ObjectDefinition
+        )]),
+        "the shed's door is another record"
+    );
+    let kinds: BTreeSet<RefKind> = report.references.iter().map(|found| found.kind).collect();
+    assert!(
+        kinds.contains(&RefKind::TriggerTarget)
+            && kinds.contains(&RefKind::GameplayBindingObject)
+            && kinds.contains(&RefKind::PlaytestObject),
+        "{kinds:?}"
+    );
+    // A label names both doors and reports no single UUID.
+    assert_eq!(find(root, "door").uuid, None);
+    let shed = crate::scene_fixture::object("scenes/shed.json", "door");
+    let only_shed = find(root, &shed.to_string());
+    assert_eq!(only_shed.definitions.len(), 1);
+    assert!(
+        only_shed.references.is_empty(),
+        "{:?}",
+        only_shed.references
+    );
+
+    let brick =
+        crate::identity::Uuid::derive(crate::scene_fixture::project(), "material", None, "brick");
+    let material = find(root, &brick.to_string());
+    assert_eq!(material.id, "brick");
+    assert_eq!(material.references[0].kind, RefKind::MaterialAssignment);
+    let texture = find(root, "01a2421a-2bcd-7f3c-b60b-49c1773f6c72");
+    assert_eq!(texture.id, "textures/brick.png");
+    assert_eq!(texture.references[0].kind, RefKind::MaterialTexture);
+
+    let query = |id: String, kind| Query {
+        id,
+        kind,
+        ..Query::default()
+    };
+    let wrong = find_query(root, query(door.to_string(), Some(IdKind::Material))).unwrap_err();
+    assert!(
+        wrong.contains("is a scene object or group, not a surface material"),
+        "{wrong}"
+    );
+    let elsewhere = find_query(
+        root,
+        Query {
+            scene: Some("scenes/yard.json".into()),
+            ..query(door.to_string(), None)
+        },
+    )
+    .unwrap_err();
+    assert!(
+        elsewhere.contains("is in scenes/room.json, not in scenes/yard.json"),
+        "{elsewhere}"
+    );
+    let unknown = crate::identity::Uuid::mint();
+    let missing = find_query(root, query(unknown.to_string(), None)).unwrap_err();
+    assert!(
+        missing.contains("no record in the project has the UUID"),
+        "{missing}"
+    );
+}
+
+#[test]
+fn a_delete_finds_references_that_store_the_records_uuid() {
+    let folder = fixture();
+    let root = folder.path();
+    // The room's exit stores the yard arrival's UUID, not its label.
+    let arrive = crate::scene_fixture::object("scenes/yard.json", "arrive");
+    let yard = scene("scenes/yard.json");
+    let mut emptied: serde_json::Value = serde_json::from_str(&yard).unwrap();
+    emptied["objects"] = serde_json::json!([]);
+    let dangling = dangling_references(
+        root,
+        Path::new("scenes/yard.json"),
+        &emptied.to_string(),
+        &[("arrive".to_owned(), arrive)],
+    )
+    .unwrap();
+    assert_eq!(
+        places(&dangling.references),
+        set(&[(
+            "scenes/room.json",
+            "/objects/6/behavior/arrival",
+            RefKind::ExitArrival
+        )])
+    );
+}

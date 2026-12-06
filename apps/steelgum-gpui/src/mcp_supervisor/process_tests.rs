@@ -60,12 +60,16 @@ fn a_switched_project_lasts_through_worker_restarts() -> Result<()> {
     let root = worktree.canonicalize()?;
     let (mut host, _incoming) = host(script.clone(), Some(PathBuf::from("../game")));
 
+    // Each worker appends its line itself, so wait for one before starting
+    // the next: otherwise two shells race and the lines can swap.
     host.start_worker(Change::default())?;
+    recorded(&script, 1)?;
     assert_eq!(host.report()["project"]["switched"], false);
     host.start_worker(Change {
         engine: None,
         project: Some(Project::Folder(worktree.join("."))),
     })?;
+    recorded(&script, 2)?;
     // A rebuild or a crash restarts the worker with no change.
     host.start_worker(Change::default())?;
     let expected = format!("--mcp --project {}", root.display());

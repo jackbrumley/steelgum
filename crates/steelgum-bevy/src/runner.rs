@@ -343,7 +343,7 @@ fn read_route(
     let map = app::input_map(setup, project)?;
     let problems = route.check(declaration, |action| {
         map.as_ref()
-            .is_some_and(|(map, _)| map.action(action).is_ok())
+            .is_some_and(|(map, _)| map.action_by_label(action).is_ok())
     });
     if !problems.is_empty() {
         let lines: Vec<_> = problems.iter().map(ToString::to_string).collect();

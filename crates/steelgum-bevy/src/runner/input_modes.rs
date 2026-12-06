@@ -30,7 +30,7 @@ fn apply(mut commands: MessageReader<GameCommand>, mut input: Option<ResMut<Inpu
                 .ok_or("input-set-mode needs input actions, and this game has none")?;
             let action = input
                 .map()
-                .action(&request.action)
+                .action_by_label(&request.action)
                 .map_err(|error| ErrorChain(&error).to_string())?;
             input.map_mut().set_binding_mode(action, request.mode);
             Ok(())
@@ -87,7 +87,7 @@ mod tests {
         );
         let aim = {
             let input = app.world().resource::<InputActions>();
-            let aim = input.map().action("aim").expect("declared");
+            let aim = input.map().action_by_label("aim").expect("declared");
             assert_eq!(input.map().binding_mode(aim), BindingMode::Toggle);
             aim
         };
@@ -117,7 +117,7 @@ mod tests {
             serde_json::json!({"action": "fly", "mode": "toggle"}),
         );
         let input = app.world().resource::<InputActions>();
-        let aim = input.map().action("aim").expect("declared");
+        let aim = input.map().action_by_label("aim").expect("declared");
         assert_eq!(input.map().binding_mode(aim), BindingMode::Hold);
     }
 }

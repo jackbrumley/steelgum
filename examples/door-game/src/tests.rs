@@ -125,7 +125,7 @@ fn the_shipped_profile_uses_only_the_shipped_input_actions() {
     let map = steelgum::input::InputMap::new(input().expect("input.json parses"))
         .expect("a valid input map");
     for (pointer, action) in profile.actions() {
-        assert!(map.action(action).is_ok(), "{pointer}: {action}");
+        assert!(map.action_by_label(action).is_ok(), "{pointer}: {action}");
     }
 }
 

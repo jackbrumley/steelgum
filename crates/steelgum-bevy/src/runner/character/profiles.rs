@@ -128,7 +128,7 @@ fn resolve(
         format!("{shown}: characters are driven by input actions, but the project and the game declare none")
     })?;
     let action = |pointer: &str, id: &str| {
-        map.action(id).map_err(|_| {
+        map.action_by_label(id).map_err(|_| {
             format!("{shown}: {pointer}: {id:?} is not one of the input actions in effect")
         })
     };

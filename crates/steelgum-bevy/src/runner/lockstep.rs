@@ -67,7 +67,7 @@ pub(crate) fn resolve(map: &InputMap, actions: &[String]) -> Result<Vec<Input>, 
         .iter()
         .map(|id| {
             let action = map
-                .action(id)
+                .action_by_label(id)
                 .map_err(|error| format!("Input action {id:?}: {}", ErrorChain(&error)))?;
             map.bindings(action)
                 .iter()

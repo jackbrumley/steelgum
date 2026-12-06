@@ -120,7 +120,8 @@ The `steelgum::input` module is independent of Bevy:
 - `InputConfig::validate()` checks the authored section. `ProjectManifest`
   calls it at load and reports `ProjectError::Input` with the file path.
 - `InputMap::new(config)` validates and starts from the defaults.
-  `map.action("jump")` and `map.context("on-foot")` return handles, and fail
+  `map.action_by_label("jump")` (or `action_by_uuid` for a stored UUID)
+  and `map.context("on-foot")` return handles, and fail
   on an unknown ID. Resolve them once at startup.
 - `InputMap::rebind(action, bindings)` rejects a conflict and leaves the map
   unchanged. `reset(action)` restores the default.
@@ -141,7 +142,7 @@ use steelgum::input::InputMap;
 use steelgum_bevy::input::{InputActions, InputActionsPlugin};
 
 let map = InputMap::new(manifest.input.clone().expect("the game declares input"))?;
-let jump = map.action("jump")?;
+let jump = map.action_by_label("jump")?;
 let on_foot = map.context("on-foot")?;
 app.add_plugins(InputActionsPlugin::new(map, on_foot));
 

@@ -147,7 +147,7 @@ impl Actions {
             .ok_or("The door game needs input actions")?;
         let map = actions.map();
         let find = |id: &str| {
-            map.action(id)
+            map.action_by_label(id)
                 .map_err(|error| format!("Input action {id:?}: {}", ErrorChain(&error)))
         };
         Ok(Self {

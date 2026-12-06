@@ -1076,7 +1076,7 @@ A record gets a UUID when all three hold:
    as a field name, a choice, a setting or an event key.
 
 Game code that looks a record up by its label, such as
-`scene.object("rover-start")` or `map.action("jump")`, keeps working. That
+`scene.object("rover-start")` or `map.action_by_label("jump")`, keeps working. That
 is a lookup by label in one scope, not a reference stored in data.
 
 ### Records

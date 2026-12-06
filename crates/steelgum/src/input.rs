@@ -210,7 +210,9 @@ impl InputMap {
         &self.authored
     }
 
-    pub fn action(&self, id: &str) -> Result<ActionId, InputMapError> {
+    /// The action with this label, its `id` in the manifest, as routes,
+    /// profiles and games name it.
+    pub fn action_by_label(&self, id: &str) -> Result<ActionId, InputMapError> {
         self.authored
             .actions
             .iter()

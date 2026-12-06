@@ -194,11 +194,11 @@ fn reports_invalid_declarations_with_their_ids() {
 #[test]
 fn shared_keys_are_allowed_in_contexts_that_are_never_live_together() {
     let map = map();
-    let crouch = map.action("crouch").expect("crouch");
-    let observe = map.action("observe").expect("observe");
+    let crouch = map.action_by_label("crouch").expect("crouch");
+    let observe = map.action_by_label("observe").expect("observe");
     let on_foot = map.context("on-foot").expect("on foot");
     let seated = map.context("seated").expect("seated");
-    let fire = map.action("fire").expect("fire");
+    let fire = map.action_by_label("fire").expect("fire");
     assert!(map.is_live(crouch, on_foot) && !map.is_live(crouch, seated));
     assert!(map.is_live(observe, seated) && !map.is_live(observe, on_foot));
     assert!(map.is_live(fire, on_foot) && map.is_live(fire, seated));
@@ -231,8 +231,8 @@ fn manifest_reports_input_errors_with_the_file() {
 #[test]
 fn actions_follow_their_bindings_and_the_live_context() {
     let map = map();
-    let jump = map.action("jump").expect("jump");
-    let fire = map.action("fire").expect("fire");
+    let jump = map.action_by_label("jump").expect("jump");
+    let fire = map.action_by_label("fire").expect("fire");
     let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
     let mut keys = Keys::default();
 
@@ -257,7 +257,7 @@ fn actions_follow_their_bindings_and_the_live_context() {
 #[test]
 fn a_tap_within_one_frame_still_counts() {
     let map = map();
-    let crouch = map.action("crouch").expect("crouch");
+    let crouch = map.action_by_label("crouch").expect("crouch");
     let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
     let mut keys = Keys::default();
     keys.press("KeyC");
@@ -276,8 +276,8 @@ fn each_wheel_step_triggers_its_action_once() {
     ))
     .expect("valid input JSON");
     let map = InputMap::new(config).expect("valid input map");
-    let next = map.action("next").expect("next");
-    let zoom = map.action("zoom").expect("zoom");
+    let next = map.action_by_label("next").expect("next");
+    let zoom = map.action_by_label("zoom").expect("zoom");
     let mut state = ActionState::new(&map, map.context("play").expect("context"));
     let mut keys = Keys::default();
     let wheel = |keys: &mut Keys, name: &str| {
@@ -309,8 +309,8 @@ fn each_wheel_step_triggers_its_action_once() {
 #[test]
 fn a_chord_takes_precedence_over_its_plain_key() {
     let map = map();
-    let next = map.action("menu-next").expect("next");
-    let previous = map.action("menu-previous").expect("previous");
+    let next = map.action_by_label("menu-next").expect("next");
+    let previous = map.action_by_label("menu-previous").expect("previous");
     let mut state = ActionState::new(&map, map.context("menu").expect("context"));
     let mut keys = Keys::default();
 
@@ -332,8 +332,8 @@ fn a_held_input_does_not_trigger_an_action_that_becomes_live() {
     config.actions[0].bindings = vec![binding("Escape")];
     config.actions[7].bindings = vec![binding("Escape")];
     let map = InputMap::new(config).expect("valid map");
-    let fire = map.action("fire").expect("fire");
-    let next = map.action("menu-next").expect("next");
+    let fire = map.action_by_label("fire").expect("fire");
+    let next = map.action_by_label("menu-next").expect("next");
     let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
     let mut keys = Keys::default();
     keys.press("Escape");
@@ -349,9 +349,9 @@ fn a_held_input_does_not_trigger_an_action_that_becomes_live() {
 #[test]
 fn modifiers_do_not_block_plain_bindings_without_a_chord() {
     let map = map();
-    let sprint = map.action("sprint").expect("sprint");
-    let right = map.action("move-right").expect("right");
-    let left = map.action("move-left").expect("left");
+    let sprint = map.action_by_label("sprint").expect("sprint");
+    let right = map.action_by_label("move-right").expect("right");
+    let left = map.action_by_label("move-left").expect("left");
     let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
     let mut keys = Keys::default();
     keys.press("ShiftLeft");
@@ -364,7 +364,7 @@ fn modifiers_do_not_block_plain_bindings_without_a_chord() {
 #[test]
 fn rebinding_rejects_conflicts_and_keeps_the_map() {
     let mut map = map();
-    let jump = map.action("jump").expect("jump");
+    let jump = map.action_by_label("jump").expect("jump");
     let error = map
         .rebind(jump, vec![binding("KeyC")])
         .expect_err("conflict");
@@ -405,13 +405,16 @@ fn player_bindings_swap_keys_and_report_what_they_skip() {
         );
     }
     let issues = map.apply_player_bindings(&player);
-    assert_eq!(map.bindings(map.action("jump").unwrap()), [binding("KeyC")]);
     assert_eq!(
-        map.bindings(map.action("crouch").unwrap()),
+        map.bindings(map.action_by_label("jump").unwrap()),
+        [binding("KeyC")]
+    );
+    assert_eq!(
+        map.bindings(map.action_by_label("crouch").unwrap()),
         [binding("Space")]
     );
-    assert!(map.is_default(map.action("fire").unwrap()));
-    assert!(map.is_default(map.action("move-left").unwrap()));
+    assert!(map.is_default(map.action_by_label("fire").unwrap()));
+    assert!(map.is_default(map.action_by_label("move-left").unwrap()));
     let issues: Vec<_> = issues.iter().map(ToString::to_string).collect();
     assert_eq!(issues.len(), 3, "{issues:?}");
     assert!(
@@ -449,7 +452,7 @@ fn player_bindings_save_and_load_outside_the_project() {
             .is_none()
     );
     let mut map = map();
-    map.rebind(map.action("jump").unwrap(), Vec::new())
+    map.rebind(map.action_by_label("jump").unwrap(), Vec::new())
         .expect("unbind");
     let player = map.player_bindings();
     player.save(&path).expect("save");
@@ -556,8 +559,8 @@ fn editing_default_bindings_checks_revision_and_conflicts() {
 #[test]
 fn analog_holds_give_fractional_values_and_axes() {
     let map = map();
-    let left = map.action("move-left").expect("left");
-    let right = map.action("move-right").expect("right");
+    let left = map.action_by_label("move-left").expect("left");
+    let right = map.action_by_label("move-right").expect("right");
     let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
     let keys = Keys::default();
     state.hold(right, 0.5).expect("in range");
@@ -578,7 +581,7 @@ fn analog_holds_give_fractional_values_and_axes() {
 #[test]
 fn a_held_binding_gives_the_full_value_over_a_hold() {
     let map = map();
-    let right = map.action("move-right").expect("right");
+    let right = map.action_by_label("move-right").expect("right");
     let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
     let mut keys = Keys::default();
     keys.press("KeyD");
@@ -590,7 +593,7 @@ fn a_held_binding_gives_the_full_value_over_a_hold() {
 #[test]
 fn holds_outside_zero_to_one_are_refused() {
     let map = map();
-    let right = map.action("move-right").expect("right");
+    let right = map.action_by_label("move-right").expect("right");
     let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
     for strength in [-0.1, 1.5, f32::NAN] {
         assert!(state.hold(right, strength).is_err(), "{strength}");
@@ -602,7 +605,7 @@ fn holds_outside_zero_to_one_are_refused() {
 #[test]
 fn holds_outside_the_live_context_do_not_press() {
     let map = map();
-    let observe = map.action("observe").expect("observe");
+    let observe = map.action_by_label("observe").expect("observe");
     let mut state = ActionState::new(&map, map.context("on-foot").expect("context"));
     state.hold(observe, 1.).expect("in range");
     state.update(&map, &Keys::default());

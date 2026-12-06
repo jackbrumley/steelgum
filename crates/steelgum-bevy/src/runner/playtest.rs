@@ -187,7 +187,7 @@ fn resolve_steps(app: &App, route: &ScriptedRoute) -> Result<Vec<StepInput>, Str
             .analog
             .iter()
             .map(|(id, strength)| {
-                map.action(id)
+                map.action_by_label(id)
                     .map(|action| (action, *strength))
                     .map_err(|error| format!("Input action {id:?}: {}", ErrorChain(&error)))
             })

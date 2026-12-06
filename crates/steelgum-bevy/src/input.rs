@@ -425,7 +425,7 @@ mod tests {
         )
         .expect("valid input");
         let map = InputMap::new(config).expect("valid map");
-        let jump = map.action("jump").expect("jump");
+        let jump = map.action_by_label("jump").expect("jump");
         let context = map.context("play").expect("play");
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
@@ -456,8 +456,8 @@ mod tests {
         )
         .expect("valid input");
         let map = InputMap::new(config).expect("valid map");
-        let next = map.action("next").expect("next");
-        let previous = map.action("previous").expect("previous");
+        let next = map.action_by_label("next").expect("next");
+        let previous = map.action_by_label("previous").expect("previous");
         let context = map.context("play").expect("play");
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()

@@ -6,7 +6,7 @@ use super::*;
 
 fn toggled(name: &str) -> (InputMap, ActionId, ActionState) {
     let mut map = map();
-    let action = map.action(name).expect("declared action");
+    let action = map.action_by_label(name).expect("declared action");
     map.set_binding_mode(action, BindingMode::Toggle);
     let state = ActionState::new(&map, map.context("on-foot").expect("context"));
     (map, action, state)
@@ -92,7 +92,7 @@ fn leaving_the_context_focus_loss_and_a_game_release_end_a_toggle() {
 #[test]
 fn end_toggles_leaves_held_actions_alone() {
     let (map, sprint, mut state) = toggled("sprint");
-    let jump = map.action("jump").expect("declared");
+    let jump = map.action_by_label("jump").expect("declared");
     let mut keys = Keys::default();
     keys.press("Space");
     state.update(&map, &keys);
@@ -164,7 +164,7 @@ fn an_authored_toggle_is_the_default_the_player_file_can_override() {
         .expect("declared");
     sprint.mode = BindingMode::Toggle;
     let mut map = InputMap::new(config).expect("valid");
-    let sprint = map.action("sprint").expect("declared");
+    let sprint = map.action_by_label("sprint").expect("declared");
     assert_eq!(map.binding_mode(sprint), BindingMode::Toggle);
     assert!(map.is_default(sprint));
     assert!(map.player_bindings().actions.is_empty());

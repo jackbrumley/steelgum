@@ -68,7 +68,7 @@ impl GamePlugin for ProbeGame {
             .get_resource::<InputActions>()
             .ok_or("the probe game needs input actions")?
             .map();
-        let find = |id: &str| map.action(id).map_err(|error| error.to_string());
+        let find = |id: &str| map.action_by_label(id).map_err(|error| error.to_string());
         let actions = Actions {
             forward: find("move-forward")?,
             back: find("move-back")?,

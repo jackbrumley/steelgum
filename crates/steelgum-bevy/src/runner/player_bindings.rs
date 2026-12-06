@@ -150,7 +150,7 @@ mod tests {
 
     fn first_binding(app: &App, action: &str) -> String {
         let map = app.world().resource::<InputActions>().map();
-        let action = map.action(action).expect("an action");
+        let action = map.action_by_label(action).expect("an action");
         map.bindings(action)[0].to_string()
     }
 
@@ -187,7 +187,7 @@ mod tests {
         let issues = apply(&mut app, &path, Some(project())).expect("a readable file");
         assert!(issues.is_empty(), "{issues:?}");
         let mut input = app.world_mut().resource_mut::<InputActions>();
-        let jump = input.map().action("jump").expect("an action");
+        let jump = input.map().action_by_label("jump").expect("an action");
         assert_eq!(
             input.map().binding_mode(jump),
             steelgum::input::BindingMode::Toggle
@@ -210,7 +210,7 @@ mod tests {
     fn latches(app: &mut App) -> bool {
         let jump = {
             let input = app.world().resource::<InputActions>();
-            input.map().action("jump").expect("an action")
+            input.map().action_by_label("jump").expect("an action")
         };
         for strength in [1., 0.] {
             app.world_mut()

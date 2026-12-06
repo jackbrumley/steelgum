@@ -1,0 +1,263 @@
+{
+  "$defs": {
+    "Anchor": {
+      "additionalProperties": false,
+      "description": "A figure point's place on the skeleton at rest.",
+      "properties": {
+        "joints": {
+          "description": "The joints whose rest positions it sits between: one joint, or the\nmiddle of several, such as the chest between the collarbones.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "offset": {
+          "description": "Added to that position, in metres, such as the head's top above\nthe head joint.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "point": {
+          "$ref": "#/$defs/FigurePoint"
+        }
+      },
+      "required": [
+        "point",
+        "joints",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "DrivenJoint": {
+      "additionalProperties": false,
+      "description": "One joint and what moves it.",
+      "properties": {
+        "driver": {
+          "$ref": "#/$defs/Driver"
+        },
+        "joint": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "joint",
+        "driver"
+      ],
+      "type": "object"
+    },
+    "Driver": {
+      "description": "How a joint follows the figure.",
+      "oneOf": [
+        {
+          "description": "Rigid with one segment: the segment's turn and move from rest.",
+          "properties": {
+            "kind": {
+              "const": "segment",
+              "type": "string"
+            },
+            "segment": {
+              "$ref": "#/$defs/Segment"
+            }
+          },
+          "required": [
+            "kind",
+            "segment"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The turn `share` of the way from one segment's to another's, about\na figure point, such as a neck that bends halfway between the chest\nand the head.",
+          "properties": {
+            "kind": {
+              "const": "blend",
+              "type": "string"
+            },
+            "pivot": {
+              "$ref": "#/$defs/FigurePoint"
+            },
+            "segments": {
+              "items": {
+                "$ref": "#/$defs/Segment"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "share": {
+              "format": "float",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "segments",
+            "share",
+            "pivot"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A collarbone: the spine's turn, then the swing that points it from\nthe chest to its shoulder, so it never rolls as the shoulders lift.",
+          "properties": {
+            "kind": {
+              "const": "collar",
+              "type": "string"
+            },
+            "side": {
+              "$ref": "#/$defs/Side"
+            }
+          },
+          "required": [
+            "kind",
+            "side"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A foot: level and facing the hips' forward while the shin stands\nupright, tilting with a shin that leans past the ankle's flex, and\nfollowing a lying shin. The flex comes from the locomotion\nprofile's `feet`.",
+          "properties": {
+            "kind": {
+              "const": "foot",
+              "type": "string"
+            },
+            "side": {
+              "$ref": "#/$defs/Side"
+            }
+          },
+          "required": [
+            "kind",
+            "side"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FigurePoint": {
+      "description": "A point of the biped figure.",
+      "enum": [
+        "pelvis",
+        "lower_spine",
+        "chest",
+        "neck",
+        "head",
+        "shoulder_left",
+        "elbow_left",
+        "wrist_left",
+        "shoulder_right",
+        "elbow_right",
+        "wrist_right",
+        "hip_left",
+        "knee_left",
+        "ankle_left",
+        "hip_right",
+        "knee_right",
+        "ankle_right"
+      ],
+      "type": "string"
+    },
+    "Segment": {
+      "description": "A segment between two figure points, which a rig map's joints follow.",
+      "oneOf": [
+        {
+          "enum": [
+            "collar_left",
+            "upper_arm_left",
+            "forearm_left",
+            "collar_right",
+            "upper_arm_right",
+            "forearm_right",
+            "hip_left",
+            "thigh_left",
+            "shin_left",
+            "hip_right",
+            "thigh_right",
+            "shin_right"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "pelvis",
+          "description": "Pelvis to lower spine.",
+          "type": "string"
+        },
+        {
+          "const": "spine",
+          "description": "Lower spine to chest.",
+          "type": "string"
+        },
+        {
+          "const": "chest",
+          "description": "Chest to neck.",
+          "type": "string"
+        },
+        {
+          "const": "head",
+          "description": "Neck to head.",
+          "type": "string"
+        }
+      ]
+    },
+    "Side": {
+      "description": "A side of the body.",
+      "enum": [
+        "left",
+        "right"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How a skeleton follows the biped figure.",
+  "properties": {
+    "anchors": {
+      "description": "Where each of the seventeen figure points sits on the skeleton at\nrest. The skeleton must face -Z with its left side on -X.",
+      "items": {
+        "$ref": "#/$defs/Anchor"
+      },
+      "maxItems": 17,
+      "minItems": 17,
+      "type": "array"
+    },
+    "joints": {
+      "description": "The joints the figure drives, by name.",
+      "items": {
+        "$ref": "#/$defs/DrivenJoint"
+      },
+      "maxItems": 512,
+      "minItems": 1,
+      "type": "array"
+    },
+    "kind": {
+      "const": "steelgum.rig-map",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "stack_spine": {
+      "description": "Stand the lower spine, chest, neck and head straight above the\npelvis in the rest figure, as a figure's spine stacks.",
+      "type": "boolean"
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "anchors",
+    "stack_spine",
+    "joints"
+  ],
+  "title": "RigMap",
+  "type": "object"
+}

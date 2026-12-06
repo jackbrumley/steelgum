@@ -1,0 +1,249 @@
+//! Turning posed figures into one skeleton's poses.
+
+use glam::{Affine3A, Mat3, Mat4, Quat, Vec3};
+
+use super::{Driver, RigMap};
+use crate::animation::figure::{Figure, FigurePoint, POINT_COUNT, SEGMENT_COUNT, Segment, Side};
+use crate::animation::ik::Feet;
+use crate::animation::{Pose, Skeleton, Transform};
+
+/// A rig map that does not fit a skeleton.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum SolveError {
+    #[error("the rig map's {pointer} names a joint the skeleton lacks: {message}")]
+    UnknownJoint { pointer: String, message: String },
+    #[error(
+        "the skeleton must face -Z with its left side on -X, but its left shoulder anchor is at x = {x}"
+    )]
+    Facing { x: f32 },
+}
+
+/// A joint's driver, resolved to skeleton indices.
+#[derive(Clone, Copy, Debug)]
+enum Resolved {
+    Rest,
+    Segment(Segment),
+    Blend {
+        segments: [Segment; 2],
+        share: f32,
+        pivot: FigurePoint,
+    },
+    Collar(Side),
+    Foot(Side),
+}
+
+/// A rig map checked against one skeleton, ready to pose it.
+#[derive(Clone, Debug)]
+pub struct RigSolver {
+    skeleton: Skeleton,
+    drivers: Vec<Resolved>,
+    /// Each joint's world matrix at rest, which skinning binds to.
+    rest_world: Vec<Mat4>,
+    /// The figure as the skeleton stands at rest.
+    rest: Figure,
+    /// Each segment's frame on the rest figure, inverted.
+    rest_segments: [Affine3A; SEGMENT_COUNT],
+}
+
+impl RigSolver {
+    pub fn new(map: &RigMap, skeleton: &Skeleton) -> Result<Self, SolveError> {
+        let rest_world = skeleton.world(&skeleton.rest_pose());
+        let joint = |pointer: String, name: &str| {
+            skeleton
+                .joint(name)
+                .ok_or_else(|| SolveError::UnknownJoint {
+                    pointer,
+                    message: skeleton.unknown(name),
+                })
+        };
+        let mut rest = Figure {
+            points: [Vec3::ZERO; POINT_COUNT],
+        };
+        for (index, anchor) in map.anchors.iter().enumerate() {
+            let mut sum = Vec3::ZERO;
+            for (at, name) in anchor.joints.iter().enumerate() {
+                let joint = joint(format!("/anchors/{index}/joints/{at}"), name)?;
+                sum += rest_world[joint].w_axis.truncate();
+            }
+            rest[anchor.point] = sum / anchor.joints.len() as f32 + Vec3::from_array(anchor.offset);
+        }
+        if map.stack_spine {
+            let pelvis = rest[FigurePoint::Pelvis];
+            for point in [
+                FigurePoint::LowerSpine,
+                FigurePoint::Chest,
+                FigurePoint::Neck,
+                FigurePoint::Head,
+            ] {
+                rest[point].x = pelvis.x;
+                rest[point].z = pelvis.z;
+            }
+        }
+        let left = rest[FigurePoint::ShoulderLeft].x;
+        if left >= rest[FigurePoint::ShoulderRight].x {
+            return Err(SolveError::Facing { x: left });
+        }
+        let mut drivers = vec![Resolved::Rest; skeleton.joints().len()];
+        for (index, driven) in map.joints.iter().enumerate() {
+            let at = joint(format!("/joints/{index}/joint"), &driven.joint)?;
+            drivers[at] = match driven.driver {
+                Driver::Segment { segment } => Resolved::Segment(segment),
+                Driver::Blend {
+                    segments,
+                    share,
+                    pivot,
+                } => Resolved::Blend {
+                    segments,
+                    share,
+                    pivot,
+                },
+                Driver::Collar { side } => Resolved::Collar(side),
+                Driver::Foot { side } => Resolved::Foot(side),
+            };
+        }
+        let rest_segments = Segment::ALL.map(|segment| frame(&rest, segment).inverse());
+        Ok(Self {
+            skeleton: skeleton.clone(),
+            drivers,
+            rest_world,
+            rest,
+            rest_segments,
+        })
+    }
+
+    pub fn skeleton(&self) -> &Skeleton {
+        &self.skeleton
+    }
+
+    /// The figure as the skeleton stands at rest.
+    pub fn rest_figure(&self) -> &Figure {
+        &self.rest
+    }
+
+    /// Each joint's world matrix in the character's space for a posed
+    /// figure, with feet rolled by `feet`.
+    pub fn world(&self, figure: &Figure, feet: &Feet) -> Vec<Mat4> {
+        let segments: [Affine3A; SEGMENT_COUNT] = Segment::ALL
+            .map(|segment| frame(figure, segment) * self.rest_segments[segment.index()]);
+        let mut world: Vec<Mat4> = Vec::with_capacity(self.drivers.len());
+        for (index, (joint, driver)) in self.skeleton.joints().iter().zip(&self.drivers).enumerate()
+        {
+            let bind = Affine3A::from_mat4(self.rest_world[index]);
+            let solved = match *driver {
+                Resolved::Rest => {
+                    let parent = joint.parent.map_or(Mat4::IDENTITY, |parent| world[parent]);
+                    world.push(parent * joint.rest.matrix());
+                    continue;
+                }
+                Resolved::Segment(segment) => segments[segment.index()] * bind,
+                Resolved::Blend {
+                    segments: [from, to],
+                    share,
+                    pivot,
+                } => {
+                    let turn = rotation(segments[from.index()])
+                        .slerp(rotation(segments[to.index()]), share);
+                    pivot_turn(turn, self.rest[pivot], figure[pivot]) * bind
+                }
+                Resolved::Collar(side) => self.collar(figure, &segments, side) * bind,
+                Resolved::Foot(side) => self.foot(figure, &segments, feet, side) * bind,
+            };
+            world.push(Mat4::from(solved));
+        }
+        world
+    }
+
+    /// The skeleton's local pose for a posed figure.
+    pub fn pose(&self, figure: &Figure, feet: &Feet) -> Pose {
+        let world = self.world(figure, feet);
+        Pose {
+            joints: self.skeleton.local_from_world(&world),
+            root: Transform::IDENTITY,
+            attachments: Vec::new(),
+        }
+    }
+
+    /// A collarbone turns with the spine, then swings from the chest to its
+    /// shoulder. A frame built from that nearly straight line would roll
+    /// at random as the shoulders lift and turn.
+    fn collar(
+        &self,
+        figure: &Figure,
+        segments: &[Affine3A; SEGMENT_COUNT],
+        side: Side,
+    ) -> Affine3A {
+        let shoulder = side.arm()[0];
+        let chest = rotation(segments[Segment::Spine.index()]);
+        let rest_start = self.rest[FigurePoint::Chest];
+        let rest_end = self.rest[shoulder];
+        let start = figure[FigurePoint::Chest];
+        let end = figure[shoulder];
+        let rest_direction = chest * (rest_end - rest_start).normalize_or(Vec3::X);
+        let posed = (end - start).normalize_or(rest_direction);
+        let turn = Quat::from_rotation_arc(rest_direction, posed) * chest;
+        pivot_turn(turn, rest_start.lerp(rest_end, 0.5), start.lerp(end, 0.5))
+    }
+
+    /// A foot takes the shin's lean up to the ankle's flex and tilts with
+    /// any lean beyond it; it follows the shin when the shin lies down.
+    fn foot(
+        &self,
+        figure: &Figure,
+        segments: &[Affine3A; SEGMENT_COUNT],
+        feet: &Feet,
+        side: Side,
+    ) -> Affine3A {
+        let [hip, knee, ankle] = side.leg();
+        let shin = (figure[ankle] - figure[knee]).normalize_or(Vec3::NEG_Y);
+        let follow = rotation(segments[Segment::shin(side).index()]);
+        let level = self.level_turn(figure);
+        let rest_shin = level * (self.rest[ankle] - self.rest[knee]).normalize_or(Vec3::NEG_Y);
+        let (axis, lean) = Quat::from_rotation_arc(rest_shin, shin).to_axis_angle();
+        let thigh = figure[knee] - figure[hip];
+        // The ankle swinging ahead of the knee lifts the toes.
+        let toes_up = (shin - rest_shin).dot(level * Vec3::NEG_Z) > 0.;
+        let flex = feet.ankle_flex(thigh.angle_between(shin), toes_up);
+        let flexed = Quat::from_axis_angle(axis, (lean - flex).max(0.)) * level;
+        let turn = follow.slerp(flexed, feet.level_share(shin.y.abs()));
+        pivot_turn(turn, self.rest[ankle], figure[ankle])
+    }
+
+    /// The turn about +Y that brings the rest hips' forward to the posed
+    /// hips' forward.
+    fn level_turn(&self, figure: &Figure) -> Quat {
+        let forward = |figure: &Figure| {
+            Vec3::Y
+                .cross(figure[FigurePoint::HipRight] - figure[FigurePoint::HipLeft])
+                .with_y(0.)
+                .normalize_or(Vec3::NEG_Z)
+        };
+        Quat::from_rotation_arc(forward(&self.rest), forward(figure))
+    }
+}
+
+/// A segment's frame: at its middle, +Y along it, and its forward square to
+/// the hips' or the shoulders' line.
+fn frame(figure: &Figure, segment: Segment) -> Affine3A {
+    let [start, end] = segment.ends().map(|point| figure[point]);
+    let axis = (end - start).normalize_or(Vec3::Y);
+    let (left, right) = if segment.turns_with_hips() {
+        (FigurePoint::HipLeft, FigurePoint::HipRight)
+    } else {
+        (FigurePoint::ShoulderLeft, FigurePoint::ShoulderRight)
+    };
+    let across = figure[right] - figure[left];
+    let rotation = across.cross(axis).try_normalize().map_or_else(
+        || Quat::from_rotation_arc(Vec3::Y, axis),
+        |forward| Quat::from_mat3(&Mat3::from_cols(axis.cross(forward), axis, forward)),
+    );
+    Affine3A::from_rotation_translation(rotation, start.lerp(end, 0.5))
+}
+
+fn rotation(transform: Affine3A) -> Quat {
+    Quat::from_mat3a(&transform.matrix3).normalize()
+}
+
+/// A turn about a point that moves from `from` to `to`.
+fn pivot_turn(turn: Quat, from: Vec3, to: Vec3) -> Affine3A {
+    Affine3A::from_translation(to) * Affine3A::from_quat(turn) * Affine3A::from_translation(-from)
+}

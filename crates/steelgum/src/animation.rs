@@ -17,6 +17,11 @@
 //! converts to local space. Clips are saved as Steelgum animation clip files
 //! ([`ClipFile`], `.clip.json`), or read straight from a GLB's animations by
 //! `steelgum-model`.
+//!
+//! Procedural animation poses a biped [`figure::Figure`] rather than joints:
+//! [`locomotion`] walks, runs, crouches and crawls it from a character's
+//! movement, [`ik`] bends its limbs and fits its feet to the ground, and
+//! [`retarget`] drives any skeleton's joints from it through a rig map.
 
 use std::collections::HashMap;
 
@@ -25,7 +30,13 @@ use serde::{Deserialize, Serialize};
 
 mod builder;
 mod clip;
+pub mod figure;
 mod file;
+pub mod ik;
+pub mod locomotion;
+pub mod retarget;
+#[cfg(test)]
+mod test_rigs;
 #[cfg(test)]
 mod tests;
 
@@ -45,6 +56,33 @@ pub enum AnimationError {
     Invalid(String),
     #[error("could not write the animation clip")]
     Write(#[source] serde_json::Error),
+}
+
+/// A data document of an animation kind, by data document ID or project
+/// path, loaded and checked.
+pub(crate) fn load_document<T: crate::kinds::EngineKind>(
+    root: &std::path::Path,
+    name: &str,
+) -> Result<T, String> {
+    use steelgum_platform::error_chain::ErrorChain;
+    let document = crate::documents::resolve(root, name)
+        .map_err(|error| format!("{name}: {}", ErrorChain(&error)))?;
+    let path = document.path;
+    let shown = |error: &(dyn std::error::Error + 'static)| {
+        format!("{}: {}", path.display(), ErrorChain(error))
+    };
+    let file = crate::project::resolve_project_path(root, &path).map_err(|error| shown(&error))?;
+    let text = std::fs::read(&file).map_err(|error| shown(&error))?;
+    let value = crate::json_text::parse_value(&text).map_err(|error| shown(&error))?;
+    crate::kinds::load::<T>(
+        value,
+        &crate::kinds::KindContext {
+            root,
+            document: &path,
+            named_files: crate::kinds::NamedFiles::Check,
+        },
+    )
+    .map_err(|error| shown(&error))
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> AnimationError {

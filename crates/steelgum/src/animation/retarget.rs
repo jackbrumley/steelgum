@@ -1,0 +1,170 @@
+//! Retargeting: rig maps that drive any skeleton's joints from the biped
+//! figure, so one locomotion profile animates bodies with different joint
+//! names and proportions.
+//!
+//! A document of the registered kind `steelgum.rig-map` ([`RigMap`]),
+//! listed in `steelgum.json` `data_documents`, says where each figure point
+//! sits on a skeleton at rest (`anchors`) and which figure segment drives
+//! each joint (`joints`). [`RigSolver`] checks the map against a skeleton
+//! and turns posed figures into that skeleton's poses. Joints the map does
+//! not drive keep their rest transform relative to their parent, as fingers
+//! and twist joints do. Joints match by name, so a map serves every
+//! skeleton that shares the names, as clips do.
+
+use std::collections::BTreeSet;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::figure::{FigurePoint, Segment, Side};
+use crate::kinds::{
+    EngineKind, KindContext, KindId, Location, Migration, NamedFile, Problem, Scope, TextLayout,
+    Unheaded,
+};
+
+mod solve;
+
+pub use solve::{RigSolver, SolveError};
+
+/// The registered kind ID, also written at the top of every rig map.
+pub const RIG_MAP_KIND: KindId = KindId::new("steelgum.rig-map");
+const RIG_MAP_VERSION: u32 = 1;
+/// The most joints one map may drive.
+pub const MAX_DRIVEN_JOINTS: usize = 512;
+
+/// How a skeleton follows the biped figure.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RigMap {
+    /// Always `steelgum.rig-map`.
+    pub kind: String,
+    pub version: u32,
+    /// Where each of the seventeen figure points sits on the skeleton at
+    /// rest. The skeleton must face -Z with its left side on -X.
+    #[schemars(length(min = 17, max = 17))]
+    pub anchors: Vec<Anchor>,
+    /// Stand the lower spine, chest, neck and head straight above the
+    /// pelvis in the rest figure, as a figure's spine stacks.
+    pub stack_spine: bool,
+    /// The joints the figure drives, by name.
+    #[schemars(length(min = 1, max = MAX_DRIVEN_JOINTS))]
+    pub joints: Vec<DrivenJoint>,
+}
+
+/// A figure point's place on the skeleton at rest.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Anchor {
+    pub point: FigurePoint,
+    /// The joints whose rest positions it sits between: one joint, or the
+    /// middle of several, such as the chest between the collarbones.
+    #[schemars(length(min = 1, max = 8))]
+    pub joints: Vec<String>,
+    /// Added to that position, in metres, such as the head's top above
+    /// the head joint.
+    #[serde(serialize_with = "crate::json_text::stored_f32::array")]
+    pub offset: [f32; 3],
+}
+
+/// One joint and what moves it.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DrivenJoint {
+    #[schemars(length(min = 1, max = 256))]
+    pub joint: String,
+    pub driver: Driver,
+}
+
+/// How a joint follows the figure.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Driver {
+    /// Rigid with one segment: the segment's turn and move from rest.
+    Segment { segment: Segment },
+    /// The turn `share` of the way from one segment's to another's, about
+    /// a figure point, such as a neck that bends halfway between the chest
+    /// and the head.
+    Blend {
+        segments: [Segment; 2],
+        #[schemars(range(min = 0, max = 1))]
+        #[serde(serialize_with = "crate::json_text::stored_f32::value")]
+        share: f32,
+        pivot: FigurePoint,
+    },
+    /// A collarbone: the spine's turn, then the swing that points it from
+    /// the chest to its shoulder, so it never rolls as the shoulders lift.
+    Collar { side: Side },
+    /// A foot: level and facing the hips' forward while the shin stands
+    /// upright, tilting with a shin that leans past the ankle's flex, and
+    /// following a lying shin. The flex comes from the locomotion
+    /// profile's `feet`.
+    Foot { side: Side },
+}
+
+impl EngineKind for RigMap {
+    const ID: KindId = RIG_MAP_KIND;
+    const VERSION: u32 = RIG_MAP_VERSION;
+    const LABEL: &'static str = "Rig map";
+    const DESCRIPTION: &'static str = "How a skeleton's joints follow the biped figure that locomotion poses: where each figure point sits on the skeleton at rest, and which figure segment, blend of segments, collarbone or foot rule drives each joint. Joints match by name; joints it does not drive keep their rest transform relative to their parent.";
+    const LOCATION: Location = Location::Declared;
+    const SCOPE: Scope = Scope::Authored;
+    const UNHEADED: Unheaded = Unheaded::None;
+    const LAYOUT: TextLayout = TextLayout::Indented;
+
+    fn migrations() -> Vec<Migration> {
+        Vec::new()
+    }
+
+    fn check(&self, _context: &KindContext<'_>) -> Vec<Problem> {
+        check(self)
+    }
+
+    /// A rig map names joints, not files: it serves any skeleton with them.
+    fn named_files(&self) -> Vec<NamedFile> {
+        Vec::new()
+    }
+}
+
+/// A rig map by its `data_documents` ID or project path, loaded and checked.
+pub fn load_map(root: &std::path::Path, name: &str) -> Result<RigMap, String> {
+    super::load_document(root, name)
+}
+
+/// Every figure point is anchored once, and each joint is driven once.
+fn check(map: &RigMap) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    let mut add = |pointer: String, message: String| problems.push(Problem { pointer, message });
+    let mut anchored = BTreeSet::new();
+    for (index, anchor) in map.anchors.iter().enumerate() {
+        if !anchored.insert(anchor.point) {
+            add(
+                format!("/anchors/{index}/point"),
+                format!("{:?} is anchored twice", anchor.point),
+            );
+        }
+    }
+    for point in FigurePoint::ALL {
+        if !anchored.contains(&point) {
+            add("/anchors".into(), format!("has no anchor for {point:?}"));
+        }
+    }
+    let mut driven = BTreeSet::new();
+    for (index, joint) in map.joints.iter().enumerate() {
+        if !driven.insert(joint.joint.as_str()) {
+            add(
+                format!("/joints/{index}/joint"),
+                format!("{:?} is driven twice", joint.joint),
+            );
+        }
+        if joint.joint.trim().is_empty() || joint.joint.chars().any(char::is_control) {
+            add(
+                format!("/joints/{index}/joint"),
+                "needs a joint name without control characters".into(),
+            );
+        }
+    }
+    problems
+}
+
+#[cfg(test)]
+mod tests;

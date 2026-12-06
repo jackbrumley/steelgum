@@ -1,0 +1,140 @@
+//! One figure drives two skeletons with different joint names and sizes.
+
+use glam::{Mat4, Quat};
+
+use super::*;
+use crate::animation::figure::{Figure, Segment, Side};
+use crate::animation::locomotion::{Cycle, LocomotionProfile, gait_figure, rest_figure};
+use crate::animation::test_rigs::{ENGINE, OTHER, body, example_map, locomotion, map_for};
+
+fn walking(profile: &LocomotionProfile, share: f32) -> Figure {
+    let gait = profile.gait("stand").expect("stand");
+    let length =
+        Cycle::steady(profile, gait, 0., 1.4, glam::Vec2::NEG_Y).stride_length(profile, gait);
+    let cycle = Cycle::steady(profile, gait, share * length, 1.4, glam::Vec2::NEG_Y);
+    gait_figure(profile, gait, &cycle, false)
+}
+
+/// The turn a joint made from rest.
+fn turn(solver: &RigSolver, world: &[Mat4], joint: &str) -> Quat {
+    let index = solver.skeleton().require(joint).expect("joint");
+    let rest = solver.skeleton().world(&solver.skeleton().rest_pose())[index];
+    Quat::from_mat4(&(world[index] * rest.inverse())).normalize()
+}
+
+#[test]
+fn the_rest_figure_leaves_every_joint_at_rest() {
+    let profile = locomotion();
+    let rest = rest_figure(&profile.figure);
+    let skeleton = body(&ENGINE, &rest, 1.);
+    let solver = RigSolver::new(&map_for(&ENGINE), &skeleton).expect("the map fits");
+    let pose = solver.pose(solver.rest_figure(), &profile.feet);
+    for (joint, local) in skeleton.joints().iter().zip(&pose.joints) {
+        let moved = local.translation.distance(joint.rest.translation);
+        let turned = local.rotation.angle_between(joint.rest.rotation);
+        assert!(
+            moved < 1e-4 && turned < 1e-3,
+            "{}: {moved} m, {turned} rad",
+            joint.name
+        );
+    }
+}
+
+/// The same walking figure turns each limb of two differently named and
+/// sized skeletons the same way, along the figure's own segments.
+#[test]
+fn one_figure_retargets_onto_two_rigs() {
+    let profile = locomotion();
+    let rest = rest_figure(&profile.figure);
+    let small = body(&ENGINE, &rest, 1.);
+    let large = body(&OTHER, &rest, 1.1);
+    let solvers = [
+        RigSolver::new(&map_for(&ENGINE), &small).expect("the engine names fit"),
+        RigSolver::new(&map_for(&OTHER), &large).expect("the other names fit"),
+    ];
+    for share in [0., 0.3, 0.6] {
+        let figure = walking(&profile, share);
+        let worlds = solvers
+            .each_ref()
+            .map(|solver| solver.world(&figure, &profile.feet));
+        for side in Side::BOTH {
+            let engine_arm = (ENGINE.arm)(side);
+            let other_arm = (OTHER.arm)(side);
+            let engine_leg = (ENGINE.leg)(side);
+            let other_leg = (OTHER.leg)(side);
+            let limbs = [
+                (Segment::upper_arm(side), &engine_arm[1], &other_arm[1]),
+                (Segment::forearm(side), &engine_arm[2], &other_arm[2]),
+                (Segment::thigh(side), &engine_leg[0], &other_leg[0]),
+                (Segment::shin(side), &engine_leg[1], &other_leg[1]),
+            ];
+            for (segment, engine, other) in limbs {
+                let [start, end] = segment.ends();
+                let wanted = (figure[end] - figure[start]).normalize();
+                for (solver, world, joint) in [
+                    (&solvers[0], &worlds[0], engine.as_str()),
+                    (&solvers[1], &worlds[1], other.as_str()),
+                ] {
+                    let rest = solver.rest_figure();
+                    let from = (rest[end] - rest[start]).normalize();
+                    let posed = turn(solver, world, joint) * from;
+                    assert!(
+                        posed.dot(wanted) > 0.9999,
+                        "{joint} at {share}: {posed} not {wanted}"
+                    );
+                }
+            }
+            // The feet roll the same way on both rigs.
+            let feet = [
+                turn(&solvers[0], &worlds[0], &engine_leg[2]),
+                turn(&solvers[1], &worlds[1], &other_leg[2]),
+            ];
+            assert!(
+                feet[0].angle_between(feet[1]) < 1e-3,
+                "{side:?} foot at {share}"
+            );
+        }
+        // An undriven joint follows its parent: the toe stays on the foot.
+        for (solver, world, names) in [
+            (&solvers[0], &worlds[0], &ENGINE),
+            (&solvers[1], &worlds[1], &OTHER),
+        ] {
+            let [_, _, foot, toe] = (names.leg)(Side::Left);
+            assert!(turn(solver, world, &toe).angle_between(turn(solver, world, &foot)) < 1e-4);
+        }
+    }
+}
+
+#[test]
+fn a_map_that_does_not_fit_names_the_joint_and_the_facing() {
+    let profile = locomotion();
+    let rest = rest_figure(&profile.figure);
+    let other = body(&OTHER, &rest, 1.);
+    let error = RigSolver::new(&map_for(&ENGINE), &other).expect_err("the names differ");
+    assert!(
+        matches!(&error, SolveError::UnknownJoint { pointer, .. } if pointer == "/anchors/0/joints/0"),
+        "{error}"
+    );
+    // A body facing +Z has its left shoulder on +X.
+    let mut turned = rest;
+    for point in &mut turned.points {
+        point.x = -point.x;
+    }
+    let backward = body(&ENGINE, &turned, 1.);
+    assert!(matches!(
+        RigSolver::new(&map_for(&ENGINE), &backward),
+        Err(SolveError::Facing { .. })
+    ));
+}
+
+#[test]
+fn rig_map_rules_name_the_value_at_fault() {
+    let mut map = example_map();
+    map.anchors.pop();
+    map.joints[1].joint = map.joints[0].joint.clone();
+    let pointers: Vec<String> = check(&map)
+        .into_iter()
+        .map(|problem| problem.pointer)
+        .collect();
+    assert_eq!(pointers, ["/anchors", "/joints/1/joint"]);
+}

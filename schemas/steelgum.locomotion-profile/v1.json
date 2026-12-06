@@ -1,0 +1,1171 @@
+{
+  "$defs": {
+    "Arms": {
+      "additionalProperties": false,
+      "description": "Empty hands, swinging against their own side's leg.",
+      "properties": {
+        "elbow_pole": {
+          "description": "The right elbow's bend direction: outward, up and back. The left\nmirrors it.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "reach": {
+          "description": "The right wrist from its shoulder at rest. The left mirrors it.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "run_reach": {
+          "description": "What a full run adds to the reach, bending the arms.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "swing": {
+          "description": "The wrists' swing either way by speed, in metres.",
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reach",
+        "run_reach",
+        "swing",
+        "elbow_pole"
+      ],
+      "type": "object"
+    },
+    "CrawlReach": {
+      "additionalProperties": false,
+      "description": "One limb's reach over the crawl cycle.",
+      "properties": {
+        "pole": {
+          "description": "The right limb's bend direction. The left mirrors it.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "reach": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "start": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "still": {
+          "description": "The share of `reach` held lying still.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "reach",
+        "still",
+        "pole"
+      ],
+      "type": "object"
+    },
+    "Easing": {
+      "additionalProperties": false,
+      "description": "Seconds for the eased values to close most of the gap to where the\nbody is going: `1 - exp(-1)` of it.",
+      "properties": {
+        "heading_seconds": {
+          "format": "float",
+          "maximum": 10,
+          "minimum": 0.001,
+          "type": "number"
+        },
+        "speed_seconds": {
+          "format": "float",
+          "maximum": 10,
+          "minimum": 0.001,
+          "type": "number"
+        },
+        "turn_seconds": {
+          "format": "float",
+          "maximum": 10,
+          "minimum": 0.001,
+          "type": "number"
+        }
+      },
+      "required": [
+        "speed_seconds",
+        "heading_seconds",
+        "turn_seconds"
+      ],
+      "type": "object"
+    },
+    "Feet": {
+      "additionalProperties": false,
+      "description": "How a foot sits at the end of a leg. The figure has no foot points, so\nthe ankle flexes to keep the foot level until the shin leans past the\nankle's range, and then the foot tilts with the shin. A straight knee\nflexes the ankle less than a bent one, as the calf crosses the knee: a\ntrailing heel lifts, and a deep crouch keeps its feet flat.",
+      "properties": {
+        "heel": {
+          "description": "The heel from the ankle, as `[up, back]` metres.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "knee_slack_degrees": {
+          "description": "The knee bend, in degrees, over which the ankle's flex grows from\nits straight-knee value to its bent-knee value.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "level_between": {
+          "description": "Shin steepness, the vertical share of its direction, over which a\nfoot goes from following a lying shin, such as lying prone, to\nflexing at the ankle.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "toe": {
+          "description": "The toe tip from the ankle, as `[up, back]` metres along the foot,\nwhere back points to the heel.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "toes_down_flex_degrees": {
+          "description": "How far the ankle flexes toes-down before the foot tilts with the\nshin, in degrees, with the knee straight and then fully bent.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "toes_up_flex_degrees": {
+          "description": "The same toes-up, as a heel strikes.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "toes_down_flex_degrees",
+        "toes_up_flex_degrees",
+        "knee_slack_degrees",
+        "level_between",
+        "toe",
+        "heel"
+      ],
+      "type": "object"
+    },
+    "FigurePoint": {
+      "description": "A point of the biped figure.",
+      "enum": [
+        "pelvis",
+        "lower_spine",
+        "chest",
+        "neck",
+        "head",
+        "shoulder_left",
+        "elbow_left",
+        "wrist_left",
+        "shoulder_right",
+        "elbow_right",
+        "wrist_right",
+        "hip_left",
+        "knee_left",
+        "ankle_left",
+        "hip_right",
+        "knee_right",
+        "ankle_right"
+      ],
+      "type": "string"
+    },
+    "Gait": {
+      "description": "How a stance moves.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "On the feet: each foot plants for part of the cycle and swings\nforward for the rest, from a slow walk to a sprint.",
+          "properties": {
+            "ankle_height": {
+              "description": "The ankle's height above the ground with the foot level, in metres.",
+              "format": "float",
+              "maximum": 2,
+              "minimum": 0,
+              "type": "number"
+            },
+            "arms": {
+              "$ref": "#/$defs/Arms"
+            },
+            "backward_lean_share": {
+              "format": "float",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "cadence": {
+              "description": "Stride cycles per second, by ground speed. Stride length is speed\nover cadence, so a planted foot keeps pace with the ground.",
+              "items": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "counter_twist": {
+              "description": "The share of the pelvis twist the shoulders turn back against.",
+              "format": "float",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "duty": {
+              "description": "The share of the cycle each foot is on the ground, by speed: above\na half walks, below runs with both feet off the ground between steps.",
+              "items": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "hip": {
+              "description": "The right hip from the pelvis: outward, up and back. The left mirrors it.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "stride",
+              "type": "string"
+            },
+            "knee_pole": {
+              "description": "The knee's bend direction from the hip, on the right leg: outward,\nup and forward (-Z). The left mirrors it.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "lead": {
+              "format": "float",
+              "maximum": 2,
+              "minimum": -2,
+              "type": "number"
+            },
+            "lean": {
+              "description": "Lean into the travel, in metres forward per metre up the spine, by\nspeed; backward travel leans by `backward_lean_share` of it.",
+              "items": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "pelvis_height": {
+              "description": "The pelvis height standing still, and how far it sits back of the\nbody's centre, in metres.",
+              "format": "float",
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            "plant_behind": {
+              "description": "Where the planted foot sits behind the middle of its stance, as a\nshare of the stance length: feet push off behind the body.",
+              "format": "float",
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            "run_between_duty": {
+              "description": "The duty at which running begins and the duty at which it is full,\nfor the arms' lift and the pelvis bob's flip.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "seat": {
+              "format": "float",
+              "maximum": 2,
+              "minimum": -2,
+              "type": "number"
+            },
+            "shoulder": {
+              "description": "The right shoulder from the chest. The left mirrors it.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "side_step_width": {
+              "format": "float",
+              "maximum": 2,
+              "minimum": 0,
+              "type": "number"
+            },
+            "spine_steady": {
+              "description": "The share of the pelvis bob the chest and above keep out of: 0 bobs\nwith the pelvis, 1 holds still.",
+              "format": "float",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "steady": {
+              "$ref": "#/$defs/Steady",
+              "description": "The quieter build used while the body steadies a held item, such as\nat the aim: the pelvis drops and bobs less and the torso leans less."
+            },
+            "still_left": {
+              "description": "The ankles standing still.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "still_right": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "sway": {
+              "$ref": "#/$defs/Sway",
+              "description": "Pelvis lowering, bob amplitude and foot lift by speed, in metres."
+            },
+            "swing_out": {
+              "description": "How far a swinging foot arcs outward to pass the other leg, in metres.",
+              "format": "float",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "torso": {
+              "$ref": "#/$defs/Torso",
+              "description": "The lower spine, chest, neck and head from the pelvis."
+            },
+            "under_way_speed": {
+              "description": "The speed by which the gait is fully under way, in metres per second.",
+              "format": "float",
+              "maximum": 100,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "width": {
+              "description": "The ankles' distance either side of the centre line while moving,\nwhat a pure side step adds to it, and how far ahead of the hips the\nstride centres, in metres.",
+              "format": "float",
+              "maximum": 2,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "cadence",
+            "duty",
+            "run_between_duty",
+            "under_way_speed",
+            "pelvis_height",
+            "seat",
+            "ankle_height",
+            "hip",
+            "still_left",
+            "still_right",
+            "width",
+            "side_step_width",
+            "lead",
+            "plant_behind",
+            "swing_out",
+            "knee_pole",
+            "sway",
+            "torso",
+            "spine_steady",
+            "counter_twist",
+            "lean",
+            "backward_lean_share",
+            "shoulder",
+            "arms",
+            "steady"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "On the ground: elbows and knees reach in turn, the left arm with the\nright leg.",
+          "properties": {
+            "ankle": {
+              "$ref": "#/$defs/CrawlReach",
+              "description": "Where the right ankle reaches: `start` across, up from the ground\nand behind the hip; `reach` added with the leg fully drawn up."
+            },
+            "cadence": {
+              "description": "Crawl cycles per second, whatever the speed.",
+              "format": "float",
+              "maximum": 20,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "hip": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "crawl",
+              "type": "string"
+            },
+            "pelvis_height": {
+              "description": "The pelvis height lying still, in metres.",
+              "format": "float",
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            "shoulder": {
+              "description": "The right shoulder from the chest, and the right hip from the\npelvis. The left mirrors them.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "sway_metres": {
+              "description": "The pelvis's side sway over the cycle, in metres, and the share of\nit the lower spine, chest, neck and head take.",
+              "format": "float",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "torso": {
+              "$ref": "#/$defs/Torso",
+              "description": "The lower spine, chest, neck and head from the pelvis."
+            },
+            "torso_sway": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "under_way_speed": {
+              "description": "The speed by which the crawl is fully under way, in metres per second.",
+              "format": "float",
+              "maximum": 100,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "wrist": {
+              "$ref": "#/$defs/CrawlReach",
+              "description": "Where the right wrist reaches: `start` across, up from the ground\nand ahead of the chest; `reach` added at full reach."
+            }
+          },
+          "required": [
+            "kind",
+            "cadence",
+            "under_way_speed",
+            "pelvis_height",
+            "torso",
+            "sway_metres",
+            "torso_sway",
+            "shoulder",
+            "hip",
+            "wrist",
+            "ankle"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HeadLook": {
+      "additionalProperties": false,
+      "description": "How far the head point moves as the head turns and nods on the body.",
+      "properties": {
+        "nod_metres": {
+          "description": "The head point's rise as the head looks up, in metres.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "turn_metres": {
+          "description": "The head point's swing round the neck as the head turns, in metres.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "turn_metres",
+        "nod_metres"
+      ],
+      "type": "object"
+    },
+    "Hips": {
+      "additionalProperties": false,
+      "description": "How the hips turn toward the travel, so a fast side step crosses the\nlegs instead of splitting them, and when the legs step backward.",
+      "properties": {
+        "backward_beyond_degrees": {
+          "description": "Travel further off the facing than this, in degrees, steps\nbackward, and nearer than `forward_within_degrees` forward again.\nThe gap keeps a side step from flipping between the two.",
+          "format": "float",
+          "maximum": 180,
+          "minimum": 0,
+          "type": "number"
+        },
+        "forward_within_degrees": {
+          "format": "float",
+          "maximum": 180,
+          "minimum": 0,
+          "type": "number"
+        },
+        "full_turn_speed": {
+          "description": "The speed by which the hips turn fully, in metres per second.\nStanding still, they face ahead.",
+          "format": "float",
+          "maximum": 100,
+          "minimum": 0.01,
+          "type": "number"
+        },
+        "max_turn_degrees": {
+          "description": "The most the hips turn, in degrees.",
+          "format": "float",
+          "maximum": 90,
+          "minimum": 0,
+          "type": "number"
+        },
+        "turn_share": {
+          "description": "The share of the travel's angle off the facing the hips turn by.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "turn_share",
+        "max_turn_degrees",
+        "full_turn_speed",
+        "backward_beyond_degrees",
+        "forward_within_degrees"
+      ],
+      "type": "object"
+    },
+    "MotionPhase": {
+      "description": "What the character is doing, as runners publish it.",
+      "oneOf": [
+        {
+          "enum": [
+            "grounded",
+            "airborne",
+            "climbing",
+            "vaulting"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "suspended",
+          "description": "Held still by the game, such as while seated in a vehicle.",
+          "type": "string"
+        }
+      ]
+    },
+    "PhasePosture": {
+      "additionalProperties": false,
+      "description": "The posture a character motion phase shows.",
+      "properties": {
+        "phase": {
+          "$ref": "#/$defs/MotionPhase"
+        },
+        "posture": {
+          "description": "A posture ID from `postures`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "phase",
+        "posture"
+      ],
+      "type": "object"
+    },
+    "PointOffset": {
+      "additionalProperties": false,
+      "description": "One figure point moved from rest, in metres.",
+      "properties": {
+        "offset": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "point": {
+          "$ref": "#/$defs/FigurePoint"
+        }
+      },
+      "required": [
+        "point",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "Posture": {
+      "additionalProperties": false,
+      "description": "A fixed pose: offsets from the rest figure.",
+      "properties": {
+        "id": {
+          "description": "A stable ID, such as `tuck`.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "offsets": {
+          "items": {
+            "$ref": "#/$defs/PointOffset"
+          },
+          "maxItems": 17,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "offsets"
+      ],
+      "type": "object"
+    },
+    "RestFigure": {
+      "additionalProperties": false,
+      "description": "Each figure point at rest, standing on the origin facing -Z, in metres.\nPoints on the body's left have negative X.",
+      "properties": {
+        "ankle_left": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "ankle_right": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "chest": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "elbow_left": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "elbow_right": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "head": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "hip_left": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "hip_right": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "knee_left": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "knee_right": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "lower_spine": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "neck": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "pelvis": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "shoulder_left": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "shoulder_right": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "wrist_left": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "wrist_right": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "pelvis",
+        "lower_spine",
+        "chest",
+        "neck",
+        "head",
+        "shoulder_left",
+        "elbow_left",
+        "wrist_left",
+        "shoulder_right",
+        "elbow_right",
+        "wrist_right",
+        "hip_left",
+        "knee_left",
+        "ankle_left",
+        "hip_right",
+        "knee_right",
+        "ankle_right"
+      ],
+      "type": "object"
+    },
+    "StanceGait": {
+      "additionalProperties": false,
+      "description": "One character stance's gait.",
+      "properties": {
+        "gait": {
+          "$ref": "#/$defs/Gait"
+        },
+        "stance": {
+          "description": "The character profile's stance ID, such as `stand` or `crouch`.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "stance",
+        "gait"
+      ],
+      "type": "object"
+    },
+    "Steady": {
+      "additionalProperties": false,
+      "description": "The steadier build for holding an item still while moving.",
+      "properties": {
+        "bob": {
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "drop": {
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "lean_share": {
+          "description": "The share of the lean kept.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "drop",
+        "bob",
+        "lean_share"
+      ],
+      "type": "object"
+    },
+    "Sway": {
+      "additionalProperties": false,
+      "description": "The pelvis and feet over the cycle.",
+      "properties": {
+        "bob": {
+          "description": "Pelvis bob amplitude by speed, in metres.",
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "drop": {
+          "description": "Pelvis lowering by speed, in metres.",
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "hip_drop_metres": {
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "lift": {
+          "description": "Swinging foot lift by speed, in metres.",
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "side_metres": {
+          "description": "Pelvis sway over the stance foot and swing-side hip drop at walking\npace, in metres.",
+          "format": "float",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "twist_degrees": {
+          "description": "The pelvis twist with the stride, in degrees.",
+          "format": "float",
+          "maximum": 45,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "drop",
+        "bob",
+        "lift",
+        "side_metres",
+        "hip_drop_metres",
+        "twist_degrees"
+      ],
+      "type": "object"
+    },
+    "Torso": {
+      "additionalProperties": false,
+      "description": "Torso points from the pelvis, in metres.",
+      "properties": {
+        "chest": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "head": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "lower_spine": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "neck": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "lower_spine",
+        "chest",
+        "neck",
+        "head"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How one biped body animates its movement.",
+  "properties": {
+    "blend_seconds": {
+      "description": "Seconds to blend from one stance's or posture's pose to the next,\nsuch as standing to crouching. 0 changes at once.",
+      "format": "float",
+      "maximum": 10,
+      "minimum": 0,
+      "type": "number"
+    },
+    "easing": {
+      "$ref": "#/$defs/Easing"
+    },
+    "feet": {
+      "$ref": "#/$defs/Feet"
+    },
+    "figure": {
+      "$ref": "#/$defs/RestFigure",
+      "description": "The figure standing at rest, which sets the limb lengths."
+    },
+    "head": {
+      "$ref": "#/$defs/HeadLook"
+    },
+    "hips": {
+      "$ref": "#/$defs/Hips"
+    },
+    "kind": {
+      "const": "steelgum.locomotion-profile",
+      "description": "The document kind. Every Steelgum file names its kind."
+    },
+    "lateral_cadence": {
+      "description": "Cadence rises by this share at a pure side step relative to the\nhips, for shorter steps.",
+      "format": "float",
+      "maximum": 4,
+      "minimum": 0,
+      "type": "number"
+    },
+    "phases": {
+      "description": "The posture each character motion phase shows instead of the gait.\nA phase without one keeps the stance's gait.",
+      "items": {
+        "$ref": "#/$defs/PhasePosture"
+      },
+      "maxItems": 4,
+      "type": "array"
+    },
+    "postures": {
+      "description": "Fixed poses, such as a tuck for a jump.",
+      "items": {
+        "$ref": "#/$defs/Posture"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
+    "stances": {
+      "description": "The gait of each character stance, by the character profile's\nstance ID.",
+      "items": {
+        "$ref": "#/$defs/StanceGait"
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "description": "The document version. Steelgum reads only this version; `steelgum --upgrade-project` raises older files."
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "figure",
+    "easing",
+    "hips",
+    "lateral_cadence",
+    "feet",
+    "head",
+    "blend_seconds",
+    "stances",
+    "postures",
+    "phases"
+  ],
+  "title": "LocomotionProfile",
+  "type": "object"
+}

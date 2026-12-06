@@ -1,0 +1,215 @@
+{
+  "kind": "steelgum.locomotion-profile",
+  "version": 1,
+  "figure": {
+    "pelvis": [0, 0.93, 0],
+    "lower_spine": [0, 1.1, 0],
+    "chest": [0, 1.4, 0],
+    "neck": [0, 1.54, 0],
+    "head": [0, 1.69, 0],
+    "shoulder_left": [-0.22, 1.39, 0],
+    "elbow_left": [-0.3, 1.13, -0.025],
+    "wrist_left": [-0.29, 0.91, -0.05],
+    "shoulder_right": [0.22, 1.39, 0],
+    "elbow_right": [0.3, 1.13, -0.025],
+    "wrist_right": [0.29, 0.91, -0.05],
+    "hip_left": [-0.11, 0.91, 0],
+    "knee_left": [-0.13, 0.5, -0.02],
+    "ankle_left": [-0.15, 0.09, 0.03],
+    "hip_right": [0.11, 0.91, 0],
+    "knee_right": [0.13, 0.5, -0.02],
+    "ankle_right": [0.15, 0.09, 0.03]
+  },
+  "easing": {"speed_seconds": 0.12, "heading_seconds": 0.1, "turn_seconds": 0.15},
+  "hips": {
+    "turn_share": 0.6,
+    "max_turn_degrees": 42.9718,
+    "full_turn_speed": 0.6,
+    "backward_beyond_degrees": 111.7277,
+    "forward_within_degrees": 68.7549
+  },
+  "lateral_cadence": 0.3,
+  "feet": {
+    "toes_down_flex_degrees": [12.6051, 40.107],
+    "toes_up_flex_degrees": [0, 25.7831],
+    "knee_slack_degrees": [20.0535, 68.7549],
+    "level_between": [0.1, 0.35],
+    "toe": [-0.07, -0.19],
+    "heel": [-0.06, 0.05]
+  },
+  "head": {"turn_metres": 0.09, "nod_metres": 0.06},
+  "blend_seconds": 0.2,
+  "stances": [
+    {
+      "stance": "stand",
+      "gait": {
+        "kind": "stride",
+        "cadence": [[0, 0.8], [1.4, 0.98], [3, 1.38], [4.5, 1.58], [7.5, 1.78]],
+        "duty": [[0, 0.62], [1.6, 0.6], [2.6, 0.5], [4.5, 0.38], [7.5, 0.3]],
+        "run_between_duty": [0.55, 0.4],
+        "under_way_speed": 1,
+        "pelvis_height": 0.93,
+        "seat": 0,
+        "ankle_height": 0.09,
+        "hip": [0.11, -0.02, 0],
+        "still_left": [-0.15, 0.09, 0.03],
+        "still_right": [0.15, 0.09, 0.03],
+        "width": 0.12,
+        "side_step_width": 0.04,
+        "lead": 0,
+        "plant_behind": 0.12,
+        "swing_out": 0.03,
+        "knee_pole": [0.15, 0.2, -1],
+        "sway": {
+          "drop": [[0, 0], [1.4, 0.035], [4.5, 0.075], [7.5, 0.1]],
+          "bob": [[0, 0], [1.4, 0.02], [4.5, 0.03], [7.5, 0.035]],
+          "lift": [[0, 0], [1.4, 0.08], [4.5, 0.2], [7.5, 0.3]],
+          "side_metres": 0.02,
+          "hip_drop_metres": 0.012,
+          "twist_degrees": 4.0107
+        },
+        "torso": {
+          "lower_spine": [0, 0.17, 0],
+          "chest": [0, 0.47, 0],
+          "neck": [0, 0.61, 0],
+          "head": [0, 0.76, 0]
+        },
+        "spine_steady": 0.3,
+        "counter_twist": 0.3,
+        "lean": [[0, 0], [1.4, 0.03], [4.5, 0.09], [7.5, 0.16]],
+        "backward_lean_share": 0.5,
+        "shoulder": [0.22, -0.01, 0],
+        "arms": {
+          "reach": [0.07, -0.48, -0.05],
+          "run_reach": [0, 0.2, -0.14],
+          "swing": [[0, 0], [1.4, 0.12], [4.5, 0.2], [7.5, 0.26]],
+          "elbow_pole": [0.3, 0, 1]
+        },
+        "steady": {
+          "drop": [[0, 0], [1.4, 0.015], [4.5, 0.03], [7.5, 0.04]],
+          "bob": [[0, 0], [1.4, 0.008], [4.5, 0.012], [7.5, 0.015]],
+          "lean_share": 0.4
+        }
+      }
+    },
+    {
+      "stance": "crouch",
+      "gait": {
+        "kind": "stride",
+        "cadence": [[0, 1.1], [1.2, 1.6], [2.4, 2.15]],
+        "duty": [[0, 0.62]],
+        "run_between_duty": [0.55, 0.4],
+        "under_way_speed": 1,
+        "pelvis_height": 0.602,
+        "seat": 0.08,
+        "ankle_height": 0.08,
+        "hip": [0.11, -0.02, 0],
+        "still_left": [-0.15, 0.08, -0.16],
+        "still_right": [0.15, 0.08, 0.04],
+        "width": 0.15,
+        "side_step_width": 0.04,
+        "lead": 0.1,
+        "plant_behind": 0.12,
+        "swing_out": 0.03,
+        "knee_pole": [0.15, 0.2, -1],
+        "sway": {
+          "drop": [[0, 0]],
+          "bob": [[0, 0], [2.4, 0.015]],
+          "lift": [[0, 0], [2.4, 0.11]],
+          "side_metres": 0.015,
+          "hip_drop_metres": 0.008,
+          "twist_degrees": 2.8648
+        },
+        "torso": {
+          "lower_spine": [0, 0.16, -0.06],
+          "chest": [0, 0.42, -0.19],
+          "neck": [0, 0.54, -0.24],
+          "head": [0, 0.68, -0.27]
+        },
+        "spine_steady": 0,
+        "counter_twist": 0,
+        "lean": [[0, 0], [1.4, 0.03], [4.5, 0.09], [7.5, 0.16]],
+        "backward_lean_share": 0.5,
+        "shoulder": [0.21, -0.01, 0],
+        "arms": {
+          "reach": [0.04, -0.4, -0.18],
+          "run_reach": [0, 0, 0],
+          "swing": [[0, 0.1]],
+          "elbow_pole": [0.4, 0, 1]
+        },
+        "steady": {
+          "drop": [[0, 0]],
+          "bob": [[0, 0], [2.4, 0.015]],
+          "lean_share": 1
+        }
+      }
+    },
+    {
+      "stance": "prone",
+      "gait": {
+        "kind": "crawl",
+        "cadence": 1.28,
+        "under_way_speed": 0.3,
+        "pelvis_height": 0.2,
+        "torso": {
+          "lower_spine": [0, 0, -0.18],
+          "chest": [0, 0.05, -0.46],
+          "neck": [0, 0.11, -0.58],
+          "head": [0, 0.18, -0.71]
+        },
+        "sway_metres": 0.035,
+        "torso_sway": [0.5, -0.3, 0, 0],
+        "shoulder": [0.21, -0.03, 0.03],
+        "hip": [0.11, -0.02, 0.06],
+        "wrist": {"start": [0.12, 0.09, -0.3], "reach": [0.06, 0, -0.22], "still": 0.4, "pole": [1, -1.2, 0]},
+        "ankle": {"start": [0.17, 0.1, 0.8], "reach": [0.06, 0, -0.42], "still": 0, "pole": [1, -0.25, 0]}
+      }
+    }
+  ],
+  "postures": [
+    {
+      "id": "tuck",
+      "offsets": [
+        {"point": "knee_left", "offset": [0, 0, -0.23]},
+        {"point": "knee_right", "offset": [0, 0, -0.23]},
+        {"point": "ankle_left", "offset": [0, 0.21, 0.12]},
+        {"point": "ankle_right", "offset": [0, 0.21, 0.12]}
+      ]
+    },
+    {
+      "id": "climb",
+      "offsets": [
+        {"point": "knee_left", "offset": [0, 0, -0.23]},
+        {"point": "knee_right", "offset": [0, 0, -0.23]},
+        {"point": "ankle_left", "offset": [0, 0.21, 0.12]},
+        {"point": "ankle_right", "offset": [0, 0.21, 0.12]},
+        {"point": "elbow_left", "offset": [0, 0.18, -0.19]},
+        {"point": "elbow_right", "offset": [0, 0.18, -0.19]},
+        {"point": "wrist_left", "offset": [0, 0.41, -0.45]},
+        {"point": "wrist_right", "offset": [0, 0.41, -0.45]}
+      ]
+    },
+    {
+      "id": "vault",
+      "offsets": [
+        {"point": "knee_left", "offset": [0, 0, -0.23]},
+        {"point": "knee_right", "offset": [0, 0, -0.23]},
+        {"point": "ankle_left", "offset": [0, 0.47, 0.12]},
+        {"point": "ankle_right", "offset": [0, 0.39, 0.12]},
+        {"point": "elbow_left", "offset": [0, 0.18, -0.19]},
+        {"point": "elbow_right", "offset": [0, 0.18, -0.19]},
+        {"point": "wrist_left", "offset": [0, 0.41, -0.45]},
+        {"point": "wrist_right", "offset": [0, 0.41, -0.45]},
+        {"point": "lower_spine", "offset": [0, 0, -0.14]},
+        {"point": "chest", "offset": [0, 0, -0.28]},
+        {"point": "neck", "offset": [0, 0, -0.31]},
+        {"point": "head", "offset": [0, 0, -0.33]}
+      ]
+    }
+  ],
+  "phases": [
+    {"phase": "airborne", "posture": "tuck"},
+    {"phase": "climbing", "posture": "climb"},
+    {"phase": "vaulting", "posture": "vault"}
+  ]
+}

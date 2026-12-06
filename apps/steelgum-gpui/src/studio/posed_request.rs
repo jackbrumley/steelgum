@@ -67,6 +67,23 @@ pub(crate) struct LocomotionClip {
     /// The rig map's data document ID or project path.
     pub(crate) rig_map: String,
     pub(crate) bake: steelgum::animation::locomotion::BakeRequest,
+    /// An item the body holds throughout.
+    pub(crate) hold: Option<LocomotionHold>,
+}
+
+/// An item held through a locomotion bake.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LocomotionHold {
+    /// The hold profile's data document ID or project path.
+    pub(crate) profile: String,
+    /// The hold frames' data document ID or project path.
+    pub(crate) frames: String,
+    pub(crate) item: String,
+    pub(crate) style: String,
+    pub(crate) mode: steelgum::animation::hold::HoldMode,
+    /// The aim's turn left and lift, in degrees.
+    pub(crate) aim_degrees: [f32; 2],
 }
 
 /// The JSON Schema of a clip source's `locomotion` field.
@@ -83,7 +100,20 @@ pub(super) fn locomotion_schema() -> serde_json::Value {
         "properties": {
             "profile": {"type": "string", "minLength": 1, "description": "The steelgum.locomotion-profile's data document ID or project path."},
             "rig_map": {"type": "string", "minLength": 1, "description": "The steelgum.rig-map's data document ID or project path, mapping the figure onto this skeleton."},
-            "bake": bake
+            "bake": bake,
+            "hold": {
+                "type": "object", "additionalProperties": false,
+                "required": ["profile", "frames", "item", "style", "mode", "aim_degrees"],
+                "description": "An item the body holds throughout, drawn from its hold frames' model.",
+                "properties": {
+                    "profile": {"type": "string", "minLength": 1, "description": "The steelgum.hold-profile's data document ID or project path."},
+                    "frames": {"type": "string", "minLength": 1, "description": "The steelgum.hold-frames' data document ID or project path."},
+                    "item": {"type": "string", "minLength": 1, "description": "The item's ID in the hold frames."},
+                    "style": {"type": "string", "minLength": 1, "description": "The hold profile's style ID."},
+                    "mode": {"enum": ["aim", "ready"], "description": "aim brings the item up to the eye; ready carries it low."},
+                    "aim_degrees": {"type": "array", "items": {"type": "number", "minimum": -90, "maximum": 90}, "minItems": 2, "maxItems": 2, "description": "The aim's turn left and lift, in degrees."}
+                }
+            }
         }
     })
 }

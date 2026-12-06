@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow, bail};
 use glam::{Mat4, Vec3};
 use serde_json::{Value, json};
+use steelgum::animation::hold::{self, HoldFrames, HoldProfile, HoldRequest};
 use steelgum::animation::retarget::{self, RigSolver};
 use steelgum::animation::{Clip, ClipFile, Pose, Skeleton, locomotion};
 use steelgum::project::resolve_project_path;
@@ -22,7 +23,8 @@ use steelgum_model::{Aabb, Model};
 
 use super::camera::Bounds;
 use super::posed_request::{
-    ClipSource, DEFAULT_GAP, LocomotionClip, PoseArgs, SkinnedAsset, assets, clearance_pairs,
+    ClipSource, DEFAULT_GAP, LocomotionClip, LocomotionHold, PoseArgs, SkinnedAsset, assets,
+    clearance_pairs,
 };
 use super::request::{Piece, RenderArgs};
 
@@ -133,7 +135,8 @@ impl Rig {
         }
     }
 
-    /// A gait or posture baked onto this skeleton through a rig map.
+    /// A gait or posture baked onto this skeleton through a rig map,
+    /// holding an item when the source names one.
     fn locomotion_clip(&self, root: &Path, source: &LocomotionClip) -> Result<(Clip, String)> {
         let profile =
             locomotion::load_profile(root, &source.profile).map_err(|message| anyhow!(message))?;
@@ -145,11 +148,48 @@ impl Rig {
                 self.skeleton_path.display()
             )
         })?;
-        let clip = locomotion::bake(&profile, &solver, &source.bake)
+        let held = source
+            .hold
+            .as_ref()
+            .map(|spec| load_hold(root, spec).map(|documents| (spec, documents)))
+            .transpose()?;
+        let request = held
+            .as_ref()
+            .map(|(spec, (profile, frames))| hold_request(spec, profile, frames))
+            .transpose()?;
+        let clip = locomotion::bake(&profile, &solver, &source.bake, request.as_ref())
             .with_context(|| format!("baking from {}", source.profile))?;
         let name = clip.name.clone();
         Ok((clip, format!("{}#{name}", source.profile)))
     }
+}
+
+/// A held item's hold profile and frames, loaded and checked together.
+fn load_hold(root: &Path, held: &LocomotionHold) -> Result<(HoldProfile, HoldFrames)> {
+    let profile = hold::load_profile(root, &held.profile).map_err(|message| anyhow!(message))?;
+    let frames = hold::load_frames(root, &held.frames).map_err(|message| anyhow!(message))?;
+    if let Some(problem) = hold::check_grasps(&profile, &frames).first() {
+        bail!("{} {}: {}", held.frames, problem.pointer, problem.message);
+    }
+    Ok((profile, frames))
+}
+
+fn hold_request<'a>(
+    held: &LocomotionHold,
+    profile: &'a HoldProfile,
+    frames: &'a HoldFrames,
+) -> Result<HoldRequest<'a>> {
+    Ok(HoldRequest {
+        profile,
+        style: profile
+            .style(&held.style)
+            .with_context(|| format!("{} has no hold style {:?}", held.profile, held.style))?,
+        item: frames
+            .item(&held.item)
+            .with_context(|| format!("{} has no item {:?}", held.frames, held.item))?,
+        mode: held.mode,
+        aim_degrees: held.aim_degrees,
+    })
 }
 
 pub(crate) fn resolve(root: &Path, args: &RenderArgs, directory: &Path) -> Result<Posed> {
